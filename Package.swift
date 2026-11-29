@@ -15,7 +15,8 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
         .package(url: "https://github.com/apple/swift-log", from: "1.11.0"),
-        .package(url: "https://github.com/apple/swift-nio", from: "2.103.0"),
+        // 2.105.2 enables early EOF on macOS 27, which NIOTransport doesn't handle during connect setup yet.
+        .package(url: "https://github.com/apple/swift-nio", "2.103.0" ..< "2.105.2"),
         .package(url: "https://github.com/apple/swift-nio-ssl", from: "2.37.6")
     ],
     targets: [
