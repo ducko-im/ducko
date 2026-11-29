@@ -266,7 +266,7 @@ End of example.
 
 ### Streams & sequences
 
-- [references/async-streams.md](references/async-streams.md) — AsyncStream factory, continuation lifecycle, back-pressure.
+- [references/async-streams.md](references/async-streams.md) — AsyncStream factory, continuation lifecycle, back-pressure, owning a non-Sendable iterator.
 - [references/async-sequences.md](references/async-sequences.md) — AsyncSequence patterns, when to use vs regular async methods.
 - [references/async-algorithms.md](references/async-algorithms.md) — composing streams with swift-async-algorithms.
 

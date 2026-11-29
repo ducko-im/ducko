@@ -294,7 +294,7 @@ Always use distinct enum cases for each focusable view.
 
 ### `.onAppear` focus timing
 
-Setting `@FocusState` in `.onAppear` may fail if the view tree hasn't settled. Prefer `.defaultFocus` (iOS 17+) for reliable initial focus. If you must use `.onAppear`, wrap in `DispatchQueue.main.async` as a last resort.
+Setting `@FocusState` in `.onAppear` may fail if the view tree hasn't settled. Prefer `.defaultFocus` (iOS 17+) for reliable initial focus. If you must use `.onAppear`, wrap in `DispatchQueue.main.async` as a last resort. In Swift concurrency code, the same deferral is `Task { focusedField = … }`, which runs one main-actor turn later.
 
 ### Missing `.focusable()` for non-text views
 

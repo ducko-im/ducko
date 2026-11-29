@@ -69,3 +69,26 @@ Choose from:
 A `for await` loop automatically stops when the task is cancelled or the stream finishes. You do not need to manually check cancellation inside the loop – but code *after* the loop does run, so handle cleanup there if needed.
 
 Cancelling a task that is suspended iterating an `AsyncStream` terminates the stream for every later consumer, whose `for await` then ends at once. So a `withThrowingTaskGroup` timeout race with `defer { group.cancelAll() }` over a long-lived shared stream breaks every wait after the first timeout. Give each wait its own stream, or replace the shared stream with a registry of one-shot waiters. If events must be buffered for waiters that register later, buffer only while no waiter is active and remove events as a new waiter drains them. An append-only history lets stale events satisfy fresh waits.
+
+
+## Owning a single-consumer iterator without `@unchecked Sendable`
+
+`AsyncStream.Iterator` is not `Sendable`. To wrap one in a class that an actor owns, keep the class non-`Sendable`, mark its async methods `nonisolated(nonsending)` so they run on the caller's isolation, and read with `await iterator.next(isolation: #isolation)`. No `@unchecked Sendable` is needed, and no actor hop is added per element.
+
+```swift
+final class Reader {
+    private var iterator: AsyncStream<Event>.Iterator
+
+    init(stream: AsyncStream<Event>) {
+        iterator = stream.makeAsyncIterator()
+    }
+
+    nonisolated(nonsending) func next() async -> Event? {
+        await iterator.next(isolation: #isolation)
+    }
+}
+```
+
+To hand such a reader to a read-loop task, pass it into the method that starts the task as a `sending` parameter (`func startReader(reader: sending Reader)`). When the owner is an `actor` instance, the `Task { [weak self] in … }` closure then stays nonisolated. In a `@MainActor` or other global-actor class, the closure takes on that global actor's isolation even with `[weak self]`. Capturing the reader from an actor-isolated parameter instead fails with "passing closure as a 'sending' parameter risks causing data races". A strong `[self]` capture also compiles, because it makes the closure actor-isolated, but the actor then stays alive through its stored task until the stream ends. Keep `[weak self]` plus `sending` when the owner must be releasable while the loop waits.
+
+The compiler checks each handoff between isolation domains. It does not stop two reentrant calls on the owning actor from awaiting `next()` at once. With the iterator held as a mutable stored property, overlapping `next()` calls most likely trip Swift's exclusivity check ("simultaneous accesses") first, and `AsyncStream` also traps on concurrent `next()`, so guard against overlapping consumers in code.

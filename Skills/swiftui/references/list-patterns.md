@@ -112,7 +112,7 @@ To find non-constant row builders in an existing app, launch with `-LogForEachSl
 
 ## Enumerated Sequences
 
-On Swift 6.2 (Ducko targets macOS 26), `enumerated()` conforms to `Collection` (SE-0459), so it works directly in a `ForEach` — no `Array(...)` wrapper needed.
+On Swift 6.2, `enumerated()` conforms to `Collection` (SE-0459), so it works directly in a `ForEach` — no `Array(...)` wrapper needed.
 
 ```swift
 // Correct - direct, keyed on the element's own identity
@@ -244,7 +244,7 @@ Three measurement gotchas:
 
 ## Animating List Resize (macOS)
 
-A `List` does **not** animate size + content changes cleanly. `.frame(height: computedHeight).animation(.smooth, value: computedHeight)` animates the container's height while the rows pop in/out (jumpy on insert/remove); keying the animation on the data triggers (search text, expansion state) instead of a derived height is better but still not smooth. Separately, a **window-level** frame `.animation(value: width/height)` animates every static sibling in that view tree too (e.g. a header's avatar slides as the window reflows) — scope animation to only the changing subtree. For an auto-sizing list (e.g. an Adium-style buddy list), snapping (no animation) is the safe default; a smooth resize needs coordinated row-transition + frame animation, or an AppKit-level window-frame animation.
+A `List` does **not** animate size + content changes cleanly. `.frame(height: computedHeight).animation(.smooth, value: computedHeight)` animates the container's height while the rows pop in/out (jumpy on insert/remove); keying the animation on the data triggers (search text, expansion state) instead of a derived height is better but still not smooth. Separately, a **window-level** frame `.animation(value: width/height)` animates every static sibling in that view tree too (e.g. a header's avatar slides as the window reflows) — scope animation to only the changing subtree. For an auto-sizing list (e.g. a contact list that grows with its rows), snapping (no animation) is the safe default; a smooth resize needs coordinated row-transition + frame animation, or an AppKit-level window-frame animation.
 
 For the AppKit route, see "Animating a window's frame (AppKit)" in [macos-window-styling.md](macos-window-styling.md).
 
