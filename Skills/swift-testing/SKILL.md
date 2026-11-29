@@ -107,22 +107,46 @@ public protocol RepositoryProtocol: Sendable {
 }
 
 #if DEBUG
-public final class RepositorySpyingStub: RepositoryProtocol {
-    // Spy: captured calls
-    public private(set) var savedRecords: [Record] = []
+import Synchronization
 
-    // Stub: configurable responses
-    public var recordsToReturn: [Record] = []
-    public var errorToThrow: Error?
+public final class RepositorySpyingStub: RepositoryProtocol, Sendable {
+    private struct State {
+        // Spy: captured calls
+        var savedRecords: [Record] = []
+
+        // Stub: configurable responses
+        var recordsToReturn: [Record] = []
+        var errorToThrow: (any Error)?
+    }
+
+    private let state = Mutex(State())
+
+    public var savedRecords: [Record] { state.withLock { $0.savedRecords } }
+
+    public var recordsToReturn: [Record] {
+        get { state.withLock { $0.recordsToReturn } }
+        set { state.withLock { $0.recordsToReturn = newValue } }
+    }
+
+    public var errorToThrow: (any Error)? {
+        get { state.withLock { $0.errorToThrow } }
+        set { state.withLock { $0.errorToThrow = newValue } }
+    }
+
+    public init() {}
 
     public func getAll() async throws -> [Record] {
-        if let errorToThrow { throw errorToThrow }
-        return recordsToReturn
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            return $0.recordsToReturn
+        }
     }
 
     public func save(_ record: Record) async throws {
-        if let errorToThrow { throw errorToThrow }
-        savedRecords.append(record)
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            $0.savedRecords.append(record)
+        }
     }
 }
 #endif

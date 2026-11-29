@@ -485,7 +485,8 @@ final class BankAccount: @unchecked Sendable {
 
 **Existing code**: 
 1. If isolated and small scope → migrate to actor
-2. If widely used → use `@unchecked Sendable`, file migration ticket
+2. If callers need synchronous access → move the state into a `Mutex` (iOS 18+ / macOS 15+) or, for `Sendable` state only, an `OSAllocatedUnfairLock` (iOS 16+ / macOS 13+) and keep a checked `Sendable` conformance
+3. Only if neither fits → use `@unchecked Sendable`, file migration ticket
 
 ```swift
 // Better: Migrate to actor
@@ -498,6 +499,23 @@ actor BankAccount {
     
     func getBalance() -> Int {
         balance
+    }
+}
+```
+
+```swift
+// Also checked, for synchronous callers: lock-held state
+import Synchronization
+
+final class BankAccount: Sendable {
+    private let balance = Mutex(0)
+
+    func deposit(amount: Int) {
+        balance.withLock { $0 += amount }
+    }
+
+    func getBalance() -> Int {
+        balance.withLock { $0 }
     }
 }
 ```
@@ -517,7 +535,8 @@ Need to share type across isolation domains?
 │  ├─ Needs mutation?
 │  │  ├─ Can use actor? → Use actor (automatic Sendable)
 │  │  ├─ Main thread only? → @MainActor
-│  │  └─ Has custom lock? → @unchecked Sendable (temporary)
+│  │  └─ Has custom lock? → Move state into Mutex, or OSAllocatedUnfairLock for Sendable state (checked Sendable);
+│  │                        @unchecked Sendable only if that is impossible (temporary)
 │  └─ Can be struct instead? → Refactor to struct
 │
 └─ Function/closure? → @Sendable attribute

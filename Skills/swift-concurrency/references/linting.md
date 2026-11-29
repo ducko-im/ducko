@@ -66,7 +66,8 @@ Task {
 1. Make the type `Sendable` if it's truly thread-safe
 2. Use `@MainActor` isolation if it's UI-related
 3. Capture only Sendable values instead of `self`
-4. Use `@unchecked Sendable` with documented safety invariant (last resort)
+4. Move the type's mutable state into a `Mutex` (or, for `Sendable` state, an `OSAllocatedUnfairLock`) and conform it to `Sendable`, which the compiler then checks
+5. Use `@unchecked Sendable` with documented safety invariant (last resort)
 
 **"Non-sendable result returned"**
 ```swift

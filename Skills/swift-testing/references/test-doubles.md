@@ -68,15 +68,25 @@ final class PostsServiceStub: PostsServiceProtocol {
 Records calls for verification:
 
 ```swift
-final class SafeStorageSpy: SafeStorageProtocol, @unchecked Sendable {
-    private(set) var storeUserDataCalled = false
-    private(set) var userPassed: User?
-    private(set) var storeUserDataCount = 0
+import Synchronization
+
+final class SafeStorageSpy: SafeStorageProtocol, Sendable {
+    private struct Calls {
+        var storeUserDataCount = 0
+        var userPassed: User?
+    }
+
+    private let calls = Mutex(Calls())
+
+    var storeUserDataCalled: Bool { storeUserDataCount > 0 }
+    var storeUserDataCount: Int { calls.withLock { $0.storeUserDataCount } }
+    var userPassed: User? { calls.withLock { $0.userPassed } }
 
     func storeUserData(_ user: User) {
-        storeUserDataCalled = true
-        storeUserDataCount += 1
-        userPassed = user
+        calls.withLock {
+            $0.storeUserDataCount += 1
+            $0.userPassed = user
+        }
     }
 }
 
@@ -84,38 +94,66 @@ final class SafeStorageSpy: SafeStorageProtocol, @unchecked Sendable {
 // - Method called: [name]Called (Bool)
 // - Parameter captured: [name]Passed
 // - Call count: [name]Count (Int)
-// - All should be private(set)
+// - All read-only computed properties over the lock-held state
 ```
+
+A spy is shared with the code under test, so a `Sendable` protocol needs it `Sendable` too. Keep its mutable state in a `Mutex` (iOS 18+ / macOS 15+), and the compiler checks the conformance. Before iOS 18 / macOS 15, an `OSAllocatedUnfairLock(initialState:)` from `os` (iOS 16+ / macOS 13+) does the same, but only when the state and every value it captures are `Sendable`. `@unchecked Sendable` only silences the compiler.
 
 ## SpyingStub (Most Common)
 
 Combines Stub + Spy - this is what Swift developers usually call "Mock":
 
 ```swift
-final class PersonalRecordsRepositorySpyingStub: PersonalRecordsRepositoryProtocol, @unchecked Sendable {
-    // Spy: Captured calls
-    private(set) var savedRecords: [PersonalRecord] = []
-    private(set) var deletedIds: [UUID] = []
-    private(set) var getAllCalled = false
+import Synchronization
 
-    // Stub: Configurable responses
-    var recordsToReturn: [PersonalRecord] = []
-    var errorToThrow: Error?
+final class PersonalRecordsRepositorySpyingStub: PersonalRecordsRepositoryProtocol, Sendable {
+    private struct State {
+        // Spy: Captured calls
+        var savedRecords: [PersonalRecord] = []
+        var deletedIds: [UUID] = []
+        var getAllCalled = false
+
+        // Stub: Configurable responses
+        var recordsToReturn: [PersonalRecord] = []
+        var errorToThrow: (any Error)?
+    }
+
+    private let state = Mutex(State())
+
+    var savedRecords: [PersonalRecord] { state.withLock { $0.savedRecords } }
+    var deletedIds: [UUID] { state.withLock { $0.deletedIds } }
+    var getAllCalled: Bool { state.withLock { $0.getAllCalled } }
+
+    var recordsToReturn: [PersonalRecord] {
+        get { state.withLock { $0.recordsToReturn } }
+        set { state.withLock { $0.recordsToReturn = newValue } }
+    }
+
+    var errorToThrow: (any Error)? {
+        get { state.withLock { $0.errorToThrow } }
+        set { state.withLock { $0.errorToThrow = newValue } }
+    }
 
     func getAll() async throws -> [PersonalRecord] {
-        getAllCalled = true
-        if let error = errorToThrow { throw error }
-        return recordsToReturn
+        try state.withLock {
+            $0.getAllCalled = true
+            if let error = $0.errorToThrow { throw error }
+            return $0.recordsToReturn
+        }
     }
 
     func save(_ record: PersonalRecord) async throws {
-        if let error = errorToThrow { throw error }
-        savedRecords.append(record)
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            $0.savedRecords.append(record)
+        }
     }
 
     func delete(id: UUID) async throws {
-        if let error = errorToThrow { throw error }
-        deletedIds.append(id)
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            $0.deletedIds.append(id)
+        }
     }
 }
 

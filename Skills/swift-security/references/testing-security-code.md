@@ -48,48 +48,76 @@ protocol KeychainServiceProtocol: Sendable {
 }
 ```
 
-The real `KeychainService` implementation wraps `SecItem*` calls with the add-or-update pattern and proper `OSStatus` mapping (see `keychain-fundamentals.md` for the full implementation). Key points: `save` attempts update first to avoid `errSecDuplicateItem`; `delete` treats `errSecItemNotFound` as success; the class conforms to `@unchecked Sendable` with immutable stored properties.
+The real conformer, `KeychainService(service:)` in the tests below, wraps `SecItem*` calls with the add-or-update pattern and proper `OSStatus` mapping. `keychain-fundamentals.md` builds that logic inside `actor KeychainManager`: reuse its method bodies in a non-actor `KeychainService`, since the actor's isolated methods can't satisfy this synchronous protocol. Key points: `save` adds first and falls back to `SecItemUpdate` on `errSecDuplicateItem`, and `delete` treats `errSecItemNotFound` as success.
 
 The mock replaces Security framework with a dictionary. Runs everywhere — simulator, CI, even Linux — with zero entitlement requirements. Supports injectable errors and call counting:
 
 ```swift
-final class MockKeychainService: KeychainServiceProtocol, @unchecked Sendable {
-    var storage: [String: Data] = [:]
-    var saveCallCount = 0
-    var readCallCount = 0
-    var deleteCallCount = 0
-    var errorToThrow: KeychainError?
+import Synchronization
+
+final class MockKeychainService: KeychainServiceProtocol, Sendable {
+    private struct State {
+        var storage: [String: Data] = [:]
+        var saveCallCount = 0
+        var readCallCount = 0
+        var deleteCallCount = 0
+        var errorToThrow: KeychainError?
+    }
+
+    private let state = Mutex(State())
+
+    var storage: [String: Data] { state.withLock { $0.storage } }
+    var saveCallCount: Int { state.withLock { $0.saveCallCount } }
+    var readCallCount: Int { state.withLock { $0.readCallCount } }
+    var deleteCallCount: Int { state.withLock { $0.deleteCallCount } }
+
+    var errorToThrow: KeychainError? {
+        get { state.withLock { $0.errorToThrow } }
+        set { state.withLock { $0.errorToThrow = newValue } }
+    }
 
     func save(_ data: Data, forKey key: String) throws {
-        if let error = errorToThrow { throw error }
-        saveCallCount += 1
-        storage[key] = data
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            $0.saveCallCount += 1
+            $0.storage[key] = data
+        }
     }
 
     func read(forKey key: String) throws -> Data? {
-        if let error = errorToThrow { throw error }
-        readCallCount += 1
-        return storage[key]
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            $0.readCallCount += 1
+            return $0.storage[key]
+        }
     }
 
     func update(_ data: Data, forKey key: String) throws {
-        if let error = errorToThrow { throw error }
-        guard storage[key] != nil else { throw KeychainError.itemNotFound }
-        storage[key] = data
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            guard $0.storage[key] != nil else { throw KeychainError.itemNotFound }
+            $0.storage[key] = data
+        }
     }
 
     func delete(forKey key: String) throws {
-        if let error = errorToThrow { throw error }
-        storage.removeValue(forKey: key)
-        deleteCallCount += 1
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            $0.storage.removeValue(forKey: key)
+            $0.deleteCallCount += 1
+        }
     }
 
     func deleteAll() throws {
-        if let error = errorToThrow { throw error }
-        storage.removeAll()
+        try state.withLock {
+            if let error = $0.errorToThrow { throw error }
+            $0.storage.removeAll()
+        }
     }
 }
 ```
+
+`Mutex` (`Synchronization`) needs iOS 18+ / macOS 15+. On iOS 16–17 / macOS 13–14, hold the same `State` in `OSAllocatedUnfairLock(initialState: State())` from `os`. The `withLock` calls stay unchanged, because the state and everything they capture are `Sendable`.
 
 Business logic depends only on the protocol — never on `SecItem*` directly:
 

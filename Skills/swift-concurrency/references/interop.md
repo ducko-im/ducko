@@ -108,6 +108,7 @@ actor TokenStore {
 If the API must stay synchronous, prefer a lock over introducing actor isolation just to serialize access.
 
 - `Mutex` gives the best compile time and can preserve checked `Sendable` on the owning type.
+- `OSAllocatedUnfairLock(initialState:)` (iOS 16+ / macOS 13+) also keeps the conformance checked, but only for `Sendable` state, and its `withLock` takes a `@Sendable` closure and returns a `Sendable` result. `Mutex` (iOS 18+ / macOS 15+) has none of these requirements.
 - Traditional locks still work, but the owning reference type often ends up with `@unchecked Sendable`.
 
 *Choose an actor only when the API itself should become actor-isolated.*

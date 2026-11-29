@@ -45,26 +45,21 @@ struct PersonalRecordsIntegrationTests {
 Create fakes for external dependencies:
 
 ```swift
-final class InMemoryStorageService: StorageServiceProtocol {
-    private var storage: [String: Data] = [:]
-    private let lock = NSLock()
+import Synchronization
+
+final class InMemoryStorageService: StorageServiceProtocol, Sendable {
+    private let storage = Mutex<[String: Data]>([:])
 
     func save(_ data: Data, forKey key: String) async throws {
-        lock.lock()
-        defer { lock.unlock() }
-        storage[key] = data
+        storage.withLock { $0[key] = data }
     }
 
     func load(forKey key: String) async throws -> Data? {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage[key]
+        storage.withLock { $0[key] }
     }
 
     func delete(forKey key: String) async throws {
-        lock.lock()
-        defer { lock.unlock() }
-        storage.removeValue(forKey: key)
+        storage.withLock { _ = $0.removeValue(forKey: key) }
     }
 }
 ```
