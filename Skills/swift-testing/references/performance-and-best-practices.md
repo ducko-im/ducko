@@ -190,6 +190,7 @@ Reproduce a suspected flake before fixing it, and confirm the fix the same way: 
 - When many tests cluster at the same round duration (0.5 s, 1 s, 1.5 s), suspect a timeout in the code under test that the test double never answers: a teardown handshake, a sync ack, a close reply. Test-side sleeps of a few hundred milliseconds rarely add up to the observed total.
 - Fix it at the double or the seam: make the double answer as a compliant peer would, or expose the timeout as a parameter the test shortens. Leave sleeps and timeouts that assert absence, expiry, or elapsed time in place.
 - Measure with nothing else building or testing on the machine; a concurrent run inflates bounded waits and turns timing-sensitive tests flaky.
+- When unrelated suites time out together at the same bounded limit, suspect machine load before the code: a concurrent build, or CPU-heavy tests in the same run (key derivation, large parameterized vectors). If a CPU-heavy suite pushes tight deadlines elsewhere past their limit, mark it `@Suite(.serialized)` with a comment saying why.
 
 ## Quick do / don't
 

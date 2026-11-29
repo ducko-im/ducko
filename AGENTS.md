@@ -36,6 +36,7 @@ DuckoApp (GUI) and DuckoCLI (CLI) are independent consumers of DuckoCore. When a
 - **ducko-ui scripts**: Add automation scripts in `Skills/ducko-ui/scripts/` for new UI elements (buttons, context menu items, sheets). Update the ducko-ui skill's script inventory and accessibility identifier list.
 - **DOAP**: `ducko.doap` lists the RFCs and XEPs Ducko implements for xmpp.org's software list, which fetches it from `main`. When a change adds a XEP, closes a gap a DOAP note names, or opens a new one, update that entry's status and note. `complete` means the client side of the spec's MUSTs is met and reachable. Before setting it, check every client-side MUST in the spec text, not only the gap the old note named. A XEP whose wire format does not match the spec stays out of the file rather than being listed as `partial`.
 - **Website reference states**: When a change alters how a state in the website's reference manifest looks, run the demo-screenshots reference mode after the change lands, and update the website's recreation of that window in `ducko-im/ducko-im.github.io` to match.
+- **Automatic network side effects**: gate a service's automatic network actions, such as bookmark auto-join, behind a flag that defaults to off, like `BookmarksService.autoJoinEnabled`. The app and the interactive REPL turn it on; one-shot CLI commands leave it off through `CLIBootstrap`.
 
 ## Build & Test
 
@@ -86,9 +87,11 @@ swift test --package-path IntegrationTests --filter "Alice connects to server"
 
 Sourcing the file in the shell still works and overrides any value from the file.
 
-The `UILayer` suites launch the app and take the foreground, so on the Mac they skip unless `DUCKO_UI_HOST=1` is set. Run them in the Lume VM with `zsh Skills/lume-vm/scripts/vm.sh itest`, which runs only `UILayer` unless given a `--filter`. A VM run and a Mac run of the integration suites must not overlap: both use the same live accounts, and each runs the bootstrap reset.
+The `UILayer` suites launch the app and take the foreground, so on the Mac they skip unless `DUCKO_UI_HOST=1` is set. Run them in the Lume VM with `zsh Skills/lume-vm/scripts/vm.sh itest`, which runs only `UILayer` unless given a `--filter`. A VM run and a Mac run of the integration suites must not overlap: both use the same live accounts, and each runs the bootstrap reset. To inspect a failing UI test's accessibility tree, set `DUCKO_HOLD_ON_FAILURE=1`: the harness keeps the app open for 60 seconds before terminating it. Never set it in CI.
 
-The CLI suites spawn the root package's `.build/debug/DuckoCLI`, which `swift test --package-path IntegrationTests` does not rebuild. Run `swift build --product DuckoCLI` after changing CLI code, or the suites drive a stale binary.
+The CLI suites spawn the root package's `.build/debug/DuckoCLI`, which `swift test --package-path IntegrationTests` does not rebuild. Run `swift build --product DuckoCLI` after changing CLI code, or the suites drive a stale binary. Likewise, a Mac run of the `UILayer` suites launches the repo-root `Ducko.app`, so run `Scripts/package_app.sh debug` after changing app code; `vm.sh itest` packages the app itself.
+
+When IntegrationTests needs a helper from DuckoXMPP, DuckoCore or DuckoData, make it plain `public` and say in its doc comment that it is test-only. Don't use `@_spi(Testing)` or add a test-support product: `@testable` doesn't reach across package boundaries.
 
 When the live test server has drifted (OMEMO devicelist past `pruneProbeCap = 64`, or the seeded `subscription=both` baseline lost), run the env-gated reset suite to retract devicelists and reseed roster subscriptions:
 
@@ -135,6 +138,8 @@ Scripts/release.sh                       # build, sign, notarize, DMG, zip
 
 `Scripts/package_app.sh` injects `<key>DuckoBuildConfiguration</key><string>${CONF}</string>` (`debug` or `release`) into the bundle's `Info.plist`. The integration-test UI harness (`AppAccessor.assertDebugBundle`) reads this pre-launch and refuses to spawn a release-built bundle, since release ignores `DUCKO_PROFILE` and would route test credentials into the production Keychain and `~/Library/Application Support/Ducko/`.
 
+Run `Scripts/tests/release_smoke_test.sh` and `Scripts/package_app.sh release` from a throwaway `git clone` in `$TMPDIR`, never in the checkout. The smoke test refuses to run while a packaged `Ducko.app` sits at the repo root, and release packaging overwrites the debug bundle the UI harness checks. To test uncommitted work, carry it over with `git -C <repo> diff --cached --binary | git -C <clone> apply --index`.
+
 ## Logging
 
 Uses `swift-log` as a facade with dual backends:
@@ -178,7 +183,11 @@ SwiftFormat and SwiftLint are installed via Homebrew. SwiftLint is pinned exactl
 
 `file_length` and `type_body_length` are a ratchet. A `// swiftlint:disable` marker for either rule names that file or type as a split candidate, not an exemption, and the set of markers only shrinks. When code trips a limit, split it rather than raising the limit or adding a marker. Both counts exclude comment-only and blank lines, so `wc -l` overstates them.
 
+`IntegrationTests/.swiftlint.yml` is a separate config, which `lint.sh` and `format.sh` run in a second pass. When you change a rule in the root `.swiftlint.yml`, mirror it there or note in that file why it differs.
+
 Periphery is the commercial Periphery Pro CLI, free for open-source projects. Install it with `brew install periphery-pro/tap/periphery-cli`, which conflicts with the archived `periphery` formula, so uninstall that first. Every scan validates the license over the network, so sign in once locally with `periphery auth login`. The tap only offers the latest release, so CI installs the exact version pinned as `PERIPHERY_VERSION` in `ci.yml`. When the tap moves past the pin, bump it and fix any new findings in the same commit. CI authenticates with the `PERIPHERY_TOKEN` repo secret. GitHub withholds secrets from fork pull requests, so CI sets `SKIP_PERIPHERY` for them and `lint.sh` skips the scan.
+
+Use `// periphery:ignore` only for real false positives: C callback parameters, properties read only through synthesized `Encodable` or `Equatable`, and test properties that keep a weak reference alive. Wire up or delete everything else. A feature being specced but not yet wired is not a reason to ignore it.
 
 ```
 ./Scripts/format.sh            # Auto-format + autocorrect
@@ -194,9 +203,15 @@ All project-visible agent skills live under `Skills/`. `.claude/skills` and `.ag
 
 The set is a mix of Ducko-original skills written for this repo and upstream-derived skills merged from open-source catalogs. See `Skills/ATTRIBUTION.md` for per-skill upstream sources and MIT copyright notices.
 
+Skills are public. Write accounts as the placeholders `USER_JID`, `CHAT_PARTNER_JID` and `PASSWORD_HERE`, never a real test account, server or password.
+
 `AGENTS.md` is the shared instructions file; `.claude/CLAUDE.md` is symlinked to it so Claude Code picks up the same content.
 
 `.mcp.json` configures `sosumi` (`https://sosumi.ai/mcp`) for live Apple developer documentation lookups.
+
+## Git Workflow
+
+Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, directly on `main` and check CI on the pushed commit. Don't open a branch or draft PR just to pre-check CI; when CI fails, fix forward with another commit on `main`.
 
 ## Code Conventions
 
@@ -213,4 +228,6 @@ The set is a mix of Ducko-original skills written for this repo and upstream-der
 - **Exhaustive switches**: Never use `default:` when switching on project-defined enums. List all cases explicitly so the compiler catches new cases at build time.
 - **Single-line text**: in DuckoUI, limit a `Text` to one line with `singleLine()` instead of `lineLimit(1)`. `singleLine()` shows the full text as a tooltip while the line is too wide to fit. Build the `Text` with `Text(joiningLines:)` when the string may hold line breaks, such as a status message or a room subject, because a one-line label otherwise ends at the first break. Keep `lineLimit(1)` where the text shrinks to fit instead of being cut off, or where the surrounding control already shows the full text as its own tooltip, as a chat tab does.
 - **SIGPIPE**: DuckoApp does not ignore SIGPIPE, so a send on a peer-reset socket would terminate it. NIO owns XMPP channel sockets and their SIGPIPE suppression. Open raw TCP/SOCKS5 sockets through `connectTCPSocket` and call `disableSIGPIPE` on accepted sockets. Never call `signal(SIGPIPE, SIG_IGN)` in tests, since it masks that crash. A test that writes to a child process's pipe sets `F_SETNOSIGPIPE` on its write end instead, as `ThrowawayProfile` does, so a child that exits without reading fails the write rather than killing the test runner.
+- **Secret files**: write credentials, keys and tokens with `Data.writeOwnerOnly(to:)`, and create their directories with `FileManager.createOwnerOnlyDirectory(at:)`. Never write with `.atomic` and chmod afterwards.
+- **Chat history deletion is opt-in**: never give an `includeHistory` parameter a default, let alone `true`. Every surface asks the user, or needs an explicit flag, before it deletes transcripts.
 - **User-facing error text**: each layer adds only context it uniquely knows. DuckoXMPP error payloads and `displayText` carry bare, readable detail, including the phrases for its typed protocol conditions and failure reasons. That detail has no API names, no numeric status codes, and no repeated failure label. The DuckoCore `LocalizedError` extension adds the single summary label. DuckoUI and DuckoCLI show that text without an operation label like "Error:" or "Failed:" and signal error state visually instead. The CLI's human-readable formatters add only a single lowercase `error:` severity marker, and JSON signals severity through its `type` field. swift-argument-parser's own `Error: ` prefix on errors thrown out of a command is left to that library. When an event carries raw pieces that must be combined into one message (e.g. a stream error's condition and text), DuckoCore composes it once in a helper that GUI and CLI share, while JSON output keeps the raw structured fields.

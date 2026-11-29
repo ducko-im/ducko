@@ -236,14 +236,17 @@ List(selection: Binding(
 - **Height**: give the `List` a `.frame(height:)` computed from visible row count × measured row heights, capped at screen height (so a long list scrolls instead of overflowing).
 - **Width**: a `List` never reports the widest row, so measure it yourself (e.g. render the labels off-screen with `.fixedSize()` and a max-reducing `PreferenceKey`) and set the content's width.
 
-Two measurement gotchas:
+Three measurement gotchas:
 
 - `.plain` reserves its **own** per-row horizontal padding (~8pt leading, ~9pt trailing — trailing leaves room for the scroller) **on top of** your `listRowInsets`; compensate when aligning row content to a header outside the list.
 - A `List` row renders its text **noticeably wider** (~14pt for a ~20-char label) than an identical off-screen `Text` with the same modifiers, so off-screen measurement under-reports row width — add an offset. `.accessibilityElement(children: .combine)` on a row also hides the inner label, so AX can't expose its width directly.
+- With `defaultMinListRowHeight` left at its default, `.plain` gives every row a minimum height of about 24 pt, so a short row such as a group header renders taller than its measured content, while taller rows pass through. When summing measured row heights, take `max(measured, floor)` per row. To calibrate, compare a `GeometryReader` in `.listRowBackground` (the whole cell) with one in the row content's `.background`, which misses the list's own chrome.
 
 ## Animating List Resize (macOS)
 
 A `List` does **not** animate size + content changes cleanly. `.frame(height: computedHeight).animation(.smooth, value: computedHeight)` animates the container's height while the rows pop in/out (jumpy on insert/remove); keying the animation on the data triggers (search text, expansion state) instead of a derived height is better but still not smooth. Separately, a **window-level** frame `.animation(value: width/height)` animates every static sibling in that view tree too (e.g. a header's avatar slides as the window reflows) — scope animation to only the changing subtree. For an auto-sizing list (e.g. an Adium-style buddy list), snapping (no animation) is the safe default; a smooth resize needs coordinated row-transition + frame animation, or an AppKit-level window-frame animation.
+
+For the AppKit route, see "Animating a window's frame (AppKit)" in [macos-window-styling.md](macos-window-styling.md).
 
 ## Summary Checklist
 

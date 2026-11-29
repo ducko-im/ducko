@@ -330,10 +330,18 @@ The figures below were measured on macOS 27.0.1 with real message rows.
 - A scroll view does not get shorter than its content insets, and they count toward its Auto Layout minimum size. The top inset that rests short content at the end fills what the rows leave of the viewport, so a list with few rows or none could not shrink at all. `TranscriptListView` therefore returns the proposed size from `sizeThatFits`, where the default sizing would hold it at that minimum. The coordinator measures the top inset against the container and recomputes it when the container resizes, because the viewport cannot follow the container until the inset has given way. A harness that makes the container a window's content view does not exercise `sizeThatFits`. Test that with the list hosted in an `NSHostingView`, in a `VStack` with a view that appears above or below it.
 - On a width change every height is a guess again. Measure only the rows on screen while the width keeps changing and the rest of the reach once it has held for a moment, or a resize step re-measures three viewports of rows.
 - Under `swift test`, a table in a scroll view inside an `NSWindow(…, defer: true)` that is never shown has real geometry. Row rects, clip-view notifications, `insertRows`, a window resize, and realized hosted cells all work there. Live-scroll notifications cannot be produced there. The list is 17 pt narrower where the machine shows scroll bars always. That setting can change while the tests run, so a test must not depend on where rows wrap.
+- A reused `NSHostingController` that measures rows keeps the view tree of the last row it measured. Right after an `@Observable` change that row reads, measuring that same row again in the same run-loop turn returns its old height, while other rows come out right. A height cache then keeps the stale value. Keep every height input in the row value, and in tests assert measured heights, not measurement counts.
 
 ### Row content that keeps its height
 
 A SwiftUI stack that is handed a height shares it out among its children by how much each can give, not by what each asks for. A `VStack` inside an `HStack` is always handed one, because an `HStack` passes its own height to its children. That holds in a `LazyVStack` as much as in a hosted cell. When a child that takes any height, such as a bare shape used as a bar, sits next to a long `Text`, the text is offered half and truncates, and the shape takes the rest. The row's total height is unchanged, so no measurement shows it. Give such a stack `.fixedSize(horizontal: false, vertical: true)`, as `MessageContentView` does.
+
+## Probing Scroll Behavior (macOS)
+
+- Probe from a throwaway executable: an `NSApplication` with `.accessory` policy and a `.floating` `NSWindow` shown with `orderFrontRegardless()`. Give the `NSHostingView` `sizingOptions = []` and put it inside a plain container `NSView`; a hosting view that is the window's `contentView` resizes the window to its content.
+- Print the viewport height first. A window without real geometry (for example when a command sandbox blocks the window server) reports 0 and every number is meaningless, with no error.
+- Emulate a user scroll with `scrollWheel(with: NSEvent(cgEvent:))` on the backing `NSScrollView`, in small steps with short pauses. Find the scroll view only after the first layout. Setting the clip view's origin is not a user scroll: a bottom-anchored scroll view snaps back. Phased trackpad and momentum events posted to the process don't move it, so hand flings to a person.
+- Measure with `onScrollGeometryChange` and a row's `onGeometryChange` in `.scrollView` space. Geometry reports can't prove that an intermediate state was drawn.
 
 ## Summary Checklist
 

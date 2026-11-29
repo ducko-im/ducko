@@ -196,6 +196,12 @@ Structure every test with clear phases:
 - `#require` nested inside another `#require`'s argument → fails to compile with "recursive expansion of macro 'require(_:_:sourceLocation:)'"; bind the inner `try #require(...)` to a local first. `#require` inside `#expect` (`#expect(try #require(optional).count == 1)`) compiles with Swift 6.4, and a single macro nested inside an ordinary call (`Foo(bar: #require(x))`) is fine.
 - Key-path argument to a rethrowing call that is the whole `#expect`/`#require` condition (`#expect(!s.contains(where: \.isNumber))`) → fails macro expansion with "call can throw, but it is not marked with 'try' and the error is not handled"; bind the result to a local first (`let hasNumber = s.contains(where: \.isNumber)`, then `#expect(!hasNumber)`). A closure also compiles, but SwiftFormat's `preferKeyPath` rule, on by default, can rewrite it back into the key path.
 - Static fixture of a `@MainActor` suite referenced in `@Test(arguments:)` → fails to compile with "main actor-isolated static property '…' cannot be accessed from outside of the actor" (or "static method '…' cannot be called from outside of the actor"), because the arguments are evaluated outside the actor; mark those statics `nonisolated`.
+- Instance `@Test` methods directly in an `enum` → fail with "cannot be constructed because it has no accessible initializers"; make them `static`, or put them in a nested `struct` suite and keep the enum as a namespace.
+- `#expect(throws: MyError.someCase)` → compiles only when the error type is `Equatable`. Otherwise use `#expect(throws: MyError.self)`, or capture the error with `let error = #expect(throws: MyError.self) { … }` and match its case.
+- The deprecated `#expect(performing:throws:)` Bool-closure overload → use `let error = #expect(throws: SpecificError.self) { … }` and assert on `error`; fall back to `(any Error).self` only when the old closure accepted several error types.
+- An `@Test(arguments:)` array of tuples mixing constants and literals times out the type checker → annotate the literal's type, or use a small case struct (also clear of SwiftLint's `large_tuple`).
+- `@MainActor` on an enum namespace → does not isolate the suites nested in it (unlike suite traits); annotate each suite struct.
+- Comparing `String(describing:)` of `Data` → prints only the byte count, so equal-length changes are invisible; compare the values.
 
 
 ## Verification checklist

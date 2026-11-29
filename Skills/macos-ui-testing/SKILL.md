@@ -23,7 +23,7 @@ Simulated keystrokes (`peekaboo type`, `peekaboo paste`, `peekaboo hotkey`) go t
 | Paste (Cmd+V) | **NO** | Lands in frontmost app |
 | Hotkeys | **NO** | Lands in frontmost app |
 
-*`set value` updates the accessibility layer but **does not trigger SwiftUI `@State` bindings**. Use `keystroke` inside a single osascript block when SwiftUI binding updates are needed (see Multi-Step Interaction Sequences below).
+*`set value` updates the accessibility layer but **does not trigger SwiftUI `@State` bindings**. Use `keystroke` inside a single osascript block when SwiftUI binding updates are needed (see Multi-Step Interaction Sequences below). An inline `TextField` with no `@FocusState` takes neither (see "Driving SwiftUI Controls" below).
 
 Run the procedures below in the `/lume-vm` VM, so the user's Mac is not disturbed: they run there through `vm.sh gui` against a pushed app bundle, and Ducko's scripts through `vm.sh ui`. Run them on the user's Mac only when the user asks for that, and even then tell the user before a step that moves the pointer, brings a window to the front or switches the system appearance.
 
@@ -36,6 +36,8 @@ ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked
 ```
 
 `<true/>` on the line after the key means locked. No output means unlocked, because the key is absent then. An `ioreg` error, such as "can't open file" inside a sandbox, leaves the lock state unknown. When the screen is locked, record the GUI check as inconclusive instead of working around it.
+
+A sleeping display breaks accessibility the same way, silently: osascript and `peekaboo see` read zero windows for every app, and restarting System Events does not help. Before a long run on the Mac, start `caffeinate -u -d -t <seconds> &`, since `-d` alone keeps the display awake but does not wake one that is already asleep, and stop it by PID afterwards. Check with `system_profiler SPDisplaysDataType | grep -i asleep`. Two other failures are easy to mistake for it, but each hits only one app: an instance whose binary was rebuilt under it reads zero windows, and an app whose windows are on another Space shows no context menus and can return an empty `kAXWindowsAttribute` (see "Never walk from the application root" below).
 
 ## A Glitch in an App's First Frames
 
@@ -80,6 +82,8 @@ peekaboo see --window-id WID --no-elements --path /tmp/screenshot.png
 
 Capture by window ID only. A screen recording, or a capture of the whole screen or a region of it, holds everything else the user has open, and shows whatever is in front, which may not be the app. `screencapture -l WID` has captured a window correctly while it was on another Space.
 
+Peekaboo 4.5.0 cannot target a process by PID: `window list --pid <pid>` and `--app "PID:<pid>"` fail with `candidateSetTooLarge`. To capture one instance beside a same-named app, take its window number from `CGWindowListCopyWindowInfo` filtered by owner PID and run `screencapture -x -o -l <number>`. Read its tree with a small Swift AX probe on `AXUIElementCreateApplication(pid)` that walks down from its windows (see "Never walk from the application root" below).
+
 In top-level code of a Swift script that captures with ScreenCaptureKit, annotate the result (`let image: CGImage = try await SCScreenshotManager.captureImage(...)`), or the completion-handler overload is chosen and the result is `Void`. Touch `NSApplication.shared` before the first capture, or it asserts in `CGS_REQUIRE_INIT`.
 
 To cut a region out of a capture, read it with `CGImageSource`, crop it with `CGImage.cropping(to:)` and write it with `CGImageDestination`. The rectangle is in pixels, and one that runs past the image is clamped without an error, so check the result's size. `sips -c H W --cropOffset 0 0` crops the center rather than the top left, and sips cannot write its temporary file inside the Bash sandbox.
@@ -110,7 +114,7 @@ osascript -e 'tell application "System Events" to get value of text field 1 of g
 osascript -e 'tell application "System Events" to click button "Submit" of group 1 of window 1 of process "AppName"'
 ```
 
-> **Synthetic coordinate clicks don't drive SwiftUI gestures.** AppleScript `click at {x,y}` and `peekaboo click --at X,Y` do **not** trigger `.onTapGesture`/`.simultaneousGesture` or `List(selection:)` selection. A tap gesture fires only for a real user click, and a `Button` also fires on an accessibility **`AXPress`** (`peekaboo click --on ELEM` from `see --json`). An AXPress on a list row, which a System Events `click` on it is, leaves the selection unchanged too: set `AXSelected` to true on the row's enclosing `AXRow` instead, which does select it (observed on macOS 27). UI relying on tap gestures **can't be confirmed by synthetic clicks** — treat such a result as a signal, not proof, and hand the app to the user when only real clicks suffice.
+> **AppleScript and Peekaboo coordinate clicks don't drive SwiftUI gestures.** AppleScript `click at {x,y}` and `peekaboo click --at X,Y` do **not** trigger `.onTapGesture`/`.simultaneousGesture` or `List(selection:)` selection. A tap gesture fires for a real user click or a mouse `CGEvent` posted to the HID event tap (see "Double-clicks need click state" below), and a `Button` also fires on an accessibility **`AXPress`** (`peekaboo click --on ELEM` from `see --json`). An AXPress on a list row, which a System Events `click` on it is, leaves the selection unchanged too: set `AXSelected` to true on the row's enclosing `AXRow` instead, which does select it (observed on macOS 27). UI relying on tap gestures **can't be confirmed by these clicks or by AXPress** — treat such a result as a signal, not proof. Post `CGEvent` clicks instead, or hand the app to the user when only real clicks suffice.
 >
 > Peekaboo targets apps by **display name** (`--app Ducko`), not the executable name (`DuckoApp`).
 >
@@ -150,7 +154,7 @@ end tell
 APPLESCRIPT
 ```
 
-This pattern uses `keystroke` (triggers SwiftUI bindings) and keeps focus on the target app throughout the sequence.
+This pattern uses `keystroke` (triggers SwiftUI bindings) and keeps focus on the target app throughout the sequence. It fails on an inline `TextField` with no `@FocusState`, where the click never installs the field editor (see "An inline `TextField` with no `@FocusState` cannot be driven" below).
 
 **Important**: Use `osascript << 'APPLESCRIPT'` heredoc syntax (not `osascript -e`) to avoid shell escaping issues.
 
@@ -185,6 +189,14 @@ SwiftUI controls bridge to accessibility in ways that defeat naive synthetic aut
 - **`AXScrollToVisible` scrolled an element of a `LazyVStack` into view** when performed on an element already in the tree. Confirm with a window screenshot.
 - **A tooltip appears only under a resting pointer, in a window of its own.** To verify one, record the pointer position, activate the app by PID, post `mouseMoved` events to the HID event tap at a few points ending on the target, and wait about 2.5 seconds. The tooltip is then a new on-screen window owned by that PID in `CGWindowListCopyWindowInfo` (observed at layer 103 on macOS 27). Capture that window by its ID (see Step 4). Then put the pointer back at the recorded position with `CGWarpMouseCursorPosition`. This moves the user's real pointer, so tell them first, and retry once when no tooltip appears. SwiftUI `.help` text also reads back as `kAXHelpAttribute` unless the view clears its accessibility hint, so a missing attribute does not mean a missing tooltip. Choose every point the pointer is moved to, including a spot a script parks it at between steps, away from the screen corners: a corner fires the hot corner set there (`defaults read com.apple.dock wvous-<tl|tr|bl|br>-corner`), which can put the display to sleep or open Mission Control mid-run. The recorded position the pointer returns to is the user's own and stays as it was.
 - **A test that triggers a copy overwrites the user's clipboard.** Save every pasteboard item's types and data first (`NSPasteboard.general.pasteboardItems`) and read the result. Then call `clearContents()` and `writeObjects` with new `NSPasteboardItem`s built from the saved data.
+- **Commit a `Picker(.menu)` choice with `kAXPickAction`.** `kAXPressAction` on its menu item only highlights it and leaves the binding unchanged. Open the popup with `kAXShowMenuAction` and read it through `kAXShownMenuUIElementAttribute`; when that returns nothing, fall back as for `Menu` above, to a `kAXMenuRole` descendant and then a top-level `AXMenu`. Menu-bar and context-menu items still commit on press. A segmented Picker's segments are radio buttons whose label is in `kAXDescriptionAttribute`, with `kAXValue` `0`/`1`.
+- **Never set `kAXFocusedWindowAttribute` to a sheet's parent window.** That dismisses the sheet. A modal sheet is key once its app is active, so press its buttons with `kAXPressAction` and no window manipulation.
+- **An inline `TextField` with no `@FocusState` cannot be driven.** A synthetic click draws the focus ring without installing the field editor: keystrokes beep, and setting `kAXValue` returns success without updating the binding. Fix it in the app by giving the field `@FocusState` and focusing it when it appears. Then poll its `kAXValue` before pressing the button that commits.
+- **Set the messaging timeout on `AXUIElementCreateSystemWide()`.** A timeout set on an `AXUIElementCreateApplication(pid)` element does not carry over to the next element created for that PID, so reads against a hung app can block indefinitely.
+- **Never walk from the application root to find an identifier.** Each node is an XPC round trip, and the menu-bar and status-item subtrees alone have thousands of nodes, so such a walk can take many minutes. Search `kAXFocusedWindowAttribute`, then `kAXWindowsAttribute`. Add `kAXMainWindowAttribute` too, because `kAXWindowsAttribute` comes back empty while the user is on another Space or in a full-screen app.
+- **A lone combined child folds into an identified parent.** When a container with an identifier holds a single child that is itself one element (`.accessibilityElement(children: .combine)`), the child's identifier and actions vanish into the parent. A `.combine` ancestor hides all its children; use `.contain` where children must be reachable. An identifier present in source can therefore be missing at runtime, so probe the live tree.
+- **Double-clicks need click state.** Two `kAXPressAction`s don't fire `.onTapGesture(count: 2)`. Post two mouse-down/up pairs at the element's center, setting `.mouseEventClickState` to 1 on the first pair and 2 on the second. One such pair also selects an `NSTableView` row. Post them to the HID event tap (`.cghidEventTap`), which moves the user's real pointer, so run this in the `/lume-vm` VM or tell the user first. Posted clicks are hit-tested against the topmost window at the point, so raise the element's window and make the app frontmost first, then check that `AXUIElementCopyElementAtPosition` at the point resolves into the element's own window.
+- **`kAXErrorCannotComplete` means the outcome is unknown, not that the action failed.** Menu tracking (`kAXShowMenuAction`, `kAXPickAction`) often returns it after taking effect, so poll for the expected effect instead of retrying or switching input method. Poll for the effect of a speculative action for about 500 ms (a menu shows within a few hundred ms or not at all), and keep long timeouts for confirming actions that definitely ran.
 
 ## Additional Resources
 

@@ -56,6 +56,8 @@ extension IntegrationTests.APILayer {
 
 This preserves the parent suite's trait propagation while letting each test live in its own file.
 
+The inheritance cuts both ways. A deterministic suite declared in an extension of a gated parent inherits its `.enabled(if:)` and skips silently wherever the gate is off, usually CI. Declare suites that need no live server at file top level. Check by running the suite with the gate's inputs removed and confirming it executes.
+
 
 ## `swift test --filter` is regex-only — no `tag:` syntax
 
@@ -132,7 +134,12 @@ Expose gate properties as `static var` (computed) rather than `static let`, so a
 ```swift
 enum LiveServerFixture {
     static var isAvailable: Bool {
-        ProcessInfo.processInfo.environment["LIVE_SERVER_URL"] != nil
+        if let url = ProcessInfo.processInfo.environment["LIVE_SERVER_URL"], !url.isEmpty {
+            return true
+        }
+        return false
     }
 }
 ```
+
+An env file copied from a template sets blank variables, which pass a `!= nil` gate and make the suite fail on DNS or auth instead of skipping. Check that values are non-empty and that numbers parse.

@@ -43,6 +43,8 @@ continuation.onTermination = { _ in
 }
 ```
 
+A `for await` loop also ends normally when the stream is finished without a single yield, and a non-throwing loop ends the same way when its task is cancelled. So `for await _ in stream { break }` followed by `return true` reports success on a cleanup path that only called `finish()`. Record a flag inside the loop body and return it.
+
 
 ## Buffering and back pressure
 
@@ -65,3 +67,5 @@ Choose from:
 ## `for await` and cancellation
 
 A `for await` loop automatically stops when the task is cancelled or the stream finishes. You do not need to manually check cancellation inside the loop – but code *after* the loop does run, so handle cleanup there if needed.
+
+Cancelling a task that is suspended iterating an `AsyncStream` terminates the stream for every later consumer, whose `for await` then ends at once. So a `withThrowingTaskGroup` timeout race with `defer { group.cancelAll() }` over a long-lived shared stream breaks every wait after the first timeout. Give each wait its own stream, or replace the shared stream with a registry of one-shot waiters. If events must be buffered for waiters that register later, buffer only while no waiter is active and remove events as a new waiter drains them. An append-only history lets stale events satisfy fresh waits.

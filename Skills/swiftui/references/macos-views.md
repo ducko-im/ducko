@@ -375,6 +375,11 @@ let hostingView = NSHostingView(rootView: MySwiftUIView())
 someNSView.addSubview(hostingView)
 ```
 
+### Context menus on NSHostingView rows in an NSTableView
+
+- `NSTableView` draws the rounded right-click highlight only when the table owns an `NSMenu`. A SwiftUI `.contextMenu` inside a hosted cell takes the right-click and defeats it. Give the table an `NSMenu` with an `NSMenuDelegate`, fill it in `menuNeedsUpdate(_:)` for `clickedRow`, and drop `.contextMenu` from the rows.
+- A table-owned menu does not answer VoiceOver's or AX's show-menu on the hosted row, because the SwiftUI element shadows the cell (an `accessibilityPerformShowMenu()` override on the cell is never reached). Add `.accessibilityAction(.showMenu)` to the row; it installs no pointer handler, so the native highlight stays. Pop the menu up deferred (`DispatchQueue.main.async { menu.popUp(…) }`), because `popUp` runs a modal loop that would block the accessibility call until the menu closes.
+
 ---
 
 ## Best Practices

@@ -28,6 +28,8 @@ func processAll(_ items: [Item]) async throws {
 
 Functions that call other async functions get implicit cancellation checks at each `await` suspension point – but only if the called function itself checks. CPU-bound loops with no `await` will never see cancellation unless you check explicitly.
 
+`try? await Task.sleep(for:)` swallows `CancellationError`, so a polling loop keeps running after its task is cancelled. Each cancelled sleep returns at once, so the loop spins hot until its own deadline, or forever if it has none. Use `try await` and let cancellation propagate, or catch it and return.
+
 
 ## `withTaskCancellationHandler`
 

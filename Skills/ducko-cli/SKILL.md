@@ -54,7 +54,7 @@ ducko send --file photo.jpg --method jingle alice@example.com/resource
 
 REPL mode. Connects once, then accepts commands on stdin:
 
-- `send <jid> <message>` — send a message (auto-detects rooms)
+- `send <jid> <message>` — send a message. It goes to a room only once the account is in it in this session, by `/join` or by a rejoin or autojoin on connect. Otherwise it is sent as a 1:1 message, with a stderr hint when the JID's domain hosts a room the account is in
 - `/roster` — show contacts grouped with presence indicators
 - `/status [status] [message]` — get or set presence status
 - `/who` — show online contacts only
@@ -241,6 +241,10 @@ ducko roster list --account <uuid>
 
 Plain output shows `[+]` available, `[~]` away/xa, `[-]` dnd, `[ ]` offline. ANSI uses colored dots. JSON outputs one line per contact/group header.
 
+No format prints a contact's status message, so assert on the presence marker instead.
+
+A contact shown offline is often correct: presence only arrives with `subscription` `to` or `both`. Read `roster list --output json` and check `subscription` before suspecting a rendering bug.
+
 ### `roster add <jid> [--name <name>] [--group <group>]`
 
 Add a contact to the roster and send a presence subscription request. Full completion requires server acknowledgement and a saved full roster readback. A sent presence request does not mean the peer approved it.
@@ -273,17 +277,21 @@ ducko profile
 ducko profile --output json
 ```
 
-### `presence [status] [message]`
+### `presence [status] [message] [--for <duration> | --keep-alive]`
 
 Get or set presence status. Without arguments, shows current presence. With a status argument, sets presence.
 
 Valid statuses: `available`, `away`, `xa`, `dnd`, `offline`.
+
+A bare `presence <status>` is one-shot. It connects, sets the status and disconnects, and the disconnect sends unavailable, so peers see the account offline once it exits (stderr says so). To keep a status visible, hold it with `--for <duration>` (a positive whole number ending in `s`, `m` or `h`, such as `30s`, `15m` or `2h`; at most 24h), which disconnects cleanly when the time is up (exit 0), or with `--keep-alive`, which holds until SIGINT, SIGTERM or SIGHUP (exit 130/143/129). The two flags are mutually exclusive, need a status, and refuse `offline`.
 
 ```
 ducko presence                    # show current
 ducko presence away "brb"         # set away with message
 ducko presence available          # set available
 ducko presence --output json      # JSON output
+ducko presence away "brb" --for 15m   # hold away for 15 minutes
+ducko presence dnd --keep-alive       # hold dnd until interrupted
 ```
 
 ### `bookmarks list`
@@ -615,7 +623,9 @@ Any command except `logs` creates the directory of a profile that has none yet, 
 
 The first sign-in on a fresh profile publishes a new OMEMO device to the account's device list, which the cleanup above does not remove. For a check that only needs a sign-in, copy a persisted profile that already signed in (`rsync -a --exclude Logs "$HOME/Library/Application Support/Ducko-Dev-<persisted>/" "$HOME/Library/Application Support/Ducko-Dev-<unique>/"`), run against the copy while the original is not signed in, and clean it up as above. The copy reuses the device the original already published, and leaving out `Logs` keeps `logs show` to this run's lines.
 
-A copy also keeps the original's remembered rooms, and `interactive` rejoins them on connect, which on the live server creates a room again as new when it no longer exists. Before running `interactive` on a copy, list what it will rejoin with `sqlite3 "$HOME/Library/Application Support/Ducko-Dev-<unique>/default.store" "SELECT ZJID, ZREJOINSONCONNECT FROM ZCONVERSATIONRECORD;"` (`1` rejoins). Afterwards, `/leave` each room it rejoined before `quit`, so the server removes a room the rejoin created, which also clears the flag in the copy. One-shot commands rejoin none.
+A copy also keeps the original's remembered rooms, and `interactive` rejoins them on connect, which on the live server creates a room again as new when it no longer exists. Before running `interactive` on a copy, list what it will rejoin with `sqlite3 "$HOME/Library/Application Support/Ducko-Dev-<unique>/default.store" "SELECT ZJID, ZREJOINSONCONNECT FROM ZCONVERSATIONRECORD;"` (`1` rejoins). Afterwards, `/leave` each room it rejoined before `quit`, so the server removes a room the rejoin created, which also clears the flag in the copy. To keep a copy from rejoining any room, turn the flag off before its first connect with `sqlite3 "$HOME/Library/Application Support/Ducko-Dev-<unique>/default.store" "UPDATE ZCONVERSATIONRECORD SET ZREJOINSONCONNECT = 0;"`. One-shot commands rejoin none.
+
+A copy still writes OMEMO data on every sign-in, and none of it can be undone. It re-adds its device to the account's device list, republishes its bundle, and answers any waiting key exchange with an empty OMEMO message, which uses up a pre-key. List these writes when asking approval for a live run.
 
 ## Live Smoke Testing
 
@@ -648,6 +658,8 @@ To check server discovery without writing to the server:
 The info-level file log names the transport once it is chosen (`Jingle transfer is using a direct connection`, `… the server's proxy` or `… in-band bytestreams`). It also says why each SOCKS5 candidate failed (`A <direct|proxy> SOCKS5 candidate failed: <reason>`). Both appear only in a transfer the contact accepts, since candidates are dialed after `session-accept`. The debug setting above adds each failed candidate's cid.
 
 Two profiles on one Mac reach each other directly, so to send such a transfer through the server's proxy, prefix the sender's command with `DUCKO_JINGLE_PROXY_ONLY=1`. A debug build then offers no direct candidates. The receiver offers none of its own, so only the sender needs the variable. A release build ignores it.
+
+Ducko cannot send an XEP-0066 `jabber:iq:oob` offer, and neither the app nor the CLI sends a link as an OOB attachment without uploading the file. An unencrypted `send --file --method http` already carries `<x xmlns='jabber:x:oob'><url>…</url></x>` for the file it uploaded. To stage an incoming OOB offer, or such a message with a link Ducko did not upload, use a small raw XMPP client. Between two Ducko profiles, use a Jingle offer to the peer's full JID instead.
 
 ## Stream-Level Smoke Testing
 

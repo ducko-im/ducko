@@ -54,9 +54,11 @@ The fixture's root is in no trust store, so `profile` exits 1 with `Error: The s
 Use `openssl s_client` to see what a live server answers after STARTTLS. Pipe a post-TLS stream header plus the stanzas to send, and bound the run, since `s_client` otherwise holds the connection open:
 
 ```
-(printf "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' to='<domain>' version='1.0'><iq type='get' id='q1'><query xmlns='jabber:iq:register'/></iq>"; perl -e 'select(undef,undef,undef,5)') \
+(printf "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='<user>@<domain>' to='<domain>' version='1.0'><iq type='get' id='q1'><query xmlns='jabber:iq:register'/></iq>"; perl -e 'select(undef,undef,undef,5)') \
   | perl -e 'alarm 10; exec @ARGV' openssl s_client -connect <host>:5222 -starttls xmpp -xmpphost <domain> -quiet > "$TMPDIR/probe.txt" 2>&1
 ```
+
+Include `from` as the client does: Prosody advertises SASL2 with inline Bind 2 and Stream Management only when the header carries it. A probe without it shows only SASL1 `<mechanisms>`.
 
 ## Stub a Whole Session
 

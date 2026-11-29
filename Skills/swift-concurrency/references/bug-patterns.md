@@ -47,6 +47,8 @@ actor Cache {
 
 Multiple callers safely `await task.value` on the same `Task` handle — tasks are `Sendable` and thread-safe. See `actors.md` for more on reentrancy.
 
+A merge after the await has the same hazard. If a load fills the gaps in the cache from its snapshot (`where current[k] == nil`), it brings back entries that another method deliberately removed during the suspension, because a missing entry looks the same as a deleted one. Keep a per-key generation counter: read it before the await, bump it in every destructive mutator (clear, replace, purge), and skip the merge when it changed.
+
 
 ## Continuation resumed zero times
 
@@ -59,7 +61,7 @@ Multiple callers safely `await task.value` on the same `Task` handle — tasks a
 
 **Failure:** Two callbacks (e.g., a success handler and a cancellation handler) both resume the same continuation. `CheckedContinuation` traps at runtime; `UnsafeContinuation` causes undefined behavior.
 
-**Fix:** Restructure the callback wiring so only one path can reach the continuation. If that isn't possible, guard with a `Bool` flag or use an `actor` to serialize access. Always default to `CheckedContinuation` so double resumes surface immediately during development and testing.
+**Fix:** Restructure the callback wiring so only one path can reach the continuation. If that isn't possible, guard with a `Bool` flag or use an `actor` to serialize access. Always default to `CheckedContinuation` so double resumes surface immediately during development and testing. Watch for delivery that hops into a new `Task`. A snapshot of waiters taken before the hop is stale by the time the task runs, because a timeout, a teardown or a second event may already have resumed one. Re-check that the waiter is still registered inside the task before resuming it.
 
 
 ## Unstructured tasks in a loop

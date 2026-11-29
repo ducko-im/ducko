@@ -574,6 +574,8 @@ let data = try await withTimeout(.seconds(5)) {
 }
 ```
 
+A task group does not return until every child has finished, even after `cancelAll()`. `cancelAll()` only requests cancellation, so if `operation` ignores cancellation (a blocking syscall, a non-cancellable await), this wrapper waits for it past the timeout. To proceed on the first result and abandon the loser, run the work as an unstructured `Task`, race it against a deadline through a single-consumer `AsyncStream`, and `cancel()` the work without awaiting it.
+
 > **Course Deep Dive**: This topic is covered in detail in [Lesson 3.14: Creating a Task timeout handler using a Task Group (advanced)](https://www.swiftconcurrencycourse.com?utm_source=github&utm_medium=agent-skill&utm_campaign=lesson-reference)
 
 ## Common Patterns

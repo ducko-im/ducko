@@ -344,7 +344,7 @@ End of example.
 - [references/view-structure.md](references/view-structure.md) — view composition, extraction, and container patterns.
 - [references/layout-best-practices.md](references/layout-best-practices.md) — layout patterns, context-agnostic views, testability.
 - [references/mv-patterns.md](references/mv-patterns.md) — Model-View rationale and patterns for view-file refactors.
-- [references/focus-patterns.md](references/focus-patterns.md) — the full focus system: `@FocusState`, `@FocusedValue`/`@Entry` command wiring, `.focusable(interactions:)`, focus scope/sections, `.searchFocused`, pitfalls including Return-key handling in a send-on-Return field.
+- [references/focus-patterns.md](references/focus-patterns.md) — the full focus system: `@FocusState`, `@FocusedValue`/`@Entry` command wiring, `.focusable(interactions:)`, focus scope/sections, `.searchFocused`, pitfalls including Return-key handling in a send-on-Return field and text field focus from AppKit with dead keys (macOS).
 
 ### Modern APIs
 
@@ -355,7 +355,7 @@ End of example.
 ### Lists, scrolling, sheets, navigation patterns
 
 - [references/list-patterns.md](references/list-patterns.md) — `ForEach` identity, stability, unary rows (`-LogForEachSlowPath`), list best practices, keyboard focus after a click (macOS), selection painting in a sidebar list (macOS).
-- [references/scroll-patterns.md](references/scroll-patterns.md) — `ScrollView` patterns and programmatic scrolling.
+- [references/scroll-patterns.md](references/scroll-patterns.md) — `ScrollView` patterns and programmatic scrolling, probing scroll behavior (macOS).
 - [references/sheet-navigation-patterns.md](references/sheet-navigation-patterns.md) — sheet presentation and navigation patterns.
 
 ### Performance
@@ -377,8 +377,8 @@ End of example.
 ### macOS
 
 - [references/macos-scenes.md](references/macos-scenes.md) — scene types: `WindowGroup`, `Window`, `UtilityWindow`, `Settings`, `MenuBarExtra`, `DocumentGroup`, `openWindow`.
-- [references/macos-window-styling.md](references/macos-window-styling.md) — window/toolbar styles, `windowResizability`, `defaultSize`/`defaultPosition`, `Inspector`, `CommandGroup`, keyboard shortcuts.
-- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop, custom-UTI `onCopyCommand` and `DragGesture` cancellation traps, `NSViewRepresentable` + Coordinator.
+- [references/macos-window-styling.md](references/macos-window-styling.md) — window/toolbar styles, `windowResizability`, `defaultSize`/`defaultPosition`, animating a window's frame in AppKit, `Inspector`, `CommandGroup`, keyboard shortcuts.
+- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop, custom-UTI `onCopyCommand` and `DragGesture` cancellation traps, `NSViewRepresentable` + Coordinator, context menus on hosted `NSTableView` rows.
 
 ### Component patterns (`references/components/`)
 

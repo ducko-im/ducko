@@ -8,6 +8,7 @@
 - Sheet elements
 - Secure text fields (passwords)
 - Waiting for UI changes
+- Pitfalls
 - Error handling
 
 ## Element Addressing Patterns
@@ -155,16 +156,34 @@ peekaboo see --app App --json
 For polling until a condition is met:
 
 ```bash
-# Wait up to 10 seconds for a specific element to appear
-for i in $(seq 1 10); do
-    result=$(osascript -e 'tell application "System Events" to get every button of window 1 of process "App" whose name is "Done"' 2>&1)
-    if [[ "$result" != "" && "$result" != *"error"* ]]; then
-        echo "Element found"
-        break
-    fi
-    sleep 1
-done
+# Wait up to 10 seconds for a "Done" button anywhere in the window
+osascript << 'APPLESCRIPT'
+tell application "System Events"
+    repeat 10 times
+        try
+            set elems to entire contents of window 1 of process "App"
+            repeat with elem in elems
+                if class of elem is button and name of elem is "Done" then return "found"
+            end repeat
+        end try
+        delay 1
+    end repeat
+end tell
+return "timed out"
+APPLESCRIPT
 ```
+
+`entire contents` silently truncates deep SwiftUI trees (see "osascript `entire contents` silently truncates" in [the main skill](../SKILL.md)), so poll `peekaboo see --app App --json` for a deeply nested element.
+
+## Pitfalls
+
+- `action`, `name` and `value` are reserved words that read as strings inside `tell process`. Prefix your own variable names.
+- osascript drops an empty argv string. Pass a sentinel such as `__none__`.
+- Store `entire contents` in a variable before iterating: `set elems to entire contents of theSheet`, then `repeat with e in elems`.
+- AppleScript has no `\u` escapes. Write the real UTF-8 character.
+- `buttons of <element>` (and `text fields of`, `static texts of`) returns only direct children. SwiftUI stacks become groups, so loop over `entire contents of <element>` and test each item's `class`, as in Waiting for UI Changes, with the same truncation caveat.
+- Bare `windows` inside `tell application "System Events"` but outside `tell process` means System Events' own windows, so the loop finds nothing. Write `windows of process "App"`.
+- A recursive `UI elements of` walk costs one Apple event per node. Start it from the smallest container already in hand, cap its depth, and run it under a timeout.
 
 ## Error Handling
 

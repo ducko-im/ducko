@@ -333,3 +333,11 @@ private func insertLineBreak() {
 ```
 
 The responder-chain route, `NSApp.sendAction` with `insertNewlineIgnoringFieldEditor(_:)` and a nil target, is unconfirmed. It returned `false` and inserted nothing while key events were posted to the process by PID: the app had been activated, yet `NSApp.keyWindow` was nil. It was not tried with a key window. Check it only with the app's window as the key window.
+
+### Text field focus from AppKit and dead keys (macOS)
+
+- Moving focus into a `TextField(selection:)` with `makeFirstResponder` and then delivering a dead key (such as ⌥E or ⌥N on a US layout) commits the accent as plain text. The field's next layout pass sets its selection, which commits the composition in progress. Call `window.contentView?.layoutSubtreeIfNeeded()` right after the responder change. A field without `selection:` composes normally.
+- Focusing a field through `@FocusState` selects its whole text. To put the cursor at the end, set the `selection` binding one `Task` hop later.
+- `.accessibilityIdentifier` on a `TextField` lands on SwiftUI's accessibility proxy, not on the AppKit field, so AppKit code cannot find the field by identifier.
+- A dead key's `NSEvent` has empty `characters` and `charactersIgnoringModifiers`. Classify keys by `keyCode`.
+- Verify dead keys and IME with the real input system. Offscreen probes never compose them.
