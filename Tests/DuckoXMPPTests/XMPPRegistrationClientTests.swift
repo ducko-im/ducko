@@ -135,16 +135,7 @@ struct XMPPRegistrationClientTests {
     @Test
     func `a registration after the server closed the stream asks to start over without reconnecting`() async throws {
         let transport = MockTransport()
-        let opening = Task { try await openSession(on: transport) }
-        do {
-            try await negotiate(transport)
-        } catch {
-            opening.cancel()
-            await transport.disconnect()
-            _ = await opening.result
-            throw error
-        }
-        let session = try await opening.value
+        let session = try await negotiatedSession(on: transport)
         await transport.simulateReceive("</stream:stream>")
 
         let error = await #expect(throws: XMPPRegistrationClient.RegistrationClientError.self) {
@@ -159,8 +150,120 @@ struct XMPPRegistrationClientTests {
         #expect(await transport.isConnected == false)
     }
 
+    @Test(arguments: [false, true])
+    func `requests made while another is being written or awaits its reply fail at once, send nothing, and leave the first to finish`(
+        whileWriting: Bool
+    ) async throws {
+        let transport = MockTransport()
+        let session = try await negotiatedSession(on: transport)
+        let fetch: Task<RegistrationModule.RegistrationForm, any Error>
+        if whileWriting {
+            await transport.blockSends { $0.contains(XMPPNamespaces.register) && $0.contains("type=\"get\"") }
+            fetch = Task { try await session.fetchForm() }
+            try #require(try await boundedOutcome { await transport.waitForBlockedSend() } != nil)
+        } else {
+            fetch = try await pendingFormFetch(on: session, transport: transport)
+        }
+        // Without the busy check, the registration would fail at its send rather than read the form's reply.
+        await transport.failNextSend(matching: "type=\"set\"", error: XMPPClientError.sendFailed("fixture"))
+
+        // The second submit checks that rejecting the first submit left the fetch marked as under way.
+        for _ in 1 ... 2 {
+            let submitting = Task {
+                try await session.submit(.legacy([RegistrationModule.LegacyField(name: "username", value: "new-user")]))
+            }
+            let error = try await boundedFailure(of: submitting)
+            guard case .exchangeInProgress? = error as? XMPPRegistrationClient.RegistrationClientError else {
+                Issue.record("Expected exchangeInProgress, got \(String(describing: error))")
+                await transport.releaseBlockedSends()
+                await session.close()
+                _ = await fetch.result
+                return
+            }
+        }
+        await transport.releaseBlockedSends()
+
+        let request = try await awaitOutgoingIQ(on: transport, type: .get, namespace: XMPPNamespaces.register) { _ in true }
+        await transport.simulateReceive("<iq type='result' id='\(request.id)'><query xmlns='jabber:iq:register'><username/></query></iq>")
+        let form = try await fetch.value
+        #expect(form.legacyFields.map(\.name) == ["username"])
+        await session.close()
+    }
+
+    @Test
+    func `closing the session ends a request waiting for its reply, and one made while it closes reports the closed connection`() async throws {
+        // A server that never answers the close, so only the disconnect can end the pending fetch.
+        let transport = MockTransport(repliesToStreamClose: false)
+        let session = try await negotiatedSession(on: transport)
+        let fetch = try await pendingFormFetch(on: session, transport: transport)
+        await transport.blockSends { $0.hasPrefix("</stream:stream>") }
+
+        let closing = Task { await session.close() }
+        try #require(try await boundedOutcome { await transport.waitForBlockedSend() } != nil)
+        let submitting = Task {
+            try await session.submit(.legacy([RegistrationModule.LegacyField(name: "username", value: "new-user")]))
+        }
+        let duringClose = try await boundedFailure(of: submitting)
+        await transport.releaseBlockedSends()
+        await closing.value
+
+        guard case .connectionClosed? = duringClose as? XMPPRegistrationClient.RegistrationClientError else {
+            Issue.record("Expected connectionClosed for the request made while closing, got \(String(describing: duringClose))")
+            _ = await fetch.result
+            return
+        }
+        let error = try await boundedFailure(of: fetch)
+        guard case .connectionClosed? = error as? XMPPRegistrationClient.RegistrationClientError else {
+            Issue.record("Expected connectionClosed, got \(String(describing: error))")
+            return
+        }
+    }
+
+    @Test
+    func `cancelling a request waiting for its reply ends it at once`() async throws {
+        let transport = MockTransport()
+        let session = try await negotiatedSession(on: transport)
+        let fetch = try await pendingFormFetch(on: session, transport: transport)
+
+        fetch.cancel()
+
+        let error = try await boundedFailure(of: fetch)
+        #expect(error is CancellationError)
+        await session.close()
+    }
+
     private func openSession(on transport: MockTransport, domain: String = "example.com") async throws -> RegistrationSession {
         try await RegistrationSession.open(domain: domain, host: "example.com", port: 5222, transport: transport)
+    }
+
+    /// A session on `transport` that has finished STARTTLS, ready for its first request.
+    private func negotiatedSession(on transport: MockTransport) async throws -> RegistrationSession {
+        let opening = Task { try await openSession(on: transport) }
+        do {
+            try await negotiate(transport)
+        } catch {
+            opening.cancel()
+            await transport.disconnect()
+            _ = await opening.result
+            throw error
+        }
+        return try await opening.value
+    }
+
+    /// Starts fetching the form on `session` and returns once its request is on the wire.
+    private func pendingFormFetch(
+        on session: RegistrationSession, transport: MockTransport
+    ) async throws -> Task<RegistrationModule.RegistrationForm, any Error> {
+        let task = Task { try await session.fetchForm() }
+        do {
+            _ = try await awaitOutgoingIQ(on: transport, type: .get, namespace: XMPPNamespaces.register) { _ in true }
+            return task
+        } catch {
+            task.cancel()
+            await session.close()
+            _ = await task.result
+            throw error
+        }
     }
 
     private func registrationTask(
@@ -208,31 +311,31 @@ struct XMPPRegistrationClientTests {
 
         switch err1 {
         case let .connectionFailed(msg): #expect(msg == "timeout")
-        case .tlsNegotiationFailed, .registrationNotSupported, .registrationFailed, .unexpectedResponse, .connectionClosed:
+        case .tlsNegotiationFailed, .registrationNotSupported, .registrationFailed, .unexpectedResponse, .connectionClosed, .exchangeInProgress:
             Issue.record("Wrong case")
         }
 
         switch err2 {
         case .tlsNegotiationFailed: break
-        case .connectionFailed, .registrationNotSupported, .registrationFailed, .unexpectedResponse, .connectionClosed:
+        case .connectionFailed, .registrationNotSupported, .registrationFailed, .unexpectedResponse, .connectionClosed, .exchangeInProgress:
             Issue.record("Wrong case")
         }
 
         switch err3 {
         case .registrationNotSupported: break
-        case .connectionFailed, .tlsNegotiationFailed, .registrationFailed, .unexpectedResponse, .connectionClosed:
+        case .connectionFailed, .tlsNegotiationFailed, .registrationFailed, .unexpectedResponse, .connectionClosed, .exchangeInProgress:
             Issue.record("Wrong case")
         }
 
         switch err4 {
         case let .registrationFailed(msg): #expect(msg == "conflict")
-        case .connectionFailed, .tlsNegotiationFailed, .registrationNotSupported, .unexpectedResponse, .connectionClosed:
+        case .connectionFailed, .tlsNegotiationFailed, .registrationNotSupported, .unexpectedResponse, .connectionClosed, .exchangeInProgress:
             Issue.record("Wrong case")
         }
 
         switch err5 {
         case .unexpectedResponse: break
-        case .connectionFailed, .tlsNegotiationFailed, .registrationNotSupported, .registrationFailed, .connectionClosed:
+        case .connectionFailed, .tlsNegotiationFailed, .registrationNotSupported, .registrationFailed, .connectionClosed, .exchangeInProgress:
             Issue.record("Wrong case")
         }
     }

@@ -52,3 +52,11 @@ custom_rules:
     included: "Sources/.*\\.swift"
     regex: '\bProgressView\s*\([^)\n]*\bvalue\s*:'
     message: "A determinate ProgressView hangs the app while an accessibility client watches the window. Use ProgressBar (Sources/DuckoUI/Shared/ProgressBar.swift)."
+  no_unchecked_sendable:
+    name: No Unchecked Sendable
+    # `@unchecked` has no other use than on `Sendable`, so the attribute alone is matched, also when a module name or
+    # a comment follows it. Only the attribute kind is matched, so a mention in a comment, a string, a plain `/…/`
+    # regex literal or a test name passes. An extended `#/…/#` regex literal is still flagged.
+    regex: '@unchecked\b'
+    match_kinds: [attribute.builtin]
+    message: "Make the type checked Sendable: use an actor, value types, a lock-held state (Mutex/OSAllocatedUnfairLock), or `sending` (AGENTS.md › Code Conventions)."

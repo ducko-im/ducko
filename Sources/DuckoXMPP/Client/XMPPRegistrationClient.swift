@@ -8,6 +8,8 @@ public enum XMPPRegistrationClient {
         case unexpectedResponse
         /// The stream or connection has ended, so a new session has to start over.
         case connectionClosed
+        /// Another request on this session is still under way, so this one was not sent.
+        case exchangeInProgress
     }
 
     /// Readable reason for a rejected registration: the server's non-blank text, else a phrase for the condition. A

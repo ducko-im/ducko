@@ -6,8 +6,7 @@ import struct os.OSAllocatedUnfairLock
 ///
 /// Another process using the same profile may write the file too, so every write re-reads it and applies only its own
 /// change, and secrets are read from the file each time.
-public final class FileCredentialStore: CredentialStore, @unchecked Sendable {
-    // Thread-safe via OSAllocatedUnfairLock — all mutable state accessed only inside withLock.
+public final class FileCredentialStore: CredentialStore, Sendable {
     private let lock = OSAllocatedUnfairLock(initialState: [String: String]())
     private let fileURL: URL
     private let log = Logger(label: "im.ducko.core.filecredentialstore")

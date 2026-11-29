@@ -46,6 +46,7 @@ extension XMPPRegistrationClient.RegistrationClientError: LocalizedError {
         case let .registrationFailed(reason): "Registration failed: \(reason)"
         case .unexpectedResponse: "Unexpected response from the server"
         case .connectionClosed: "The server closed the connection, try registering again"
+        case .exchangeInProgress: "Another registration request is still waiting for the server"
         }
     }
 }

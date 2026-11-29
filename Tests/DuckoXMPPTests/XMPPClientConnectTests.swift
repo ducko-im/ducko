@@ -15,17 +15,6 @@ private let featuresNoTLS = """
 </features>
 """
 
-private final class TestReader: @unchecked Sendable {
-    private var iterator: AsyncStream<XMLStreamEvent>.Iterator
-    init(_ stream: AsyncStream<XMLStreamEvent>) {
-        self.iterator = stream.makeAsyncIterator()
-    }
-
-    func next() async -> XMLStreamEvent? {
-        await iterator.next()
-    }
-}
-
 // MARK: - Stream reset after SASL re-stream
 
 private actor HandshakeActor {
@@ -37,7 +26,7 @@ private actor HandshakeActor {
 
     func run() async throws {
         try await connection.connect(host: "example.com", port: 5222)
-        let reader = TestReader(connection.events)
+        let reader = EventReader(connection.events)
 
         // Open stream
         try await connection.send(XMPPStreamWriter.streamOpening(to: "example.com"))

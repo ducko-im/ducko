@@ -46,7 +46,8 @@ struct XMPPErrorDescriptionTests {
         (XMPPRegistrationClient.RegistrationClientError.registrationNotSupported, "The server does not support account registration"),
         (XMPPRegistrationClient.RegistrationClientError.registrationFailed("The username is already taken"), "Registration failed: The username is already taken"),
         (XMPPRegistrationClient.RegistrationClientError.unexpectedResponse, "Unexpected response from the server"),
-        (XMPPRegistrationClient.RegistrationClientError.connectionClosed, "The server closed the connection, try registering again")
+        (XMPPRegistrationClient.RegistrationClientError.connectionClosed, "The server closed the connection, try registering again"),
+        (XMPPRegistrationClient.RegistrationClientError.exchangeInProgress, "Another registration request is still waiting for the server")
     ])
     func `RegistrationClientError renders a readable message`(
         error: XMPPRegistrationClient.RegistrationClientError, expected: String

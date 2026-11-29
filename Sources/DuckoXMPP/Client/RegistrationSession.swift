@@ -10,6 +10,9 @@ public actor RegistrationSession {
     private let connection: XMPPConnection
     private let reader: EventReader
     private var isClosed = false
+    /// Set from a request's send until its reply arrives. The session has only one reader, so an overlapping request
+    /// could read this one's reply and drop it.
+    private var exchangeInFlight = false
 
     private init(connection: XMPPConnection, reader: EventReader) {
         self.connection = connection
@@ -82,6 +85,9 @@ public actor RegistrationSession {
     /// Sends the request and returns the server's reply to it, skipping unrelated stanzas.
     private func exchange(_ iq: XMPPIQ) async throws -> XMLElement {
         guard !isClosed else { throw RegistrationClientError.connectionClosed }
+        guard !exchangeInFlight else { throw RegistrationClientError.exchangeInProgress }
+        exchangeInFlight = true
+        defer { exchangeInFlight = false }
         do {
             try await connection.send(XMPPStreamWriter.stanza(iq.element))
         } catch {

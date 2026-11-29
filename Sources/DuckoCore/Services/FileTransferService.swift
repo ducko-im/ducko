@@ -1026,10 +1026,7 @@ public final class FileTransferService {
 
 // MARK: - Upload Progress Delegate
 
-/// URLSession delegate that reports upload progress. Must be a class conforming to NSObject
-/// for URLSession delegate requirements — `@unchecked Sendable` is required because
-/// URLSessionTaskDelegate is not Sendable but the callback is safe to call from any thread.
-private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, Sendable {
     private let onProgress: @Sendable (Double) -> Void
 
     init(onProgress: @escaping @Sendable (Double) -> Void) {

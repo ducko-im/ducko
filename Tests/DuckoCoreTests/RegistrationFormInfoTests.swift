@@ -162,6 +162,39 @@ struct PendingRegistrationTests {
         #expect(await transport.isConnected == false)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func `A second submit while the first waits for the server fails alone and keeps the connection open`() async throws {
+        let transport = MockTransport()
+        let session = try await openSession(on: transport)
+        let form = RegistrationFormInfo(from: legacyForm(["username", "password"])).filling(username: "juliet", password: "secret", email: nil)
+        let accountID = UUID()
+        let pending = PendingRegistration(
+            form: form, session: session, typedUsername: "juliet", typedPassword: "secret", rejection: nil
+        ) { _, error in
+            throw error
+        } finish: { _, _ in
+            accountID
+        }
+
+        let first = Task { try await pending.submit(form) }
+        let request = try #require(await transport.waitForSent { $0.contains("jabber:iq:register") && $0.contains("type=\"set\"") })
+        await transport.failNextSend(matching: "jabber:iq:register", error: XMPPClientError.sendFailed("fixture"))
+        let disconnects = await transport.disconnectCount
+
+        let second = Task { try await pending.submit(form) }
+        let error = try await boundedFailure(of: second)
+        guard case .exchangeInProgress? = error as? XMPPRegistrationClient.RegistrationClientError else {
+            Issue.record("Expected exchangeInProgress, got \(String(describing: error))")
+            await pending.cancel()
+            _ = await first.result
+            return
+        }
+        #expect(await transport.disconnectCount == disconnects)
+
+        try await transport.simulateReceive("<iq type='result' id='\(stanza(request).attribute("id") ?? "")'/>")
+        #expect(try await first.value == accountID)
+    }
+
     private func openSession(on transport: MockTransport) async throws -> RegistrationSession {
         let opening = Task {
             try await RegistrationSession.open(domain: "example.com", host: "example.com", port: 5222, transport: transport)

@@ -262,10 +262,13 @@ public struct PendingRegistration: Sendable {
     }
 
     /// Submits the completed form, then signs in to the new account with the username and password it carries,
-    /// or the ones typed before when it has none. The connection closes either way.
+    /// or the ones typed before when it has none. The connection closes either way. The exception is a submit made
+    /// while another is still waiting for the server: it fails and leaves that one running.
     public func submit(_ form: RegistrationFormInfo) async throws -> UUID {
         do {
             try await session.submit(form.submission)
+        } catch XMPPRegistrationClient.RegistrationClientError.exchangeInProgress {
+            throw XMPPRegistrationClient.RegistrationClientError.exchangeInProgress
         } catch {
             await session.close()
             throw error

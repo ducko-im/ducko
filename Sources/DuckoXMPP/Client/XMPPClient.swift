@@ -228,7 +228,8 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
 
         do {
             let resumed = try await performHandshake(reader: reader)
-            serverStreamLock.withLock { $0.lang = reader.streamLang }
+            let lang = reader.streamLang
+            serverStreamLock.withLock { $0.lang = lang }
             // Runs before the reader starts. Until then the reader holds back what the server sent after the
             // handshake, so no module sees a stanza of this session before it knows whether the session was resumed.
             for module in modules.values {
@@ -975,7 +976,7 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
 
     // MARK: - Private: Dispatch Loop
 
-    private func startReader(reader: EventReader) {
+    private func startReader(reader: sending EventReader) {
         readerTask = Task { [weak self] in
             while let event = await reader.next() {
                 guard let self else { return }

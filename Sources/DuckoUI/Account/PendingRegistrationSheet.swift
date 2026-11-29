@@ -87,6 +87,7 @@ struct PendingRegistrationSheet: View {
     /// one. Once the sheet has closed, which closes the connection, neither a refusal nor that close is reported. A
     /// fresh form that arrives after that is closed too. A failed sign-in after the server accepted is still reported.
     private func submit() async {
+        guard !isSubmitting else { return }
         let lifetime = lifetime
         isSubmitting = true
         errorMessage = nil
