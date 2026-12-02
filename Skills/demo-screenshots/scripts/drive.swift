@@ -5,7 +5,10 @@ import AppKit
 // executable lies under /Applications/.
 // Compile once: swiftc -O drive.swift -o "$WORK/bin/drive"
 // Usage:
-//   drive <pid> focus <contacts|chat>          make that window key; fails unless it reads back as focused
+//   drive <pid> focus <scene>                  make that window (contacts, chat, transcripts) key; fails unless it reads
+//                                              back as focused
+//   drive <pid> place <scene> <x> <y> <w> <h>  move and resize that window, in points from the top left
+//   drive <pid> menu <menu> <item>             press a menu-bar item by the titles of its menu and the item
 //   drive <pid> focus-table <identifier>       give keyboard focus to the table inside that element
 //   drive <pid> dismiss-banners                press every "Dismiss error" button, print how many
 //   drive <pid> value|exists <identifier>
@@ -15,10 +18,12 @@ import AppKit
 //   drive <pid> press|show-menu <identifier>   perform AXPress or AXShowMenu on the element, e.g. to open its menu
 //   drive <pid> pick <title>                   press the open menu's item with that title, ignoring its checkmark
 //   drive <pid> action <identifier> <name>     perform the element's named action, e.g. "Close Tab"
-//   drive <pid> type <text>                    type into the focused message field
+//   drive <pid> type <text> [--focused]        type into the focused message field, or with --focused into whatever
+//                                              field has the keyboard, such as a search field
 //   drive <pid> select-text <identifier> <incoming|outgoing> <body> <start> <end>   drag across those UTF-16 offsets of
 //                                              a one-to-one message's body, copy, and print what the pasteboard got
 //   drive hover <x> <y>                        move the real pointer there with posted mouse events
+//   drive click <x> <y>                        post a left click there, to whatever lies under it
 //   drive pointer | pointer-restore <x> <y> | parking | scale | appearance
 //   drive dock <title>                         a Dock item's frame in points and its badge: x y w h badge
 //   drive crop <in.png> <out.png> <x> <y> <w> <h>   cut a rectangle in pixels, from the top left
@@ -27,7 +32,7 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
     exit(code)
 }
 
-let usage = "usage: drive <pid> <command> [arguments], or drive hover|pointer|pointer-restore|parking|scale|appearance|dock|crop"
+let usage = "usage: drive <pid> <command> [arguments], or drive hover|click|pointer|pointer-restore|parking|scale|appearance|dock|crop"
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
@@ -112,6 +117,17 @@ case "hover":
         usleep(30000)
     }
     print("hovered", Int(target.x), Int(target.y))
+    exit(0)
+case "click":
+    guard arguments.count == 3 else { fail(usage, code: 2) }
+    let target = CGPoint(x: number(arguments[1]), y: number(arguments[2]))
+    postMouseMoved(to: target)
+    usleep(50000)
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
+        usleep(80000)
+    }
+    print("clicked", Int(target.x), Int(target.y))
     exit(0)
 case "pointer":
     let location = CGEvent(source: nil)?.location ?? .zero
@@ -223,6 +239,33 @@ case "focus":
     }
     guard focused else { fail("not focused: \(scene)") }
     print("focused", scene)
+case "place":
+    guard arguments.count == 5 else { fail(usage, code: 2) }
+    guard let window = windows().first(where: { identifier($0) == arguments[0] }) else { fail("window not found: \(arguments[0])") }
+    var origin = CGPoint(x: number(arguments[1]), y: number(arguments[2]))
+    var size = CGSize(width: number(arguments[3]), height: number(arguments[4]))
+    // Set again after the resize, which can move a window that would otherwise cross the screen's edge.
+    for (name, value) in [(kAXPositionAttribute, AXValueCreate(.cgPoint, &origin)), (kAXSizeAttribute, AXValueCreate(.cgSize, &size)),
+                          (kAXPositionAttribute, AXValueCreate(.cgPoint, &origin))] {
+        guard let value else { fail("cannot encode \(name)") }
+        AXUIElementSetAttributeValue(window, name as CFString, value)
+    }
+    // A window with a minimum or content-fitted size keeps its own width or height, so print what it took.
+    guard let rect = frame(window) else { fail("no frame: \(arguments[0])") }
+    print(rect.minX, rect.minY, rect.width, rect.height)
+case "menu":
+    guard arguments.count == 2 else { fail(usage, code: 2) }
+    // Down from the named menu only: a walk of the whole menu bar takes minutes.
+    guard let bar = elementAttribute(app, kAXMenuBarAttribute),
+          let menu = children(bar).first(where: { attribute($0, kAXTitleAttribute) as? String == arguments[0] }) else {
+        fail("no menu: \(arguments[0])")
+    }
+    let item = first(in: menu) { role($0) == kAXMenuItemRole && attribute($0, kAXTitleAttribute) as? String == arguments[1] }
+    guard let item else { fail("no item \(arguments[1]) in \(arguments[0])") }
+    activate()
+    let error = AXUIElementPerformAction(item, kAXPressAction as CFString)
+    guard error == .success else { fail("press failed: \(error.rawValue)") }
+    print("pressed", arguments[1])
 case "focus-table":
     let container = require(argument())
     guard let table = first(in: container, where: { role($0) == kAXTableRole }) else { fail("no table in \(arguments[0])") }
@@ -311,10 +354,11 @@ case "action":
     guard error == .success else { fail("action failed: \(error.rawValue)") }
     print("performed", arguments[1])
 case "type":
-    let text = argument()
+    guard arguments.count == 1 || (arguments.count == 2 && arguments[1] == "--focused") else { fail(usage, code: 2) }
+    let text = arguments[0]
     activate()
     // The element with the keyboard can be the field's editor, up to three levels below the identified element.
-    let fieldFocused = waitUntil {
+    let fieldFocused = arguments.count == 2 || waitUntil {
         var element = elementAttribute(app, kAXFocusedUIElementAttribute)
         for _ in 0 ..< 4 {
             guard let current = element else { return false }

@@ -29,6 +29,14 @@ Define `vm` in every Bash call that uses it, since shell functions do not carry 
 
 Python in the VM is 3.9: keep scripts meant to run there free of `match` and of `X | None` annotations evaluated at runtime.
 
+Website reference captures rely on the Stone wallpaper; switch to another one only for the length of a run that needs it, such as marketing scenes, and set Stone back afterwards. Pick one of the stills on the VM's disk: `Sonoma.heic`, `Mac Blue.heic` (also Pink, Purple, Yellow), `Radial Sky Blue.heic` or the `iMac *.heic` set. The current macOS default is only a download through System Settings › Wallpaper, and `Sonoma.heic` stays light in Dark appearance. Switch with:
+
+```sh
+vm gui "osascript -e 'tell application \"System Events\" to tell every desktop to set picture to POSIX file \"/System/Library/Desktop Pictures/Sonoma.heic\"'"
+```
+
+To set Stone back, run the same command with `/System/Library/Desktop Pictures/Solid Colors/Stone.png`; `provision` sets it too.
+
 ## Commands
 
 | Command | Does |

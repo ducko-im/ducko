@@ -6,9 +6,9 @@ Usage: python3 seed_transcript.py <conversation dir> <variant> [--last-outgoing-
   --last-outgoing-status S   sent, delivered or read, replacing the last outgoing message's status
   --content                  defaults to the skill's own content.json
 
-Times are on presentation.date in presentation.timeZone. Writes a day file per UTC date, as the app names them, and
-removes the folder's other day files. An edit's time is relative to now, so its "(edited …)" label reads the same on
-every run unless a minute rolls over before the capture.
+Times are on presentation.date, or on a message's own date, in presentation.timeZone. Writes a day file per UTC
+date, as the app names them, and removes the folder's other day files. An edit's time is relative to now, so its
+"(edited …)" label reads the same on every run unless a minute rolls over before the capture.
 """
 import argparse
 import datetime
@@ -56,7 +56,8 @@ def sender(message):
 
 
 def moment_of(message):
-    return datetime.datetime.fromisoformat("%sT%s" % (presentation["date"], message["time"])).replace(tzinfo=zone)
+    day = message.get("date", presentation["date"])
+    return datetime.datetime.fromisoformat("%sT%s" % (day, message["time"])).replace(tzinfo=zone)
 
 
 # A reply names the quoted message by its stanza id, as the app looks it up.

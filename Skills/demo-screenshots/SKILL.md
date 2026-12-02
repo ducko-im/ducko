@@ -5,7 +5,7 @@ description: "Produce screenshots of the Ducko contacts list and chat window fil
 
 # Demo Screenshots
 
-Steps 1–7 capture the Contacts window and the chat window at its default size, in light appearance, with made-up content from `content.json` served by a stub on `127.0.0.1`. [Reference Mode for the Website](#reference-mode-for-the-website) captures every state the website's manifest lists, in light and dark.
+Steps 1–7 capture the Contacts window and the chat window at its default size, in light appearance, with made-up content from `content.json` served by a stub on `127.0.0.1`. [Marketing Screenshots](#marketing-screenshots) arranges windows into landscape desktop scenes for listings and store pages. [Reference Mode for the Website](#reference-mode-for-the-website) captures every state the website's manifest lists, in light and dark.
 
 ## Prerequisites
 
@@ -221,7 +221,7 @@ Rules for the content:
 - A contact without an avatar file shows its initials.
 - Keep status messages short enough for the contact list's width.
 - Four single-line messages fill the default chat window. A fifth one, or a message that wraps, makes it scroll.
-- Message times are on `presentation.date` in `presentation.timeZone`, and Steps 4–6 show them in local time. Keep the date in the past.
+- Message times are on `presentation.date` in `presentation.timeZone`, and Steps 4–6 show them in local time. A message's own `date` (`YYYY-MM-DD`) puts it on another day. Keep every date in the past.
 - An incoming stanza appended to `$WORK/inject.txt` reaches the running instance. `{ME}` stands for the account's full JID.
 - A room invitation shows its banner in Contacts. Append one `<message from='…' to='{ME}'>` line carrying `<x xmlns='jabber:x:conference' jid='<room address>'/>` after the last relaunch, since a pending invitation is not kept across one.
 - A file offer shows its banner in the chat window. Append one `<iq type='set' from='…' to='{ME}' id='…'>` line carrying `<query xmlns='jabber:iq:oob'><url>…</url></query>` after the last relaunch, since a pending offer is not kept across one.
@@ -240,9 +240,31 @@ To check how a change renders incoming message content, such as styling or links
 1. Set up the copy as in R2 items 1 and 2. In both snippets, replace `/Users/lume/work` with the new work folder, `5299` with the new port, and `demo-screenshots` with the new profile, in `DUCKO_PROFILE` and in `STORE`.
 2. Launch it with R2 item 3's launch line, changed the same way, and take its PID with `pgrep -f "^<work folder>/DuckoDemo.app/Contents/MacOS/DuckoApp"`.
 3. Append one stanza per message to the work folder's `inject.txt`, written as the `inject.txt` bullets of [Changing the Content](#changing-the-content) describe. Give the stanzas double-quoted attributes so they fit inside `vm.sh gui '…'`. The first message opens the chat window, titled with the sender's display name.
-4. When the messages do not fit the chat window, enlarge it by setting the window's `AXSize` through an Accessibility element created from the PID (`AXUIElementCreateApplication`), never by the app's name.
+4. When the messages do not fit the chat window, enlarge it with `drive <pid> place chat <x> <y> <w> <h>`, which reaches the window through the PID, never by the app's name. Compile `drive` in the VM first: `swiftc -O "/Volumes/My Shared Files/<checkout folder>/Skills/demo-screenshots/scripts/drive.swift" -o <work folder>/bin/drive`.
 5. Capture only that window with `screencapture -x -o -l <window id>`, taking the id from the first field of `swift "/Volumes/My Shared Files/<checkout folder>/Skills/demo-screenshots/scripts/windows.swift" <pid>`. Pull the PNG to the host with `vm.sh pull` and read it.
 6. Afterwards stop the copy and the stub with `pkill -f "^<work folder>/DuckoDemo.app/"` and `pkill -f "stub.py <port> "`. Then remove `~/Library/Application Support/Ducko-Dev-<profile>`, the `im.ducko.dev.<profile>` and `im.ducko.demo` defaults domains, and the work folder.
+
+## Marketing Screenshots
+
+Marketing shots are landscape desktop scenes: windows arranged on a wallpaper, cropped without the menu bar and the Dock. Stage them in the Lume VM under a work folder, profile, port and bundle ID of their own, so a kept reference work folder stays untouched. The snippets use `/Users/lume/mkt`, `marketing`, `5311` and `im.ducko.marketing`, and a checkout folder named `ducko`, as in [Reference Mode](#reference-mode-for-the-website).
+
+1. Build the copy as in R2 item 1, with `Set :CFBundleIdentifier im.ducko.marketing`, and push it to `/Users/lume/mkt/DuckoDemo.app`. In a kept work folder, remove the old `DuckoDemo.app` first, since `push` merges into an existing bundle. Use this debug copy when a release build is asked for too: a release binary ignores `DUCKO_PROFILE` and opens the VM's real store. The debug UI shows no badge or version number, so tell the requester about the swap.
+2. On the host, write `.build/vm-exchange/marketing-content.json` from a copy of the skill's `content.json`, with conversations that fill each shot: a one-to-one chat of about seven messages, a room with four or five people, and older chats that share a word to search Chat History for. Give older messages their own `date`. Keep one variant per peer: `stage` seeds a single variant into each peer's transcript, the tab's or else the first listed.
+3. Set up the stub and the account as in R2 item 2, changed as item 1 of [Checking How Incoming Messages Render](#checking-how-incoming-messages-render) says, with `cp "/Volumes/My Shared Files/vm-exchange/marketing-content.json" content.json` in place of its `cp` line and the JID and display name of that file's `account`. Then build the baseline and stage the first scene. `stage` takes the tabs, the first one selected, and optional unread counts. It leaves the copy running and prints `pid <pid>`. Run `stage` again for another set; run `bootstrap` again after any change of `content.json`:
+
+   ```bash
+   zsh Skills/lume-vm/scripts/vm.sh gui 'M="/Volumes/My Shared Files/ducko/Skills/demo-screenshots/scripts/marketing.py"; W=/Users/lume/mkt
+   python3 "$M" $W marketing im.ducko.marketing bootstrap && python3 "$M" $W marketing im.ducko.marketing stage lena,pondclub,marco "{\"jonas\": 1}"'
+   ```
+
+4. Switch the VM to one of the macOS wallpapers on its disk, as the `/lume-vm` skill lists them, and set Stone back when done, since the reference captures rely on it.
+5. Arrange each scene with `/Users/lume/mkt/bin/drive`, which `stage` compiles:
+   - `drive <pid> place <contacts|chat|transcripts> <x> <y> <w> <h>` moves and resizes a window, in points. Contacts keeps its fitted width, and `place` prints the frame it took.
+   - A room's participant list: `drive <pid> press toggle-participant-sidebar`.
+   - Chat History: `drive <pid> menu File "Chat History"`, then `drive <pid> menu Edit "Search All Conversations"` and `drive <pid> type <query> --focused`. Select a result row with `drive click <x> <y>`.
+   - Finish with `drive <pid> focus <scene>` on the window that should show colored traffic lights, then `drive hover <x> <y>` with a point outside the crop, so neither the pointer nor a hover effect shows. A `click` makes its own window key, so it comes before both.
+6. Capture with `mkdir -p /Users/lume/mkt/shots && screencapture -x -R<x>,<y>,<w>,<h> /Users/lume/mkt/shots/<name>.png`, in points, which writes 2x pixels. Leave the menu bar (the top 30 points) and the Dock out of the rectangle, and keep it landscape, close to 16:10. Switch appearance with `zsh Skills/lume-vm/scripts/vm.sh appearance dark|light` for a dark variant. Pull each PNG with `vm.sh pull` and read it for cut-off rows, gray traffic lights and a visible pointer.
+7. Afterwards stop the copy and the stub with `pkill -f "^/Users/lume/mkt/DuckoDemo.app/"` and `pkill -f "stub.py 5311 "`, set the appearance back to light, and keep or remove the profile and the work folder as Step 7 says, with `marketing` and `im.ducko.marketing` in place of `demo-screenshots` and `im.ducko.demo`.
 
 ## Reference Mode for the Website
 
@@ -336,11 +358,11 @@ Move `out` into the website's `reference/captures/`. Then stop the stub (`pkill 
 | Key | Holds |
 |---|---|
 | `version` | The contract version the website checks |
-| `presentation` | `timeZone` and `locale` the run launches the copy with, and the `date` every message falls on |
+| `presentation` | `timeZone` and `locale` the run launches the copy with, and the `date` a message falls on unless it names its own |
 | `account` | `jid`, `name`, `password` |
 | `contacts` | `localpart`, `name`, `group`, `resource`, `show` (null for available, `away`, `xa`, `dnd`, `offline`), `status` |
 | `rooms` | `key`, `jid`, `name`, `subject`, own `nickname`, `occupants` with `nick`, `affiliation`, `role` |
-| `conversations` | Variants keyed by name: `peer` (a contact's local part or a room's key), `kind` (`chat` or `room`), `messages` with a fixed uppercase `id`, `stanzaID`, `from` (`me`, `peer` or a nickname), `time`, `body`, outgoing `status` (`sent`, `delivered`, `read`), and optional `editedSecondsAgo`, `replyTo`, `retracted` and `attachments` |
+| `conversations` | Variants keyed by name: `peer` (a contact's local part or a room's key), `kind` (`chat` or `room`), `messages` with a fixed uppercase `id`, `stanzaID`, `from` (`me`, `peer` or a nickname), `time`, `body`, outgoing `status` (`sent`, `delivered`, `read`), and optional `date`, `editedSecondsAgo`, `replyTo`, `retracted` and `attachments` |
 | `states` | One entry per manifest id; unset fields take their defaults |
 
 A state's fields: `key` (the window that is key, by default the manifest's window), `tabs` (conversation variants, the first selected; default `["lena"]`), `overflow` (true when the tabs don't all fit the bar), `lastOutgoingStatus`, `closeAllTabs`, `rooms` (room keys to keep), `unread` (unread counts by conversation variant, such as `{"marco": 3}`), `collapsedGroups`, `selectedContact`, `ownStatus` (`available`, `away`, `xa`, `dnd`, `offline`), `typing` (contacts), `input` (draft text), `editing` (a message id), `hover` (`{"statusPicker": true}`, `{"trafficLights": true}` for the minimize button of the manifest's window, `{"tab": <variant>}` or `{"message": <id>}`), `menu` (`"status"` or `{"message": <id>}`) and `select` (`{"message": <id>, "range": [start, end]}`, UTF-16 offsets with `end` exclusive into a plain message (no `/me` line or reply quote) of the first tab's one-to-one chat, within the first line of an incoming body or an outgoing body that fits on one line without wrapping, starting and ending on a non-space character, dragged with the pointer and checked by copying it). A manifest id without an entry is skipped as "no content entry".
@@ -363,7 +385,7 @@ Run `swift scripts/compare.swift <a.png> <b.png> [diff.png]` to compare two runs
 
 ### Adding a State
 
-Add the id to the website's manifest and an entry to `content.json`'s `states`, built from the fields above. When the state needs a mechanism the run lacks, add a `drive.swift` command for it, a live step and a check in `reference.py` (through Accessibility, or a readback such as `select`'s copy where Accessibility can't see the result), and the PNG-only signal to R4. The website's fixtures read only a message's `id`, `from`, `time`, `body`, `status` and `editedSecondsAgo`, so a state that uses `replyTo`, `retracted` or `attachments` also needs the website to draw them.
+Add the id to the website's manifest and an entry to `content.json`'s `states`, built from the fields above. When the state needs a mechanism the run lacks, add a `drive.swift` command for it, a live step and a check in `reference.py` (through Accessibility, or a readback such as `select`'s copy where Accessibility can't see the result), and the PNG-only signal to R4. The website's fixtures read only a message's `id`, `from`, `time`, `body`, `status` and `editedSecondsAgo`, so a state that uses `date`, `replyTo`, `retracted` or `attachments` also needs the website to draw them.
 
 ### Driving a State by Hand
 
