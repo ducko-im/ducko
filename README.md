@@ -18,9 +18,19 @@
 
 Ducko carries forward the spirit of Adium: personality-driven and unapologetically Mac-native. Where Adium unified dozens of protocols through libpurple, Ducko starts focused on XMPP and builds outward from a modern Swift foundation.
 
-## Getting Started
+## Install
 
 Requires macOS 26 or later on a Mac with Apple Silicon.
+
+Download the DMG from the [latest release](https://github.com/ducko-im/ducko/releases/latest), or install with [Homebrew](https://brew.sh):
+
+```sh
+brew install ducko-im/tap/ducko
+```
+
+Homebrew also links the `ducko` command-line tool. Ducko updates itself. To update with `brew upgrade` instead, turn off automatic update checks in Settings ▸ General.
+
+## Getting Started
 
 ```sh
 swift build               # Build all modules

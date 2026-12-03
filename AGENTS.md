@@ -187,7 +187,7 @@ SwiftFormat and SwiftLint are installed via Homebrew. SwiftLint is pinned exactl
 
 Periphery is the commercial Periphery Pro CLI, free for open-source projects. Install it with `brew install periphery-pro/tap/periphery-cli`, which conflicts with the archived `periphery` formula, so uninstall that first. Every scan validates the license over the network, so sign in once locally with `periphery auth login`. The tap only offers the latest release, so CI installs the exact version pinned as `PERIPHERY_VERSION` in `ci.yml`. When the tap moves past the pin, bump it and fix any new findings in the same commit. CI authenticates with the `PERIPHERY_TOKEN` repo secret. GitHub withholds secrets from fork pull requests, so CI sets `SKIP_PERIPHERY` for them and `lint.sh` skips the scan.
 
-Use `// periphery:ignore` only for real false positives: C callback parameters, properties read only through synthesized `Encodable` or `Equatable`, and test properties that keep a weak reference alive. Wire up or delete everything else. A feature being specced but not yet wired is not a reason to ignore it.
+Use `// periphery:ignore` only for real false positives: C callback parameters, properties read only through synthesized `Encodable` or `Equatable`, test properties that keep a weak reference alive, and tokens held only to keep an observation alive, such as `NSKeyValueObservation`. Wire up or delete everything else. A feature being specced but not yet wired is not a reason to ignore it.
 
 ```
 ./Scripts/format.sh            # Auto-format + autocorrect

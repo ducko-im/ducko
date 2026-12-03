@@ -1,7 +1,7 @@
 #!/bin/bash
 # Set one account's presence from its submenu in the menu-bar extra, leaving
 # the other accounts alone. The submenus appear with 2+ enabled accounts and
-# need "Show Ducko in Menu Bar" on (the default).
+# need "Show Ducko in menu bar" on (the default).
 # Usage: ducko-account-status.sh ACCOUNT <available|away|xa|dnd|offline>
 #   ACCOUNT: the account's exact label in the menu (its display name, else its JID)
 #   offline disconnects just that account; any other status connects it if needed
@@ -32,7 +32,7 @@ on run argv
                 delay 0.3
                 set extraMenu to menu 1 of extraItem
             on error
-                return "ERROR: Menu-bar extra not found (is Show Ducko in Menu Bar on?)"
+                return "ERROR: Menu-bar extra not found (is Show Ducko in menu bar on?)"
             end try
             try
                 set accountItem to (first menu item of extraMenu whose name is accountLabel)

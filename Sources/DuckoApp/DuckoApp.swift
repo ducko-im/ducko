@@ -324,6 +324,7 @@ struct DuckoApp: App {
                 .environment(environment)
                 .environment(generalPreferences)
                 .environment(statusBarPreferences)
+                .environment(\.updateSettings, updateManager.settings)
         }
     }
 

@@ -24,6 +24,10 @@ jobs:
     runs-on: xcode-27
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      published: ${{ steps.publish.outputs.published }}
+      zip: ${{ steps.publish.outputs.zip }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,6 +48,7 @@ jobs:
           fi
 
       - name: Resolve version
+        id: version
         env:
           # Route the dispatch input through env rather than splicing ${{ }} into the
           # shell, so a hostile value can't inject commands into this run.
@@ -62,6 +67,7 @@ jobs:
             exit 1
           fi
           echo "MARKETING_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Import code signing certificate
         env:
@@ -157,6 +163,7 @@ jobs:
           cat release_notes.txt
 
       - name: Create GitHub Release
+        id: publish
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -172,6 +179,8 @@ jobs:
             --target "${GITHUB_SHA}" \
             --title "${APP_NAME} ${MARKETING_VERSION}" \
             --notes-file release_notes.txt
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          echo "zip=${APP_NAME}-${MARKETING_VERSION}.zip" >> "$GITHUB_OUTPUT"
 
       - name: Commit appcast.xml to main
         if: ${{ !inputs.dry_run }}
@@ -221,3 +230,55 @@ jobs:
       - name: Cleanup keychain
         if: always()
         run: security delete-keychain build.keychain-db || true
+
+  homebrew:
+    name: Update Homebrew cask
+    needs: release
+    # Runs once the GitHub Release exists, even when a later release step failed, and can be
+    # re-run on its own. Its own job keeps the tap's deploy key away from the release steps.
+    if: ${{ !cancelled() && needs.release.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out Homebrew tap
+        uses: actions/checkout@v7
+        with:
+          repository: ducko-im/homebrew-tap
+          # Deploy key with write access to the tap only.
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      - name: Update cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+          ZIP: ${{ needs.release.outputs.zip }}
+        run: |
+          # Skip when the cask already holds a newer version, so re-running an older release's job can't downgrade it.
+          CURRENT=$(sed -n 's/^  version "\(.*\)"$/\1/p' Casks/ducko.rb)
+          if [[ "$CURRENT" != "$VERSION" && "$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -n 1)" == "$CURRENT" ]]; then
+            echo "Cask already at newer ${CURRENT}, skipping ${VERSION}."
+            exit 0
+          fi
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern checksums.txt --dir "$RUNNER_TEMP"
+          SHA256=$(awk -v zip="$ZIP" '$2 == zip { print $1 }' "$RUNNER_TEMP/checksums.txt")
+          if [[ ! "$SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "ERROR: no SHA-256 for ${ZIP} in the release's checksums.txt" >&2
+            exit 1
+          fi
+          sed \
+            -e "s/^  version \".*\"$/  version \"${VERSION}\"/" \
+            -e "s/^  sha256 \".*\"$/  sha256 \"${SHA256}\"/" \
+            Casks/ducko.rb > "$RUNNER_TEMP/ducko.rb"
+          mv "$RUNNER_TEMP/ducko.rb" Casks/ducko.rb
+          grep -qxF "  version \"${VERSION}\"" Casks/ducko.rb
+          grep -qxF "  sha256 \"${SHA256}\"" Casks/ducko.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Casks/ducko.rb
+          if git diff --cached --quiet; then
+            echo "Cask already at ${VERSION}, skipping commit."
+          else
+            git commit -m "Update ducko to ${VERSION}"
+            git push origin HEAD:main
+          fi

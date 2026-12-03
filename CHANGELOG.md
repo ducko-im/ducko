@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Install Ducko with Homebrew: `brew install ducko-im/tap/ducko` ([#7](https://github.com/ducko-im/ducko/issues/7))
+- Turn automatic update checks and installs on or off in Settings ▸ General ([#8](https://github.com/ducko-im/ducko/issues/8))
+
 ## [0.16.0] - 2026-11-28
 
 ### Added

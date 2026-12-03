@@ -5,7 +5,7 @@ description: "Cut a Ducko release: update CHANGELOG.md on main, then push the X.
 
 # Release
 
-Cut a release straight from `main`: update the changelog, then push an `X.Y.Z` tag. CI does the build — the tag triggers `.github/workflows/release.yml`, which builds, signs, notarizes, packages a DMG, regenerates the Sparkle appcast, publishes a GitHub Release whose body comes from `CHANGELOG.md`, and asks ducko.im to rebuild. The signing, Sparkle and site rebuild secrets are already configured in CI. Releases are built exclusively via GitHub Actions — never locally.
+Cut a release straight from `main`: update the changelog, then push an `X.Y.Z` tag. CI does the build — the tag triggers `.github/workflows/release.yml`, which builds, signs, notarizes, packages a DMG, regenerates the Sparkle appcast, publishes a GitHub Release whose body comes from `CHANGELOG.md`, asks ducko.im to rebuild, and updates the Homebrew cask in `ducko-im/homebrew-tap`. The signing, Sparkle, site rebuild and Homebrew tap secrets are already configured in CI. Releases are built exclusively via GitHub Actions — never locally.
 
 There is no version file to bump — the marketing version comes from the tag, and `CHANGELOG.md` is the only prep artifact (`version.env` holds names, not the version; the build number is the commit count).
 
@@ -67,7 +67,7 @@ git tag -a X.Y.Z -m "X.Y.Z"
 git push origin X.Y.Z
 ```
 
-`release.yml` then builds, signs, notarizes, generates the appcast, creates the `X.Y.Z` GitHub Release (notes from the changelog section), commits the updated `appcast.xml` back to `main`, and asks ducko.im to rebuild for the new version.
+`release.yml` then builds, signs, notarizes, generates the appcast, creates the `X.Y.Z` GitHub Release (notes from the changelog section), commits the updated `appcast.xml` back to `main`, and asks ducko.im to rebuild for the new version. Its separate `Update Homebrew cask` job then writes the version and the zip's SHA-256 from the Release's `checksums.txt` into `Casks/ducko.rb` in `ducko-im/homebrew-tap`.
 
 ## Step 5: Finish
 
@@ -79,7 +79,7 @@ gh run list --commit "$(git rev-parse X.Y.Z^{commit})"   # every workflow on the
 
 `ci.yml` runs on the tagged commit from its push to `main`, separately from `release.yml`, so a passing release run does not cover it. Report the release as done only once both have passed, waiting on an unfinished run with `gh run watch <run-id> --exit-status`. When the CI run failed, name the failure and fix it on `main`.
 
-When only the release run's last step, `Rebuild ducko.im`, failed, the release is already published, so don't re-run the release. That step authenticates with `SITE_DISPATCH_TOKEN`, a fine-grained token with Actions: Read and write on `ducko-im/ducko-im.github.io`. Renew it when it has expired, then ask for the rebuild by hand:
+When only the `Rebuild ducko.im` step failed, the release is already published, so don't re-run the release. That step authenticates with `SITE_DISPATCH_TOKEN`, a fine-grained token with Actions: Read and write on `ducko-im/ducko-im.github.io`. Renew it when it has expired, then ask for the rebuild by hand:
 
 ```bash
 gh workflow run deploy.yml -R ducko-im/ducko-im.github.io --ref main -f version=X.Y.Z
@@ -87,8 +87,14 @@ gh workflow run deploy.yml -R ducko-im/ducko-im.github.io --ref main -f version=
 
 Without that, the site picks up the release on its next daily build.
 
+The `Update Homebrew cask` job runs once the Release is published, even when a later release step failed, but not when the run was cancelled. When the job failed, re-run it alone (`gh run rerun <run-id> --job <job-id>`, with the job ID from `gh run view <run-id>`). Never re-run the whole release: the Release already exists, so its publish step fails. A re-run is safe after a newer release, because the job leaves a cask that already holds a newer version alone. When a cancelled run had already published the Release, bump the cask by hand, unless the tap already holds a newer version. A dry run, or a run that failed before publishing, needs no cask change.
+
+To bump the cask by hand, set `version` in `Casks/ducko.rb` to `X.Y.Z` and `sha256` to the hash on the `Ducko-X.Y.Z.zip` line of the Release's `checksums.txt`, then push to the tap's `main`.
+
 ## Notes
 
+- The `Update Homebrew cask` job pushes with `HOMEBREW_TAP_DEPLOY_KEY`, the private half of a deploy key with write access to `ducko-im/homebrew-tap` only. When the key is gone, generate a new ed25519 pair. Add the public half with `gh repo deploy-key add <file>.pub --repo ducko-im/homebrew-tap --allow-write`, set the secret with `gh secret set HOMEBREW_TAP_DEPLOY_KEY < <file>`, and delete both files.
+- To check `Casks/ducko.rb` with `brew audit` or `brew livecheck`, such as after a hand bump, first run `brew trust --cask ducko-im/tap/ducko` unless the cask is installed. Homebrew trusts a non-official tap's casks one at a time, so `brew tap ducko-im/tap` trusts none of them and `brew install ducko-im/tap/ducko` trusts only that cask. Afterwards undo only what the check added: `brew untrust --cask ducko-im/tap/ducko` if you trusted it, and `brew untap ducko-im/tap` if you tapped it. Ignore the notability failure from `brew audit --new`, because that rule is for Homebrew's official repository. Leave `verified:` off the cask's `url`, since Homebrew deprecated it.
 - Reserve each `X.Y.Z` for one set of artifacts — re-tagging a published version reuses the Release and appcast URLs for different content.
 - The Sparkle EdDSA private key lives in the login Keychain under `generate_keys --account ducko` and is backed up in 1Password. `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account ducko -p` must print the `SUPublicEDKey` in `Scripts/package_app.sh`. GitHub cannot show the `SPARKLE_PRIVATE_KEY` secret, so when its contents are in doubt, re-set it from that key (`generate_keys --account ducko -x <file>`, then `gh secret set SPARKLE_PRIVATE_KEY < <file>` and delete the file) rather than generating a new pair. A mismatched pair still publishes a release, but every later update fails signature verification for its users.
 - If CI is unavailable, see [references/local-release.md](references/local-release.md) for the manual release procedure.

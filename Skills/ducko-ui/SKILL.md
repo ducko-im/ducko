@@ -169,7 +169,9 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 | `add-bookmark-error` | Error in the Add Bookmark sheet | Bookmarks |
 | `remove-bookmark-button` | Remove bookmark button (per row) | Bookmarks |
 | `preferences-window` | Preferences TabView container | Preferences |
-| `showInMenuBarToggle` | Show Ducko in Menu Bar toggle | Preferences (General) |
+| `showInMenuBarToggle` | Show Ducko in menu bar toggle | Preferences (General) |
+| `automaticallyCheckForUpdatesToggle` | Automatically check for updates toggle. Disabled when Ducko runs without an app bundle. Sparkle saves the choice under the bundle ID, not the profile, so it outlasts `DUCKO_PROFILE`; undo it with `vm sh 'defaults delete im.ducko.uitest SUEnableAutomaticChecks'` | Preferences (General) |
+| `automaticallyDownloadUpdatesToggle` | Automatically download and install updates toggle. Disabled while automatic checks are off | Preferences (General) |
 | `chatStatesToggle` | Chat states (typing indicators) toggle | Preferences (Chat) |
 | `displayedMarkersToggle` | Displayed markers (read receipts) toggle | Preferences (Chat) |
 | `contacts-compact-toggle` | Compact rows toggle (contact-list rows without avatars and captions) | Preferences (Appearance) |
@@ -361,7 +363,7 @@ Right-click a participant in the chat window sidebar:
 | `ducko-preferences-tab.sh` | Switch to a specific tab in the Preferences window | `<General\|Accounts\|Chat\|Status\|Appearance\|Advanced>` |
 | `ducko-status.sh` | Set presence status and optional status message from the header's status pull-down. The message step types with keystrokes, so the instance has to stay frontmost. Succeeds once the pull-down shows the message, trimmed as the app trims it, or the status when no message is left. `offline` always shows Offline | `STATUS [MESSAGE]` (`STATUS`: available\|away\|xa\|dnd\|offline) |
 | `ducko-status-menu.sh` | Set presence from the Status menu bar menu, or run its ⌘Y toggle / Custom… items | `<available\|away\|xa\|dnd\|offline\|toggle\|custom>` |
-| `ducko-account-status.sh` | Set one account's status from its submenu in the menu-bar extra, leaving the other accounts alone (needs 2+ enabled accounts and Show Ducko in Menu Bar). Not covered by the integration suite | `ACCOUNT <available\|away\|xa\|dnd\|offline>` (`ACCOUNT`: display name or JID as shown in the menu) |
+| `ducko-account-status.sh` | Set one account's status from its submenu in the menu-bar extra, leaving the other accounts alone (needs 2+ enabled accounts and Show Ducko in menu bar). Not covered by the integration suite | `ACCOUNT <available\|away\|xa\|dnd\|offline>` (`ACCOUNT`: display name or JID as shown in the menu) |
 | `ducko-bookmarks.sh` | Raise Contacts and open the Bookmarks sheet from the File menu (⌘⇧B). Succeeds once the sheet shows, or at once when it is already open | none |
 | `ducko-add-bookmark.sh` | Add a bookmark via the Bookmarks sheet. Succeeds once the Add Bookmark sheet has closed and the bookmark's row (`bookmark-row-{jid}`) has appeared, and fails with the sheet's error when it shows one | `ROOM_JID [NICKNAME]` |
 | `ducko-remove-bookmark.sh` | Remove a bookmark from the Bookmarks sheet. Succeeds once the bookmark's row is gone, which happens after the server confirms the removal, and fails when the sheet closes first | `ROOM_JID` |

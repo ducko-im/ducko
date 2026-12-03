@@ -76,3 +76,7 @@ gh workflow run deploy.yml -R ducko-im/ducko-im.github.io --ref main -f version=
 ```
 
 The last command asks ducko.im to rebuild for the new version. Without it, the site picks up the release on its next daily build.
+
+### 6. Update the Homebrew cask
+
+Bump `Casks/ducko.rb` in `ducko-im/homebrew-tap` as in the release skill's Step 5, with the hash from `shasum -a 256 Ducko-x.y.z.zip`.
