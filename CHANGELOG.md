@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Choose the account in Add Contact, Join Room and Add Bookmark when several accounts are enabled, and pick which account's profile to edit from Contact ▸ My Profile
-- Reorder accounts by dragging them in Settings ▸ Accounts or with Move Up and Move Down in an account's context menu. Every list of accounts follows the order, and the first account becomes the default where one is picked for you. The CLI moves an account with `ducko account move <jid> --to <n>`
+- Reorder accounts by dragging them in Settings ▸ Accounts or with `ducko account move`, making the first one the default
 
 ### Fixed
 
