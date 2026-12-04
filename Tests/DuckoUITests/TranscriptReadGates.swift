@@ -187,6 +187,10 @@ struct GatedTranscriptPersistenceStore: PersistenceStore {
         try await mock.deleteAccount(id)
     }
 
+    func setAccountOrder(_ accountIDs: [UUID]) async throws {
+        try await mock.setAccountOrder(accountIDs)
+    }
+
     func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) async throws {
         try await mock.setAllowsPLAIN(allowsPLAIN, accountID: accountID)
     }

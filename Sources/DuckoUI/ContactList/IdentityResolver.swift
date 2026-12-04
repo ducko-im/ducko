@@ -26,6 +26,20 @@ enum IdentityResolver {
         }
         return accounts.first { isConnected($0.id) } ?? accounts.first { $0.isEnabled }
     }
+
+    /// The identity to hold once the user has put the accounts in another order: the account the header resolves to
+    /// without a hold, when it is connected. The header then follows the new order and keeps that account while the
+    /// others finish connecting.
+    static func heldAfterReorder(
+        pickedID: UUID?,
+        accounts: [Account],
+        connectionStates: [UUID: AccountService.ConnectionState]
+    ) -> UUID? {
+        guard let account = resolve(pickedID: pickedID, heldID: nil, accounts: accounts, connectionStates: connectionStates),
+              case .connected? = connectionStates[account.id]
+        else { return nil }
+        return account.id
+    }
 }
 
 extension AppEnvironment {
@@ -34,6 +48,15 @@ extension AppEnvironment {
         IdentityResolver.resolve(
             pickedID: preferences.identityAccountID,
             heldID: preferences.heldIdentityAccountID,
+            accounts: accountService.accounts,
+            connectionStates: accountService.connectionStates
+        )
+    }
+
+    /// Has every status surface follow an account order the user just chose, in place of the identity held so far.
+    func holdIdentityAfterReorder(preferences: StatusBarPreferences) {
+        preferences.heldIdentityAccountID = IdentityResolver.heldAfterReorder(
+            pickedID: preferences.identityAccountID,
             accounts: accountService.accounts,
             connectionStates: accountService.connectionStates
         )

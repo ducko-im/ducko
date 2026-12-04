@@ -62,4 +62,25 @@ struct IdentityResolverTests {
         let resolved = IdentityResolver.resolve(pickedID: nil, heldID: disabled.id, accounts: [first, disabled], connectionStates: states)
         #expect(resolved?.id == first.id)
     }
+
+    @Test func `after a reorder the first connected account in the new order is held`() throws {
+        let states = try [first.id: connected(first), second.id: connected(second)]
+
+        let held = IdentityResolver.heldAfterReorder(pickedID: nil, accounts: [disabled, second, first], connectionStates: states)
+
+        #expect(held == second.id)
+    }
+
+    @Test func `after a reorder the connected account stays held while one moved above it connects`() throws {
+        let held = try IdentityResolver.heldAfterReorder(pickedID: nil, accounts: [first, second], connectionStates: [second.id: connected(second)])
+
+        let bothConnected = try [first.id: connected(first), second.id: connected(second)]
+        let resolved = IdentityResolver.resolve(pickedID: nil, heldID: held, accounts: [first, second], connectionStates: bothConnected)
+        #expect(held == second.id)
+        #expect(resolved?.id == second.id)
+    }
+
+    @Test func `after a reorder with nothing connected nothing is held`() {
+        #expect(IdentityResolver.heldAfterReorder(pickedID: nil, accounts: [second, first], connectionStates: [:]) == nil)
+    }
 }

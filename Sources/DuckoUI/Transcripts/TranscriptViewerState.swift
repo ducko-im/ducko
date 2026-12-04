@@ -16,6 +16,7 @@ public final class TranscriptViewerState {
         }
     }
 
+    /// The accounts as they stood when the window loaded.
     var accounts: [Account] = []
     private(set) var selection: TranscriptSelection?
     var messages: [ChatMessage] = []
@@ -97,12 +98,20 @@ public final class TranscriptViewerState {
         sections(filteredBy: sidebarFilter)
     }
 
+    /// The accounts in the order the user gives them now, then any removed since the window loaded, whose conversations
+    /// the window still holds until it loads again.
+    private var sectionAccounts: [Account] {
+        let live = environment.accountService.accounts
+        let liveIDs = Set(live.map(\.id))
+        return live + accounts.filter { !liveIDs.contains($0.id) }
+    }
+
     private func sections(filteredBy filter: String) -> [TranscriptSidebarSection] {
         let shown = filter.isEmpty ? allConversations : allConversations.filter { conversation in
             title(for: conversation).localizedStandardContains(filter)
                 || conversation.jid.description.localizedStandardContains(filter)
         }
-        var sections = accounts.map { account in
+        var sections = sectionAccounts.map { account in
             TranscriptSidebarSection(
                 selection: .account(account.id),
                 title: account.displayTitle,

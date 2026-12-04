@@ -49,6 +49,34 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
+        @MainActor func `an account moves up through its row's context menu`() async throws {
+            let other = "ducko-order-\(UUID().uuidString.prefix(8).lowercased())@example.com"
+            try await UISeededApp.withSeededApp(alsoSeeding: [other]) { app in
+                try await app.waitForElement(identifier: "contact-list", timeout: TestTimeout.uiElement)
+                try await app.pressKey(CGKeyCode(kVK_ANSI_Comma), modifiers: .maskCommand)
+                try await app.waitForElement(identifier: "preferences-window", timeout: TestTimeout.uiElement)
+                try await app.clickTab(title: "Accounts", identifier: "preferences-window")
+                try await app.waitForElement(identifier: "account-row-\(other)", timeout: TestTimeout.uiElement)
+                // The list holds two rows, so the last row's identifier tells their order.
+                let lastRow = { try await app.lastIdentifier(matchingPrefix: "account-row-", underIdentifier: "preferences-window") }
+                #expect(try await lastRow() == "account-row-\(other)")
+
+                try await app.rightClick(identifier: "account-row-\(other)")
+                try await app.contextMenuItem(title: "Move Up")
+
+                let aliceRow = "account-row-\(TestCredentials.alice.jid)"
+                let deadline = ContinuousClock.now.advanced(by: TestTimeout.uiElement)
+                while try await lastRow() != aliceRow, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                #expect(try await lastRow() == aliceRow)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
         @MainActor func `accounts detail pane lists the Actions menu and opens each non-destructive sheet`() async throws {
             try await UISeededApp.withSeededApp { app in
                 // Gate on a connected account before opening prefs so the detail

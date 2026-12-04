@@ -34,11 +34,17 @@ public actor MockPersistenceStore: PersistenceStore {
     }
 
     private var deleteAccountError: Error?
+    private var setAccountOrderError: Error?
     private var accountInsertedAlongside: Account?
 
     /// Makes every `deleteAccount` throw `error` from now on, or stop throwing.
     public func setDeleteAccountError(_ error: Error?) {
         deleteAccountError = error
+    }
+
+    /// Makes every `setAccountOrder` throw `error` from now on, or stop throwing.
+    public func setSetAccountOrderError(_ error: Error?) {
+        setAccountOrderError = error
     }
 
     /// Stores `account` right after the next `insertAccount` stores its own, as another process inserting the same
@@ -186,6 +192,13 @@ public actor MockPersistenceStore: PersistenceStore {
         if let deleteAccountError { throw deleteAccountError }
         accounts.removeAll { $0.id == id }
         channelSearchLimits[id] = nil
+    }
+
+    public func setAccountOrder(_ accountIDs: [UUID]) async throws {
+        if let setAccountOrderError { throw setAccountOrderError }
+        var listedIDs = Set<UUID>()
+        let listed = accountIDs.compactMap { id in listedIDs.insert(id).inserted ? accounts.first { $0.id == id } : nil }
+        accounts = listed + accounts.filter { !listedIDs.contains($0.id) }
     }
 
     public func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) async throws {

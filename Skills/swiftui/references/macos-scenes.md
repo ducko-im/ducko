@@ -204,6 +204,10 @@ struct VideoCall: App {
 
 Observed with the macOS 27 SDK, a window's `onDisappear` fires while the app terminates. State saved from it, such as "the window is closed", is then indistinguishable at the next launch from the user closing the window. Stop saving that state once `applicationShouldTerminate` commits to quitting.
 
+### Observers in a closable window
+
+An `onChange` in a view of a scene whose window the user can close (`Window`, `WindowGroup`, `Settings`) sees nothing while that window is closed. On reopening, even `onChange(of:initial: true)` reports only the current value, not the changes it missed. Don't maintain app-level shared state, such as an object injected into several scenes, from such an observer. Change it where the action happens, in every scene that can trigger it.
+
 ---
 
 ## UtilityWindow (macOS-only)

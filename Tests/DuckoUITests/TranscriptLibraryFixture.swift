@@ -24,6 +24,7 @@ struct TranscriptLibraryFixture {
     let gates: TranscriptReadGates
     let store: GatedTranscriptPersistenceStore
     let transcripts: GatedTranscriptStore
+    let environment: AppEnvironment
     let state: TranscriptViewerState
     let home: Account
     let work: Account
@@ -40,10 +41,9 @@ struct TranscriptLibraryFixture {
         self.store = store
         let transcripts = GatedTranscriptStore(gates: gates)
         self.transcripts = transcripts
-        self.state = TranscriptViewerState(
-            environment: AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore()),
-            searchDelay: searchDelay
-        )
+        let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
+        self.environment = environment
+        self.state = TranscriptViewerState(environment: environment, searchDelay: searchDelay)
         let home = try Self.account("home@example.com")
         let work = try Self.account("work@example.com")
         self.home = home

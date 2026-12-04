@@ -3,6 +3,7 @@ import Foundation
 enum CLIError: Error, LocalizedError {
     case noAccounts
     case accountNotFound(String)
+    case positionOutOfRange(Int, accountCount: Int)
     case noPassword
     case noHiddenInput(field: String)
     case hiddenInputTooLong(maxBytes: Int)
@@ -44,6 +45,8 @@ enum CLIError: Error, LocalizedError {
             "No accounts configured. Run 'ducko account add <jid>' to add one."
         case let .accountNotFound(id):
             "Account not found: \(id)"
+        case let .positionOutOfRange(position, accountCount):
+            "Place \(position) is past the last account. Use 1 to \(accountCount)."
         case .noPassword:
             "No password provided. Run in a terminal to enter interactively."
         case let .noHiddenInput(field):

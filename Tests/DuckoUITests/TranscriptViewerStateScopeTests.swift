@@ -417,6 +417,47 @@ extension TranscriptViewerStateScopeTests {
 
 extension TranscriptViewerStateScopeTests {
     @Test
+    func `the account sections follow a change of the account order while the window is open`() async throws {
+        let library = try TranscriptLibraryFixture()
+        await library.seed()
+        await library.state.load()
+        let importKey = TranscriptLibraryFixture.importSource
+        #expect(library.state.sidebarSections.map(\.collapseKey) == [library.home.id.uuidString, library.work.id.uuidString, importKey])
+
+        try await library.environment.accountService.moveAccount(library.work.id, to: 0)
+
+        #expect(library.state.sidebarSections.map(\.collapseKey) == [library.work.id.uuidString, library.home.id.uuidString, importKey])
+    }
+
+    @Test
+    func `an account removed while the window is open keeps its section until the window loads again`() async throws {
+        let library = try TranscriptLibraryFixture()
+        await library.seed()
+        await library.state.load()
+
+        try await library.store.mock.deleteAccount(library.work.id)
+        try await library.environment.accountService.loadAccounts()
+
+        #expect(library.state.sidebarSections.map(\.collapseKey).contains(library.work.id.uuidString))
+    }
+
+    @Test
+    func `an account added while the window is open gets a section once its conversation is listed`() async throws {
+        let library = try TranscriptLibraryFixture()
+        await library.seed()
+        await library.state.load()
+        let added = try Account(id: UUID(), jid: #require(BareJID.parse("new@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+        let conversation = try TranscriptLibraryFixture.conversation("erin@example.com", accountID: added.id)
+        await library.store.mock.addAccount(added)
+        await library.store.mock.addConversation(conversation)
+        try await library.environment.accountService.loadAccounts()
+
+        await library.state.applyScope(library.scope(conversation))
+
+        #expect(library.state.sidebarSections.map(\.collapseKey).contains(added.id.uuidString))
+    }
+
+    @Test
     func `selecting an account lists the days of all its conversations newest first, whatever the filter hides`() async throws {
         let library = try TranscriptLibraryFixture()
         await library.seed()

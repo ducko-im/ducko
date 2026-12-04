@@ -5,7 +5,7 @@ import Foundation
 public final class AccountService {
     // MARK: - Published State
 
-    public private(set) var accounts: [Account] = []
+    public internal(set) var accounts: [Account] = []
     public internal(set) var connectionStates: [UUID: ConnectionState] = [:]
     public private(set) var certificateWarnings: [UUID: CertificateWarning] = [:]
     /// Published on every connect attempt refused because the server offered only PLAIN to an account that does not

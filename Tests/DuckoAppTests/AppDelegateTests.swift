@@ -28,6 +28,7 @@ private struct EmptyPersistenceStore: PersistenceStore {
     }
 
     func deleteAccount(_: UUID) async throws {}
+    func setAccountOrder(_: [UUID]) async throws {}
     func setAllowsPLAIN(_: Bool, accountID _: UUID) async throws {}
     func setSignInMethod(_: SignInMethod, accountID _: UUID) async throws {}
     func fetchChannelSearchLimits(accountID _: UUID) async throws -> [String: ChannelSearchLimit] {

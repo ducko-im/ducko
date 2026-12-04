@@ -73,6 +73,6 @@ struct GlobalOptions: ParsableArguments {
 }
 
 struct AccountOption: ParsableArguments {
-    @Option(name: .long, help: "Account UUID (uses first account if omitted)")
+    @Option(name: .long, help: "Account UUID (uses the first account 'account list' shows if omitted)")
     var account: String?
 }

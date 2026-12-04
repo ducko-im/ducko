@@ -8,7 +8,7 @@ extension DuckoCLI {
         static let configuration = CommandConfiguration(
             abstract: "Manage XMPP accounts",
             subcommands: [
-                List.self, Add.self, Set.self, Delete.self, Unregister.self, Register.self, CheckRegistration.self, ChangePassword.self,
+                List.self, Add.self, Set.self, Move.self, Delete.self, Unregister.self, Register.self, CheckRegistration.self, ChangePassword.self,
                 BrowserSignIn.self
             ],
             defaultSubcommand: List.self
@@ -194,6 +194,47 @@ extension DuckoCLI {
                 print(formatter.formatAccount(saved))
                 if allowPlain == true {
                     printToStandardError("A sign-in that doesn't send the password turns PLAIN off again.")
+                }
+            }
+        }
+
+        struct Move: AsyncParsableCommand {
+            static let configuration = CommandConfiguration(
+                abstract: "Move an account to another place in the account order",
+                discussion: "Every list of accounts follows this order, and commands without --account use its first account."
+            )
+
+            @OptionGroup var global: GlobalOptions
+
+            @Argument(help: "The bare JID of the account")
+            var jid: String
+
+            @Option(help: "The account's new place, 1 being the first")
+            var to: Int
+
+            func validate() throws {
+                if to < 1 {
+                    throw ValidationError("--to must be 1 or more.")
+                }
+            }
+
+            func run() async throws {
+                let formatter = global.formatter
+                let context = try await MainActor.run {
+                    try CLIBootstrap.setUp(formatter: formatter)
+                }
+                let env = context.environment
+
+                let account = try await resolveAccount(byJID: jid, environment: env)
+                let accountCount = await MainActor.run { env.accountService.accounts.count }
+                guard to <= accountCount else {
+                    throw CLIError.positionOutOfRange(to, accountCount: accountCount)
+                }
+                try await env.accountService.moveAccount(account.id, to: to - 1)
+
+                let accounts = await MainActor.run { env.accountService.accounts }
+                for account in accounts {
+                    print(formatter.formatAccount(account))
                 }
             }
         }

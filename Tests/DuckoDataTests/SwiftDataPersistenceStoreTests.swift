@@ -130,6 +130,105 @@ struct SwiftDataPersistenceStoreTests {
             #expect(try await store.fetchAccounts().map(\.id) == [first.id])
         }
 
+        /// A store on the same file whose saves all fail, while its context still holds what a failed write set.
+        private func readOnlyStore(at directory: URL) throws -> SwiftDataPersistenceStore {
+            let readOnly = try ModelContainer(
+                for: ModelContainerFactory.schema,
+                configurations: [ModelConfiguration(url: directory.appendingPathComponent("default.store"), allowsSave: false)]
+            )
+            return SwiftDataPersistenceStore(modelContainer: readOnly)
+        }
+
+        /// Accounts saved in the order given, a second apart.
+        private func saveAccounts(_ jids: [String], to store: SwiftDataPersistenceStore) async throws -> [Account] {
+            var saved: [Account] = []
+            for (offset, jid) in jids.enumerated() {
+                var account = outer.makeAccount(jid: jid)
+                account.createdAt = Date(timeIntervalSince1970: 1000 + Double(offset))
+                try await store.saveAccount(account)
+                saved.append(account)
+            }
+            return saved
+        }
+
+        @Test
+        func `setAccountOrder puts listed accounts first and the rest after them in their order`() async throws {
+            let store = try outer.makeStore()
+            let accounts = try await saveAccounts(["a@example.com", "b@example.com", "c@example.com"], to: store)
+
+            try await store.setAccountOrder([accounts[2].id, UUID(), accounts[0].id, accounts[2].id])
+
+            #expect(try await store.fetchAccounts().map(\.id) == [accounts[2].id, accounts[0].id, accounts[1].id])
+        }
+
+        @Test
+        func `A new account joins the end of a changed order`() async throws {
+            let store = try outer.makeStore()
+            let accounts = try await saveAccounts(["a@example.com", "b@example.com", "c@example.com"], to: store)
+            try await store.setAccountOrder([accounts[1].id, accounts[0].id, accounts[2].id])
+
+            let added = outer.makeAccount(jid: "d@example.com")
+            #expect(try await store.insertAccount(added))
+
+            #expect(try await store.fetchAccounts().map(\.id) == [accounts[1].id, accounts[0].id, accounts[2].id, added.id])
+        }
+
+        @Test
+        func `Accounts stored before they had an order keep the order they were added in`() async throws {
+            try await withTemporaryDirectory { directory in
+                // Sorting on the place alone returns accounts on the same place in no fixed order. Eight accounts, inserted
+                // newest first, make a chance match unlikely, so only the tiebreak on when they were added passes.
+                let addedAt = (0 ..< 8).reversed().map { Date(timeIntervalSince1970: 1000 + Double($0)) }
+                let ids = addedAt.map { _ in UUID() }
+                do {
+                    let container = try ModelContainer(
+                        for: Schema([PositionlessSchema.AccountRecord.self]),
+                        configurations: [ModelConfiguration(url: directory.appendingPathComponent("default.store"))]
+                    )
+                    let context = ModelContext(container)
+                    for (index, id) in ids.enumerated() {
+                        context.insert(PositionlessSchema.AccountRecord(id: id, jid: "user\(index)@example.com", createdAt: addedAt[index]))
+                    }
+                    try context.save()
+                }
+                let store = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+
+                #expect(try await store.fetchAccounts().map(\.id) == ids.reversed())
+
+                let added = outer.makeAccount(jid: "new@example.com")
+                #expect(try await store.insertAccount(added))
+                #expect(try await store.fetchAccounts().map(\.id) == ids.reversed() + [added.id])
+            }
+        }
+
+        @Test
+        func `setAccountOrder keeps the stored order when its save fails`() async throws {
+            try await withTemporaryDirectory { directory in
+                let writable = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+                let accounts = try await saveAccounts(["a@example.com", "b@example.com"], to: writable)
+                let store = try readOnlyStore(at: directory)
+
+                await #expect(throws: (any Error).self) { try await store.setAccountOrder([accounts[1].id, accounts[0].id]) }
+
+                // The same context's fetch returns its unsaved changes, so it reads what the next save would write.
+                #expect(try await store.fetchAccounts().map(\.id) == accounts.map(\.id))
+                let reopened = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+                #expect(try await reopened.fetchAccounts().map(\.id) == accounts.map(\.id))
+            }
+        }
+
+        @Test
+        func `saveAccount leaves the account order as stored`() async throws {
+            let store = try outer.makeStore()
+            var accounts = try await saveAccounts(["a@example.com", "b@example.com"], to: store)
+            try await store.setAccountOrder([accounts[1].id, accounts[0].id])
+
+            accounts[1].displayName = "Renamed"
+            try await store.saveAccount(accounts[1])
+
+            #expect(try await store.fetchAccounts().map(\.id) == [accounts[1].id, accounts[0].id])
+        }
+
         @Test
         func `setAllowsPLAIN sets and clears the permission`() async throws {
             let store = try outer.makeStore()
@@ -212,12 +311,7 @@ struct SwiftDataPersistenceStoreTests {
             try await withTemporaryDirectory { directory in
                 let account = outer.makeAccount()
                 try await SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory)).saveAccount(account)
-                // A read-only container makes every save fail, while its context still holds what the failed write set.
-                let readOnly = try ModelContainer(
-                    for: ModelContainerFactory.schema,
-                    configurations: [ModelConfiguration(url: directory.appendingPathComponent("default.store"), allowsSave: false)]
-                )
-                let store = SwiftDataPersistenceStore(modelContainer: readOnly)
+                let store = try readOnlyStore(at: directory)
 
                 await #expect(throws: (any Error).self) { try await writer.write(to: store, accountID: account.id) }
 
@@ -831,6 +925,35 @@ struct SwiftDataPersistenceStoreTests {
         func `Delete nonexistent account is no-op`() async throws {
             let store = try outer.makeStore()
             try await store.deleteAccount(UUID())
+        }
+    }
+}
+
+/// The account record's attributes as they stood before accounts had an order of their own.
+private enum PositionlessSchema {
+    @Model
+    final class AccountRecord {
+        @Attribute(.unique) var id: UUID
+        var jid: String
+        var displayName: String?
+        var isEnabled = true
+        var connectOnLaunch = false
+        var host: String?
+        var port: Int?
+        var resource: String?
+        var requireTLS = true
+        var rosterVersion: String?
+        var certificateFingerprint: String?
+        var allowsPLAIN = false
+        var signInMethod = "password"
+        var channelSearchLimits: Data?
+        var importedFrom: String?
+        var createdAt: Date
+
+        init(id: UUID, jid: String, createdAt: Date) {
+            self.id = id
+            self.jid = jid
+            self.createdAt = createdAt
         }
     }
 }

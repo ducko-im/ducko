@@ -34,6 +34,10 @@ private struct RelinkFailingStore: PersistenceStore {
         try await base.deleteAccount(id)
     }
 
+    func setAccountOrder(_ accountIDs: [UUID]) async throws {
+        try await base.setAccountOrder(accountIDs)
+    }
+
     func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) async throws {
         try await base.setAllowsPLAIN(allowsPLAIN, accountID: accountID)
     }

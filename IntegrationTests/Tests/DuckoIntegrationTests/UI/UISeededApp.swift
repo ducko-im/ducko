@@ -12,18 +12,24 @@ import Foundation
 /// directory at the end via `CLIProcess.removeProfileDirectory(profile:)`.
 @MainActor
 enum UISeededApp {
-    /// Seeds Alice's account into a fresh `DUCKO_PROFILE` and runs `body`
-    /// against an `AppAccessor` launched into the contact list.
+    /// Seeds Alice's account into a fresh `DUCKO_PROFILE`, then an offline
+    /// account for each of `offlineJIDs` after it, and runs `body` against an
+    /// `AppAccessor` launched into the contact list. The offline accounts
+    /// point at a closed loopback port and do not connect on launch.
     ///
     /// Naming mirrors `with…` siblings (`CLIProcess.withProcess`,
     /// `AppAccessor.withAppAccessor`, `TestHarness.withHarness`).
     static func withSeededApp<T: Sendable>(
+        alsoSeeding offlineJIDs: [String] = [],
         _ body: sending (AppAccessor) async throws -> T
     ) async throws -> T {
         let profile = "inttest-ui-\(UUID().uuidString.prefix(8))"
         let cli = CLIProcess(profile: profile)
         do {
             try await cli.seedAccount(TestCredentials.alice)
+            for jid in offlineJIDs {
+                try await cli.seedUnreachableAccount(jid: jid, host: "127.0.0.1", port: CLIProcess.reserveClosedLoopbackPort())
+            }
         } catch {
             // Seed may have created a partial profile dir before failing —
             // reap it explicitly because `AppAccessor.withAppAccessor` (and

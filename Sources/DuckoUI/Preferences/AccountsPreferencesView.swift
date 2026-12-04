@@ -3,10 +3,12 @@ import SwiftUI
 
 struct AccountsPreferencesView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(StatusBarPreferences.self) private var statusBarPreferences
     @State private var selectedAccountID: UUID?
     @State private var editingAccount: Account?
     @State private var isShowingAddSheet = false
     @State private var isDeleteConfirmPresented = false
+    @State private var moveError: String?
 
     private var accounts: [Account] {
         environment.accountService.accounts
@@ -40,19 +42,49 @@ struct AccountsPreferencesView: View {
         } message: {
             Text("Do you also want to delete all chat history for this account? This cannot be undone.")
         }
+        .alert("Could Not Save the Account Order", isPresented: Binding(
+            get: { moveError != nil },
+            set: { if !$0 { moveError = nil } }
+        )) {
+            Button("OK") { moveError = nil }
+        } message: {
+            if let moveError {
+                Text(moveError)
+            }
+        }
     }
 
     // MARK: - Account List
 
     private var accountList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            List(accounts, selection: $selectedAccountID) { account in
-                HStack {
-                    connectionIndicator(for: account.id)
-                    Text(account.displayTitle)
-                        .singleLine()
+            List(selection: $selectedAccountID) {
+                ForEach(accounts.enumerated(), id: \.element.id) { index, account in
+                    HStack {
+                        connectionIndicator(for: account.id)
+                        Text(account.displayTitle)
+                            .singleLine()
+                    }
+                    .accessibilityIdentifier("account-row-\(account.jid)")
+                    .contextMenu {
+                        Button("Move Up") { moveAccount(account.id, to: index - 1) }
+                            .disabled(index == 0)
+                        Button("Move Down") { moveAccount(account.id, to: index + 1) }
+                            .disabled(index == accounts.count - 1)
+                    }
+                    .accessibilityActions {
+                        if index > 0 {
+                            Button("Move Up") { moveAccount(account.id, to: index - 1) }
+                        }
+                        if index < accounts.count - 1 {
+                            Button("Move Down") { moveAccount(account.id, to: index + 1) }
+                        }
+                    }
                 }
-                .accessibilityIdentifier("account-row-\(account.jid)")
+                .onMove { sources, destination in
+                    guard let source = sources.first else { return }
+                    moveAccount(accounts[source].id, to: Self.index(movingFrom: source, toOffset: destination))
+                }
             }
             .listStyle(.bordered)
             .takesKeyboardOnClick()
@@ -103,6 +135,24 @@ struct AccountsPreferencesView: View {
     }
 
     // MARK: - Actions
+
+    /// `onMove` counts the drop offset before the row is taken out, so for a drop below the row's own place the offset is
+    /// one past the index the row ends up at.
+    static func index(movingFrom source: Int, toOffset destination: Int) -> Int {
+        destination > source ? destination - 1 : destination
+    }
+
+    private func moveAccount(_ accountID: UUID, to index: Int) {
+        guard accounts.firstIndex(where: { $0.id == accountID }) != index else { return }
+        Task {
+            do {
+                try await environment.accountService.moveAccount(accountID, to: index)
+                environment.holdIdentityAfterReorder(preferences: statusBarPreferences)
+            } catch {
+                moveError = error.localizedDescription
+            }
+        }
+    }
 
     private func deleteSelectedAccount(includeHistory: Bool) {
         guard let id = selectedAccountID else { return }

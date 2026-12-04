@@ -18,9 +18,11 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
     // MARK: - Accounts
 
     public func fetchAccounts() throws -> [Account] {
-        let descriptor = FetchDescriptor<AccountRecord>(sortBy: [SortDescriptor(\.createdAt)])
-        let records = try modelContext.fetch(descriptor)
-        return records.compactMap { $0.toDomain() }
+        try fetchAccountRecords().compactMap { $0.toDomain() }
+    }
+
+    private func fetchAccountRecords() throws -> [AccountRecord] {
+        try modelContext.fetch(FetchDescriptor<AccountRecord>(sortBy: [SortDescriptor(\.position), SortDescriptor(\.createdAt)]))
     }
 
     public func saveAccount(_ account: Account) throws {
@@ -36,6 +38,7 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
             record.rosterVersion = account.rosterVersion
             record.allowsPLAIN = account.allowsPLAIN
             record.signInMethod = account.signInMethod.rawValue
+            record.position = try (fetchAccountRecords().last?.position ?? -1) + 1
             modelContext.insert(record)
         }
         try modelContext.save()
@@ -67,6 +70,23 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
 
     public func setSignInMethod(_ method: SignInMethod, accountID: UUID) throws {
         try updateAccountRecord(accountID) { $0.signInMethod = method.rawValue }
+    }
+
+    public func setAccountOrder(_ accountIDs: [UUID]) throws {
+        let records = try fetchAccountRecords()
+        var listed = Set<UUID>()
+        let recordsByID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let listedRecords = accountIDs.compactMap { id in listed.insert(id).inserted ? recordsByID[id] : nil }
+        let ordered = listedRecords + records.filter { !listed.contains($0.id) }
+        for (position, record) in ordered.enumerated() {
+            record.position = position
+        }
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
     }
 
     /// Fetches include unsaved changes, so a failed save is rolled back rather than left for the next write to persist.

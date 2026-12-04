@@ -20,6 +20,9 @@ final class AccountRecord {
     /// The account's `[String: ChannelSearchLimit]`, JSON-encoded.
     var channelSearchLimits: Data?
     var importedFrom: String?
+    /// The account's place in the user's order of accounts, lowest first. Accounts on the same place keep the order
+    /// they were added in.
+    var position = 0
     @Relationship(deleteRule: .nullify, inverse: \ContactRecord.account)
     var contacts: [ContactRecord]
     @Relationship(deleteRule: .nullify, inverse: \ConversationRecord.account)

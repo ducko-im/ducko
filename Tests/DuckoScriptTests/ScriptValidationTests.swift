@@ -85,6 +85,28 @@ struct ScriptValidationTests {
         #expect(result.stderr.contains("Usage:"))
     }
 
+    @Test(arguments: [[], ["alice@example.com"], ["alice@example.com", "first"]])
+    func `ducko-move-account rejects a missing account or unknown direction`(_ arguments: [String]) throws {
+        let result = try ScriptRunner.run("ducko-move-account.sh", arguments: arguments)
+        #expect(result.exitCode == 1)
+        #expect(result.stderr.contains("Usage:"))
+    }
+
+    @Test func `ducko-move-account fails when the account did not move`() throws {
+        let captured = try ScriptRunner.capture("ducko-move-account.sh", arguments: ["alice@example.com", "up"], response: "ERROR: the account did not move")
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("the account did not move"))
+        #expect(!captured.result.stdout.contains("Account moved"))
+    }
+
+    @Test func `ducko-move-account prints the accounts in the order the list shows after the move`() throws {
+        let captured = try ScriptRunner.capture(
+            "ducko-move-account.sh", arguments: ["bob@example.com", "up"], response: "LIST:bob@example.com\nalice@example.com\n"
+        )
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.result.stdout == "Account moved, accounts now in this order:\nbob@example.com\nalice@example.com\n")
+    }
+
     @Test(arguments: [[], ["bob@example.com"], ["bob@example.com", "block"]])
     func `ducko-contact-menu rejects a missing or unknown action`(_ arguments: [String]) throws {
         let result = try ScriptRunner.run("ducko-contact-menu.sh", arguments: arguments)
@@ -646,6 +668,14 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-leave-room.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-login.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-message-list.sh", arguments: ["jump"], appleScriptArguments: ["-", "jump-to-newest"]),
+    HandlerScriptCase(
+        script: "ducko-move-account.sh", arguments: [scriptSpecialArgument, "down"], appleScriptArguments: ["-", scriptSpecialArgument, "1"],
+        response: "LIST:alice@example.com\n", invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]
+    ),
+    HandlerScriptCase(
+        script: "ducko-move-account.sh", arguments: [scriptSpecialArgument, "up"], appleScriptArguments: ["-", scriptSpecialArgument, "-1"],
+        response: "LIST:alice@example.com\n", invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]
+    ),
     HandlerScriptCase(script: "ducko-new-chat.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["all"], appleScriptArguments: ["-", "all", ""]),
     HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["device", scriptSpecialArgument], appleScriptArguments: ["-", "device", scriptSpecialArgument]),

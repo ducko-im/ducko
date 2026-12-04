@@ -12,6 +12,7 @@
 - Centralize predicate construction in helper functions.
 - Reuse the same predicate across related views (for example list + map) to prevent mismatch.
 - Always define sort order explicitly for user-visible lists.
+- Rows that tie on every sort descriptor come back in an unspecified order that can change between runs, so don't rely on insertion or identifier order. End with a tiebreak descriptor on a unique attribute wherever the order is visible. A test that pins the tiebreak needs enough tied rows that a chance match is negligible, since a handful can pass by luck. Check it by removing the tiebreak and confirming the test fails on several runs.
 - Keep dynamic query parameters in the view initializer to force predictable query rebuilds.
 
 ## Dynamic Query Pattern

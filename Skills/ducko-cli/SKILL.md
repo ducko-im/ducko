@@ -29,7 +29,7 @@ When a connecting command's sign-in fails, stderr adds a hint naming the command
 | Option | Description |
 |---|---|
 | `--output plain\|ansi\|json` | Output format. Defaults to ANSI in terminal, plain when piped. |
-| `--account <uuid>` | Select account by UUID. Uses first account if omitted. |
+| `--account <uuid>` | Select account by UUID. Uses the first account `account list` shows if omitted (see `account move`). |
 
 Each subcommand declares these options itself. Some reject them with "Unknown option", including `account add` and `account delete`. Pass them after the full subcommand path (e.g. `roster list --output json`).
 
@@ -228,6 +228,14 @@ ducko account set alice@example.com --no-require-tls --allow-plain
 To stage a refusal against the stub server, which offers only PLAIN, add its account as [references/stub-server-smoke-testing.md](references/stub-server-smoke-testing.md) shows, but leave PLAIN off with `ducko account set <jid> --no-require-tls --no-allow-plain`.
 
 To check which SCRAM mechanism a sign-in verified, for example that a server-requested credential upgrade moved the account to a stronger hash on its next sign-in, read `DUCKO_PROFILE=<unique> .build/debug/DuckoCLI logs show --lines 300` for `Signed in with <mechanism>, so a sign-in offering only PLAIN is refused from now on`. A sign-in that verifies a SCRAM server signature logs that info line once it has turned PLAIN off, or `Could not record that the account no longer sends its password to a server offering only PLAIN` when saving that fails. A PLAIN sign-in logs neither.
+
+### `account move <jid> --to <n>`
+
+Moves the account to place `n` in the account order, 1 being the first. It then prints the accounts in their new order, as `account list` does. Every list of accounts follows this order, in the CLI and in the app. Commands without `--account` use its first account. A new account joins at the end. An `n` past the last account fails with "Place n is past the last account" and leaves the order as it was.
+
+```
+ducko account move bob@example.com --to 1
+```
 
 ### `roster list`
 
