@@ -17,7 +17,7 @@ export APP_STORE_CONNECT_ISSUER_ID="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 
 ### 1. Update CHANGELOG.md
 
-Promote the `## [Unreleased]` entries to a `## [x.y.z] - YYYY-MM-DD` heading and update the link references, as in the release skill's Step 2.
+Promote the `## [Unreleased]` entries to a `## [x.y.z] - YYYY-MM-DD` heading and update the link references, as in the release skill's Step 3.
 
 ### 2. Tag
 
@@ -79,4 +79,4 @@ The last command asks ducko.im to rebuild for the new version. Without it, the s
 
 ### 6. Update the Homebrew cask
 
-Bump `Casks/ducko.rb` in `ducko-im/homebrew-tap` as in the release skill's Step 5, with the hash from `shasum -a 256 Ducko-x.y.z.zip`.
+Bump `Casks/ducko.rb` in `ducko-im/homebrew-tap` as in the release skill's Step 6, with the hash from `shasum -a 256 Ducko-x.y.z.zip`.

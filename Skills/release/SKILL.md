@@ -9,7 +9,16 @@ Cut a release straight from `main`: update the changelog, then push an `X.Y.Z` t
 
 There is no version file to bump — the marketing version comes from the tag, and `CHANGELOG.md` is the only prep artifact (`version.env` holds names, not the version; the build number is the commit count).
 
-## Step 1: Determine the version
+## Step 1: Run `/turbo:update-dependencies` skill
+
+Make sure `main` is clean and current (`git checkout main && git pull origin main`). Then use `AskUserQuestion` to offer updating the dependencies before the release, since the version and the changelog in the next steps are built from what is on `main`:
+
+- **Update dependencies first** — run the `/turbo:update-dependencies` skill on `main`, then commit the result and push `main`
+- **Release as is** — keep the current versions
+
+When the update changed files and its checks passed, commit them as `Update Swift dependencies`, naming each major upgrade and held version, and push `main`. Then watch the `ci.yml` run on that commit with `gh run watch <run-id> --exit-status` before Step 2, since a later push to `main` cancels it, and fix forward on `main` when it fails. When the update's checks still fail, use `AskUserQuestion` to offer discarding the update (`git restore .`, and deleting the files it added) and releasing as is, or ending the release here.
+
+## Step 2: Determine the version
 
 If the user did not give one, infer the next `X.Y.Z` from the latest tag and propose a patch/minor/major bump, then confirm:
 
@@ -17,9 +26,9 @@ If the user did not give one, infer the next `X.Y.Z` from the latest tag and pro
 git tag --sort=-v:refname | head -1
 ```
 
-## Step 2: Update the changelog
+## Step 3: Update the changelog
 
-Make sure `main` is clean and current (`git checkout main && git pull origin main`). `CHANGELOG.md` keeps a running `## [Unreleased]` section, so a release completes that section and then promotes it to a version heading.
+`CHANGELOG.md` keeps a running `## [Unreleased]` section, so a release completes that section and then promotes it to a version heading.
 
 **Scope: user-facing only, framed as a net delta.** `CHANGELOG.md` becomes the GitHub Release notes and the Sparkle update notes, so it must describe only what a user experiences between releases. Before promoting, review every `[Unreleased]` entry and:
 
@@ -32,7 +41,7 @@ Make sure `main` is clean and current (`git checkout main && git pull origin mai
 1. **Complete `[Unreleased]` via `/update-changelog`.** Run it to capture anything missing, then double-check completeness against `git log <last-tag>..HEAD --oneline` — that range always includes the prior `Update appcast.xml for <last>` commit (CI pushes it to `main` after the tag) as noise, and real changes can land *after* it, so don't stop scanning there.
 2. **Promote** by inserting the version heading (`## [X.Y.Z] - YYYY-MM-DD`, today's date) under the kept-empty `## [Unreleased]` heading so the accumulated entries fall under the new version, add the `[X.Y.Z]: https://github.com/ducko-im/ducko/compare/<last-tag>...X.Y.Z` link reference (`.../releases/tag/X.Y.Z` for the first release), and repoint `[Unreleased]` to `compare/X.Y.Z...HEAD` (mirror the previous `Prepare release X.Y.Z` commit's changelog diff). `release.yml` extracts this version section as the GitHub Release notes.
 
-## Step 3: Commit and push to main
+## Step 4: Commit and push to main
 
 ```bash
 git add CHANGELOG.md
@@ -42,12 +51,12 @@ git push origin main
 
 The tag must land on a `main` commit: `release.yml` signs only commits reachable from `origin/main`, and it reads `CHANGELOG.md` at the tagged commit.
 
-## Step 4: Tag and trigger the release
+## Step 5: Tag and trigger the release
 
 Dispatch a dry run and wait for it to pass before tagging when the signing or packaging inputs changed since the last tag:
 
 ```bash
-git diff --stat <last-tag>..HEAD -- Package.swift Resources/Entitlements.plist Scripts/package_app.sh Scripts/create_dmg.sh Scripts/release.sh .github/workflows/release.yml
+git diff --stat <last-tag>..HEAD -- Package.swift Package.resolved Resources/Entitlements.plist Scripts/package_app.sh Scripts/create_dmg.sh Scripts/release.sh .github/workflows/release.yml
 ```
 
 **Skip** the dry run when that diff is empty. It is the only check that signs, notarizes, and staples the real arm64 build, since CI's release smoke test stubs those tools:
@@ -69,7 +78,7 @@ git push origin X.Y.Z
 
 `release.yml` then builds, signs, notarizes, generates the appcast, creates the `X.Y.Z` GitHub Release (notes from the changelog section), commits the updated `appcast.xml` back to `main`, and asks ducko.im to rebuild for the new version. Its separate `Update Homebrew cask` job then writes the version and the zip's SHA-256 from the Release's `checksums.txt` into `Casks/ducko.rb` in `ducko-im/homebrew-tap`.
 
-## Step 5: Finish
+## Step 6: Finish
 
 ```bash
 git pull origin main    # pick up the appcast commit CI pushed
@@ -98,4 +107,4 @@ To bump the cask by hand, set `version` in `Casks/ducko.rb` to `X.Y.Z` and `sha2
 - Reserve each `X.Y.Z` for one set of artifacts — re-tagging a published version reuses the Release and appcast URLs for different content.
 - The Sparkle EdDSA private key lives in the login Keychain under `generate_keys --account ducko` and is backed up in 1Password. `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account ducko -p` must print the `SUPublicEDKey` in `Scripts/package_app.sh`. GitHub cannot show the `SPARKLE_PRIVATE_KEY` secret, so when its contents are in doubt, re-set it from that key (`generate_keys --account ducko -x <file>`, then `gh secret set SPARKLE_PRIVATE_KEY < <file>` and delete the file) rather than generating a new pair. A mismatched pair still publishes a release, but every later update fails signature verification for its users.
 - If CI is unavailable, see [references/local-release.md](references/local-release.md) for the manual release procedure.
-- When a published version's changelog section changes, update its GitHub Release body to match. First check that `gh release view <tag> --json body --jq .body` still equals the old section, then run `gh release edit <tag> --notes-file <file>`, where the file holds the new section without its `## [X.Y.Z]` heading and link references, as `release.yml` extracts it. Commit a changelog-only edit with `[ci skip]` in the subject, but never a commit that will be tagged, such as `Prepare release X.Y.Z` or a fix after it, since Step 5 needs `ci.yml` to run on the tagged commit.
+- When a published version's changelog section changes, update its GitHub Release body to match. First check that `gh release view <tag> --json body --jq .body` still equals the old section, then run `gh release edit <tag> --notes-file <file>`, where the file holds the new section without its `## [X.Y.Z]` heading and link references, as `release.yml` extracts it. Commit a changelog-only edit with `[ci skip]` in the subject, but never a commit that will be tagged, such as `Prepare release X.Y.Z` or a fix after it, since Step 6 needs `ci.yml` to run on the tagged commit.
