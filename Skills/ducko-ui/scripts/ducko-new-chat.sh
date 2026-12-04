@@ -5,8 +5,9 @@
 # it shows one.
 # Usage: ducko-new-chat.sh JID [ACCOUNT]
 #   JID:     the peer JID to start a chat with
-#   ACCOUNT: optional account label to select in the account picker — shown only
-#            when more than one account is enabled; matches the picker row text
+#   ACCOUNT: optional account label to select in the account picker, which is shown
+#            only when more than one account is enabled. It matches the row named
+#            ACCOUNT, else the one row containing it
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -32,20 +33,7 @@ on run argv
             -- The window can be open already, before its sheet is.
             $(ducko_as_await_element '"new-chat-jid-field"' chatWin sheets 5 'new-chat-jid-field not found' jidField '"chat"')
             $(ducko_as_fill_element "jidField" "jid")
-            -- Optionally select the sending account. The picker is present only
-            -- when more than one account is enabled; with a single account the
-            -- chat opens under it and no ACCOUNT argument is needed.
-            if acct is not "" then
-                $(ducko_as_find_element_by_id '"new-chat-account-picker"' 'chatWin' 'new-chat-account-picker not found' 'picker')
-                click picker
-                delay 0.3
-                try
-                    click (first menu item of menu 1 of picker whose name contains acct)
-                on error
-                    return "ERROR: account not in picker: " & acct
-                end try
-                delay 0.2
-            end if
+$(ducko_as_pick_account '"new-chat-account-picker"' chatWin acct)
             -- Start Chat has .defaultAction keyboard shortcut
             keystroke return
             $(ducko_as_await_sheet_closed chatWin chat '"new-chat-jid-field"' '"new-chat-error"' 15 "the New Chat sheet stayed open")

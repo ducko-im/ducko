@@ -205,7 +205,7 @@ struct ContactListWindowStateTests {
         case .addContact: state.isShowingAddContact = true
         case .joinRoom: state.isShowingJoinRoom = true
         case .bookmarks: state.isShowingBookmarks = true
-        case .profile: state.isShowingProfile = true
+        case .profile: try state.editProfile(of: #require(fixture.environment.accountService.accounts.first))
         case .customStatus: state.customStatusPreset = CustomStatusPreset(presence: .away, message: "")
         case .inviteNickname: state.isEditingInviteNickname = true
         case .rowSheet: state.activeRowSheet = .rename(fixture.contact)

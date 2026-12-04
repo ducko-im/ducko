@@ -49,7 +49,7 @@ struct AccountsPreferencesView: View {
             List(accounts, selection: $selectedAccountID) { account in
                 HStack {
                     connectionIndicator(for: account.id)
-                    Text(account.displayName ?? account.jid.description)
+                    Text(account.displayTitle)
                         .singleLine()
                 }
                 .accessibilityIdentifier("account-row-\(account.jid)")
@@ -470,7 +470,8 @@ private struct AccountEditSheet: View {
 
     private func save() {
         guard var account = environment.accountService.accounts.first(where: { $0.id == accountID }) else { return }
-        account.displayName = displayName.isEmpty ? nil : displayName
+        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        account.displayName = trimmedName.isEmpty ? nil : trimmedName
         account.host = host.isEmpty ? nil : host
         account.port = Int(portString)
         account.resource = resource.isEmpty ? nil : resource

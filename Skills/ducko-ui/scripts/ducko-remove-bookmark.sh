@@ -6,22 +6,27 @@
 #
 # Walks the sheet via findByAttr rather than `entire contents`, which collapses
 # on the nested bookmark list on macOS 26.
-# Usage: ducko-remove-bookmark.sh ROOM_JID
+# Usage: ducko-remove-bookmark.sh ROOM_JID [ACCOUNT_JID]
+#   ACCOUNT_JID: the account whose bookmark to remove, needed only when the room is bookmarked on several accounts.
+#                Their rows then carry the account in their identifier (bookmark-row-{jid}|{account-jid}).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/ducko-helpers.sh"
 ducko_require_vm_or_host_opt_in
 
-ROOM_JID="${1:?Usage: ducko-remove-bookmark.sh ROOM_JID}"
+ROOM_JID="${1:?Usage: ducko-remove-bookmark.sh ROOM_JID [ACCOUNT_JID]}"
+ACCOUNT="${2:-}"
 
 "$SCRIPT_DIR/ducko-bookmarks.sh" > /dev/null
 
-RESULT=$(osascript - "$ROOM_JID" << APPLESCRIPT
+RESULT=$(osascript - "$ROOM_JID" "$ACCOUNT" << APPLESCRIPT
 $(ducko_as_handlers)
 on run argv
     set roomJID to item 1 of argv
+    set acct to item 2 of argv
     set targetRowId to "bookmark-row-" & roomJID
+    if acct is not "" then set targetRowId to targetRowId & "|" & acct
     tell application "System Events"
         set frontmost of process "DuckoUITest" to true
         delay 0.5
@@ -29,7 +34,10 @@ on run argv
             $(ducko_as_find_scene_window "contacts" "contactWin")
             if contactWin is missing value then return "ERROR: Contacts window not found"
             set bookmarkRow to my findInSheets(contactWin, targetRowId)
-            if bookmarkRow is missing value then return "ERROR: bookmark not found for " & roomJID
+            if bookmarkRow is missing value then
+                if acct is "" then return "ERROR: bookmark not found for " & roomJID & " (a room bookmarked on several accounts needs ACCOUNT_JID)"
+                return "ERROR: bookmark not found for " & roomJID & " on " & acct & " (ACCOUNT_JID applies only to a room bookmarked on several accounts)"
+            end if
             set removeBtn to my findByAttr(bookmarkRow, "AXIdentifier", "remove-bookmark-button", 0, 30)
             if removeBtn is missing value then return "ERROR: remove button not found"
             click removeBtn
@@ -47,4 +55,4 @@ end run
 APPLESCRIPT
 )
 
-ducko_check_result "$RESULT" "Bookmark removed for $ROOM_JID"
+ducko_check_result "$RESULT" "Bookmark removed for $ROOM_JID${ACCOUNT:+ on $ACCOUNT}"

@@ -51,6 +51,23 @@ enum BookmarksServicePurgeTests {
 
         @Test
         @MainActor
+        func `Each account lists only its own bookmarks, none while its stream is down`() async {
+            let service = BookmarksService()
+            let accountA = UUID()
+            let accountB = UUID()
+            service.setBookmarksForTesting([RoomBookmark(jidString: "room-a@conference.example.com")], accountID: accountA)
+            service.setBookmarksForTesting([RoomBookmark(jidString: "room-b@conference.example.com")], accountID: accountB)
+
+            #expect(service.bookmarks(accountID: accountA).map(\.jidString) == ["room-a@conference.example.com"])
+            #expect(service.bookmarks(accountID: accountB).map(\.jidString) == ["room-b@conference.example.com"])
+
+            await service.handleEvent(.disconnected(.connectionLost("Stream ended")), accountID: accountA)
+            #expect(service.bookmarks(accountID: accountA).isEmpty)
+            #expect(service.bookmarks(accountID: accountB).map(\.jidString) == ["room-b@conference.example.com"])
+        }
+
+        @Test
+        @MainActor
         func `purgeAccount clears only the targeted account's bookmarks`() async {
             let service = BookmarksService()
             let accountA = UUID()

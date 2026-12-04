@@ -4,15 +4,19 @@
 # when it shows one. A name without `@` joins a room of that name at the server's room service, so the script prints
 # the JID of the row that appeared, or of the one listed row of that name when the room was joined already.
 # The room chat opens in a separate window.
-# Usage: ducko-join-room.sh ROOM_JID [NICKNAME]
+# Usage: ducko-join-room.sh ROOM_JID [NICKNAME] [ACCOUNT]
+#   ACCOUNT: optional account label to select in the account picker, which is shown only when more than one account
+#            is enabled. It matches the row named ACCOUNT, else the one row containing it.
+#   NICKNAME: pass "" to keep the chosen account's default.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/ducko-helpers.sh"
 ducko_require_vm_or_host_opt_in
 
-ROOM_JID="${1:?Usage: ducko-join-room.sh ROOM_JID [NICKNAME]}"
+ROOM_JID="${1:?Usage: ducko-join-room.sh ROOM_JID [NICKNAME] [ACCOUNT]}"
 NICKNAME="${2:-}"
+ACCOUNT="${3:-}"
 
 # The dialog trims the input, and turns a name without `@` into a lowercased JID with spaces turned into hyphens, at
 # its room service. The script types the trimmed input, with a bare name's spaces already turned into hyphens, so text
@@ -26,7 +30,7 @@ else
     ROW_PREFIX="room-row-$ROOM_INPUT@"
 fi
 
-RESULT=$(osascript - "$ROOM_INPUT" "$NICKNAME" "$ROW_PREFIX" << APPLESCRIPT
+RESULT=$(osascript - "$ROOM_INPUT" "$NICKNAME" "$ROW_PREFIX" "$ACCOUNT" << APPLESCRIPT
 $(ducko_as_handlers)
 
 -- The room-row ids in the contact list of win that match the room: the id for a JID, or every id starting with the
@@ -48,6 +52,7 @@ on run argv
     set roomJid to item 1 of argv
     set nick to item 2 of argv
     set rowPrefix to item 3 of argv
+    set acct to item 4 of argv
     tell application "System Events"
         set frontmost of process "DuckoUITest" to true
         delay 0.5
@@ -60,6 +65,8 @@ on run argv
             keystroke "n" using {command down, shift down}
             $(ducko_as_await_element '"room-jid-field"' contactWin sheets 5 'room-jid-field not found' roomField)
             $(ducko_as_fill_element "roomField" "roomJid")
+            -- Pick the account before the nickname: switching accounts refills a nickname the dialog filled in.
+$(ducko_as_pick_account '"room-join-account-picker"' contactWin acct)
             if nick is not "" then
                 $(ducko_as_fill_field_by_id '"room-nickname-field"' 'contactWin' 'nick' 'room-nickname-field not found')
             end if

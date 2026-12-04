@@ -194,6 +194,34 @@ on collectIdentifiers(el, prefixWanted, depth, maxDepth)
     return acc
 end collectIdentifiers
 
+-- The one item of menuElement named accountWanted (case-sensitive), else the one item whose name contains it. So "Work"
+-- never picks "Work Archive" by its position in the menu. Returns the text "none" when no item matches, and
+-- "ambiguous" when several do, as when two accounts share a display name. Callers tell those apart from an item by
+-- its class.
+on accountMenuItem(menuElement, accountWanted)
+    tell application "System Events"
+        set exactMatches to {}
+        set candidates to {}
+        repeat with menuEntry in (menu items of menuElement)
+            set entryName to missing value
+            try
+                set entryName to name of menuEntry
+            end try
+            if entryName is not missing value then
+                considering case
+                    if entryName is accountWanted then set end of exactMatches to contents of menuEntry
+                end considering
+                if entryName contains accountWanted then set end of candidates to contents of menuEntry
+            end if
+        end repeat
+    end tell
+    if (count of exactMatches) is 1 then return item 1 of exactMatches
+    if (count of exactMatches) > 1 then return "ambiguous"
+    if (count of candidates) is 0 then return "none"
+    if (count of candidates) > 1 then return "ambiguous"
+    return item 1 of candidates
+end accountMenuItem
+
 -- The part of idText after prefixText, such as the JID in "room-row-{jid}".
 on idSuffix(prefixText, idText)
     set idString to idText as text
@@ -447,6 +475,31 @@ ducko_as_fill_element() {
                 keystroke ${value_expr}
             end if
             delay 0.3
+EOF
+}
+
+# Select an account in a sheet's account picker when account_expr (an AppleScript expression) is not empty. The
+# picker is present only when more than one account is enabled; with one account, pass "" and the sheet acts for it.
+# Rows match as in accountMenuItem. An unknown or ambiguous account closes the menu again and stops the script.
+# Args: id_expr window_var account_expr
+ducko_as_pick_account() {
+    local id_expr="$1"
+    local window_var="$2"
+    local account_expr="$3"
+    cat << EOF
+            if ${account_expr} is not "" then
+$(ducko_as_find_element_by_id "$id_expr" "$window_var" "account picker not found" "accountPicker")
+                click accountPicker
+                delay 0.3
+                set accountItem to my accountMenuItem(menu 1 of accountPicker, ${account_expr})
+                if class of accountItem is text then
+                    key code 53
+                    if accountItem = "none" then return "ERROR: account not in picker: " & ${account_expr}
+                    return "ERROR: several picker accounts match " & ${account_expr} & "; pass a label only one account shows"
+                end if
+                click accountItem
+                delay 0.2
+            end if
 EOF
 }
 

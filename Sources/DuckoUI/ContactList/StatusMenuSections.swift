@@ -54,7 +54,7 @@ private struct AccountStatusMenu: View {
                     }
                 }
             } label: {
-                MenuStatusRow(status: displayed, label: account.displayName ?? account.jid.description, mark: .none)
+                MenuStatusRow(status: displayed, label: account.displayTitle, mark: .none)
             }
         }
     }

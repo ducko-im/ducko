@@ -4,24 +4,29 @@
 # fills in the room JID and optional nickname, then confirms.
 # Succeeds once the Add Bookmark sheet has closed and the bookmark has a row in the Bookmarks sheet, and fails with
 # the sheet's error when it shows one.
-# Usage: ducko-add-bookmark.sh ROOM_JID [NICKNAME]
+# Usage: ducko-add-bookmark.sh ROOM_JID [NICKNAME] [ACCOUNT]
+#   ACCOUNT: optional account label to select in the account picker, which is shown only when more than one account
+#            is enabled. It matches the row named ACCOUNT, else the one row containing it.
+#   NICKNAME: pass "" to keep the chosen account's default.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/ducko-helpers.sh"
 ducko_require_vm_or_host_opt_in
 
-ROOM_JID="${1:?Usage: ducko-add-bookmark.sh ROOM_JID [NICKNAME]}"
+ROOM_JID="${1:?Usage: ducko-add-bookmark.sh ROOM_JID [NICKNAME] [ACCOUNT]}"
 NICKNAME="${2:-}"
+ACCOUNT="${3:-}"
 
 "$SCRIPT_DIR/ducko-bookmarks.sh" > /dev/null
 
-RESULT=$(osascript - "$ROOM_JID" "$NICKNAME" << APPLESCRIPT
+RESULT=$(osascript - "$ROOM_JID" "$NICKNAME" "$ACCOUNT" << APPLESCRIPT
 $(ducko_as_handlers)
 
 on run argv
     set roomJid to item 1 of argv
     set nick to item 2 of argv
+    set acct to item 3 of argv
     tell application "System Events"
         set frontmost of process "DuckoUITest" to true
         delay 0.5
@@ -32,6 +37,8 @@ on run argv
             $(ducko_as_click_element_by_id '"add-bookmark-button"' 'contactWin' 'add-bookmark-button not found')
             $(ducko_as_await_element '"bookmark-jid-field"' contactWin sheets 5 'bookmark-jid-field not found' jidField)
             $(ducko_as_fill_element "jidField" "roomJid")
+            -- Pick the account before the nickname: switching accounts refills a nickname the sheet filled in.
+$(ducko_as_pick_account '"bookmark-account-picker"' contactWin acct)
             if nick is not "" then
                 $(ducko_as_fill_field_by_id '"bookmark-nickname-field"' 'contactWin' 'nick' 'bookmark-nickname-field not found')
             end if
@@ -39,12 +46,20 @@ on run argv
             keystroke return
             set bookmarkRowId to "bookmark-row-" & roomJid
             $(ducko_as_await_sheet_closed contactWin contacts '"bookmark-jid-field"' '"add-bookmark-error"' 10 "the Add Bookmark sheet stayed open")
-            $(ducko_as_await_element 'bookmarkRowId' contactWin sheets 5 'no row for " & roomJid & " appeared in the Bookmarks sheet' bookmarkRow)
-            return "ok"
+            -- A room bookmarked on several accounts lists rows whose identifiers carry the account (bookmark-row-{jid}|{account-jid}).
+            set deadline to (current date) + 5
+            repeat
+                if (my findInSheets(contactWin, bookmarkRowId)) is not missing value then return "ok"
+                repeat with s in sheets of contactWin
+                    if (count of (my collectIdentifiers(s, bookmarkRowId & "|", 0, 30))) > 0 then return "ok"
+                end repeat
+                if (current date) > deadline then return "ERROR: no row for " & roomJid & " appeared in the Bookmarks sheet"
+                delay 0.5
+            end repeat
         end tell
     end tell
 end run
 APPLESCRIPT
 )
 
-ducko_check_result "$RESULT" "Bookmark added for $ROOM_JID"
+ducko_check_result "$RESULT" "Bookmark added for $ROOM_JID${ACCOUNT:+ on $ACCOUNT}"

@@ -73,8 +73,9 @@ public final class PresenceService {
         contactSessionsByAccount[accountID]?[jid] != nil
     }
 
-    public var pendingSubscriptionRequests: [BareJID] {
-        pendingRequestsByAccount.values.flatMap(\.self)
+    /// The subscription requests that arrived on `accountID`, which is the account an approval or denial must go out on.
+    public func pendingSubscriptionRequests(accountID: UUID) -> [BareJID] {
+        pendingRequestsByAccount[accountID] ?? []
     }
 
     public enum PresenceStatus: String, Sendable, CaseIterable {

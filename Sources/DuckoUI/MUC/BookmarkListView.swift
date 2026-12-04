@@ -5,20 +5,39 @@ struct BookmarkListView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var isShowingAddSheet = false
 
-    private var account: Account? {
-        environment.accountService.accounts.first { $0.isEnabled }
-    }
-
     var body: some View {
+        let accounts = environment.accountService.enabledAccounts
+        let bookmarksService = environment.bookmarksService
         Group {
-            if environment.bookmarksService.bookmarks.isEmpty {
+            if accounts.allSatisfy({ bookmarksService.bookmarks(accountID: $0.id).isEmpty }) {
                 ContentUnavailableView("No Bookmarks", systemImage: "bookmark", description: Text("Add a room bookmark to auto-join on connect."))
             } else {
-                List(environment.bookmarksService.bookmarks) { bookmark in
-                    BookmarkRow(bookmark: bookmark) {
-                        removeBookmark(bookmark)
+                let sharedRooms = roomsBookmarkedOnSeveralAccounts(accounts)
+                List {
+                    ForEach(accounts) { account in
+                        let bookmarks = bookmarksService.bookmarks(accountID: account.id)
+                        if !bookmarks.isEmpty {
+                            Section {
+                                ForEach(bookmarks.map { AccountBookmark(accountID: account.id, bookmark: $0) }) { item in
+                                    let bookmark = item.bookmark
+                                    BookmarkRow(bookmark: bookmark) {
+                                        removeBookmark(bookmark, accountID: account.id)
+                                    }
+                                    .containerAccessibilityIdentifier(AccountIndicator.qualified(
+                                        "bookmark-row-\(bookmark.jidString)",
+                                        accountID: account.id,
+                                        qualify: sharedRooms.contains(bookmark.jidString),
+                                        accountService: environment.accountService
+                                    ))
+                                }
+                            } header: {
+                                if accounts.count > 1 {
+                                    Text(account.displayTitle)
+                                        .singleLine()
+                                }
+                            }
+                        }
                     }
-                    .containerAccessibilityIdentifier("bookmark-row-\(bookmark.jidString)")
                 }
             }
         }
@@ -38,13 +57,29 @@ struct BookmarkListView: View {
         }
     }
 
-    private func removeBookmark(_ bookmark: RoomBookmark) {
-        guard let accountID = account?.id else { return }
+    /// Rooms whose rows need an account-qualified identifier to stay individually addressable.
+    private func roomsBookmarkedOnSeveralAccounts(_ accounts: [Account]) -> Set<String> {
+        let rooms = accounts.flatMap { environment.bookmarksService.bookmarks(accountID: $0.id).map(\.jidString) }
+        return Set(Dictionary(grouping: rooms, by: \.self).filter { $0.value.count > 1 }.keys)
+    }
+
+    private func removeBookmark(_ bookmark: RoomBookmark, accountID: UUID) {
         Task {
             try? await environment.bookmarksService.removeBookmark(
                 jidString: bookmark.jidString, accountID: accountID
             )
         }
+    }
+}
+
+/// A row's identity across the whole list. The list flattens its sections into one table, so the same room bookmarked
+/// on two accounts needs an identity per account, or both rows share one row's identifier and remove action.
+private struct AccountBookmark: Identifiable {
+    let accountID: UUID
+    let bookmark: RoomBookmark
+
+    var id: String {
+        "\(accountID)|\(bookmark.jidString)"
     }
 }
 
@@ -102,9 +137,11 @@ private struct AddBookmarkSheet: View {
     @State private var autojoin = true
     @State private var password = ""
     @State private var errorMessage: String?
+    @State private var selectedAccountID: UUID?
+    @State private var defaultNickname = DefaultNickname()
 
     private var account: Account? {
-        environment.accountService.accounts.first { $0.isEnabled }
+        environment.accountService.enabledAccounts.first { $0.id == selectedAccountID }
     }
 
     var body: some View {
@@ -116,6 +153,9 @@ private struct AddBookmarkSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 350)
                 .accessibilityIdentifier("bookmark-jid-field")
+
+            AccountPicker(selection: $selectedAccountID, accessibilityID: "bookmark-account-picker")
+                .frame(maxWidth: 350)
 
             TextField("Name (optional)", text: $name)
                 .textFieldStyle(.roundedBorder)
@@ -154,16 +194,16 @@ private struct AddBookmarkSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(roomJID.isEmpty || nickname.isEmpty)
+                .disabled(roomJID.isEmpty || nickname.isEmpty || account == nil)
                 .accessibilityIdentifier("add-bookmark-confirm-button")
             }
         }
         .padding(20)
         .frame(minWidth: 400)
-        .task {
-            if nickname.isEmpty, let localPart = account?.jid.localPart {
-                nickname = localPart
-            }
+        .enabledAccountSelection($selectedAccountID)
+        .onChange(of: nickname) { defaultNickname.noteChange(nickname) }
+        .onChange(of: selectedAccountID) {
+            defaultNickname.follow(localPart: account?.jid.localPart, nickname: &nickname)
         }
     }
 

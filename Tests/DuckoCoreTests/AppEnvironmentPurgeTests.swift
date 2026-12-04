@@ -209,7 +209,7 @@ extension AppEnvironmentPurgeTests {
     private static func assertCaches(_ env: AppEnvironment, account: (id: UUID, peer: BareJID), present: Bool, listed: Bool, shown: Bool) async {
         #expect((env.rosterService.contact(jidString: account.peer.description, accountID: account.id) != nil) == listed)
         #expect((env.rosterService.knownContact(jidString: account.peer.description, accountID: account.id) != nil) == shown)
-        #expect(env.presenceService.pendingSubscriptionRequests.contains(account.peer) == present)
+        #expect(env.presenceService.pendingSubscriptionRequests(accountID: account.id).contains(account.peer) == present)
         #expect(env.chatService.pendingInvites.contains { $0.accountID == account.id } == present)
         #expect(env.bookmarksService.bookmarks.contains { $0.jidString == account.peer.description } == present)
         #expect((env.avatarService.ownAvatarHash(for: account.id) != nil) == present)

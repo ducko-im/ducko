@@ -363,11 +363,11 @@ enum PresenceServiceTests {
         @Test
         func `A subscription request outlasts a dropped connection and its resumed stream`() async throws {
             let service = try await makeServiceAfterDrop(requestFrom: otherJID)
-            #expect(service.pendingSubscriptionRequests == [otherJID])
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID) == [otherJID])
 
             await service.handleEvent(.streamResumed(ownJID), accountID: testAccountID)
 
-            #expect(service.pendingSubscriptionRequests == [otherJID])
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID) == [otherJID])
         }
 
         @Test
@@ -376,7 +376,7 @@ enum PresenceServiceTests {
 
             await service.handleEvent(.connected(ownJID), accountID: testAccountID)
 
-            #expect(service.pendingSubscriptionRequests.isEmpty)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID).isEmpty)
         }
     }
 
@@ -388,8 +388,7 @@ enum PresenceServiceTests {
 
             await service.handleEvent(.presenceSubscriptionRequest(from: contactJID), accountID: testAccountID)
 
-            #expect(service.pendingSubscriptionRequests.count == 1)
-            #expect(service.pendingSubscriptionRequests[0] == contactJID)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID) == [contactJID])
         }
 
         @Test
@@ -400,7 +399,7 @@ enum PresenceServiceTests {
             await service.handleEvent(.presenceSubscriptionRequest(from: contactJID), accountID: testAccountID)
             await service.handleEvent(.presenceSubscriptionRequest(from: contactJID), accountID: testAccountID)
 
-            #expect(service.pendingSubscriptionRequests.count == 1)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID).count == 1)
         }
     }
 
@@ -411,10 +410,10 @@ enum PresenceServiceTests {
             let service = makePresenceService()
 
             await service.handleEvent(.presenceSubscriptionRequest(from: contactJID), accountID: testAccountID)
-            #expect(service.pendingSubscriptionRequests.count == 1)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID).count == 1)
 
             service.removeSubscriptionRequest(contactJID, accountID: testAccountID)
-            #expect(service.pendingSubscriptionRequests.isEmpty)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID).isEmpty)
         }
 
         @Test
@@ -424,17 +423,17 @@ enum PresenceServiceTests {
             let otherJID = try #require(BareJID(localPart: "other", domainPart: "example.com"))
 
             await service.handleEvent(.presenceSubscriptionRequest(from: contactJID), accountID: testAccountID)
-            #expect(service.pendingSubscriptionRequests.count == 1)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID).count == 1)
 
             service.removeSubscriptionRequest(otherJID, accountID: testAccountID)
-            #expect(service.pendingSubscriptionRequests.count == 1)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID).count == 1)
         }
     }
 
     struct Disconnect {
         @Test
         @MainActor
-        func `A requested disconnect clears contactPresences and pendingSubscriptionRequests`() async throws {
+        func `A requested disconnect clears contactPresences and pending subscription requests`() async throws {
             let service = makePresenceService()
 
             // Set some presence and a pending subscription request
@@ -443,12 +442,12 @@ enum PresenceServiceTests {
             await service.handleEvent(.presenceUpdated(from: from, presence: presence), accountID: testAccountID)
             await service.handleEvent(.presenceSubscriptionRequest(from: contactJID), accountID: testAccountID)
             #expect(!service.contactPresences.isEmpty)
-            #expect(!service.pendingSubscriptionRequests.isEmpty)
+            #expect(!service.pendingSubscriptionRequests(accountID: testAccountID).isEmpty)
 
             // A requested disconnect clears both
             await service.handleEvent(.disconnected(.requested), accountID: testAccountID)
             #expect(service.contactPresences.isEmpty)
-            #expect(service.pendingSubscriptionRequests.isEmpty)
+            #expect(service.pendingSubscriptionRequests(accountID: testAccountID).isEmpty)
         }
     }
 
@@ -473,14 +472,16 @@ enum PresenceServiceTests {
             await service.handleEvent(.presenceSubscriptionRequest(from: otherJID), accountID: account2)
 
             #expect(service.contactPresences.count == 2)
-            #expect(service.pendingSubscriptionRequests.count == 2)
+            #expect(service.pendingSubscriptionRequests(accountID: account1) == [contactJID])
+            #expect(service.pendingSubscriptionRequests(accountID: account2) == [otherJID])
+            #expect(service.pendingSubscriptionRequests(accountID: UUID()).isEmpty)
 
             // Disconnect account 1 — account 2's state remains
             await service.handleEvent(.disconnected(.requested), accountID: account1)
             #expect(service.contactPresences.count == 1)
             #expect(service.contactPresences[otherJID] == .dnd)
-            #expect(service.pendingSubscriptionRequests.count == 1)
-            #expect(service.pendingSubscriptionRequests[0] == otherJID)
+            #expect(service.pendingSubscriptionRequests(accountID: account1).isEmpty)
+            #expect(service.pendingSubscriptionRequests(accountID: account2) == [otherJID])
         }
 
         @Test

@@ -6,19 +6,15 @@ import UniformTypeIdentifiers
 struct ProfileEditView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
+    let account: Account
     @State private var profile = ProfileInfo()
     @State private var isLoading = true
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var isSelectingPhoto = false
-    @State private var profileLoaded = false
     @State private var isPublishingAvatar = false
     @State private var avatarErrorMessage: String?
     @State private var avatarImage: NSImage?
-
-    private var account: Account? {
-        environment.accountService.accounts.first { $0.isEnabled }
-    }
 
     var body: some View {
         Group {
@@ -40,6 +36,14 @@ struct ProfileEditView: View {
 
     private var profileForm: some View {
         VStack(spacing: 0) {
+            if environment.accountService.enabledAccounts.count > 1 {
+                Text(account.displayTitle)
+                    .font(.headline)
+                    .singleLine()
+                    .padding([.horizontal, .top])
+                    .accessibilityIdentifier("profile-account-label")
+            }
+
             Form {
                 nameSection
                 contactSection
@@ -259,7 +263,7 @@ struct ProfileEditView: View {
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(isSaving || !profileLoaded)
+            .disabled(isSaving)
             .accessibilityIdentifier("profile-save-button")
         }
         .padding()
@@ -268,23 +272,16 @@ struct ProfileEditView: View {
     // MARK: - Actions
 
     private func loadProfile() async {
-        guard let accountID = account?.id else {
-            isLoading = false
-            return
-        }
-        await environment.profileService.fetchOwnProfile(accountID: accountID)
-        if let fetched = environment.profileService.ownProfile(for: accountID) {
+        await environment.profileService.fetchOwnProfile(accountID: account.id)
+        if let fetched = environment.profileService.ownProfile(for: account.id) {
             profile = fetched
             avatarImage = fetched.photoData.flatMap { AvatarImageDecoder.decode($0, maxPixelSize: 256) }
         }
-        // Set profileLoaded even when ownProfile is nil (no vCard on server) to
-        // allow first-time profile creation. Only stays false if we have no account.
-        profileLoaded = true
         isLoading = false
     }
 
     private func handlePhotoSelected(_ result: Result<[URL], Error>) async {
-        guard case let .success(urls) = result, let url = urls.first, let accountID = account?.id, url.startAccessingSecurityScopedResource() else { return }
+        guard case let .success(urls) = result, let url = urls.first, url.startAccessingSecurityScopedResource() else { return }
         defer { url.stopAccessingSecurityScopedResource() }
 
         guard let imageData = try? Data(contentsOf: url) else { return }
@@ -294,7 +291,7 @@ struct ProfileEditView: View {
         defer { isPublishingAvatar = false }
 
         do {
-            let avatar = try await environment.avatarService.publishAvatar(imageData: imageData, accountID: accountID)
+            let avatar = try await environment.avatarService.publishAvatar(imageData: imageData, accountID: account.id)
             profile.photoData = avatar.data
             profile.photoType = avatar.mimeType
             avatarImage = AvatarImageDecoder.decode(avatar.data, maxPixelSize: 256)
@@ -304,14 +301,12 @@ struct ProfileEditView: View {
     }
 
     private func removePhoto() async {
-        guard let accountID = account?.id else { return }
-
         isPublishingAvatar = true
         avatarErrorMessage = nil
         defer { isPublishingAvatar = false }
 
         do {
-            try await environment.avatarService.removeAvatar(accountID: accountID)
+            try await environment.avatarService.removeAvatar(accountID: account.id)
             profile.photoData = nil
             profile.photoType = nil
             avatarImage = nil
@@ -321,13 +316,12 @@ struct ProfileEditView: View {
     }
 
     private func saveProfile() async {
-        guard let accountID = account?.id else { return }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
 
         do {
-            try await environment.profileService.publishProfile(profile, accountID: accountID)
+            try await environment.profileService.publishProfile(profile, accountID: account.id)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

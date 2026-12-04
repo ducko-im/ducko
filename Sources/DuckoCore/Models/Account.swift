@@ -54,6 +54,12 @@ public struct Account: Sendable, Identifiable {
         self.importedFrom = importedFrom
         self.createdAt = createdAt
     }
+
+    /// Non-empty title: the set name, else the full JID when no name is set or the name is blank.
+    public var displayTitle: String {
+        guard let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return jid.description }
+        return displayName
+    }
 }
 
 public typealias TLSInfo = DuckoXMPP.TLSInfo

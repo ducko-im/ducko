@@ -5,13 +5,10 @@ struct SubscriptionRequestBanner: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var errorMessage: String?
 
-    private var account: Account? {
-        environment.accountService.accounts.first
-    }
-
     var body: some View {
-        let requests = environment.presenceService.pendingSubscriptionRequests
-        if !requests.isEmpty {
+        let accounts = environment.accountService.enabledAccounts
+        let presenceService = environment.presenceService
+        if accounts.contains(where: { !presenceService.pendingSubscriptionRequests(accountID: $0.id).isEmpty }) {
             VStack(spacing: 4) {
                 if let errorMessage {
                     Text(errorMessage)
@@ -20,26 +17,10 @@ struct SubscriptionRequestBanner: View {
                         .padding(.horizontal, 12)
                 }
 
-                ForEach(requests, id: \.description) { jid in
-                    HStack {
-                        Text("\(jid.description) wants to subscribe")
-                            .font(.callout)
-                            .singleLine()
-
-                        Spacer()
-
-                        Button("Accept") {
-                            approve(jidString: jid.description)
-                        }
-                        .tint(.green)
-
-                        Button("Decline") {
-                            deny(jidString: jid.description)
-                        }
-                        .tint(.red)
+                ForEach(accounts) { account in
+                    ForEach(presenceService.pendingSubscriptionRequests(accountID: account.id), id: \.description) { jid in
+                        requestRow(jidString: jid.description, account: account, showsAccount: accounts.count > 1)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
                 }
             }
             .padding(.vertical, 4)
@@ -47,8 +28,37 @@ struct SubscriptionRequestBanner: View {
         }
     }
 
-    private func approve(jidString: String) {
-        guard let accountID = account?.id else { return }
+    private func requestRow(jidString: String, account: Account, showsAccount: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(jidString) wants to subscribe")
+                    .font(.callout)
+                    .singleLine()
+                if showsAccount {
+                    Text("To \(account.displayTitle)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .singleLine()
+                }
+            }
+
+            Spacer()
+
+            Button("Accept") {
+                approve(jidString: jidString, accountID: account.id)
+            }
+            .tint(.green)
+
+            Button("Decline") {
+                deny(jidString: jidString, accountID: account.id)
+            }
+            .tint(.red)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+    }
+
+    private func approve(jidString: String, accountID: UUID) {
         Task {
             do {
                 try await environment.rosterService.approveSubscription(
@@ -62,8 +72,7 @@ struct SubscriptionRequestBanner: View {
         }
     }
 
-    private func deny(jidString: String) {
-        guard let accountID = account?.id else { return }
+    private func deny(jidString: String, accountID: UUID) {
         Task {
             do {
                 try await environment.rosterService.denySubscription(

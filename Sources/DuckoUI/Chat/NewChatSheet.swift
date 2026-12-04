@@ -4,15 +4,13 @@ import SwiftUI
 struct NewChatSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
-    var onStartChat: (String, UUID?) -> Void
+    var onStartChat: (String, UUID) -> Void
     @State private var jidString = ""
     @State private var selectedAccountID: UUID?
     @State private var errorMessage: String?
 
-    /// Only enabled accounts can send, so the picker offers (and defaults to) those. Shown only when more than one
-    /// exists.
-    private var enabledAccounts: [Account] {
-        environment.accountService.enabledAccounts
+    private var account: Account? {
+        environment.accountService.enabledAccounts.first { $0.id == selectedAccountID }
     }
 
     var body: some View {
@@ -25,16 +23,8 @@ struct NewChatSheet: View {
                 .frame(maxWidth: 300)
                 .accessibilityIdentifier("new-chat-jid-field")
 
-            if enabledAccounts.count > 1 {
-                Picker("Account", selection: $selectedAccountID) {
-                    ForEach(enabledAccounts) { account in
-                        Text(account.displayName ?? account.jid.description).tag(account.id as UUID?)
-                    }
-                }
-                .pickerStyle(.menu)
+            AccountPicker(selection: $selectedAccountID, accessibilityID: "new-chat-account-picker")
                 .frame(maxWidth: 300)
-                .accessibilityIdentifier("new-chat-account-picker")
-            }
 
             if let errorMessage {
                 Text(errorMessage)
@@ -54,28 +44,24 @@ struct NewChatSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(jidString.isEmpty)
+                .disabled(jidString.isEmpty || account == nil)
                 .accessibilityIdentifier("start-chat-button")
             }
         }
         .padding(20)
         .frame(minWidth: 350)
-        .onAppear {
-            if selectedAccountID == nil {
-                selectedAccountID = enabledAccounts.first?.id
-            }
-        }
+        .enabledAccountSelection($selectedAccountID)
     }
 
     private func startChat() {
         let trimmed = jidString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, let accountID = account?.id else { return }
         guard JIDValidation.isValidUserOrRoomJID(trimmed) else {
             errorMessage = "Invalid JID: \(trimmed)"
             return
         }
         errorMessage = nil
-        onStartChat(trimmed, selectedAccountID)
+        onStartChat(trimmed, accountID)
         dismiss()
     }
 }

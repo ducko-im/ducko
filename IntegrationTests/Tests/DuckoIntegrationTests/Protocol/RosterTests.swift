@@ -278,7 +278,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
                 // Verify pending request is cleared on Dave's side.
                 try await dave.waitForCondition({ @MainActor in
-                    !harness.environment.presenceService.pendingSubscriptionRequests.contains(aliceBareJID)
+                    !harness.environment.presenceService.pendingSubscriptionRequests(accountID: dave.accountID).contains(aliceBareJID)
                 }, timeout: TestTimeout.event)
             }
         }
@@ -328,7 +328,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
                 // Wait for service state to register the pending request.
                 try await dave.waitForCondition({ @MainActor in
-                    harness.environment.presenceService.pendingSubscriptionRequests.contains(aliceBareJID)
+                    harness.environment.presenceService.pendingSubscriptionRequests(accountID: dave.accountID).contains(aliceBareJID)
                 }, timeout: TestTimeout.event)
 
                 // Dave denies via service.
@@ -339,7 +339,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
                 // Verify pending request is cleared on Dave's side.
                 try await dave.waitForCondition({ @MainActor in
-                    !harness.environment.presenceService.pendingSubscriptionRequests.contains(aliceBareJID)
+                    !harness.environment.presenceService.pendingSubscriptionRequests(accountID: dave.accountID).contains(aliceBareJID)
                 }, timeout: TestTimeout.event)
 
                 // Alice sees the revocation.

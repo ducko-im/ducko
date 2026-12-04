@@ -7,6 +7,8 @@ struct RoomJoinDialog: View {
     var onJoin: (String, UUID?) -> Void
     @State private var roomJID = ""
     @State private var nickname = ""
+    @State private var selectedAccountID: UUID?
+    @State private var defaultNickname = DefaultNickname()
     @State private var password = ""
     @State private var errorMessage: String?
     @State private var discoveredRooms: [DiscoveredRoom] = []
@@ -20,9 +22,12 @@ struct RoomJoinDialog: View {
     @State private var lastCursor: String?
     @State private var searchCooldown: ChannelSearchCooldown?
     @State private var cooldownNow = ContinuousClock.now
+    /// Bumped on every account switch, so a lookup from before a switch away and back is not taken as current
+    /// (see `isCurrent`).
+    @State private var lookupGeneration = 0
 
     private var account: Account? {
-        environment.accountService.accounts.first
+        environment.accountService.enabledAccounts.first { $0.id == selectedAccountID }
     }
 
     private var searchWaitSeconds: Int? {
@@ -46,6 +51,9 @@ struct RoomJoinDialog: View {
                 }
             }
             .frame(maxWidth: 350)
+
+            AccountPicker(selection: $selectedAccountID, accessibilityID: "room-join-account-picker")
+                .frame(maxWidth: 350)
 
             TextField("Nickname", text: $nickname)
                 .textFieldStyle(.roundedBorder)
@@ -101,7 +109,7 @@ struct RoomJoinDialog: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(roomJID.isEmpty || nickname.isEmpty)
+                .disabled(roomJID.isEmpty || nickname.isEmpty || account == nil)
                 .accessibilityIdentifier("join-room-button")
             }
 
@@ -113,12 +121,24 @@ struct RoomJoinDialog: View {
         }
         .padding(20)
         .frame(minWidth: 400)
-        .task {
-            if nickname.isEmpty, let localPart = account?.jid.localPart {
-                nickname = localPart
-            }
-            guard let accountID = account?.id else { return }
-            mucService = await environment.chatService.discoverMUCService(accountID: accountID)
+        .enabledAccountSelection($selectedAccountID)
+        .onChange(of: nickname) { defaultNickname.noteChange(nickname) }
+        .task(id: selectedAccountID) {
+            // Room service, browse and channel search all answer for one account, and so does the search limit.
+            lookupGeneration += 1
+            mucService = nil
+            discoveredRooms = []
+            searchedChannels = []
+            hasMoreResults = false
+            lastSearchQuery = ""
+            lastCursor = nil
+            searchCooldown = nil
+            errorMessage = nil
+            isBrowsing = false
+            isSearching = false
+            guard let account else { return }
+            defaultNickname.follow(localPart: account.jid.localPart, nickname: &nickname)
+            _ = await resolveMUCService(for: account.id, generation: lookupGeneration)
         }
         .task(id: searchCooldown) {
             guard let searchCooldown else { return }
@@ -234,6 +254,7 @@ struct RoomJoinDialog: View {
         errorMessage = nil
 
         guard let accountID = account?.id else { return }
+        let generation = lookupGeneration
 
         let pw = password.isEmpty ? nil : password
         Task {
@@ -246,11 +267,10 @@ struct RoomJoinDialog: View {
                     errorMessage = "Room name cannot contain / characters"
                     return
                 }
-                // ensureMUCService is a service-discovery IQ; its IQ result
+                // resolveMUCService sends at most a service-discovery IQ; its result
                 // can't be confused for a room join echo, so awaiting before
                 // waiter registration is safe.
-                await ensureMUCService(accountID: accountID)
-                guard let service = mucService else {
+                guard let service = await resolveMUCService(for: accountID, generation: generation) else {
                     errorMessage = "No MUC service found on server"
                     return
                 }
@@ -276,69 +296,91 @@ struct RoomJoinDialog: View {
         }
     }
 
-    private func ensureMUCService(accountID: UUID) async {
-        if mucService == nil {
-            mucService = await environment.chatService.discoverMUCService(accountID: accountID)
-        }
+    /// The account's MUC service, discovering it on first use. Kept only while `generation` is current, so a discovery
+    /// that finishes after a switch does not stand in for the new account's service.
+    private func resolveMUCService(for accountID: UUID, generation: Int) async -> String? {
+        if isCurrent(generation, accountID), let mucService { return mucService }
+        let discovered = await environment.chatService.discoverMUCService(accountID: accountID)
+        if isCurrent(generation, accountID) { mucService = discovered }
+        return discovered
     }
 
     private func browseRooms() {
         guard let accountID = account?.id else { return }
+        let generation = lookupGeneration
         isBrowsing = true
         searchedChannels = []
         Task {
-            await ensureMUCService(accountID: accountID)
-            guard let service = mucService else {
-                errorMessage = "No MUC service found on server"
-                isBrowsing = false
+            defer { if isCurrent(generation, accountID) { isBrowsing = false } }
+            guard let service = await resolveMUCService(for: accountID, generation: generation) else {
+                if isCurrent(generation, accountID) { errorMessage = "No MUC service found on server" }
                 return
             }
+            let result: Result<[DiscoveredRoom], any Error>
             do {
-                discoveredRooms = try await environment.chatService.discoverRooms(on: service, accountID: accountID)
+                result = try await .success(environment.chatService.discoverRooms(on: service, accountID: accountID))
             } catch {
-                errorMessage = error.localizedDescription
+                result = .failure(error)
             }
-            isBrowsing = false
+            guard isCurrent(generation, accountID) else { return }
+            switch result {
+            case let .success(rooms): discoveredRooms = rooms
+            case let .failure(error): errorMessage = error.localizedDescription
+            }
         }
     }
 
+    /// Whether a lookup started in `generation` for `accountID` may still apply its answer. The account check covers
+    /// the moment between choosing another account and the bump of `lookupGeneration` that follows it.
+    private func isCurrent(_ generation: Int, _ accountID: UUID) -> Bool {
+        generation == lookupGeneration && accountID == selectedAccountID
+    }
+
     private func searchChannels() {
-        guard let accountID = account?.id, !searchText.isEmpty, searchWaitSeconds == nil else { return }
-        isSearching = true
+        guard let accountID = account?.id, !searchText.isEmpty, !isSearching, searchWaitSeconds == nil else { return }
         errorMessage = nil
         discoveredRooms = []
         lastSearchQuery = searchText
         lastCursor = nil
-        Task {
-            do {
-                let result = try await environment.chatService.searchChannels(keyword: searchText, accountID: accountID)
-                searchedChannels = result.channels
-                hasMoreResults = result.hasMore
-                lastCursor = result.lastCursor
-            } catch let rateLimit as ChannelSearchRateLimit {
-                startSearchCooldown(rateLimit)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-            isSearching = false
-        }
+        runChannelSearch(keyword: searchText, accountID: accountID, after: nil)
     }
 
     private func loadMoreResults() {
-        guard let accountID = account?.id, let cursor = lastCursor, searchWaitSeconds == nil else { return }
+        guard let accountID = account?.id, let cursor = lastCursor, !isSearching, searchWaitSeconds == nil else { return }
+        runChannelSearch(keyword: lastSearchQuery, accountID: accountID, after: cursor)
+    }
+
+    /// Runs a channel search; a search after a cursor appends its page, any other replaces the results.
+    private func runChannelSearch(keyword: String, accountID: UUID, after cursor: String?) {
+        let generation = lookupGeneration
         isSearching = true
         Task {
+            defer { if isCurrent(generation, accountID) { isSearching = false } }
+            let result: Result<ChannelSearchResult, any Error>
             do {
-                let result = try await environment.chatService.searchChannels(keyword: lastSearchQuery, accountID: accountID, after: cursor)
-                searchedChannels.append(contentsOf: result.channels)
-                hasMoreResults = result.hasMore
-                lastCursor = result.lastCursor
-            } catch let rateLimit as ChannelSearchRateLimit {
-                startSearchCooldown(rateLimit)
+                result = try await .success(environment.chatService.searchChannels(keyword: keyword, accountID: accountID, after: cursor))
             } catch {
-                errorMessage = error.localizedDescription
+                result = .failure(error)
             }
-            isSearching = false
+            guard isCurrent(generation, accountID) else { return }
+            applySearchResult(result, appending: cursor != nil)
+        }
+    }
+
+    private func applySearchResult(_ result: Result<ChannelSearchResult, any Error>, appending: Bool) {
+        switch result {
+        case let .success(page):
+            if appending {
+                searchedChannels.append(contentsOf: page.channels)
+            } else {
+                searchedChannels = page.channels
+            }
+            hasMoreResults = page.hasMore
+            lastCursor = page.lastCursor
+        case let .failure(rateLimit as ChannelSearchRateLimit):
+            startSearchCooldown(rateLimit)
+        case let .failure(error):
+            errorMessage = error.localizedDescription
         }
     }
 

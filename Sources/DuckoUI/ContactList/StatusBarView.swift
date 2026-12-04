@@ -82,7 +82,7 @@ struct StatusBarView: View {
                     } label: {
                         MenuStatusRow(
                             status: environment.presenceService.displayedPresence(for: account.id).status,
-                            label: account.displayName ?? account.jid.description,
+                            label: account.displayTitle,
                             mark: .none
                         )
                     }

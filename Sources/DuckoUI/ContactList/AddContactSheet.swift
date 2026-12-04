@@ -7,12 +7,13 @@ struct AddContactSheet: View {
     @State private var jidString = ""
     @State private var displayName = ""
     @State private var group = ""
+    @State private var selectedAccountID: UUID?
     let presentNotice: (String, UUID) -> Void
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
     private var account: Account? {
-        environment.accountService.accounts.first
+        environment.accountService.enabledAccounts.first { $0.id == selectedAccountID }
     }
 
     var body: some View {
@@ -24,6 +25,9 @@ struct AddContactSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 300)
                 .accessibilityIdentifier("add-contact-jid-field")
+
+            AccountPicker(selection: $selectedAccountID, accessibilityID: "add-contact-account-picker")
+                .frame(maxWidth: 300)
 
             TextField("Display name (optional)", text: $displayName)
                 .textFieldStyle(.roundedBorder)
@@ -53,12 +57,13 @@ struct AddContactSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(jidString.isEmpty || isSubmitting)
+                .disabled(jidString.isEmpty || isSubmitting || account == nil)
                 .accessibilityIdentifier("add-contact-button")
             }
         }
         .padding(20)
         .frame(minWidth: 350)
+        .enabledAccountSelection($selectedAccountID)
     }
 
     private func addContact() {

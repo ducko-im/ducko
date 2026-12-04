@@ -105,7 +105,7 @@ public final class TranscriptViewerState {
         var sections = accounts.map { account in
             TranscriptSidebarSection(
                 selection: .account(account.id),
-                title: account.displayName ?? account.jid.description,
+                title: account.displayTitle,
                 collapseKey: account.id.uuidString,
                 conversations: shown.filter { $0.accountID == account.id }
             )

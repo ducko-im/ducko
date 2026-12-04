@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Choose the account in Add Contact, Join Room and Add Bookmark when several accounts are enabled, and pick which account's profile to edit from Contact ▸ My Profile
+
+### Fixed
+
+- Accept or decline a subscription request on the account it arrived on, which the request now names, instead of always on the first account
+- Remove a bookmark from the account it belongs to: the Bookmarks list now groups bookmarks by account
+
 ## [0.17.0] - 2026-12-03
 
 ### Added

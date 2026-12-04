@@ -20,7 +20,7 @@ public final class ContactListWindowState {
     var isShowingAddContact = false
     var isShowingJoinRoom = false
     var isShowingBookmarks = false
-    var isShowingProfile = false
+    var profileAccount: Account?
     var customStatusPreset: CustomStatusPreset?
     var activeRowSheet: ContactListRowSheet?
     var pendingRemoval: Contact?
@@ -52,8 +52,8 @@ public final class ContactListWindowState {
         isShowingBookmarks = true
     }
 
-    public func editProfile() {
-        isShowingProfile = true
+    public func editProfile(of account: Account) {
+        profileAccount = account
     }
 
     // MARK: - Contact Commands
@@ -92,7 +92,7 @@ public final class ContactListWindowState {
     public var canRemoveSelectedContact: Bool {
         guard case .contact? = selectedRow else { return false }
         return !isSearching && !isEditingInviteNickname && !isShowingAddContact && !isShowingJoinRoom && !isShowingBookmarks
-            && !isShowingProfile && customStatusPreset == nil && activeRowSheet == nil && pendingRemoval == nil
+            && profileAccount == nil && customStatusPreset == nil && activeRowSheet == nil && pendingRemoval == nil
     }
 
     public func removeSelectedContact(in environment: AppEnvironment) {

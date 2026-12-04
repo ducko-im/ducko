@@ -109,8 +109,8 @@ struct ContactListWindow: View {
             }
             .frame(minWidth: 400, minHeight: 300)
         }
-        .sheet(isPresented: $state.isShowingProfile) {
-            ProfileEditView()
+        .sheet(item: $state.profileAccount) { account in
+            ProfileEditView(account: account)
         }
         .confirmationDialog(
             "Remove \(state.pendingRemoval?.displayName ?? "")?",

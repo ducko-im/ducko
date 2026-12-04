@@ -39,6 +39,11 @@ public final class BookmarksService {
         bookmarksByAccount.filter { !suspendedAccounts.contains($0.key) }.values.flatMap(\.self)
     }
 
+    /// The bookmarks shown for `accountID`: none while its stream is suspended, as in `bookmarks`.
+    public func bookmarks(accountID: UUID) -> [RoomBookmark] {
+        suspendedAccounts.contains(accountID) ? [] : bookmarksByAccount[accountID] ?? []
+    }
+
     public var autoJoinEnabled: Bool = false
 
     private weak var accountService: AccountService?

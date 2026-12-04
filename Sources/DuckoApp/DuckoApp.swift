@@ -235,10 +235,24 @@ struct DuckoApp: App {
 
                 Divider()
 
-                Button("My Profile…") {
-                    focusedContactListWindowState?.editProfile()
+                let profileAccounts = environment.accountService.enabledAccounts
+                if profileAccounts.count > 1 {
+                    Menu("My Profile") {
+                        ForEach(profileAccounts) { account in
+                            Button(account.displayTitle) {
+                                focusedContactListWindowState?.editProfile(of: account)
+                            }
+                        }
+                    }
+                    .disabled(focusedContactListWindowState == nil)
+                } else {
+                    Button("My Profile…") {
+                        if let account = profileAccounts.first {
+                            focusedContactListWindowState?.editProfile(of: account)
+                        }
+                    }
+                    .disabled(focusedContactListWindowState == nil || profileAccounts.isEmpty)
                 }
-                .disabled(focusedContactListWindowState == nil)
             }
 
             CommandMenu("Status") {
