@@ -133,7 +133,7 @@ extension DuckoIntegrationTests.UILayer {
 
                     // What is typed next goes on after what was there. Typed over a selection of the whole field, it
                     // would replace it.
-                    try await app.typeIntoFocusedElement("bob", clearFirst: false)
+                    try await app.typeIntoFocusedElement("bob")
                     try await app.waitForValue("zzbob", identifier: "contact-search-field")
 
                     // The window is kept back for a second after it opens. Once that is over the keyboard is still

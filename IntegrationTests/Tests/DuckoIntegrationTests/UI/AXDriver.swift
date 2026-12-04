@@ -306,36 +306,6 @@ final class AXDriver {
         }
     }
 
-    /// Finds the table-row element to right-click for the occupant whose
-    /// nickname contains `substring`. The `AXRow`/`AXCell` that owns the
-    /// `.contextMenu` encloses the `participant-row-{nickname}` group that holds
-    /// the nickname text. Find the nickname `AXStaticText` first, then walk up
-    /// to the enclosing row, preferring the outer `AXRow` over the inner
-    /// `AXCell` (the row owns the menu) and falling back to whichever of
-    /// `roles` is nearest.
-    func findMenuRow(
-        ofTextContaining substring: String,
-        in container: AXUIElement,
-        roles: [String]
-    ) -> AXUIElement? {
-        guard let text = findDescendant(in: container, role: kAXStaticTextRole, where: { element in
-            self.elementText(of: element)?.contains(substring) ?? false
-        }) else {
-            return nil
-        }
-        var fallback: AXUIElement?
-        var current = text
-        for _ in 0 ..< 8 {
-            guard let parent = parentElement(of: current) else { break }
-            if let role = elementRole(of: parent), roles.contains(role) {
-                if role == kAXRowRole { return parent }
-                fallback = fallback ?? parent
-            }
-            current = parent
-        }
-        return fallback
-    }
-
     func parentElement(of element: AXUIElement) -> AXUIElement? {
         elementAttribute(element, kAXParentAttribute)
     }
@@ -347,23 +317,28 @@ final class AXDriver {
         return unsafeDowncast(value, to: AXUIElement.self)
     }
 
-    /// Finds the first `kAXButtonRole` descendant under any of the application's
-    /// windows that satisfies `matches` — reaching a `.confirmationDialog` button
-    /// that renders outside the presenting sheet. Walks windows (not the raw
-    /// application root) so the menu-bar subtree's thousands of XPC-backed nodes
-    /// are skipped — the same scoping `resolveElement` uses.
-    func findButtonInWindows(where matches: (AXUIElement) -> Bool) -> AXUIElement? {
+    /// Finds the first `role` descendant under any of the application's windows
+    /// that satisfies `matches`, reaching a sheet or a `.confirmationDialog`
+    /// button that renders outside the presenting sheet. Walks windows (not the
+    /// raw application root) so the menu-bar subtree's thousands of XPC-backed
+    /// nodes are skipped, the same scoping `resolveElement` uses.
+    func findInWindows(role: String, where matches: (AXUIElement) -> Bool) -> AXUIElement? {
         guard let pid else { return nil }
         let appElement = AXUIElementCreateApplication(pid)
         var windowsValue: AnyObject?
         let err = AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsValue)
         guard err == .success, let windows = windowsValue as? [AXUIElement] else { return nil }
         for window in windows {
-            if let match = findDescendant(in: window, role: kAXButtonRole, where: matches) {
+            if let match = findDescendant(in: window, role: role, where: matches) {
                 return match
             }
         }
         return nil
+    }
+
+    /// The first sheet attached to any of the application's windows.
+    func findSheet() -> AXUIElement? {
+        findInWindows(role: kAXSheetRole, where: { _ in true })
     }
 
     /// Reads an element's human-visible text, preferring `kAXValueAttribute`

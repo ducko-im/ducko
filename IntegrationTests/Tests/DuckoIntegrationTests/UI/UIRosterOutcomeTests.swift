@@ -107,10 +107,18 @@ extension DuckoIntegrationTests.UILayer {
             try await app.waitForDescendantButton(label: "Dismiss notice", underIdentifier: notice)
             if entry.hasPrefix("script") {
                 #expect(try await app.runRosterNoticeScript(target: entry == "script-info" ? "info" : "contacts") == 0)
+                try await app.waitForAbsence(identifier: notice)
             } else {
                 try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                // An Escape sent right after a dialog or sheet closes can be dropped. The menu case did so in about one
+                // run in ten in the Lume VM, and a second Escape dismissed the notice at once.
+                do {
+                    try await app.waitForAbsence(identifier: notice, timeout: .seconds(2))
+                } catch TestHarnessError.timeout {
+                    try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                    try await app.waitForAbsence(identifier: notice)
+                }
             }
-            try await app.waitForAbsence(identifier: notice)
         }
 
         private func seed(profile: String, port: UInt16) async throws {

@@ -1,5 +1,3 @@
-// Split candidate.
-// swiftlint:disable file_length
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
@@ -499,58 +497,6 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
-    /// Opens the context menu attached to the table row for the occupant whose
-    /// displayed text contains `substring`. The right-click analogue of
-    /// `rightClick(identifier:)` for rows that carry no `accessibilityIdentifier`
-    /// of their own (e.g. participant-sidebar occupant rows, whose only stable
-    /// handle is the displayed nickname).
-    ///
-    /// Unlike `rightClick(identifier:)`, which posts `kAXShowMenuAction`, this
-    /// synthesizes a real secondary-button `CGEvent` at the row center: a
-    /// SwiftUI `List` row's `.contextMenu` does not respond to `kAXShowMenuAction`
-    /// (verified — the action returns but no `kAXMenuRole` publishes), whereas
-    /// the AppKit contact-list table does. After the click it polls for the
-    /// menu, retrying the whole find-and-click on a transient re-render.
-    ///
-    /// `roles` is the candidate set for the enclosing row element: a SwiftUI
-    /// `List` row surfaces as `kAXRowRole`/`kAXCellRole` (NSTableView-backed) or
-    /// `kAXGroupRole`. The row is found by locating the nickname text and walking
-    /// up (see `findMenuRow`), since the row element that owns the menu encloses
-    /// the identified participant group rather than being it.
-    func rightClickDescendant(
-        roles: [String],
-        withSubstring substring: String,
-        underIdentifier identifier: String
-    ) async throws {
-        let rowID = "\(identifier)/row[\(substring)]"
-        try await retryOnStaleElement(identifier: identifier, maxAttempts: 4) {
-            let container = try self.axDriver.resolveElement(identifier: identifier)
-            guard let row = self.axDriver.findMenuRow(ofTextContaining: substring, in: container, roles: roles) else {
-                throw TestHarnessError.elementNotFound(identifier: rowID)
-            }
-            // Click the nickname text's center, not the row center: the row can
-            // include empty area outside the SwiftUI interaction shape.
-            let text = self.axDriver.findDescendant(in: container, role: kAXStaticTextRole, where: { element in
-                self.axDriver.elementText(of: element)?.contains(substring) ?? false
-            })
-            guard let point = (text.flatMap { self.axDriver.elementCenter(of: $0) }) ?? self.axDriver.elementCenter(of: row) else {
-                throw TestHarnessError.elementNotFound(identifier: rowID)
-            }
-            // Raise the row's window above any occluding sibling (e.g. the pinned
-            // Contacts window) so the synthetic click hit-tests into it.
-            self.axDriver.raiseWindow(of: row)
-            await self.ensureFrontmost()
-            guard self.axDriver.pointHitsSameWindow(as: row, at: point) else {
-                throw TestHarnessError.elementNotFound(identifier: "\(rowID)/occluded")
-            }
-            do {
-                try await self.openContextMenu(at: point, identifier: rowID)
-            } catch TestHarnessError.elementNotFound, TestHarnessError.timeout {
-                throw TestHarnessError.elementNotFound(identifier: rowID)
-            }
-        }
-    }
-
     /// Synthesizes a SwiftUI-style double-click via two `CGEvent` click
     /// pairs at the element center. Two consecutive `kAXPressAction`s do
     /// NOT synthesize `.onTapGesture(count: 2)`, so this is the only path
@@ -647,18 +593,27 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// assert on the resulting behavior (rows appearing/disappearing) or poll
     /// the value with `waitForValue`.
     func replaceText(_ text: String, intoIdentifier identifier: String) async throws {
+        try await focusAndReplaceText(text, identifier: identifier) {
+            try self.axDriver.resolveElement(identifier: identifier)
+        }
+    }
+
+    /// Focuses the element `resolve` returns, waits until it has the keyboard,
+    /// then replaces its text. `resolve` runs again on every poll, so a field
+    /// SwiftUI re-mounts meanwhile is found afresh.
+    private func focusAndReplaceText(_ text: String, identifier: String, resolve: () throws -> AXUIElement) async throws {
         await ensureFrontmost()
-        try Self.setFocused(axDriver.resolveElement(identifier: identifier), identifier: identifier)
+        try Self.setFocused(resolve(), identifier: identifier)
         try await pollUntil(timeout: TestTimeout.uiElement) {
-            guard let pid = self.process?.processIdentifier,
-                  let target = try? self.axDriver.resolveElement(identifier: identifier) else { return false }
-            var focused: AnyObject?
-            let result = AXUIElementCopyAttributeValue(
-                AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &focused
-            )
-            return result == .success && focused.map { CFEqual($0, target) } == true
+            guard let target = try? resolve(), let focused = self.focusedElement() else { return false }
+            return CFEqual(focused, target)
         }
         try typeFocusedText(text, clearFirst: true)
+    }
+
+    private func focusedElement() -> AXUIElement? {
+        guard let pid = process?.processIdentifier else { return nil }
+        return axDriver.elementAttribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute)
     }
 
     private func typeFocusedText(_ text: String, clearFirst: Bool) throws {
@@ -720,8 +675,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// Whether `identifier` is the element that has the keyboard. Only reads,
     /// like `windowTitles()`.
     func hasKeyboardFocus(identifier: String) -> Bool {
-        guard let pid = process?.processIdentifier else { return false }
-        var element = axDriver.elementAttribute(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute)
+        var element = focusedElement()
         // The element with the keyboard can be the field's editor, a level or two below the element that carries the
         // identifier.
         for _ in 0 ..< 4 {
@@ -1083,8 +1037,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         guard let pid = process?.processIdentifier else {
             throw TestHarnessError.elementNotFound(identifier: "sheet-button[\(label)]")
         }
-        let appElement = AXUIElementCreateApplication(pid)
-        guard let sheet = axDriver.findDescendant(in: appElement, role: kAXSheetRole, where: { _ in true }) else {
+        guard let sheet = axDriver.findSheet() else {
             throw TestHarnessError.elementNotFound(identifier: "sheet[\(label)]")
         }
         guard let button = axDriver.findDescendant(
@@ -1097,15 +1050,34 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         try axDriver.perform(action: kAXPressAction, on: button, identifier: "sheet-button[\(label)]")
     }
 
+    /// Replaces the text of the first text field in the application's sheet
+    /// with `text`, then waits for the field to hold it. Use for a SwiftUI
+    /// `.alert` text field, whose `accessibilityIdentifier` does not bridge to
+    /// AX. The field is focused explicitly rather than trusted to auto-focus:
+    /// in the Lume VM, the Change Nickname alert opens with its Cancel button
+    /// focused.
+    func replaceTextInSheetField(_ text: String) async throws {
+        let identifier = "sheet/text-field"
+        let resolve = { () throws -> AXUIElement in
+            guard let sheet = self.axDriver.findSheet(),
+                  let field = self.axDriver.findDescendant(in: sheet, role: kAXTextFieldRole, where: { _ in true })
+            else { throw TestHarnessError.elementNotFound(identifier: identifier) }
+            return field
+        }
+        try await pollUntil(timeout: TestTimeout.uiElement) { (try? resolve()) != nil }
+        try await focusAndReplaceText(text, identifier: identifier, resolve: resolve)
+        try await pollUntil(timeout: TestTimeout.uiElement) {
+            (try? resolve()).flatMap { self.axDriver.elementText(of: $0) } == text
+        }
+    }
+
     /// Polls until the application has no `kAXSheetRole` descendant. Use
     /// after `clickSheetButton` to confirm the sheet actually dismissed
     /// before issuing follow-up commands against the parent window — the
     /// press is asynchronous and the sheet's animation can race a follow-up
     /// `activateWindow`.
     func waitForSheetDismissed(timeout: Duration = TestTimeout.uiElement) async throws {
-        try await pollUntilApplicationDescendantAbsent(timeout: timeout) { app in
-            axDriver.findDescendant(in: app, role: kAXSheetRole, where: { _ in true })
-        }
+        try await pollUntilApplicationDescendantAbsent(timeout: timeout) { _ in axDriver.findSheet() }
     }
 
     /// Selects the `List(selection:)` row under `identifier` whose descendant
@@ -1189,30 +1161,13 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
-    /// Polls until a `kAXButtonRole` element labeled `label` appears in any of
-    /// the application's windows. Use to await a SwiftUI `.alert`/dialog whose
-    /// inner controls' `accessibilityIdentifier`s do not bridge to AX (the
-    /// button's title does), e.g. the Change Nickname alert.
-    func waitForWindowButton(label: String, timeout: Duration = TestTimeout.uiElement) async throws {
-        do {
-            try await pollUntil(timeout: timeout) {
-                self.axDriver.findButtonInWindows(where: { self.axDriver.segmentLabel(of: $0) == label }) != nil
-            }
-        } catch TestHarnessError.timeout {
-            log.debug("waitForWindowButton timeout (\(timeout)) for label '\(label)'")
-            throw TestHarnessError.timeout
-        }
-    }
-
     /// Types `text` into the application's currently AX-focused element via
-    /// PID-targeted keystrokes. Use for an auto-focusing control that can't be
-    /// resolved/clicked by identifier — e.g. the SwiftUI `.alert` TextField
-    /// (focused with its text selected; `clearFirst: true` replaces it) or the
-    /// room-subject `TextField` once it auto-focuses via `@FocusState` (empty in
-    /// edit mode, so `clearFirst: false` avoids a delete-on-empty beep).
-    func typeIntoFocusedElement(_ text: String, clearFirst: Bool = true) async throws {
+    /// PID-targeted keystrokes, without moving focus first. Use when the test
+    /// asserts where focus already is; to type into an alert's text field, use
+    /// `replaceTextInSheetField`, which focuses it.
+    func typeIntoFocusedElement(_ text: String) async throws {
         await ensureFrontmost()
-        try typeFocusedText(text, clearFirst: clearFirst)
+        try typeFocusedText(text, clearFirst: false)
     }
 
     /// Clicks a button by visible `label`, scoping the descendant search to
@@ -1233,7 +1188,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
                 let container = try self.axDriver.resolveElement(identifier: identifier)
                 button = self.axDriver.findDescendant(in: container, role: kAXButtonRole, where: { self.axDriver.segmentLabel(of: $0) == label })
             } else {
-                button = self.axDriver.findButtonInWindows(where: { self.axDriver.segmentLabel(of: $0) == label })
+                button = self.axDriver.findInWindows(role: kAXButtonRole, where: { self.axDriver.segmentLabel(of: $0) == label })
             }
             guard let button else {
                 throw TestHarnessError.elementNotFound(identifier: buttonID)
@@ -1521,76 +1476,8 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
-    /// Kind of secondary click used to open a context menu.
-    private enum ContextClickKind {
-        case controlLeft
-        case right
-    }
-
-    /// Opens a context menu at `point` by synthesizing a real secondary click —
-    /// a SwiftUI `List` row's `.contextMenu` does not respond to
-    /// `kAXShowMenuAction` (verified: the action returns but no `kAXMenuRole`
-    /// publishes), unlike the AppKit contact-list table. Tries Control-left then
-    /// right-button, and both event taps, since which combination the SwiftUI
-    /// gesture recognizer observes is not guaranteed; polls for the menu after
-    /// each. Throws if none opens a menu.
-    private func openContextMenu(at point: CGPoint, identifier: String) async throws {
-        let attempts: [(ContextClickKind, CGEventTapLocation)] = [
-            (.controlLeft, .cghidEventTap),
-            (.right, .cghidEventTap),
-            (.controlLeft, .cgSessionEventTap),
-            (.right, .cgSessionEventTap)
-        ]
-        for (kind, tap) in attempts {
-            await postContextClick(kind, at: point, tap: tap)
-            if await (try? waitForShownContextMenu(timeout: .milliseconds(900))) != nil {
-                return
-            }
-        }
-        throw TestHarnessError.elementNotFound(identifier: "\(identifier)/context-menu")
-    }
-
-    /// Posts a single secondary-click `CGEvent` sequence at `point`: move →
-    /// settle → down → hold → up. The move/settle updates hover/hit-test state
-    /// before the press, which a bare down/up pair on the same tick skips.
-    private func postContextClick(
-        _ kind: ContextClickKind,
-        at point: CGPoint,
-        tap: CGEventTapLocation
-    ) async {
-        if let move = CGEvent(
-            mouseEventSource: nil,
-            mouseType: .mouseMoved,
-            mouseCursorPosition: point,
-            mouseButton: .left
-        ) {
-            move.post(tap: tap)
-        }
-        try? await Task.sleep(for: .milliseconds(150))
-
-        let downType: CGEventType = kind == .right ? .rightMouseDown : .leftMouseDown
-        let upType: CGEventType = kind == .right ? .rightMouseUp : .leftMouseUp
-        let button: CGMouseButton = kind == .right ? .right : .left
-        guard let down = CGEvent(mouseEventSource: nil, mouseType: downType, mouseCursorPosition: point, mouseButton: button),
-              let up = CGEvent(mouseEventSource: nil, mouseType: upType, mouseCursorPosition: point, mouseButton: button)
-        else {
-            return
-        }
-        if kind == .controlLeft {
-            down.flags = [.maskControl]
-            up.flags = [.maskControl]
-        }
-        down.setIntegerValueField(.mouseEventClickState, value: 1)
-        up.setIntegerValueField(.mouseEventClickState, value: 1)
-        down.post(tap: tap)
-        try? await Task.sleep(for: .milliseconds(120))
-        up.post(tap: tap)
-    }
-
-    /// Minimizes or restores the window whose title contains `title`. Used to
-    /// move the pinned Contacts window out of the way before a synthetic click
-    /// into the Chat window, since AppKit hit-tests CGEvent clicks against the
-    /// topmost window at the point and Contacts can overlap the Chat sidebar.
+    /// Minimizes or restores the window whose title contains `title`, e.g. to
+    /// keep the pinned Contacts window from holding key while a test drives Chat.
     func setWindowMinimized(named title: String, _ minimized: Bool) async throws {
         let identifier = "window[\(title)]"
         try await retryOnStaleElement(identifier: identifier) {
