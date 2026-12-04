@@ -1,6 +1,7 @@
 import CoreGraphics
 import DuckoXMPP
 import Foundation
+import struct os.OSAllocatedUnfairLock
 
 @MainActor @Observable
 public final class PresenceService {
@@ -32,6 +33,8 @@ public final class PresenceService {
     /// Sparse per-account pins layered over the global `myPresence`/`myStatusMessage`. An account with
     /// an entry broadcasts its own status; any global change wipes the whole map (Adium's "reset everyone").
     private var presenceOverridesByAccount: [UUID: OwnPresenceOverride] = [:]
+    /// Accounts whose latest presence the client refused, as when their stream was down.
+    private var accountsWithUnsentPresence: Set<UUID> = []
 
     private struct OwnPresenceOverride {
         var status: PresenceStatus
@@ -212,7 +215,7 @@ public final class PresenceService {
                         await self.performIfLatest(generation) { try? await connect(account.id) }
                     }
                 }
-                await broadcastPresenceToConnectedAccounts()
+                await broadcastPresenceToAllAccounts()
             }
         }
     }
@@ -276,6 +279,7 @@ public final class PresenceService {
             // A fresh stream is sent every contact's presence and every unanswered subscription request anew, so
             // neither is kept from the last one.
             dropKeptContactState(for: accountID)
+            accountsWithUnsentPresence.remove(accountID)
             await reapplyHeldPresenceAfterReconnect(accountID: accountID)
         case .streamResumed:
             resumeContactSessions(for: accountID)
@@ -306,7 +310,7 @@ public final class PresenceService {
              .messageCorrected, .messageRetracted, .messageModerated, .messageError,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
-             .roomJoined, .roomOccupantJoined, .roomOccupantLeft,
+             .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,
              .roomInviteReceived, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,
              .mucSelfPingFailed,
@@ -347,7 +351,7 @@ public final class PresenceService {
     // MARK: - Idle Monitoring
 
     /// Opt-in idle monitoring (GUI calls this, CLI doesn't). A single global
-    /// monitor that, on each transition, broadcasts to every connected account.
+    /// monitor that, on each transition, broadcasts to every account.
     public func startIdleMonitoring(timeout: TimeInterval = 300) {
         stopIdleMonitoring()
 
@@ -367,27 +371,26 @@ public final class PresenceService {
 
     /// Applies one idle poll's state transition. Activates auto-away once idle past `timeout` — but never for
     /// a user who is deliberately `.offline` — and restores the held presence on the return to activity. Both
-    /// transitions broadcast to every connected account.
+    /// transitions broadcast to every account.
     func applyIdleTransition(idleTime: TimeInterval, timeout: TimeInterval) async {
         if idleTime >= timeout, !autoAwayActive, myPresence != .offline {
             previousPresence = myPresence
             autoAwayActive = true
             myPresence = .away
-            await broadcastPresenceToConnectedAccounts()
+            await broadcastPresenceToAllAccounts()
         } else if idleTime < timeout, autoAwayActive {
             autoAwayActive = false
             myPresence = previousPresence ?? .available
             previousPresence = nil
-            await broadcastPresenceToConnectedAccounts()
+            await broadcastPresenceToAllAccounts()
         }
     }
 
-    /// Broadcasts the current `myPresence` to every connected account, so idle
-    /// auto-away/return moves all accounts together. Reuses the per-account
-    /// `sendPresence`, which short-circuits on `.offline` or a missing client.
-    func broadcastPresenceToConnectedAccounts() async {
+    /// Sends every account its effective presence through `sendPresence`, which skips an `.offline` account and
+    /// records a refused send as unsent, so a resumed stream still sends it.
+    func broadcastPresenceToAllAccounts() async {
         guard let accountService else { return }
-        for account in accountService.accounts where accountService.connectedClient(for: account.id) != nil {
+        for account in accountService.accounts {
             await sendPresence(accountID: account.id)
         }
     }
@@ -518,6 +521,7 @@ public final class PresenceService {
         dropKeptContactState(for: accountID)
         clearShownContactState(for: accountID)
         presenceOverridesByAccount.removeValue(forKey: accountID)
+        accountsWithUnsentPresence.remove(accountID)
     }
 
     // MARK: - Presence Cache
@@ -612,16 +616,41 @@ public final class PresenceService {
     }
 
     /// Re-broadcasts an account's effective presence. `AvatarService` routes its re-broadcasts through this so
-    /// an avatar/vCard/MUC update never clobbers an overridden account back to the global status.
-    func resendEffectivePresence(accountID: UUID) async {
+    /// an avatar/vCard/MUC update never clobbers an overridden account back to the global status. Returns whether the
+    /// client took it, as `sendPresence` counts it.
+    @discardableResult
+    func resendEffectivePresence(accountID: UUID) async -> Bool {
         await sendPresence(accountID: accountID)
     }
 
-    private func sendPresence(accountID: UUID) async {
-        let effective = effectivePresence(for: accountID)
-        guard effective.status != .offline, let client = accountService?.connectedClient(for: accountID), let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
+    /// Whether the client refused the account's latest presence, as when its stream was down. A resumed stream keeps
+    /// the presence the server already holds (XEP-0198 §5), so only such a presence goes out again. A fresh stream or
+    /// the next presence the client takes clears it.
+    func hasUnsentPresence(accountID: UUID) -> Bool {
+        accountsWithUnsentPresence.contains(accountID)
+    }
 
-        try? await presenceModule.broadcastPresence(show: effectiveShow(for: accountID), status: effective.message)
+    /// Sends the account's effective presence and returns whether the client took it. A presence the client took counts
+    /// as sent even when its write then fails: stream management sends it again when the stream is resumed, and a fresh
+    /// stream starts with a new initial presence.
+    @discardableResult
+    private func sendPresence(accountID: UUID) async -> Bool {
+        let effective = effectivePresence(for: accountID)
+        guard effective.status != .offline else { return false }
+        // This send replaces any change still unsent, and only its refusal records one again, so an older send that
+        // finishes late never clears a change made while it was in flight.
+        accountsWithUnsentPresence.remove(accountID)
+        let accepted = OSAllocatedUnfairLock(initialState: false)
+        if let client = accountService?.connectedClient(for: accountID), let presenceModule = await client.module(ofType: PresenceModule.self) {
+            try? await presenceModule.broadcastPresence(show: effectiveShow(for: accountID), status: effective.message) {
+                accepted.withLock { $0 = true }
+            }
+        }
+        guard accepted.withLock({ $0 }) else {
+            accountsWithUnsentPresence.insert(accountID)
+            return false
+        }
+        return true
     }
 }
 

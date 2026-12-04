@@ -172,7 +172,7 @@ struct ANSIFormatter: CLIFormatter {
         case .omemoEncryptedMessageReceived, .omemoSessionAdvanced: nil
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated,
+             .presenceUpdated, .roomOccupantUpdated,
              .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,

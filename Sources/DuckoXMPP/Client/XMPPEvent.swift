@@ -38,6 +38,8 @@ public enum XMPPEvent: Sendable {
     // MUC (XEP-0045)
     case roomJoined(room: BareJID, occupancy: RoomOccupancy, isNewlyCreated: Bool)
     case roomOccupantJoined(room: BareJID, occupant: RoomOccupant)
+    /// A present occupant's presence changed what the room reports about them, such as their role or affiliation.
+    case roomOccupantUpdated(room: BareJID, occupant: RoomOccupant)
     /// `isSelf` tells the user's own departure, as the room confirmed it, from another occupant's.
     case roomOccupantLeft(room: BareJID, occupant: RoomOccupant, reason: OccupantLeaveReason?, isSelf: Bool)
     /// `isSelf` tells the user's own nickname change, as the room confirmed it, from another occupant's.

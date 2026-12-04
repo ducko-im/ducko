@@ -16,70 +16,13 @@ struct FixtureOMEMOIdentity: Codable {
     /// Ed25519 signature over the signed pre-key (64 bytes).
     let signedPreKeySignature: [UInt8]
     let preKeys: [PreKey]
-    /// Bare JID this fixture was captured for. Optional with `decodeIfPresent`
-    /// so legacy fixtures (written before this field existed) keep loading;
-    /// `loadOMEMOFixture` refuses a fixture whose JID disagrees with the
-    /// credential at load time so identity material cannot be silently reused
-    /// across accounts.
-    let accountJID: String?
-
-    init(
-        deviceID: UInt32,
-        identityKeyRaw: [UInt8],
-        signedPreKeyID: UInt32,
-        signedPreKeyRaw: [UInt8],
-        signedPreKeySignature: [UInt8],
-        preKeys: [PreKey],
-        accountJID: String? = nil
-    ) {
-        self.deviceID = deviceID
-        self.identityKeyRaw = identityKeyRaw
-        self.signedPreKeyID = signedPreKeyID
-        self.signedPreKeyRaw = signedPreKeyRaw
-        self.signedPreKeySignature = signedPreKeySignature
-        self.preKeys = preKeys
-        self.accountJID = accountJID
-    }
-
-    /// Custom decode so legacy fixtures — written before `accountJID` existed —
-    /// deserialize cleanly with `accountJID = nil` rather than throwing
-    /// `keyNotFound`. Mirrors `PreKey.init(from:)` for the same reason.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.deviceID = try container.decode(UInt32.self, forKey: .deviceID)
-        self.identityKeyRaw = try container.decode([UInt8].self, forKey: .identityKeyRaw)
-        self.signedPreKeyID = try container.decode(UInt32.self, forKey: .signedPreKeyID)
-        self.signedPreKeyRaw = try container.decode([UInt8].self, forKey: .signedPreKeyRaw)
-        self.signedPreKeySignature = try container.decode([UInt8].self, forKey: .signedPreKeySignature)
-        self.preKeys = try container.decode([PreKey].self, forKey: .preKeys)
-        self.accountJID = try container.decodeIfPresent(String.self, forKey: .accountJID)
-    }
-
     struct PreKey: Codable {
         let keyID: UInt32
         /// X25519 private key raw (32 bytes).
         let keyRaw: [UInt8]
         /// Round-tripped so a prekey consumed in a prior run stays consumed on
         /// replay — re-advertising a used prekey can trip strict OMEMO peers.
-        /// Defaults to `false` so legacy fixtures load without rewriting.
         var isUsed: Bool = false
-
-        init(keyID: UInt32, keyRaw: [UInt8], isUsed: Bool = false) {
-            self.keyID = keyID
-            self.keyRaw = keyRaw
-            self.isUsed = isUsed
-        }
-
-        /// Custom decode so legacy fixtures — written before `isUsed` existed —
-        /// deserialize cleanly with `isUsed = false` rather than throwing
-        /// `keyNotFound`. Swift's synthesized `Codable` ignores stored-property
-        /// default values on decode.
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.keyID = try container.decode(UInt32.self, forKey: .keyID)
-            self.keyRaw = try container.decode([UInt8].self, forKey: .keyRaw)
-            self.isUsed = try container.decodeIfPresent(Bool.self, forKey: .isUsed) ?? false
-        }
     }
 
     /// Shape invariants matching `OMEMOModule.OMEMOIdentityData` field docs.

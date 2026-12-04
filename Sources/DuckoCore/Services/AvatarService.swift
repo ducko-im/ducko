@@ -26,6 +26,10 @@ public final class AvatarService {
     private var serverSupportsConversionByAccount: [UUID: Bool] = [:]
     /// Per-account own avatar hash, used for presence broadcasts.
     private var ownAvatarHashByAccount: [UUID: String] = [:]
+    /// Per-account own avatar hash the last presence broadcast advertised. An entry of nil means the presence
+    /// advertised no avatar; no entry means unknown. It outlives a dropped connection, because the contacts and rooms
+    /// of a resumed stream still hold that presence.
+    private var advertisedAvatarHashByAccount: [UUID: String?] = [:]
     /// Per-account `<info>` id of the avatar metadata this device last published (nil for a removal), until the
     /// notification of that publish arrives, so it is not taken for a change made on another device.
     private var publishedAvatarIDByAccount: [UUID: String?] = [:]
@@ -68,15 +72,18 @@ public final class AvatarService {
         ownAvatarHashByAccount[accountID]
     }
 
-    /// Drops one account's avatar capability/hash on a lifecycle teardown that bypasses the `.disconnected`
-    /// event handler (user-initiated `AccountService.disconnect`, account delete).
+    /// Drops all of one account's avatar state on a requested disconnect, including the own hashes a lost connection
+    /// keeps.
     func purgeAccount(_ accountID: UUID) {
         clearAvatarState(for: accountID)
+        ownAvatarHashByAccount.removeValue(forKey: accountID)
+        advertisedAvatarHashByAccount.removeValue(forKey: accountID)
     }
 
+    /// Clears what a lost connection invalidates. The own vCard's photo hash stays, as a resumed stream's presence
+    /// module keeps it, so another device's change is still told apart from it when the resume's vCard read fails.
     private func clearAvatarState(for accountID: UUID) {
         serverSupportsConversionByAccount.removeValue(forKey: accountID)
-        ownAvatarHashByAccount.removeValue(forKey: accountID)
         publishedAvatarIDByAccount.removeValue(forKey: accountID)
         accountsWithheldAvatar.remove(accountID)
     }
@@ -107,9 +114,13 @@ public final class AvatarService {
 
     func handleEvent(_ event: XMPPEvent, accountID: UUID) async {
         switch event {
-        // A resumed stream runs on a new client, whose presence module does not know the own avatar yet.
-        case .connected, .streamResumed:
-            await handleConnected(accountID: accountID)
+        case .connected:
+            // A fresh stream's initial presence carried no hash yet.
+            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
+            await handleConnected(accountID: accountID, resumed: false)
+        // A resumed stream runs on a new client, whose presence module takes over the own avatar the old one knew.
+        case .streamResumed:
+            await handleConnected(accountID: accountID, resumed: true)
         case let .pepItemsPublished(from, node, items)
             where node == XMPPNamespaces.avatarMetadata:
             await handleAvatarMetadataPublished(from: from, items: items, accountID: accountID)
@@ -117,8 +128,8 @@ public final class AvatarService {
             await handleVCardAvatarHash(from: from, hash: hash, accountID: accountID)
         case let .presenceUpdated(from, _):
             await handleOwnResourcePresence(from: from, accountID: accountID)
-        case .disconnected:
-            clearAvatarState(for: accountID)
+        case let .disconnected(reason):
+            if case .requested = reason { purgeAccount(accountID) } else { clearAvatarState(for: accountID) }
         case .authenticationFailed, .plainSignInRefused,
              .messageReceived, .presenceReceived, .iqReceived,
              .rosterUpdated,
@@ -129,7 +140,7 @@ public final class AvatarService {
              .chatStateChanged, .deliveryReceiptReceived, .chatMarkerReceived,
              .messageCorrected, .messageRetracted, .messageModerated, .messageError,
              .pepItemsPublished, .pepItemsRetracted,
-             .roomJoined, .roomOccupantJoined, .roomOccupantLeft,
+             .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,
              .roomInviteReceived, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,
              .mucSelfPingFailed,
@@ -209,8 +220,7 @@ public final class AvatarService {
         guard vcardHoldsAvatar, accountService?.connectedClient(for: accountID) === client else { return avatar }
         ownAvatarHashByAccount[accountID] = hash
         presenceModule.setOwnAvatarHash(hash)
-        await presenceService?.resendEffectivePresence(accountID: accountID)
-        await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
+        await broadcastOwnAvatar(hash, client: client, presenceModule: presenceModule, accountID: accountID)
         return avatar
     }
 
@@ -243,8 +253,7 @@ public final class AvatarService {
         guard vcardDropsAvatar else { throw AvatarServiceError.pictureNotRemoved }
         ownAvatarHashByAccount.removeValue(forKey: accountID)
         presenceModule.setOwnAvatarHash(nil)
-        await presenceService?.resendEffectivePresence(accountID: accountID)
-        await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
+        await broadcastOwnAvatar(nil, client: client, presenceModule: presenceModule, accountID: accountID)
     }
 
     public func fetchAvatar(for jid: BareJID, accountID: UUID) async -> AvatarData? {
@@ -267,16 +276,31 @@ public final class AvatarService {
         }
     }
 
+    /// Resends presence to the account's contacts and rooms, carrying the hash the caller set on `presenceModule`. It
+    /// records `hash` as advertised only when the client took the contacts' presence and nothing withheld the hash, so
+    /// a resumed stream can tell what its contacts still hold.
+    private func broadcastOwnAvatar(_ hash: String?, client: XMPPClient, presenceModule: PresenceModule, accountID: UUID) async {
+        let sent = await presenceService?.resendEffectivePresence(accountID: accountID) ?? false
+        await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
+        // A disconnect/purge during the sends tore the account down; don't restore its cleared state.
+        guard accountService?.connectedClient(for: accountID) === client else { return }
+        if sent, !presenceModule.withholdsOwnAvatar {
+            advertisedAvatarHashByAccount[accountID] = .some(hash)
+        } else {
+            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
+        }
+    }
+
     // MARK: - Private: Connect
 
-    private func handleConnected(accountID: UUID) async {
+    private func handleConnected(accountID: UUID, resumed: Bool) async {
         // Wait until initial presence + caps are on the wire before any PEP/vCard fetch so the server has
         // seen this resource's caps first (XEP-0163 §3.3.2); the vCard hash fetch re-broadcasts presence.
         guard let client = accountService?.connectedClient(for: accountID) else { return }
         await client.awaitInitialPresenceSent()
 
         async let conversionResult: Void = detectConversionSupport(accountID: accountID)
-        async let vcardResult: Void = loadOwnVCard(accountID: accountID)
+        async let vcardResult: Void = loadOwnVCard(accountID: accountID, resumed: resumed)
         _ = await (try? conversionResult, try? vcardResult)
     }
 
@@ -297,9 +321,17 @@ public final class AvatarService {
         }
     }
 
-    private func loadOwnVCard(accountID: UUID) async {
+    /// Reads the own vCard and advertises its photo's hash. When `resumed`, the server still holds the stream's presence
+    /// (XEP-0198 §5). Presence then goes out again only for a change refused while the stream was down, or for a hash
+    /// other than the advertised one. A needless resend reaches every room's occupants, since a room relays each
+    /// presence.
+    private func loadOwnVCard(accountID: UUID, resumed: Bool = false) async {
         guard let client = accountService?.connectedClient(for: accountID), let vcardModule = await client.module(ofType: VCardModule.self), let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
-
+        // A resume carries the withholding over, so the hash goes out again once that resource stops, also when the
+        // read below fails.
+        if presenceModule.withholdsOwnAvatar {
+            accountsWithheldAvatar.insert(accountID)
+        }
         do {
             let vcard = try await vcardModule.fetchOwnVCard(forceRefresh: true)
             // A disconnect/purge during the await tore the account down; don't restore its cleared state.
@@ -307,13 +339,22 @@ public final class AvatarService {
             ownAvatarHashByAccount[accountID] = vcard?.photoHash
             profileService?.receiveOwnVCard(vcard, accountID: accountID)
             presenceModule.setOwnAvatarHash(vcard?.photoHash)
-            // Re-broadcast presence so contacts and rooms receive the XEP-0153 hash
-            // (initial presence and room joins went out before this fetch completed)
-            await presenceService?.resendEffectivePresence(accountID: accountID)
-            await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
+            // Read after the vCard read, so a change refused during it still counts.
+            if resumed, !hasUnsentPresence(accountID: accountID), advertisedAvatarHashByAccount[accountID] == .some(vcard?.photoHash) { return }
+            // Re-broadcast presence so contacts and rooms receive the XEP-0153 hash. A fresh stream's initial presence
+            // and room joins went out before this fetch completed.
+            await broadcastOwnAvatar(vcard?.photoHash, client: client, presenceModule: presenceModule, accountID: accountID)
         } catch {
             log.warning("Failed to fetch own vCard: \(error.localizedDescription)")
+            guard resumed, hasUnsentPresence(accountID: accountID), accountService?.connectedClient(for: accountID) === client else { return }
+            await presenceService?.resendEffectivePresence(accountID: accountID)
+            await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
+            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
         }
+    }
+
+    private func hasUnsentPresence(accountID: UUID) -> Bool {
+        presenceService?.hasUnsentPresence(accountID: accountID) == true
     }
 
     // MARK: - Private: The Account's Other Devices
@@ -336,6 +377,7 @@ public final class AvatarService {
     private func resetOwnAvatarHash(accountID: UUID) async {
         guard let client = accountService?.connectedClient(for: accountID), let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
         presenceModule.resetOwnAvatarHash()
+        advertisedAvatarHashByAccount.removeValue(forKey: accountID)
         await presenceService?.resendEffectivePresence(accountID: accountID)
         await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
         await loadOwnVCard(accountID: accountID)
@@ -360,6 +402,7 @@ public final class AvatarService {
         guard isOtherOwnResource(from, accountID: accountID), let client = accountService?.connectedClient(for: accountID), let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
         if presenceModule.withholdsOwnAvatar {
             accountsWithheldAvatar.insert(accountID)
+            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
         } else if accountsWithheldAvatar.remove(accountID) != nil {
             await loadOwnVCard(accountID: accountID)
         }

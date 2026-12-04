@@ -632,7 +632,8 @@ final class RoomService {
         notifier.continuation.finish()
     }
 
-    func handleRoomOccupantJoined(room: BareJID, occupant: RoomOccupant, accountID: UUID) {
+    /// Adds an occupant who joined, or replaces the entry of one whose presence changed.
+    func upsertRoomOccupant(room: BareJID, occupant: RoomOccupant, accountID: UUID) {
         let key = RoomJoinKey(accountID: accountID, room: room)
         let participant = mapOccupant(occupant)
         var list = roomParticipants[key] ?? []

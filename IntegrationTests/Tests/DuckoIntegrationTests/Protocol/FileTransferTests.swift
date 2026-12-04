@@ -24,10 +24,10 @@ extension DuckoIntegrationTests.ProtocolLayer {
                     FileManager.default.attributesOfItem(atPath: fixtureURL.path)[.size] as? Int64
                 )
 
-                // Absorb environments where the live server lacks XEP-0363; the
-                // discovery probe is intrinsically async so this is the minimal
-                // reliable skip.
-                await withKnownIssue("Server lacks HTTP upload service", isIntermittent: true) {
+                // Absorb servers that lack XEP-0363; the discovery probe is
+                // intrinsically async so this is the minimal reliable skip. The VM
+                // fixture serves uploads, so there a failed upload fails the test.
+                try await withKnownIssue("Server lacks HTTP upload service", isIntermittent: true) {
                     let slot = try await upload.requestSlot(
                         filename: fixtureURL.lastPathComponent,
                         size: fileSize,
@@ -56,6 +56,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                         if case let .messageReceived(m) = event, m.body == slot.getURL { return true }
                         return false
                     }
+                } when: {
+                    !TestCredentials.isFixture
                 }
             }
         }
@@ -87,7 +89,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
         /// Runs only when this build offers no direct candidates, as a debug build run with `DUCKO_JINGLE_PROXY_ONLY=1`
         /// does, so a SOCKS5 completion can only have gone through the server's proxy.
         @Test(
-            .enabled(if: !BuildEnvironment.jingleOffersDirectCandidates, "Direct candidates are offered: run a debug build with DUCKO_JINGLE_PROXY_ONLY=1"),
+            .enabled(if: !BuildEnvironment.jingleOffersDirectCandidates, "Direct candidates are offered: zsh Skills/lume-vm/scripts/vm.sh itest runs this in a pass of its own, or run a debug build with DUCKO_JINGLE_PROXY_ONLY=1"),
             .timeLimit(.minutes(1))
         )
         @MainActor func `Jingle transfer completes over the server's proxy`() async throws {
@@ -117,7 +119,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let fixtureURL = try Self.makeFixtureFile(harness: harness)
                 let conversation = try await harness.environment.chatService.openConversation(for: bobJID, accountID: alice.accountID)
 
-                await withKnownIssue("Server lacks HTTP upload service", isIntermittent: true) {
+                try await withKnownIssue("Server lacks HTTP upload service", isIntermittent: true) {
                     let url = try await harness.environment.fileTransferService.sendFile(
                         url: fixtureURL,
                         in: conversation,
@@ -134,6 +136,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                         }
                         return false
                     }
+                } when: {
+                    !TestCredentials.isFixture
                 }
             }
         }

@@ -1,0 +1,112 @@
+### ejabberd config of the VM test fixture, for the XEP-0480 SCRAM-upgrade test and in-band registration with a
+### CAPTCHA. Prosody serves everything else. The upgrade needs two SCRAM hashes per account, which Prosody cannot
+### store.
+### fixture-guest.sh deploys it to /Users/lume/fixture/etc.
+
+hosts:
+  - ejabberd.ducko.test
+
+loglevel: info
+
+# Holds captcha_pow, which `fixture-guest.sh captcha-pow` changes without a restart. ejabberd does not boot while
+# this file is missing, so the deploy creates it.
+include_config_file: /Users/lume/fixture/data/ejabberd/captcha.yml
+
+# Draws the challenge digits as a GIF without ImageMagick.
+captcha_cmd: /Users/lume/fixture/etc/captcha.sh
+captcha_url: http://ejabberd.ducko.test:5380/captcha
+# The 600 s default allows one registration per address every ten minutes.
+registration_timeout: infinity
+
+certfiles:
+  - /Users/lume/fixture/tls/leaf.pem
+  - /Users/lume/fixture/tls/leaf.key
+
+auth_method: internal
+# Off so that ejabberd-reset-upgrade.sh takes effect without a restart.
+auth_use_cache: false
+# Keep both hashes: SCRAM-SHA-1 keeps working after an upgrade adds SHA-256.
+auth_stored_password_types: [scram_sha1, scram_sha256]
+# SASL1 never lists SCRAM-SHA-256; SASL2 lists it only once the account has it.
+auth_password_types_hidden_in_sasl1: [scram_sha256]
+
+listen:
+  -
+    port: 5322
+    ip: "::"
+    module: ejabberd_c2s
+    max_stanza_size: 262144
+    shaper: c2s_shaper
+    access: c2s
+    starttls_required: true
+  -
+    port: 5380
+    ip: "::"
+    module: ejabberd_http
+    request_handlers:
+      /captcha: ejabberd_captcha
+
+# No s2s: test accounts talk only to each other.
+s2s_access: s2s
+
+acl:
+  local:
+    user_regexp: ""
+  ducko_it:
+    user_regexp: "^ducko-it-"
+
+access_rules:
+  local:
+    allow: local
+  # Usernames in-band registration may create
+  register:
+    allow: ducko_it
+  c2s:
+    allow: all
+  s2s:
+    deny: all
+
+shaper:
+  normal:
+    rate: 3000
+    burst_size: 20000
+
+shaper_rules:
+  max_user_sessions: 10
+  c2s_shaper: normal
+
+modules:
+  mod_scram_upgrade:
+    offered_upgrades: [sha256]
+  mod_blocking: {}
+  mod_caps: {}
+  mod_carboncopy: {}
+  mod_client_state: {}
+  mod_disco: {}
+  mod_last: {}
+  mod_mam:
+    assume_mam_usage: true
+    default: always
+  mod_offline: {}
+  mod_ping: {}
+  mod_privacy: {}
+  mod_private: {}
+  mod_pubsub:
+    access_createnode: local
+    plugins:
+      - flat
+      - pep
+    force_node_config:
+      storage:bookmarks:
+        access_model: whitelist
+  mod_register:
+    access: register
+    captcha_protected: true
+  mod_roster:
+    versioning: true
+  mod_stream_mgmt:
+    resend_on_timeout: if_offline
+  mod_vcard: {}
+  mod_vcard_xupdate: {}
+  mod_version:
+    show_os: false

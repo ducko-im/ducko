@@ -41,17 +41,21 @@ swift test                # Run tests
 
 ### Integration Tests
 
-Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run against a live XMPP server and skip when credentials are not configured:
+Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run in a Lume macOS VM against XMPP servers hosted in that VM, which every run resets (see `Skills/lume-vm/SKILL.md` for creating and provisioning the VM):
 
 ```sh
-cp IntegrationTests/.env.test.example IntegrationTests/.env.test   # Fill in real credentials
-swift test --package-path IntegrationTests                          # All suites
-swift test --package-path IntegrationTests --filter AvatarTests     # One suite
+zsh Skills/lume-vm/scripts/vm.sh itest                          # All suites
+zsh Skills/lume-vm/scripts/vm.sh itest --filter AvatarTests     # One suite
 ```
 
-The UI suites launch the app and take the foreground, so outside a VM they skip unless `DUCKO_UI_HOST=1` is set.
+To run them on your Mac against a server you host, with a publicly trusted certificate, fill in the accounts instead:
 
-`IntegrationTests/.env.test` is loaded automatically on first use; sourcing it in the shell is optional and still overrides.
+```sh
+cp IntegrationTests/.env.test.example IntegrationTests/.env.test   # Fill in your server's accounts
+swift test --package-path IntegrationTests
+```
+
+`IntegrationTests/.env.test` is loaded automatically on first use; sourcing it in the shell is optional and still overrides. Without it, the suites that need accounts skip. The UI suites launch the app and take the foreground, so outside a VM they skip unless `DUCKO_UI_HOST=1` is set.
 
 ## Code Style
 

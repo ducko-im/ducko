@@ -252,6 +252,23 @@ extension DuckoIntegrationTests.CLILayer {
             }
         }
 
+        @Test(.enabled(if: TestCredentials.isPublicRoomAvailable, TestCredentials.skipReason("DUCKO_TEST_PUBLIC_ROOM and DUCKO_TEST_PUBLIC_ROOM_NAME")))
+        @MainActor func `room list shows the server's public room by address and name`() async throws {
+            try await CLIProcess.withProcess { aliceCLI in
+                try await aliceCLI.seedAccount(TestCredentials.alice)
+                let room = TestCredentials.publicRoom
+
+                let plain = try await aliceCLI.run(["room", "list", "--output", "plain"])
+                #expect(plain.exitCode == 0, Comment(rawValue: plain.stderr))
+                #expect(plain.stdout.contains("\(room.name) (\(room.jid))"), Comment(rawValue: plain.stdout))
+
+                let json = try await aliceCLI.run(["room", "list", "--output", "json"])
+                #expect(json.exitCode == 0, Comment(rawValue: json.stderr))
+                let record = try json.jsonRecords().first { $0["type"] == "room" && $0["jid"] == room.jid }
+                #expect(record?["name"] == room.name, Comment(rawValue: json.stdout))
+            }
+        }
+
         @Test(.disabled("Pending two-process implementation."))
         @MainActor func `alice kicks bob from the room`() {
             // Mirror the two-process room-admin pattern used by the

@@ -3,6 +3,15 @@ import struct os.OSAllocatedUnfairLock
 
 private let log = Logger(label: "im.ducko.xmpp.presence")
 
+/// What a `PresenceModule` knows about the account's own avatar and its other resources, for the module that takes over
+/// when the stream is resumed. The server keeps its presence state across a resume (XEP-0198 §5), so it does not send
+/// the other resources' presence again. A presence the new module sends before the vCard is read again still carries
+/// the hash.
+public struct PresenceResumeState: Sendable {
+    fileprivate let ownAvatar: PresenceModule.OwnAvatar
+    fileprivate let resourcesWithoutAvatarUpdate: Set<String>
+}
+
 /// Tracks presence for contacts and sends initial available presence on connect.
 public final class PresenceModule: XMPPModule, Sendable {
     private struct State {
@@ -14,9 +23,11 @@ public final class PresenceModule: XMPPModule, Sendable {
         /// The account's other resources whose presence carries no avatar update element. They could change the vCard
         /// unseen, so while any is online the own avatar hash is not advertised (XEP-0153 §4.3).
         var resourcesWithoutAvatarUpdate: Set<String> = []
+        /// The own avatar a resume carried over, advertised once the session turns out resumed.
+        var resumedAvatar: OwnAvatar?
     }
 
-    private enum OwnAvatar {
+    fileprivate enum OwnAvatar {
         /// The own avatar is not known yet, so presence must not claim there is none.
         case notReady
         case known(hash: String?)
@@ -25,9 +36,16 @@ public final class PresenceModule: XMPPModule, Sendable {
     private let state: OSAllocatedUnfairLock<State>
     private let capsModule: CapsModule?
 
-    public init(capsModule: CapsModule? = nil) {
+    /// A resumed session applies the own avatar `resuming` carried. A fresh one drops all of it
+    /// (`handleSessionEstablished`).
+    public init(capsModule: CapsModule? = nil, resuming: PresenceResumeState? = nil) {
         self.capsModule = capsModule
-        self.state = OSAllocatedUnfairLock(initialState: State())
+        var initial = State()
+        if let resuming {
+            initial.resumedAvatar = resuming.ownAvatar
+            initial.resourcesWithoutAvatarUpdate = resuming.resourcesWithoutAvatarUpdate
+        }
+        self.state = OSAllocatedUnfairLock(initialState: initial)
     }
 
     public func setUp(_ context: ModuleContext) {
@@ -35,6 +53,18 @@ public final class PresenceModule: XMPPModule, Sendable {
     }
 
     // MARK: - Lifecycle
+
+    public func handleSessionEstablished(resumed: Bool) {
+        state.withLock { state in
+            defer { state.resumedAvatar = nil }
+            if resumed {
+                state.ownAvatar = state.resumedAvatar ?? state.ownAvatar
+            } else {
+                // A fresh session gets every presence anew, so the carried resources go.
+                state.resourcesWithoutAvatarUpdate.removeAll()
+            }
+        }
+    }
 
     public func handleConnect() async throws {
         guard let context = state.withLock({ $0.context }) else { return }
@@ -44,11 +74,10 @@ public final class PresenceModule: XMPPModule, Sendable {
         log.info("Sent initial available presence")
     }
 
+    /// Keeps what it knows about the account's own avatar and other resources, which a resume carries over
+    /// (`resumeState`).
     public func handleDisconnect() async {
-        state.withLock { state in
-            state.presences.removeAll()
-            state.resourcesWithoutAvatarUpdate.removeAll()
-        }
+        state.withLock { $0.presences.removeAll() }
     }
 
     // MARK: - Dispatch
@@ -119,6 +148,12 @@ public final class PresenceModule: XMPPModule, Sendable {
         state.withLock { $0.ownAvatar = .notReady }
     }
 
+    /// Seeds the module of the client that resumes this stream. It passes on an own avatar this module was handed but
+    /// has not applied yet, so a resume that drops before its session is established loses nothing.
+    public var resumeState: PresenceResumeState {
+        state.withLock { PresenceResumeState(ownAvatar: $0.resumedAvatar ?? $0.ownAvatar, resourcesWithoutAvatarUpdate: $0.resourcesWithoutAvatarUpdate) }
+    }
+
     /// Whether another resource of the account without vCard avatar support is online, so presence advertises no
     /// avatar hash.
     public var withholdsOwnAvatar: Bool {
@@ -154,15 +189,18 @@ public final class PresenceModule: XMPPModule, Sendable {
         }
     }
 
-    /// Broadcasts a presence update to all contacts.
-    public func broadcastPresence(show: XMPPPresence.Show? = nil, status: String? = nil, priority: Int? = nil) async throws {
+    /// Broadcasts a presence update to all contacts. `onAccepted` runs once the client has taken the presence for its
+    /// session, as for `ModuleContext.sendStanza`.
+    public func broadcastPresence(
+        show: XMPPPresence.Show? = nil, status: String? = nil, priority: Int? = nil, onAccepted: ModuleContext.StanzaAcceptanceHandler? = nil
+    ) async throws {
         guard let context = state.withLock({ $0.context }) else { return }
         var presence = XMPPPresence()
         presence.show = show
         presence.status = status
         if let priority { presence.priority = priority }
         decorate(&presence)
-        try await context.sendStanza(presence)
+        try await context.sendStanza(presence, onAccepted: onAccepted)
     }
 
     /// Sends a directed presence to a specific JID.

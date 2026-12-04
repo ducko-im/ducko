@@ -81,25 +81,6 @@ enum OMEMOFixtureFormatTests {
     }
 
     struct CodableCases {
-        @Test func `legacy fixture without isUsed decodes with isUsed defaulting to false`() throws {
-            let json = """
-            {
-                "deviceID": 1,
-                "identityKeyRaw": \(Array(repeating: 17, count: 32)),
-                "signedPreKeyID": 7,
-                "signedPreKeyRaw": \(Array(repeating: 34, count: 32)),
-                "signedPreKeySignature": \(Array(repeating: 51, count: 64)),
-                "preKeys": [
-                    {"keyID": 1, "keyRaw": \(Array(repeating: 68, count: 32))}
-                ]
-            }
-            """
-            let data = try #require(json.data(using: .utf8))
-            let decoded = try JSONDecoder().decode(FixtureOMEMOIdentity.self, from: data)
-            #expect(decoded.preKeys.count == 1)
-            #expect(decoded.preKeys[0].isUsed == false)
-        }
-
         @Test func `fixture round-trips through JSON preserving isUsed`() throws {
             let fixture = OMEMOFixtureFormatTests.validFixture(preKeys: [
                 FixtureOMEMOIdentity.PreKey(keyID: 1, keyRaw: Array(repeating: 0x44, count: 32), isUsed: true),
@@ -109,60 +90,18 @@ enum OMEMOFixtureFormatTests {
             let decoded = try JSONDecoder().decode(FixtureOMEMOIdentity.self, from: encoded)
             #expect(decoded.preKeys.map(\.isUsed) == [true, false])
         }
-
-        @Test func `legacy fixture without accountJID decodes with accountJID nil`() throws {
-            let json = """
-            {
-                "deviceID": 1,
-                "identityKeyRaw": \(Array(repeating: 17, count: 32)),
-                "signedPreKeyID": 7,
-                "signedPreKeyRaw": \(Array(repeating: 34, count: 32)),
-                "signedPreKeySignature": \(Array(repeating: 51, count: 64)),
-                "preKeys": [
-                    {"keyID": 1, "keyRaw": \(Array(repeating: 68, count: 32))}
-                ]
-            }
-            """
-            let data = try #require(json.data(using: .utf8))
-            let decoded = try JSONDecoder().decode(FixtureOMEMOIdentity.self, from: data)
-            #expect(decoded.accountJID == nil)
-        }
-
-        @Test func `fixture round-trips accountJID`() throws {
-            let fixture = FixtureOMEMOIdentity(
-                deviceID: 1,
-                identityKeyRaw: Array(repeating: 0x11, count: 32),
-                signedPreKeyID: 7,
-                signedPreKeyRaw: Array(repeating: 0x22, count: 32),
-                signedPreKeySignature: Array(repeating: 0x33, count: 64),
-                preKeys: [
-                    FixtureOMEMOIdentity.PreKey(keyID: 1, keyRaw: Array(repeating: 0x44, count: 32))
-                ],
-                accountJID: "alice@example.com"
-            )
-            let encoded = try JSONEncoder().encode(fixture)
-            let decoded = try JSONDecoder().decode(FixtureOMEMOIdentity.self, from: encoded)
-            #expect(decoded.accountJID == "alice@example.com")
-        }
     }
 
-    /// Locks the JID-mismatch refusal contract that protects against silent
-    /// identity reuse across recycled fixture files.
-    struct JIDMatchGate {
-        @Test func `legacy fixture (no accountJID) is allowed`() {
-            #expect(TestHarness.fixtureJIDMatchesCredential(nil, credentialJID: "alice@example.com"))
+    /// Locks the per-account fixture path, which keeps one account's identity from ever loading for another.
+    struct FixturePaths {
+        private let root = URL(fileURLWithPath: "/fixtures", isDirectory: true)
+
+        @Test func `differently cased forms of one bare JID share a fixture file`() {
+            #expect(TestHarness.fixtureURL(in: root, for: "Alice@Example.COM") == TestHarness.fixtureURL(in: root, for: "alice@example.com"))
         }
 
-        @Test func `same JID matches`() {
-            #expect(TestHarness.fixtureJIDMatchesCredential("alice@example.com", credentialJID: "alice@example.com"))
-        }
-
-        @Test func `different JID is refused`() {
-            #expect(!TestHarness.fixtureJIDMatchesCredential("alice@example.com", credentialJID: "bob@example.com"))
-        }
-
-        @Test func `case-different localpart matches via BareJID normalization`() {
-            #expect(TestHarness.fixtureJIDMatchesCredential("Alice@example.com", credentialJID: "alice@example.com"))
+        @Test func `two accounts get different fixture files`() {
+            #expect(TestHarness.fixtureURL(in: root, for: "alice@example.com") != TestHarness.fixtureURL(in: root, for: "alice@example.org"))
         }
     }
 
@@ -192,8 +131,7 @@ enum OMEMOFixtureFormatTests {
                 preKeys: [
                     FixtureOMEMOIdentity.PreKey(keyID: 1, keyRaw: Array(repeating: 0x44, count: 32)),
                     FixtureOMEMOIdentity.PreKey(keyID: 2, keyRaw: Array(repeating: 0x55, count: 32), isUsed: true)
-                ],
-                accountJID: "alice@example.com"
+                ]
             )
             let first = try TestHarness.encodeFixture(fixture)
             let second = try TestHarness.encodeFixture(fixture)
@@ -209,8 +147,7 @@ enum OMEMOFixtureFormatTests {
                 signedPreKeyID: 7,
                 signedPreKeyRaw: Array(repeating: 0x22, count: 32),
                 signedPreKeySignature: Array(repeating: 0x33, count: 64),
-                preKeys: [unused],
-                accountJID: "alice@example.com"
+                preKeys: [unused]
             )
             let consumed = FixtureOMEMOIdentity(
                 deviceID: 1,
@@ -218,8 +155,7 @@ enum OMEMOFixtureFormatTests {
                 signedPreKeyID: 7,
                 signedPreKeyRaw: Array(repeating: 0x22, count: 32),
                 signedPreKeySignature: Array(repeating: 0x33, count: 64),
-                preKeys: [used],
-                accountJID: "alice@example.com"
+                preKeys: [used]
             )
             let baselineBytes = try TestHarness.encodeFixture(baseline)
             let consumedBytes = try TestHarness.encodeFixture(consumed)

@@ -615,7 +615,7 @@ Event records, such as `connected` or `omemo_device_list`, print from background
 
 ## Throwaway Profiles
 
-Test runs use the debug binary `.build/debug/DuckoCLI` with a `DUCKO_PROFILE=<unique>` prefix on every command; release builds ignore `DUCKO_PROFILE` and write to the production store, and shell state does not carry between Bash tool calls, so an `export` is lost. Run these commands unsandboxed: the profile lives under `~/Library/Application Support/Ducko-Dev-<unique>/`, which the Bash sandbox refuses to create with "You don't have permission to save the file".
+Test runs use the debug binary `.build/debug/DuckoCLI` with a `DUCKO_PROFILE=<unique>` prefix on every command; release builds ignore `DUCKO_PROFILE` and write to the production store, and shell state does not carry between Bash tool calls, so an `export` is lost. Run these commands unsandboxed: the profile lives under `~/Library/Application Support/Ducko-Dev-<unique>/`, which the Bash sandbox refuses to create with "You don't have permission to save the file". Every live run uses a profile in the VM (Live Smoke Testing). That profile lives in the guest's home, so run each command below for it through `vm.sh gui`.
 
 Clean up afterwards:
 
@@ -629,27 +629,56 @@ rm -f "$HOME/Library/Preferences/im.ducko.dev.<unique>.plist"
 
 Any command except `logs` creates the directory of a profile that has none yet, read-only `account list` included. To find a profile with an account, list `~/Library/Application Support/Ducko-Dev-*` and run `account list` only against the names it shows, rather than against guessed names.
 
-The first sign-in on a fresh profile publishes a new OMEMO device to the account's device list, which the cleanup above does not remove. For a check that only needs a sign-in, copy a persisted profile that already signed in (`rsync -a --exclude Logs "$HOME/Library/Application Support/Ducko-Dev-<persisted>/" "$HOME/Library/Application Support/Ducko-Dev-<unique>/"`), run against the copy while the original is not signed in, and clean it up as above. The copy reuses the device the original already published, and leaving out `Logs` keeps `logs show` to this run's lines.
-
-A copy also keeps the original's remembered rooms, and `interactive` rejoins them on connect, which on the live server creates a room again as new when it no longer exists. Before running `interactive` on a copy, list what it will rejoin with `sqlite3 "$HOME/Library/Application Support/Ducko-Dev-<unique>/default.store" "SELECT ZJID, ZREJOINSONCONNECT FROM ZCONVERSATIONRECORD;"` (`1` rejoins). Afterwards, `/leave` each room it rejoined before `quit`, so the server removes a room the rejoin created, which also clears the flag in the copy. To keep a copy from rejoining any room, turn the flag off before its first connect with `sqlite3 "$HOME/Library/Application Support/Ducko-Dev-<unique>/default.store" "UPDATE ZCONVERSATIONRECORD SET ZREJOINSONCONNECT = 0;"`. One-shot commands rejoin none.
-
-A copy still writes OMEMO data on every sign-in, and none of it can be undone. It re-adds its device to the account's device list, republishes its bundle, and answers any waiting key exchange with an empty OMEMO message, which uses up a pre-key. List these writes when asking approval for a live run.
+The first sign-in on a fresh profile publishes a new OMEMO device to the account's device list, which the cleanup above does not remove. The next `vm.sh fixture reset` or `vm.sh itest` removes it with the rest of the account's data.
 
 ## Live Smoke Testing
+
+Live runs go against the Lume VM's test servers (the `/lume-vm` skill, Test servers), whose accounts and passwords are in `Skills/lume-vm/fixture/fixture.env`. Their CA is trusted only inside the VM, so run a DuckoCLI built there. After a `vm.sh sync`, build it with `vm.sh gui 'cd /Users/lume/work/ducko && swift build --product DuckoCLI'`, then run each command as `vm.sh gui 'DUCKO_PROFILE=<unique> /Users/lume/work/ducko/.build/debug/DuckoCLI …'`.
+
+The commands below write a password as `ALICE_FIXTURE_PASSWORD`, `BOB_FIXTURE_PASSWORD` and so on, for that account's `DUCKO_TEST_<NAME>_PASSWORD` in `fixture.env`. What the servers offer:
+
+- `ducko.test` (Prosody) holds alice, bob, carol and dave, and one public room, `lobby@conference.ducko.test`. It allows in-band registration of any name.
+- `ejabberd.ducko.test` (ejabberd, port 5322) allows registration only of `ducko-it-*` names, behind a CAPTCHA. Pass `--host ejabberd.ducko.test --port 5322`, since it has no service record.
+- Every `vm.sh itest` and `vm.sh fixture reset` deletes the `ducko.test` accounts' data and seeds them again.
 
 Drive the REPL non-interactively against a live account by piping one command per line into `interactive`, ending with `quit`. Pass `--output plain`: the default format keys off stdout being a terminal, so piped stdin alone still yields ANSI. The session exits 0 even when commands fail, so read the transcript for the outcome. Piped commands run only once the connect has completed. When the connect fails, the REPL exits 1 before reading them: stderr shows `Error: …` and no "Connected." line, and nothing runs.
 
 ```bash
-DUCKO_PROFILE=<unique> .build/debug/DuckoCLI account add --no-connect --password secret alice@example.com
-printf '/status\n/roster\n/join chat@conference.example.com alice\n/members\n/leave\nquit\n' \
-  | DUCKO_PROFILE=<unique> .build/debug/DuckoCLI interactive --output plain
+vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
+vm gui 'DUCKO_PROFILE=<unique> /Users/lume/work/ducko/.build/debug/DuckoCLI account add --no-connect --password ALICE_FIXTURE_PASSWORD alice@ducko.test'
+vm gui "printf '/status\n/roster\n/join lobby@conference.ducko.test alice\n/members\n/leave\nquit\n' | DUCKO_PROFILE=<unique> /Users/lume/work/ducko/.build/debug/DuckoCLI interactive --output plain"
 ```
 
 Each line of output reaches a pipe or file as soon as it is printed. A script can therefore read results while the session runs, for example to wait for an incoming offer before answering it. Keep the REPL's standard input open and read its standard output line by line. A line reader sees the ANSI upload progress bar only once the upload ends, since the bar redraws its line without ending it.
 
-To verify a command that changes an account on the server, such as `account change-password` or `account unregister`, register a throwaway account in a throwaway profile and leave the shared test accounts alone: their stored passwords can't be read, so a change to one can't be undone.
+To keep a REPL running in the VM while other commands act, start it detached through `gui`, following a file for its input. Append each command to that file and read the log:
 
-Run `account register` and `account change-password` under a pseudo-terminal, a `tmux -L <name>` session (`send-keys` to type a line, `capture-pane` to read), since their hidden prompts read from a terminal. A pseudo-terminal counts as a terminal, so pass `--output plain` to `account register`. `account change-password` takes no `--output` and always prints plain text. When the server asks for a CAPTCHA, `account register` prints `CAPTCHA image for <field>: <path>` on stderr and deletes the image once the prompt ends, so read it while the prompt waits and `send-keys` the answer.
+```bash
+vm gui ": >/tmp/<unique>.in; nohup sh -c 'tail -f /tmp/<unique>.in | DUCKO_PROFILE=<unique> /Users/lume/work/ducko/.build/debug/DuckoCLI interactive --output plain' >/tmp/<unique>.log 2>&1 &"
+vm sh 'echo "/status" >>/tmp/<unique>.in'
+vm sh 'cat /tmp/<unique>.log'
+vm sh 'echo quit >>/tmp/<unique>.in; sleep 2; pkill -f "tail -f /tmp/<unique>.in"; rm -f /tmp/<unique>.in'   # end it
+```
+
+To verify a command that changes an account on the server, such as `account change-password` or `account unregister`, register a throwaway account on `ducko.test` in a throwaway profile and leave the test accounts alone: a changed password would break every run until the next reset.
+
+`account change-password` reads the new password twice from hidden prompts, `New password: ` and `Confirm new password: `, which need a terminal. The guest has no tmux, so drive it with `expect`, which macOS ships. Write a script like this in a scratch folder on the Mac, then run `vm push <script> /tmp/<unique>.exp` and `vm gui 'expect /tmp/<unique>.exp'`, and remove it afterwards.
+
+```
+set timeout 60
+spawn env DUCKO_PROFILE=<unique> /Users/lume/work/ducko/.build/debug/DuckoCLI account change-password <jid>
+expect_after timeout { puts stderr "timed out"; exit 124 }
+expect "New password: "
+send "<new password>\r"
+expect "Confirm new password: "
+send "<new password>\r"
+expect eof
+exit [lindex [wait] 3]
+```
+
+`expect` exits with DuckoCLI's status, or 124 when a prompt doesn't come. Declare `expect_after` after `spawn`, since it applies to the process spawned before it.
+
+`account change-password` takes no `--output` and always prints plain text. Given `--username` and `--password`, `account register` on `ducko.test` asks for nothing, since that server asks no CAPTCHA. Under a pseudo-terminal such as `expect`'s, pass `--output plain` to `account register`, since a pseudo-terminal counts as a terminal. When the server asks for a CAPTCHA, as `ejabberd.ducko.test` does, `account register` prompts for the username (`User`), then the password, then the CAPTCHA answer. The first two are prefilled from the flags, so an `expect` driver sends just `\r` for each. It prints `CAPTCHA image for <field>: <path>` on stderr and deletes the image once the prompt ends, so read the image while the prompt waits, before sending the answer. On ejabberd, `CAPTCHA verification has failed` means a wrong answer, not a refused username, since ejabberd checks the CAPTCHA before the username policy. Every attempt gets a new CAPTCHA: after a refusal, the same run prints the error and a fresh form, with a new image path, and prompts again, up to three submissions.
 
 Confirm the change by signing in from a fresh throwaway profile (`account add <jid> --password <new>`). Afterwards `account unregister` the account, and check that a fresh sign-in now fails. Keep failed sign-ins few, since a server can ban an address after repeated failures.
 
@@ -661,11 +690,11 @@ To check server discovery without writing to the server:
 
 - **HTTP upload**: discovery runs before the slot request. `send --file <path> --method http <jid>` with a sparse file larger than the server's limit (`mkfile -n 100g <path>`) exits 1 with `Error: The file is too large: the server accepts up to <size>`, and uploads nothing.
 - **Proxy65**: discovery runs before a Jingle offer goes out. `send --file <small file> --method jingle <contact>/<resource that does not exist>` logs `Discovered a Proxy65 streamhost` in the file log, then exits 1 with `Error: File transfer negotiation failed: The service is unavailable`, delivering nothing. Use a small file: a Jingle send copies and hashes the whole file before discovery. A profile logs at info level, so the streamhost's host and port appear only after `defaults write im.ducko.dev.<unique> advancedLogLevel debug` before the run. The profile cleanup removes the setting.
-- **Rooms and channel search**: the test server lists no public rooms and has no channel search service, so `room list` prints an empty result and `room list --search` exits 1 with `Error: The server does not offer channel search`, whether or not discovery works.
+- **Rooms and channel search**: the test server lists one public room, `lobby@conference.ducko.test`, besides any room a run left open. It has no channel search service, so `room list --search` exits 1 with `Error: The server does not offer channel search`, whether or not discovery works.
 
 The info-level file log names the transport once it is chosen (`Jingle transfer is using a direct connection`, `… the server's proxy` or `… in-band bytestreams`). It also says why each SOCKS5 candidate failed (`A <direct|proxy> SOCKS5 candidate failed: <reason>`). Both appear only in a transfer the contact accepts, since candidates are dialed after `session-accept`. The debug setting above adds each failed candidate's cid.
 
-Two profiles on one Mac reach each other directly, so to send such a transfer through the server's proxy, prefix the sender's command with `DUCKO_JINGLE_PROXY_ONLY=1`. A debug build then offers no direct candidates. The receiver offers none of its own, so only the sender needs the variable. A release build ignores it.
+Two profiles in the VM reach each other directly, so to send such a transfer through the server's proxy, prefix the sender's command with `DUCKO_JINGLE_PROXY_ONLY=1`. A debug build then offers no direct candidates. The receiver offers none of its own, so only the sender needs the variable. A release build ignores it.
 
 Ducko cannot send an XEP-0066 `jabber:iq:oob` offer, and neither the app nor the CLI sends a link as an OOB attachment without uploading the file. An unencrypted `send --file --method http` already carries `<x xmlns='jabber:x:oob'><url>…</url></x>` for the file it uploaded. To stage an incoming OOB offer, or such a message with a link Ducko did not upload, use a small raw XMPP client. Between two Ducko profiles, use a Jingle offer to the peer's full JID instead.
 
@@ -675,50 +704,49 @@ To exercise STARTTLS negotiation, stream features, sign-in failures, a rejected 
 
 ## Connection Smoke Testing
 
-To verify a change to connection or disconnection handling against the live test server, run the debug binary `.build/debug/DuckoCLI` in a throwaway profile, which keeps the run isolated from existing dev data (release builds ignore `DUCKO_PROFILE`). Prefix every command with the profile, since shell state does not carry between separate invocations. These steps write under `~/Library/Application Support/`, outside the repository, so run them unsandboxed.
+To verify a change to connection or disconnection handling against the test server, run the VM's DuckoCLI in a throwaway profile, as Live Smoke Testing describes:
 
 ```
-DUCKO_PROFILE=smoke-connect ducko account add USER_JID --password PASSWORD_HERE --no-connect
-DUCKO_PROFILE=smoke-connect ducko presence available --output json   # one full connect and disconnect handshake
-DUCKO_PROFILE=smoke-connect ducko profile --output json              # a clean reconnect proves the close left no pending session
-DUCKO_PROFILE=smoke-connect ducko logs show                          # handshake lines for this profile
-DUCKO_PROFILE=smoke-connect ducko account delete USER_JID
-/bin/rm -rf "$HOME/Library/Application Support/Ducko-Dev-smoke-connect"
+vm gui 'DUCKO_PROFILE=smoke-connect /Users/lume/work/ducko/.build/debug/DuckoCLI account add alice@ducko.test --password ALICE_FIXTURE_PASSWORD --no-connect'
+vm gui 'DUCKO_PROFILE=smoke-connect /Users/lume/work/ducko/.build/debug/DuckoCLI presence available --output json'   # one full connect and disconnect handshake
+vm gui 'DUCKO_PROFILE=smoke-connect /Users/lume/work/ducko/.build/debug/DuckoCLI profile --output json'              # a clean reconnect proves the close left no pending session
+vm gui 'DUCKO_PROFILE=smoke-connect /Users/lume/work/ducko/.build/debug/DuckoCLI logs show'                          # handshake lines for this profile
+vm gui 'DUCKO_PROFILE=smoke-connect /Users/lume/work/ducko/.build/debug/DuckoCLI account delete alice@ducko.test'
 ```
 
-The `account add` here signs in a fresh profile, which publishes a new OMEMO device. When the check needs no custom host or port, run it on a copy of a persisted profile instead, as Throwaway Profiles describes.
+Then clean up the profile in the VM as Throwaway Profiles describes. The fresh profile's first sign-in publishes an OMEMO device, which the next `vm.sh fixture reset` or `vm.sh itest` removes with the rest of the account's data.
 
-To stage a connection that drops and resumes, run the relay and add the account pointing at it, since the account needs the relay's host and port. The relay, `ps` and `kill` need to run unsandboxed too:
+To stage a connection that drops and resumes, run the relay in the VM, detached, and add the account pointing at it, since the account needs the relay's host and port:
 
 ```
-python3 Skills/ducko-cli/scripts/tcp-relay.py <port> <server-host>   # keep running in the background; forwards 127.0.0.1:<port> to <server-host>:5222
-DUCKO_PROFILE=smoke-connect ducko account add USER_JID --password PASSWORD_HERE --host 127.0.0.1 --port <port> --no-connect
+vm gui 'nohup /opt/homebrew/bin/python3 /Users/lume/work/ducko/Skills/ducko-cli/scripts/tcp-relay.py <port> ducko.test >/tmp/relay-<port>.log 2>&1 &'   # forwards 127.0.0.1:<port> to ducko.test:5222
+vm gui 'DUCKO_PROFILE=smoke-relay /Users/lume/work/ducko/.build/debug/DuckoCLI account add alice@ducko.test --password ALICE_FIXTURE_PASSWORD --host 127.0.0.1 --port <port> --no-connect'
 ```
 
-STARTTLS passes through the relay, and the certificate is still checked against the JID's domain. Send `SIGUSR1` to the relay's Python process to close the relayed sockets while it keeps listening. The client reports the connection lost, reconnects through the relay and resumes its stream, and the file log records `Stream resumed`. Take that process's PID from `ps -axo pid,comm,args`: `pgrep -f tcp-relay.py` also matches every wrapper shell whose command line names the script, and a signal sent to the relay's wrapper ends the wrapper and leaves the relay running. A GUI instance started under the same profile uses that account once its status is set to Available, so the relay drops its connection the same way. Afterwards kill that PID to stop the relay, and clean up a profile the GUI ran under as Throwaway Profiles describes.
+STARTTLS passes through the relay, and the certificate is still checked against the JID's domain. Run the account's REPL detached, as Live Smoke Testing describes, and send `SIGUSR1` to the relay to close the relayed sockets while it keeps listening. The client reports the connection lost, reconnects through the relay and resumes its stream, and its file log records `Stream resumed`. Signal the relay by its PID, from `vm sh 'ps -axo pid,args | grep "[t]cp-relay.py <port>"'`: a wrapper shell whose command line names the script would end on the signal and leave the relay running. A GUI instance started under the same profile uses that account once its status is set to Available, so the relay drops its connection the same way. Afterwards kill that PID to stop the relay, and clean up the profile as Throwaway Profiles describes.
 
-To check a room across the drop, add a second account in its own throwaway profile, connected directly, and run each REPL under tmux. In the relayed REPL run `/join <new-room>@<muc-service> <nick>` and then `/config submit-default`, since a new room starts locked, and `/join` it from the second REPL. Send `SIGUSR1` and have the second account send to the room right away. The relayed account resumes a few seconds later and prints that message, which the server replays, just before its `stream resumed as <jid>` line. `/members` and `/history <room>` in the relayed REPL then show both occupants and the message, a message it sends reaches the second REPL, and the second REPL shows no leave or join of the relayed account across the drop. `/leave` in both REPLs so the server removes the room, and clean up the second profile as Throwaway Profiles describes.
+To check a room across the drop, add a second account, say bob, in its own throwaway profile, connected directly, and run both REPLs detached. In the relayed REPL run `/join <new-room>@<muc-service> <nick>` and then `/config submit-default`, since a new room starts locked, and `/join` it from the second REPL. Send `SIGUSR1` and have the second account send to the room right away. The relayed account resumes a few seconds later and prints that message, which the server replays, just before its `stream resumed as <jid>` line. `/members` and `/history <room>` in the relayed REPL then show both occupants and the message, a message it sends reaches the second REPL, and the second REPL shows no leave or join of the relayed account across the drop. `/leave` in both REPLs so the server removes the room, and clean up the second profile as Throwaway Profiles describes.
 
 ## Encryption Smoke Testing
 
-To verify OMEMO between two accounts on the live test server, give a receiver and a sender each a throwaway profile. Put the receiver behind the relay when the check includes a stream resume, and drop its connection with `SIGUSR1` as Connection Smoke Testing describes. Run each REPL with `--output plain` under its own `tmux -L <name>`. Start the session as a shell and type the `DuckoCLI` command into it with `send-keys`, so the pane stays open and shows the reason when the REPL exits early. Run these steps unsandboxed, since they read and write under `~/Library`.
+To verify OMEMO between two accounts on the test server, give a receiver and a sender each a throwaway profile in the VM, say bob and alice, and run each REPL detached as Live Smoke Testing describes. A REPL that exits early leaves the reason in its log. A check that includes a stream resume puts the receiver behind the relay and drops its connection with `SIGUSR1`, as Connection Smoke Testing describes.
 
-The test accounts' device lists hold dozens of stale devices. A sender that trusts devices on first use encrypts to every one of them, so the check no longer shows whether the receiver's new device got a key. Start the receiver's REPL first, then, before the sender's REPL starts:
+A test account's device lists hold every device that signed in since the last reset, including the integration suites' and earlier profiles'. A sender that trusts devices on first use encrypts to every one of them, so the check no longer shows whether the receiver's new device got a key. Start the receiver's REPL first, then, before the sender's REPL starts:
 
 ```
-defaults write im.ducko.dev.<sender-profile> omemoTrustOnFirstUse -bool NO
-grep "OMEMO setup complete, device ID" "$HOME/Library/Application Support/Ducko-Dev-<receiver-profile>/Logs/ducko.log"   # the receiver's new device
-DUCKO_PROFILE=<sender-profile> .build/debug/DuckoCLI omemo devices RECEIVER_JID                                         # repeat until the device ID is listed
-DUCKO_PROFILE=<sender-profile> .build/debug/DuckoCLI omemo trust RECEIVER_JID <device-id>
+vm gui 'defaults write im.ducko.dev.<sender-profile> omemoTrustOnFirstUse -bool NO'
+vm gui 'grep "OMEMO setup complete, device ID" "$HOME/Library/Application Support/Ducko-Dev-<receiver-profile>/Logs/ducko.log"'   # the receiver's new device
+vm gui 'DUCKO_PROFILE=<sender-profile> /Users/lume/work/ducko/.build/debug/DuckoCLI omemo devices bob@ducko.test'                # repeat until the device ID is listed
+vm gui 'DUCKO_PROFILE=<sender-profile> /Users/lume/work/ducko/.build/debug/DuckoCLI omemo trust bob@ducko.test <device-id>'
 ```
 
-Then run `/encrypt RECEIVER_JID on` and `send RECEIVER_JID <text>` in the sender's REPL.
+Then append `/encrypt bob@ducko.test on` and `send bob@ducko.test <text>` to the sender's REPL input.
 
-The receiver's REPL prints an incoming encrypted message as it arrives, and `/history SENDER_JID` shows it again. A decrypted message ends in `[encrypted]`. A failed one is also marked `[encrypted]` and reads `error:` and a notice in place of its text. `This message was not encrypted for this device` means it carried no key for the receiver's device, because the sender did not trust the receiver's new device, so check the trusted device ID. Otherwise it reads `This message could not be decrypted`, and the failure logs a warning in the receiver's file log. The warning is `OMEMO key exchange rejected: …` when the sender used a pre-key the receiver no longer has, and `OMEMO decryption failed: <error>` otherwise. A repeated key exchange prints no message line and logs `OMEMO key exchange ignored: …`.
+The receiver's REPL prints an incoming encrypted message as it arrives, and `/history alice@ducko.test` shows it again. A decrypted message ends in `[encrypted]`. A failed one is also marked `[encrypted]` and reads `error:` and a notice in place of its text. `This message was not encrypted for this device` means it carried no key for the receiver's device, because the sender did not trust the receiver's new device, so check the trusted device ID. Otherwise it reads `This message could not be decrypted`, and the failure logs a warning in the receiver's file log. The warning is `OMEMO key exchange rejected: …` when the sender used a pre-key the receiver no longer has, and `OMEMO decryption failed: <error>` otherwise. A repeated key exchange prints no message line and logs `OMEMO key exchange ignored: …`.
 
 On the test server, a message sent while the receiver is offline reaches it through the archive sync on its next sign-in rather than as a live delivery. The sync decrypts it, so this setup checks archive decryption rather than how a live delivery from offline storage decrypts.
 
-Each throwaway profile adds a device to both of its account's device lists on the shared server, and a legacy bundle node that nothing else removes. Afterwards, with the user's approval, run `DUCKO_RESET_FIXTURES=1 swift test --package-path IntegrationTests --filter ResetTestServerState` to retract the lists and delete the stale bundles, and clean up both profiles as Throwaway Profiles describes.
+Each throwaway profile adds a device to both of its account's device lists, and a legacy bundle node. The next `vm.sh fixture reset` or `vm.sh itest` removes them with the rest of the account's data. End both REPLs, then clean up both profiles in the VM as Throwaway Profiles describes.
 
 ## Examples
 

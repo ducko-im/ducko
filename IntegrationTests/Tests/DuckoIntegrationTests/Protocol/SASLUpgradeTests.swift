@@ -5,7 +5,7 @@ import Testing
 /// Signs in to a server that offers the XEP-0480 upgrade to SCRAM-SHA-256 while the account holds only SCRAM-SHA-1. It
 /// stays outside `DuckoIntegrationTests`, whose gate and serialization cover the accounts of another server. It drives
 /// bare clients, so nothing else touches this server.
-@Suite(.enabled(if: TestCredentials.isSASLUpgradeTestingEnabled, "Needs the DUCKO_TEST_SASL_UPGRADE_* variables"))
+@Suite(.enabled(if: TestCredentials.isSASLUpgradeTestingEnabled, TestCredentials.skipReason("The DUCKO_TEST_SASL_UPGRADE_* values")))
 struct SASLUpgradeTests {
     @Test func `A SCRAM-SHA-1 account is upgraded, and signs in with SCRAM-SHA-256 next`() async throws {
         try await Self.resetServerState()

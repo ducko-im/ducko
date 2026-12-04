@@ -1,20 +1,22 @@
+import DuckoXMPP
 import Foundation
+import Testing
 
 /// XMPP test account credentials sourced from environment variables.
 ///
-/// On first access, falls back to parsing `IntegrationTests/.env.test` (adjacent
-/// to this nested package's `Package.swift`) so callers do not need to `source`
-/// the file before running `swift test --package-path IntegrationTests`. Existing
-/// environment variables always win — sourcing in the shell still overrides.
+/// `vm.sh itest` runs the suites in the Lume VM against its test fixture and exports the fixture's values from
+/// `Skills/lume-vm/fixture/fixture.env`, including `DUCKO_TEST_FIXTURE=1`. Elsewhere, on first
+/// access, this falls back to parsing `IntegrationTests/.env.test` (adjacent to this nested package's
+/// `Package.swift`), for a run against a server the developer hosts. Existing environment variables always win.
 ///
 /// Integration tests skip cleanly when these are unset (`isAvailable == false`),
 /// so the test target builds and runs in CI without requiring secrets.
 ///
 /// ## Test account preconditions
 ///
-/// The specialized-protocol test suites assume baseline state on the operator-
-/// managed accounts. Tests fail fast via `#require` when the baseline is
-/// missing — they do not silently skip.
+/// The fixture's reset recreates the baseline below before every `vm.sh itest`. A server the developer hosts gets no
+/// reset, so it must hold the same baseline. Tests fail fast via `#require` when the baseline is missing — they do
+/// not silently skip.
 ///
 /// - **Mutual roster subscription between alice ↔ bob and alice ↔ carol.**
 ///   Required so PEP+ avatar-metadata notifications flow across accounts
@@ -27,6 +29,8 @@ import Foundation
 /// - **Dave has no baseline subscription with any other account.** Required by
 ///   `RosterTests` subscription/denial mutation tests so alice↔bob and
 ///   alice↔carol baselines are never mutated.
+/// - **One named, public, persistent room** at `DUCKO_TEST_PUBLIC_ROOM`, named `DUCKO_TEST_PUBLIC_ROOM_NAME`, for
+///   the room-listing test.
 enum TestCredentials {
     struct Credential {
         let jid: String
@@ -34,14 +38,30 @@ enum TestCredentials {
         let label: String
     }
 
-    static let mucService = "conference.xmpp.tobiha.de"
+    /// The test accounts' server: the domain of Alice's JID.
+    static var testServerDomain: String {
+        serverDomain(ofJID: env("DUCKO_TEST_ALICE_JID") ?? "")
+    }
 
-    /// Domain part the bootstrap-reset gate expects on every available
-    /// credential before it touches PEP. A mismatch indicates the test
-    /// credentials were aimed at the wrong server (production, staging,
-    /// developer's personal account) — auto-reset bails rather than
-    /// retracting devicelists on an unintended target.
-    static let testServerDomain = "xmpp.tobiha.de"
+    /// The test server's MUC service, which tests create their ephemeral rooms on.
+    static var mucService: String {
+        mucService(ofJID: env("DUCKO_TEST_ALICE_JID") ?? "")
+    }
+
+    /// The domain of `jid`, empty when it is no JID.
+    static func serverDomain(ofJID jid: String) -> String {
+        JID.parse(jid)?.bareJID.domainPart ?? ""
+    }
+
+    /// Assumes the server names its MUC service `conference.<domain>`.
+    static func mucService(ofJID jid: String) -> String {
+        "conference.\(serverDomain(ofJID: jid))"
+    }
+
+    /// The skip reason of a suite whose gate is off: what is missing, and how to get it.
+    static func skipReason(_ missing: String) -> Comment {
+        Comment(rawValue: "\(missing) not set: run the suites in the VM with zsh Skills/lume-vm/scripts/vm.sh itest, or set them in IntegrationTests/.env.test")
+    }
 
     /// Baseline gate for the root integration suite — requires Alice, Bob, Carol.
     /// Dave is a newer addition; requiring him here would skip every existing
@@ -63,11 +83,26 @@ enum TestCredentials {
     }
 
     /// Opt-in gate for the destructive `account register`/`unregister`
-    /// round-trip in `CLIAccountTests`. Off by default, mirroring the
-    /// `DUCKO_RESET_FIXTURES` gate on `ResetTestServerState` — enable only
+    /// round-trip in `CLIAccountTests`. The fixture turns it on. Elsewhere, enable it only
     /// against a server whose XEP-0077 in-band registration is known-good.
     static var isRegistrationTestingEnabled: Bool {
         env("DUCKO_TEST_REGISTRATION") == "1"
+    }
+
+    /// Whether the suites run against the VM test fixture, whose services are known to work, so a missing service
+    /// there fails the test instead of passing as a known issue.
+    static var isFixture: Bool {
+        env("DUCKO_TEST_FIXTURE") == "1"
+    }
+
+    /// Gate for the room-listing test: a public room the test server lists.
+    static var isPublicRoomAvailable: Bool {
+        isSet("DUCKO_TEST_PUBLIC_ROOM") && isSet("DUCKO_TEST_PUBLIC_ROOM_NAME")
+    }
+
+    /// The JID and name of the test server's public, persistent room.
+    static var publicRoom: (jid: String, name: String) {
+        (env("DUCKO_TEST_PUBLIC_ROOM") ?? "", env("DUCKO_TEST_PUBLIC_ROOM_NAME") ?? "")
     }
 
     /// Opt-in gate for `SASLUpgradeTests`, which needs an account on a server that offers the XEP-0480 upgrade to
@@ -144,6 +179,8 @@ enum TestCredentials {
     private static let loadEnvFileOnce: Void = loadEnvFile()
 
     private static func loadEnvFile() {
+        // A fixture run never falls back to a stray file naming another server's accounts.
+        guard ProcessInfo.processInfo.environment["DUCKO_TEST_FIXTURE"] != "1" else { return }
         // TestCredentials.swift lives at:
         //   IntegrationTests/Tests/DuckoIntegrationTests/TestCredentials.swift
         // .env.test lives at:

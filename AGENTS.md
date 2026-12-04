@@ -71,55 +71,36 @@ Ducko reads the TLS 1.3 exporter secret through swift-nio-ssl's key-log callback
 
 The other opt-in fixtures require a disposable environment: `DUCKO_TLS_INSTALLED_ROOT=1` exercises a root already installed there, `DUCKO_TLS_EXPECT_UNTRUSTED=1` checks its removal, and `DUCKO_TLS_SRV_FIXTURE=1` exercises a configured local SRV fixture. `DUCKO_TLS_FIXTURE_DIRECTORY` selects that environment's certificate files.
 
+`zsh Skills/lume-vm/scripts/vm.sh tlstest [swift test args]` is that environment. In the Lume VM it runs the ordinary matrix first. It then trusts a fresh root and adds the SRV resolver entry for the installed-root and SRV cases, and removes both for the untrusted case. When a run was cut short, its next start removes them again.
+
 Never install fixture trust into a developer's normal keychains. Ordinary tests inject roots without modifying trust stores.
 
 ### Integration Tests
 
-Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run against a live XMPP server and skip automatically when credentials are not set.
+Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run against live XMPP servers.
 
-Credentials live in `IntegrationTests/.env.test` (git-ignored; copy `IntegrationTests/.env.test.example`). `TestCredentials` auto-loads that file on first access. A linked git worktree has no copy, so the suites skip there; symlink the main checkout's file into the worktree rather than copying or reading it.
+Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM and resets the VM's own test servers, Prosody and ejabberd, which `vm.sh provision` sets up (see the lume-vm skill's Test servers). It then packages the debug app and runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
+
+The fixture turns on the opt-in suites: the destructive `account register`/`unregister` round-trip in `CLIAccountTests` (`DUCKO_TEST_REGISTRATION=1`), the XEP-0480 SCRAM upgrade in `SASLUpgradeTests` against the fixture's ejabberd, and the XEP-0493 browser sign-in in `CLISSOTests` (`DUCKO_TEST_SSO=1`), which acts as the browser against the fixture's OAuth provider. When the arguments select the proxy-only file transfer, it runs in a second pass under `DUCKO_JINGLE_PROXY_ONLY=1`. `sync`, `ui`, `itest`, `tlstest`, `fixture reset` and the test-server part of `provision` run one at a time under a guest lock. A second one exits with the holder's name.
 
 ```
-swift test --package-path IntegrationTests
-swift test --package-path IntegrationTests --filter AvatarTests
-swift test --package-path IntegrationTests --filter "Alice connects to server"
+zsh Skills/lume-vm/scripts/vm.sh itest
+zsh Skills/lume-vm/scripts/vm.sh itest --filter AvatarTests
+zsh Skills/lume-vm/scripts/vm.sh itest --filter "Alice connects to server"
+zsh Skills/lume-vm/scripts/vm.sh fixture reset     # reset the test servers without testing
 ```
 
-Sourcing the file in the shell still works and overrides any value from the file.
+On the Mac, `swift test --package-path IntegrationTests` skips the credential-gated suites with a reason naming `vm.sh itest`, and still runs the credential-free ones.
 
-The `UILayer` suites launch the app and take the foreground, so on the Mac they skip unless `DUCKO_UI_HOST=1` is set. Run them in the Lume VM with `zsh Skills/lume-vm/scripts/vm.sh itest`, which runs only `UILayer` unless given a `--filter`. A VM run and a Mac run of the integration suites must not overlap: both use the same live accounts, and each runs the bootstrap reset. To inspect a failing UI test's accessibility tree, set `DUCKO_HOLD_ON_FAILURE=1`: the harness keeps the app open for 60 seconds before terminating it. Never set it in CI.
+To run them on the Mac against a server you host, with a publicly trusted certificate, copy `IntegrationTests/.env.test.example` to `IntegrationTests/.env.test` (git-ignored) and fill it in. `TestCredentials` auto-loads that file on first access, and values set in the shell win. The test domain and MUC service follow Alice's JID. Such a server gets no reset, so it must hold the baseline `TestCredentials` documents.
 
-The CLI suites spawn the root package's `.build/debug/DuckoCLI`, which `swift test --package-path IntegrationTests` does not rebuild. Run `swift build --product DuckoCLI` after changing CLI code, or the suites drive a stale binary. Likewise, a Mac run of the `UILayer` suites launches the repo-root `Ducko.app`, so run `Scripts/package_app.sh debug` after changing app code; `vm.sh itest` packages the app itself.
+A linked git worktree has no copy of the file, so the suites skip there; symlink the main checkout's file into the worktree rather than copying or reading it. `vm.sh sync` keeps the file out of the VM's build folder, so VM runs never read it. The VM's read-only share of the checkout still exposes it to the guest.
+
+The `UILayer` suites launch the app and take the foreground, so on the Mac they skip unless `DUCKO_UI_HOST=1` is set. To inspect a failing UI test's accessibility tree, set `DUCKO_HOLD_ON_FAILURE=1`: the harness keeps the app open for 60 seconds before terminating it. Never set it in CI.
+
+On the Mac, the CLI suites spawn the root package's `.build/debug/DuckoCLI`, which `swift test --package-path IntegrationTests` does not rebuild. Run `swift build --product DuckoCLI` after changing CLI code, or the suites drive a stale binary. Likewise, a Mac run of the `UILayer` suites launches the repo-root `Ducko.app`, so run `Scripts/package_app.sh debug` after changing app code. `vm.sh itest` builds both itself: packaging the app also builds the DuckoCLI the CLI suites spawn.
 
 When IntegrationTests needs a helper from DuckoXMPP, DuckoCore or DuckoData, make it plain `public` and say in its doc comment that it is test-only. Don't use `@_spi(Testing)` or add a test-support product: `@testable` doesn't reach across package boundaries.
-
-When the live test server has drifted (OMEMO devicelist past `pruneProbeCap = 64`, or the seeded `subscription=both` baseline lost), run the env-gated reset suite to retract devicelists and reseed roster subscriptions:
-
-```
-DUCKO_RESET_FIXTURES=1 swift test --package-path IntegrationTests --filter ResetTestServerState
-```
-
-It is skipped by default and requires all four `DUCKO_TEST_*` credential pairs.
-
-`DUCKO_TEST_REGISTRATION=1` opts into the destructive `account register`/`unregister` round-trip in `CLIAccountTests` (off by default, like `DUCKO_RESET_FIXTURES`). It registers a randomized ephemeral `ducko-it-*` account and immediately unregisters it, so enable it only against a server whose XEP-0077 in-band registration is known-good:
-
-```
-DUCKO_TEST_REGISTRATION=1 swift test --package-path IntegrationTests --filter CLIAccount
-```
-
-`SASLUpgradeTests` checks the XEP-0480 SCRAM upgrade against a second server. It runs only when `DUCKO_TEST_SASL_UPGRADE_JID`, `DUCKO_TEST_SASL_UPGRADE_PASSWORD`, `DUCKO_TEST_SASL_UPGRADE_PORT` and `DUCKO_TEST_SASL_UPGRADE_RESET_COMMAND` are all set. The server must offer `UPGR-SCRAM-SHA-256` while the account holds only a SCRAM-SHA-1 credential. The test runs the reset command first. That command must remove the account's SCRAM-SHA-256 credential so that the server offers the upgrade again. Run the suite with:
-
-```
-swift test --package-path IntegrationTests --filter SASLUpgradeTests
-```
-
-`CLISSOTests` checks sign-in through the browser (XEP-0493) against the test server's own OAuth provider. It runs only when `DUCKO_TEST_SSO=1` and the Alice and Bob credentials are set. The test acts as the browser: it submits the provider's login and consent forms for the URL the CLI prints with `--no-browser`, and delivers the redirect to the CLI's loopback port. It adds grants at the provider and revokes one. Run the suite with:
-
-```
-DUCKO_TEST_SSO=1 swift test --package-path IntegrationTests --filter CLISSOTests
-```
-
-`TestHarness` runs a bootstrap probe before the first test executes and auto-runs the OMEMO reset when any account's PEP devicelist crosses `autoResetDevicelistThreshold` (32 entries). `ResetTestServerState` remains useful for non-OMEMO drift (roster subscription baselines, the dave-empty invariant) since the auto-reset only touches the OMEMO devicelist path.
 
 ## Packaging
 
@@ -203,7 +184,7 @@ All project-visible agent skills live under `Skills/`. `.claude/skills` and `.ag
 
 The set is a mix of Ducko-original skills written for this repo and upstream-derived skills merged from open-source catalogs. See `Skills/ATTRIBUTION.md` for per-skill upstream sources and MIT copyright notices.
 
-Skills are public. Write accounts as the placeholders `USER_JID`, `CHAT_PARTNER_JID` and `PASSWORD_HERE`, never a real test account, server or password.
+Skills are public. Write accounts as the placeholders `USER_JID`, `CHAT_PARTNER_JID` and `PASSWORD_HERE`, never a real test account, server or password. The Lume VM fixture's accounts and fixture-only passwords in `Skills/lume-vm/fixture` are the exception, since they exist only inside the disposable VM.
 
 `AGENTS.md` is the shared instructions file; `.claude/CLAUDE.md` is symlinked to it so Claude Code picks up the same content.
 

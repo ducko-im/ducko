@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Accept or decline a subscription request on the account it arrived on, which the request now names, instead of always on the first account
 - Remove a bookmark from the account it belongs to: the Bookmarks list now groups bookmarks by account
+- Stop `ducko interactive` from printing "joined" again when someone already in a room changes their status, or when your own presence in a room changes
 
 ## [0.17.0] - 2026-12-03
 

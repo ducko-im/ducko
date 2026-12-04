@@ -25,7 +25,7 @@ public struct DefaultXMPPClientFactory: XMPPClientFactory {
         let rosterVersion = account.rosterVersion
         rosterModule.setRosterVersionProvider { rosterVersion }
         let capsModule = CapsModule()
-        let presenceModule = PresenceModule(capsModule: capsModule)
+        let presenceModule = PresenceModule(capsModule: capsModule, resuming: resuming?.presence)
         let mucModule = MUCModule(resuming: resuming?.rooms, presenceModule: presenceModule)
         builder.withModule(ChatModule(mucModule: mucModule))
         builder.withModule(rosterModule)

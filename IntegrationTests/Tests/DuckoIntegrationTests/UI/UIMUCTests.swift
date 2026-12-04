@@ -111,31 +111,38 @@ extension DuckoIntegrationTests.UILayer {
                     underIdentifier: "participant-sidebar"
                 )
 
-                // `Change Nickname…` appears only on the self row. Alice joined
-                // as "alice", so her row is the one whose text holds that nickname.
-                try await app.rightClickDescendant(
-                    roles: [kAXGroupRole as String, kAXRowRole as String, kAXCellRole as String],
-                    withSubstring: "alice",
-                    underIdentifier: "participant-sidebar"
-                )
-                try await app.contextMenuItem(title: "Change Nickname…")
+                // TODO: In a VM, the synthesized right-click opens no context menu, and the Change Nickname alert
+                // opens with Cancel focused rather than its text field, so the steps from the right-click on fail
+                // there. Remove this known issue once both are fixed.
+                try await withKnownIssue("The context menu and the alert's focus fail in a VM", isIntermittent: true) {
+                    // `Change Nickname…` appears only on the self row. Alice joined
+                    // as "alice", so her row is the one whose text holds that nickname.
+                    try await app.rightClickDescendant(
+                        roles: [kAXGroupRole as String, kAXRowRole as String, kAXCellRole as String],
+                        withSubstring: "alice",
+                        underIdentifier: "participant-sidebar"
+                    )
+                    try await app.contextMenuItem(title: "Change Nickname…")
 
-                // The Change Nickname alert's TextField auto-focuses with its
-                // text selected, but its `accessibilityIdentifier` does not
-                // bridge to AX — type into the focused element rather than
-                // resolving `change-nickname-field`. Wait on the alert's `Change`
-                // button (its title does bridge) to know the alert is up.
-                let newNickname = "alice-\(UUID().uuidString.prefix(4))"
-                try await app.waitForWindowButton(label: "Change")
-                try await app.typeIntoFocusedElement(newNickname)
-                try await app.clickDescendantButton(label: "Change")
+                    // The Change Nickname alert's TextField auto-focuses with its
+                    // text selected, but its `accessibilityIdentifier` does not
+                    // bridge to AX — type into the focused element rather than
+                    // resolving `change-nickname-field`. Wait on the alert's `Change`
+                    // button (its title does bridge) to know the alert is up.
+                    let newNickname = "alice-\(UUID().uuidString.prefix(4))"
+                    try await app.waitForWindowButton(label: "Change")
+                    try await app.typeIntoFocusedElement(newNickname)
+                    try await app.clickDescendantButton(label: "Change")
 
-                try await app.waitForDescendant(
-                    role: kAXStaticTextRole as String,
-                    withSubstring: newNickname,
-                    underIdentifier: "participant-sidebar",
-                    timeout: TestTimeout.event
-                )
+                    try await app.waitForDescendant(
+                        role: kAXStaticTextRole as String,
+                        withSubstring: newNickname,
+                        underIdentifier: "participant-sidebar",
+                        timeout: TestTimeout.event
+                    )
+                } when: {
+                    AppAccessor.runsInVM
+                }
             }
         }
 

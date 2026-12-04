@@ -141,7 +141,7 @@ struct PlainFormatter: CLIFormatter {
         case let .oobIQOfferReceived(offer): formatOOBOffer(offer: offer)
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated,
+             .presenceUpdated, .roomOccupantUpdated,
              .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,

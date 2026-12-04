@@ -78,6 +78,31 @@ enum ChatServiceMUCUITests {
             #expect(newcomer?.affiliation == RoomAffiliation.none)
             #expect(newcomer?.role == RoomRole.participant)
         }
+
+        @Test
+        @MainActor
+        func `roomOccupantUpdated replaces the occupant's entry in roomParticipants`() async {
+            let service = makeChatService(store: makeStore(), transcripts: makeTranscripts())
+            let occupancy = RoomOccupancy(
+                nickname: "me",
+                occupants: [
+                    RoomOccupant(nickname: "me", affiliation: .member, role: .participant),
+                    RoomOccupant(nickname: "bob", affiliation: .none, role: .visitor)
+                ],
+                subject: nil
+            )
+            await service.handleEvent(.roomJoined(room: testRoomJID, occupancy: occupancy, isNewlyCreated: false), accountID: testAccountID)
+
+            let promoted = RoomOccupant(nickname: "bob", affiliation: .member, role: .participant)
+            await service.handleEvent(.roomOccupantUpdated(room: testRoomJID, occupant: promoted), accountID: testAccountID)
+
+            let participants = service.participants(forRoomJIDString: testRoomJID.description, accountID: testAccountID)
+            let bob = participants.filter { $0.nickname == "bob" }
+            #expect(participants.count == 2)
+            #expect(bob.count == 1)
+            #expect(bob.first?.affiliation == RoomAffiliation.member)
+            #expect(bob.first?.role == RoomRole.participant)
+        }
     }
 
     struct OccupantLeft {

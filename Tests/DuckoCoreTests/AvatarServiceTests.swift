@@ -173,9 +173,8 @@ struct PresenceModuleFixture {
     let transport2: MockTransport
     let accountID: UUID
     let client1: XMPPClient
-    // periphery:ignore - Held to keep AvatarService's weak rosterService/presenceService refs alive
+    // periphery:ignore - Held to keep AvatarService's weak rosterService ref alive
     let rosterService: RosterService
-    // periphery:ignore - Held to keep AvatarService's weak rosterService/presenceService refs alive
     let presenceService: PresenceService
 }
 

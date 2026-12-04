@@ -21,14 +21,16 @@ usage: vm.sh <command>
   gui <command>                      run in the logged-in GUI session (AX, screencapture, CGEvents, open)
   sync                               copy the working tree into the VM's build folder
   ui <script> [args]                 sync, then run a ducko-ui script in the GUI session
-  itest [swift test args]            sync, package, then run the integration tests (default: --filter UILayer)
+  itest [swift test args]            sync, reset the test servers, package, then run the integration tests
+  tlstest [swift test args]          sync, then run DuckoXMPPTests' TLS cases, including the trust-store ones
+  fixture reset                      sync, then reset the test servers' accounts to their baseline
   push <host path> <guest path>      copy a file or bundle into the VM
   pull <guest path> <host path>      copy a file or bundle out of the VM
   screenshot <host png>              capture the whole VM screen
   appearance light|dark              switch the system appearance
   allow                              press Allow on pending consent alerts (Automation)
   ax list | ax press <process> <title>   list or press buttons and menu items in any app
-  provision                          (re)apply the VM setup; safe to re-run
+  provision                          (re)apply the VM setup and its test servers; safe to re-run
 EOF
     exit 2
 }
@@ -73,9 +75,9 @@ allow() {
 running() { lume ls --storage "$STORAGE" 2>/dev/null | awk -v vm="$VM" '$1 == vm' | grep -q running; }
 
 # Shares are fixed at boot, so a VM started from another checkout serves that checkout's files, usually to another
-# session. `start` records the full path of the checkout it booted from in the exchange folder. sync compares that path,
-# because the share's folder name can match another checkout's.
-sync() {
+# session. `start` records the full path of the checkout it booted from in the exchange folder. This compares that
+# path, because the share's folder name can match another checkout's.
+require_this_checkout() {
     running || { echo "the VM is not running; run vm.sh start" >&2; exit 1; }
     local serving=$(guest "cat ${(qq)GUEST_EXCHANGE}/vm-checkout 2>/dev/null" || true)
     serving=${serving//$'\r'/}
@@ -83,17 +85,27 @@ sync() {
         echo "the VM is serving ${serving:-another checkout}, probably for another session; wait for it or ask the user, and restart it from this checkout (vm.sh stop && vm.sh start) only once the user confirms it is free" >&2
         exit 1
     fi
-    # The share answers the first lookup of a replaced file (editors save by replacing) with the old file, and that
-    # lookup refreshes it. So a dry run walks the tree once before the copy.
-    local tree="--delete --exclude /.build --exclude /IntegrationTests/.build --exclude /Ducko.app --exclude /.git ${(qq)GUEST_REPO}/ ${(qq)GUEST_WORK}/"
-    guest "mkdir -p ${(qq)GUEST_WORK} && rsync -an $tree >/dev/null && rsync -a $tree"
-    # A linked worktree's credentials file is a symlink into the main checkout, which the VM cannot resolve.
-    local credentials=$REPO/IntegrationTests/.env.test
-    if [[ -L $credentials ]]; then
-        guest "rm -f ${(qq)GUEST_WORK}/IntegrationTests/.env.test"
-        push "${credentials:A}" "$GUEST_WORK/IntegrationTests/.env.test"
-    fi
 }
+
+# The guest command that copies the working tree into the build folder. The share answers the first lookup of a
+# replaced file (editors save by replacing) with the old file and refreshes it, so a dry run walks the tree once
+# before the copy. The build folder gets no IntegrationTests/.env.test, which names live accounts, because its runs
+# use the fixture's. --delete leaves excluded paths alone, so an exact rm removes a copy from an earlier sync.
+# --delete-excluded would also delete the excluded build folders.
+copy_tree() {
+    local tree="--delete --exclude /.build --exclude /IntegrationTests/.build --exclude /Ducko.app --exclude /.git --exclude /IntegrationTests/.env.test ${(qq)GUEST_REPO}/ ${(qq)GUEST_WORK}/"
+    print -r -- "mkdir -p ${(qq)GUEST_WORK} && rsync -an $tree >/dev/null && rsync -a $tree && rm -f ${(qq)GUEST_WORK}/IntegrationTests/.env.test"
+}
+
+# Runs a guest command as one unit under the guest's run lock (vm-locked.sh), through the `guest` or `gui` runner
+# ($1), with the vm.sh subcommand ($2) in the lock's holder line. The lock helper runs from the share, so it works
+# before the first copy.
+locked() {
+    require_this_checkout
+    $1 "zsh ${(qq)GUEST_REPO}/Skills/lume-vm/scripts/vm-locked.sh $2 ${(qq)REPO} -- zsh -c ${(qq)3}"
+}
+
+FIXTURE="zsh ${(qq)GUEST_WORK}/Skills/lume-vm/scripts/fixture-guest.sh"
 
 (( $# )) || usage
 command=$1
@@ -125,24 +137,19 @@ status) lume ls --storage "$STORAGE" | awk -v vm="$VM" 'NR == 1 || $1 == vm' ;;
 view) lume attach "$VM" --storage "$STORAGE" ;;
 sh) (( $# == 1 )) || usage; guest "$1" ;;
 gui) (( $# == 1 )) || usage; gui "$1" ;;
-sync) (( $# == 0 )) || usage; sync ;;
+sync) (( $# == 0 )) || usage; locked guest sync "$(copy_tree)" ;;
 ui)
     (( $# >= 1 )) || usage
-    sync
     script=$GUEST_WORK/Skills/ducko-ui/scripts/$1
     shift
     environment="DUCKO_UI_OUTPUT_DIR=${(qq)GUEST_EXCHANGE}/ducko-ui"
     [[ -n ${DUCKO_PROFILE-} ]] && environment+=" DUCKO_PROFILE=${(qq)DUCKO_PROFILE}"
-    gui "$environment ${(qq)script} ${(j: :)${(@qq)@}}"
+    locked gui ui "$(copy_tree) && $environment ${(qq)script} ${(j: :)${(@qq)@}}"
     ;;
-itest)
-    sync
-    arguments=("$@")
-    # SwiftPM combines several --filter flags with OR, so the default applies only when the caller names none.
-    (( ${arguments[(I)--filter(|=*)]} )) || arguments+=(--filter UILayer)
-    # Packaging produces the Ducko.app the UI suites launch, and builds every product, including the DuckoCLI the CLI
-    # suites spawn.
-    gui "cd ${(qq)GUEST_WORK} && SIGNING_MODE=adhoc ./Scripts/package_app.sh debug && swift test --package-path IntegrationTests ${(j: :)${(@qq)arguments}}"
+itest|tlstest) locked gui $command "$(copy_tree) && $FIXTURE $command ${(qq)GUEST_WORK} ${(j: :)${(@qq)@}}" ;;
+fixture)
+    [[ $# == 1 && $1 == reset ]] || usage
+    locked gui fixture-reset "$(copy_tree) && $FIXTURE reset ${(qq)GUEST_WORK}/Skills/lume-vm/fixture"
     ;;
 push) (( $# == 2 )) || usage; push "$1" "$2" ;;
 pull)
@@ -176,6 +183,7 @@ ax)
     esac
     ;;
 provision)
+    require_this_checkout
     # Peekaboo.app, copied from the host before the guest script grants it.
     [[ -d /Applications/Peekaboo.app ]] && push /Applications/Peekaboo.app /Applications/Peekaboo.app
     # Xcode, since the Command Line Tools cannot build Ducko. Any Xcode that builds it will do, so an existing one stays.
@@ -183,6 +191,7 @@ provision)
         push /Applications/Xcode.app /Applications/Xcode.app
     fi
     guest "zsh ${(qq)GUEST_REPO}/Skills/lume-vm/scripts/provision-guest.sh ${(qq)$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')}"
+    locked gui provision "zsh ${(qq)GUEST_REPO}/Skills/lume-vm/scripts/fixture-guest.sh provision ${(qq)GUEST_REPO}/Skills/lume-vm/fixture"
     # The peekaboo CLI and its folder, copied from the host's install when present.
     if peekaboo=$(readlink -f "$(command -v peekaboo)" 2>/dev/null); then
         push "${peekaboo:h}" /tmp/peekaboo

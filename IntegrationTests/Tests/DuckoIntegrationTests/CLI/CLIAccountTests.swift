@@ -115,7 +115,7 @@ extension DuckoIntegrationTests.CLILayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isRegistrationTestingEnabled, "DUCKO_TEST_REGISTRATION not set"), .timeLimit(.minutes(2)))
+        @Test(.enabled(if: TestCredentials.isRegistrationTestingEnabled, TestCredentials.skipReason("DUCKO_TEST_REGISTRATION")), .timeLimit(.minutes(2)))
         @MainActor func `account register then unregister round-trips an ephemeral account`() async throws {
             try await CLIProcess.withProcess { cli in
                 let username = TestCredentials.ephemeralUsername()

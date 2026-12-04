@@ -270,7 +270,10 @@ public final class MUCModule: XMPPModule, Sendable {
             return result
         }()
 
-        let occupancy = state.withLock { state -> RoomOccupancy in
+        let (occupancy, previous) = state.withLock { state -> (RoomOccupancy, RoomOccupant?) in
+            // The room relays every presence the user sends, so a self-presence under the nickname the user is already
+            // in the room with is an update of that occupant, not another join.
+            let previous = state.rooms[roomJID].flatMap { $0.isJoined && $0.nickname == nickname ? $0.occupants[nickname] : nil }
             // XEP-0045 status code 210: the room may give the user another nickname than the one asked for.
             state.rooms[roomJID]?.nickname = nickname
             state.rooms[roomJID]?.isJoined = true
@@ -281,9 +284,15 @@ public final class MUCModule: XMPPModule, Sendable {
             state.rooms[roomJID]?.startPresenceSession(of: nickname, id: session)
             state.rooms[roomJID]?.lastActivity = .now
             guard let room = state.rooms[roomJID] else {
-                return RoomOccupancy(nickname: nickname, occupants: [occupant], subject: nil, flags: flags, ownOccupantID: info.occupantID)
+                return (RoomOccupancy(nickname: nickname, occupants: [occupant], subject: nil, flags: flags, ownOccupantID: info.occupantID), previous)
             }
-            return room.occupancy
+            return (room.occupancy, previous)
+        }
+        if let previous {
+            if previous != occupant {
+                context?.emitEvent(.roomOccupantUpdated(room: roomJID, occupant: occupant))
+            }
+            return
         }
         let isNewlyCreated = statusCodes.contains(201)
         if isNewlyCreated, knownRoomInfo(for: roomJID) == nil {
@@ -296,15 +305,23 @@ public final class MUCModule: XMPPModule, Sendable {
         startSelfPing(for: roomJID)
     }
 
+    /// A room relays every presence an occupant sends, so an available presence from someone already present is an
+    /// update, not a join.
     private func handleOccupantJoined(roomJID: BareJID, nickname: String, occupant: RoomOccupant, context: ModuleContext?) {
         let session = context?.generateID()
-        state.withLock {
-            $0.rooms[roomJID]?.occupants[nickname] = occupant
-            $0.rooms[roomJID]?.startPresenceSession(of: nickname, id: session)
-            $0.rooms[roomJID]?.lastActivity = .now
+        let previous = state.withLock { state -> RoomOccupant? in
+            let previous = state.rooms[roomJID]?.occupants[nickname]
+            state.rooms[roomJID]?.occupants[nickname] = occupant
+            state.rooms[roomJID]?.startPresenceSession(of: nickname, id: session)
+            state.rooms[roomJID]?.lastActivity = .now
+            return previous
         }
-        log.debug("Occupant \(nickname) joined \(roomJID)")
-        context?.emitEvent(.roomOccupantJoined(room: roomJID, occupant: occupant))
+        if previous == nil {
+            log.debug("Occupant \(nickname) joined \(roomJID)")
+            context?.emitEvent(.roomOccupantJoined(room: roomJID, occupant: occupant))
+        } else if previous != occupant {
+            context?.emitEvent(.roomOccupantUpdated(room: roomJID, occupant: occupant))
+        }
     }
 
     /// The departure is the user's when the room says so with status 110, or when it names the nickname the room

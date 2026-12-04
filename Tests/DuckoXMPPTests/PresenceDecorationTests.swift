@@ -123,4 +123,49 @@ enum PresenceDecorationTests {
 
         await disconnectFast(client)
     }
+
+    /// The server keeps its presence state across a resume, so the resource goes on withholding the hash only through
+    /// what the dropped stream's module carries over. A fresh session is sent every presence anew and starts clean.
+    @Test(arguments: [true, false])
+    static func `a resumed module keeps withholding the hash that a fresh session no longer does`(resumes: Bool) async throws {
+        let dropped = PresenceModule()
+        let (_, droppedClient) = try await connectedClient(registering: [dropped])
+        var withholding = XMPPPresence()
+        withholding.from = JID.parse("user@example.com/phone")
+        try dropped.handlePresence(withholding)
+        await disconnectFast(droppedClient)
+
+        let next = PresenceModule(resuming: dropped.resumeState)
+        next.setOwnAvatarHash("avatar-hash")
+        var client: XMPPClient?
+        if resumes {
+            next.handleSessionEstablished(resumed: true)
+        } else {
+            (_, client) = try await connectedClient(registering: [next])
+        }
+        var presence = XMPPPresence()
+        next.decorate(&presence)
+
+        #expect(next.withholdsOwnAvatar == resumes)
+        #expect(presence.element.xmlString.contains("<photo>avatar-hash</photo>") == !resumes)
+
+        if let client {
+            await disconnectFast(client)
+        }
+    }
+
+    /// A presence the resumed stream sends before the vCard is read again still carries the hash. A resume the server
+    /// turns down becomes a fresh session, which advertises no hash until the vCard is read again.
+    @Test(arguments: [true, false])
+    static func `only a resumed session advertises the own avatar the dropped module knew`(resumed: Bool) {
+        let dropped = PresenceModule()
+        dropped.setOwnAvatarHash("avatar-hash")
+        let next = PresenceModule(resuming: dropped.resumeState)
+
+        next.handleSessionEstablished(resumed: resumed)
+        var presence = XMPPPresence()
+        next.decorate(&presence)
+
+        #expect(presence.element.xmlString.contains("<photo>avatar-hash</photo>") == resumed)
+    }
 }

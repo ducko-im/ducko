@@ -646,7 +646,7 @@ enum PresenceServiceTests {
 
             // Auto-away: a held away status reaches both connected accounts.
             presenceService.myPresence = .away
-            await presenceService.broadcastPresenceToConnectedAccounts()
+            await presenceService.broadcastPresenceToAllAccounts()
 
             let awayAlice = await aliceTransport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
             let awayBob = await bobTransport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
@@ -659,7 +659,7 @@ enum PresenceServiceTests {
             await aliceTransport.clearSentBytes()
             await bobTransport.clearSentBytes()
             presenceService.myPresence = .offline
-            await presenceService.broadcastPresenceToConnectedAccounts()
+            await presenceService.broadcastPresenceToAllAccounts()
 
             let offlineAlice = await aliceTransport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
             let offlineBob = await bobTransport.sentBytes.map { String(decoding: $0, as: UTF8.self) }

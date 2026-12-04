@@ -7,6 +7,23 @@ extension DuckoIntegrationTests.ProtocolLayer {
     struct OMEMOTests {
         // MARK: - Protocol Layer
 
+        /// Each harness setup captures the account's identity and the next one loads it, so a run publishes one
+        /// device per account rather than one per test.
+        @Test(.timeLimit(.minutes(1))) @MainActor func `a second harness setup reuses Alice's captured device`() async throws {
+            var firstDeviceID: UInt32?
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice])
+                try await harness.awaitOMEMOSetup(for: "alice")
+                firstDeviceID = try await harness.module(OMEMOModule.self, for: "alice").ownIdentityData?.deviceID
+            }
+            let expected = try #require(firstDeviceID)
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice])
+                try await harness.awaitOMEMOSetup(for: "alice")
+                #expect(try await harness.module(OMEMOModule.self, for: "alice").ownIdentityData?.deviceID == expected)
+            }
+        }
+
         @Test(.timeLimit(.minutes(1))) @MainActor func `OMEMO bundle publish lists Alice's own device`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice], loadOMEMOFixtures: true)

@@ -35,6 +35,18 @@ The scripts run in the Lume VM (the `/lume-vm` skill) by default. Start it with 
 
 The scripts drive a copy of the debug app named `DuckoUITest`, which `ducko-launch.sh` builds and launches. Without a `DUCKO_PROFILE` the copy runs under the profile `uitest` (`Ducko-Dev-uitest`, `im.ducko.dev.uitest`), so it never shares a store with a debug Ducko on the default profile. Seed that profile's account with the copy's own CLI, after a first `ducko-launch.sh` has built it: `zsh Skills/lume-vm/scripts/vm.sh gui 'DUCKO_PROFILE=uitest /Users/lume/work/ducko/.build/ducko-ui/DuckoUITest.app/Contents/Resources/ducko account add …'`.
 
+### Test accounts
+
+The VM hosts its own XMPP servers (the `/lume-vm` skill, Test servers), so runs need no real account. The examples below use these accounts. Their passwords are fixture-only values in `Skills/lume-vm/fixture/fixture.env` and `Skills/lume-vm/fixture/interop-accounts`, written below as the placeholders in the last column.
+
+| Account | Use | Password placeholder |
+|---|---|---|
+| `alice@ducko.test` | Signs in to the app; on bob's and carol's rosters | `ALICE_FIXTURE_PASSWORD` (`DUCKO_TEST_ALICE_PASSWORD`) |
+| `bob@ducko.test` | Chat partner and second occupant | `BOB_FIXTURE_PASSWORD` (`DUCKO_TEST_BOB_PASSWORD`) |
+| `iris@interop.ducko.test`, `ivan@interop.ducko.test` | Data that must survive a reset | Their lines in `interop-accounts` |
+
+Every `vm.sh itest` and `vm.sh fixture reset` deletes the `ducko.test` accounts' data and recreates them, so their rosters, messages and rooms last only until then. Use the interop accounts, and rooms on `conference.interop.ducko.test`, for work that needs its data to survive. Keep `USER_JID` and `CHAT_PARTNER_JID` for steps that need the user's own account, such as a Mac run the user asked for.
+
 Run a script on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1` in its environment. Without it, every script stops with an error before touching any app. On the Mac the scripts still drive only the `DuckoUITest` copy, so an installed Ducko keeps running. The copy does take the foreground, though. A Mac run needs:
 
 - Peekaboo CLI installed (`/opt/homebrew/bin/peekaboo`), for `ducko-reveal.sh` and `ducko-stop-transfer.sh`
@@ -454,13 +466,13 @@ vm ui ducko-launch.sh
 vm ui ducko-select-mode.sh Login
 
 # 3. Log in through Welcome (fresh install only)
-vm ui ducko-login.sh "USER_JID" "PASSWORD_HERE"
+vm ui ducko-login.sh "alice@ducko.test" "ALICE_FIXTURE_PASSWORD"
 
 # 4. Screenshot to verify contact list
 vm ui ducko-screenshot.sh "after-login.png"
 
 # 5. Start a conversation (opens a chat window)
-vm ui ducko-new-chat.sh "CHAT_PARTNER_JID"
+vm ui ducko-new-chat.sh "bob@ducko.test"
 
 # 6. Send messages in the chat window
 vm ui ducko-send.sh "Hello from Ducko!"
@@ -488,7 +500,7 @@ vm ui ducko-focus-contacts.sh
 vm ui ducko-screenshot.sh "after-relaunch.png"
 
 # 3. Start a chat and send a message
-vm ui ducko-new-chat.sh "CHAT_PARTNER_JID"
+vm ui ducko-new-chat.sh "bob@ducko.test"
 vm ui ducko-send.sh "Relaunch test message"
 
 # 4. Cleanup
@@ -512,7 +524,7 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
 # 1. Launch and open a chat
 vm ui ducko-launch.sh
-vm ui ducko-new-chat.sh "CHAT_PARTNER_JID"
+vm ui ducko-new-chat.sh "bob@ducko.test"
 
 # 2. Send grouped messages (within 2-min window → single timestamp)
 vm ui ducko-send.sh "Message one"
@@ -573,7 +585,7 @@ vm ui ducko-launch.sh
 # The room appears in the "Rooms" section of the contact list
 # and a chat window opens automatically. A room new to the server also
 # opens Room Settings on Contacts; save or close it before any Contacts step.
-vm ui ducko-join-room.sh "room@conference.example.com" "mynick"
+vm ui ducko-join-room.sh "room@conference.ducko.test" "mynick"
 
 # 3. Screenshot the room chat
 # Shows: room subject banner, sender nicknames (color-coded),
@@ -607,10 +619,10 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 # 1. Launch and join a room you own. A join that creates the room leaves its Room Settings
 #    sheet open, and ducko-room-settings.sh refuses while it is, so press Escape before step 2
 vm ui ducko-launch.sh
-vm ui ducko-join-room.sh "room@conference.example.com" "mynick"
+vm ui ducko-join-room.sh "room@conference.ducko.test" "mynick"
 
 # 2. Open Room Settings via context menu
-vm ui ducko-room-settings.sh "room@conference.example.com"
+vm ui ducko-room-settings.sh "room@conference.ducko.test"
 
 # 3. Screenshot room settings (General tab with config form)
 vm ui ducko-screenshot.sh "room-settings-general.png"
@@ -713,7 +725,7 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
 # 1. Launch and open a chat
 vm ui ducko-launch.sh
-vm ui ducko-new-chat.sh "CHAT_PARTNER_JID"
+vm ui ducko-new-chat.sh "bob@ducko.test"
 
 # 2. Screenshot to verify encryption menu button in chat header
 vm ui ducko-screenshot.sh "encryption-menu.png"
@@ -776,11 +788,11 @@ vm ui ducko-bookmarks.sh
 vm ui ducko-screenshot.sh "bookmarks-list.png"
 
 # 3. Add a bookmark
-vm ui ducko-add-bookmark.sh "room@conference.example.com" "mynick"
+vm ui ducko-add-bookmark.sh "room@conference.ducko.test" "mynick"
 vm ui ducko-screenshot.sh "bookmark-added.png"
 
 # 4. Remove the bookmark
-vm ui ducko-remove-bookmark.sh "room@conference.example.com"
+vm ui ducko-remove-bookmark.sh "room@conference.ducko.test"
 
 # 5. Cleanup
 vm ui ducko-stop.sh
@@ -795,7 +807,7 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
 # 1. Launch and open a chat
 vm ui ducko-launch.sh
-vm ui ducko-new-chat.sh "CHAT_PARTNER_JID"
+vm ui ducko-new-chat.sh "bob@ducko.test"
 
 # 2. Send a message
 vm ui ducko-send.sh "This message will be retracted"
@@ -818,7 +830,7 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
 # 1. Launch and open a chat
 vm ui ducko-launch.sh
-vm ui ducko-new-chat.sh "CHAT_PARTNER_JID"
+vm ui ducko-new-chat.sh "bob@ducko.test"
 
 # 2. Enable encryption. A new chat starts unencrypted unless `encryptByDefaultToggle` was turned on (it is off by
 #    default), so turn it on before sending anything meant to be encrypted, or the message goes out as plaintext. A
@@ -859,7 +871,7 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
 # 1. Launch and join a room
 vm ui ducko-launch.sh
-vm ui ducko-join-room.sh "room@conference.example.com" "mynick"
+vm ui ducko-join-room.sh "room@conference.ducko.test" "mynick"
 
 # 2. View current topic
 vm ui ducko-room-topic.sh
@@ -875,7 +887,7 @@ vm ui ducko-change-nickname.sh "newnick"
 vm ui ducko-screenshot.sh "nickname-changed.png"
 
 # 5. Leave the room
-vm ui ducko-leave-room.sh "room@conference.example.com"
+vm ui ducko-leave-room.sh "room@conference.ducko.test"
 vm ui ducko-screenshot.sh "room-left.png"
 
 # 6. Cleanup
@@ -891,16 +903,19 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
 # 1. GUI joins the room as account A and stays on the tab. The launch also builds the VM's DuckoCLI.
 vm ui ducko-launch.sh
-vm ui ducko-join-room.sh "room@conference.example.com" "observer"
+vm ui ducko-join-room.sh "room@conference.ducko.test" "observer"
 vm ui ducko-screenshot.sh "live-before.png"   # header shows e.g. "1 participant"
 
-# 2. One-time: configure account B in its OWN profile in the VM (a fresh DUCKO_PROFILE has no account,
+# 2. One-time: configure account B (bob) in its OWN profile in the VM (a fresh DUCKO_PROFILE has no account,
 #    and `interactive` needs one). See the ducko-cli skill for `account add` flags.
-vm gui 'DUCKO_PROFILE=clibot /Users/lume/work/ducko/.build/debug/DuckoCLI account add ...'
+vm gui 'DUCKO_PROFILE=clibot /Users/lume/work/ducko/.build/debug/DuckoCLI account add bob@ducko.test --password BOB_FIXTURE_PASSWORD'
 
-# 3. Account B (a DISTINCT account, its own DUCKO_PROFILE) joins from the CLI as a second occupant.
-#    The REPL supports /join <room-jid> [nick], /topic <subject>, /nick <newnick>.
-vm gui "printf '/join room@conference.example.com clibot\n' | DUCKO_PROFILE=clibot /Users/lume/work/ducko/.build/debug/DuckoCLI interactive"
+# 3. Account B (a DISTINCT account, its own DUCKO_PROFILE) joins from the CLI as a second occupant. Its REPL runs
+#    detached and reads commands from /tmp/clibot.in, so it stays in the room until step 5 sends quit (see the
+#    ducko-cli skill, Live Smoke Testing). The REPL supports /join <room-jid> [nick], /topic <subject>, /nick <newnick>.
+vm gui ": >/tmp/clibot.in; nohup sh -c 'tail -f /tmp/clibot.in | DUCKO_PROFILE=clibot /Users/lume/work/ducko/.build/debug/DuckoCLI interactive --output plain' >/tmp/clibot.log 2>&1 &"
+vm sh 'echo "/join room@conference.ducko.test clibot" >>/tmp/clibot.in'
+vm sh 'for i in {1..60}; do grep -q "^Joined room@conference.ducko.test as clibot" /tmp/clibot.log && break; sleep 1; done; cat /tmp/clibot.log'
 
 # 4. Bring the copy frontmost WITHOUT relaunching (activating it sends CSI active, which flushes queued pushes), then screenshot.
 #    Do NOT use ducko-launch.sh here. It kills and relaunches the app. The tab comes back and the room is
@@ -909,7 +924,8 @@ vm gui 'osascript -e "tell application \"System Events\" to set frontmost of pro
 vm ui ducko-screenshot.sh "live-after.png"
 # Assert: header participant count 1 -> 2 and the sidebar lists clibot — live, no tab reopen.
 
-# 5. Cleanup
+# 5. Cleanup: end account B's REPL, which leaves the room, then stop the copy.
+vm sh 'echo quit >>/tmp/clibot.in; sleep 2; pkill -f "tail -f /tmp/clibot.in"; rm -f /tmp/clibot.in'
 vm ui ducko-stop.sh
 ```
 
@@ -926,7 +942,7 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
 # 1. Launch and open a chat
 vm ui ducko-launch.sh
-vm ui ducko-new-chat.sh "CHAT_PARTNER_JID"
+vm ui ducko-new-chat.sh "bob@ducko.test"
 
 # 2. Attach a file, by its path inside the VM
 vm ui ducko-attach.sh "/Users/lume/work/test-file.png"
@@ -1057,9 +1073,9 @@ To allow these scripts in `settings.local.json` without prompts:
   vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
   (
     export DUCKO_PROFILE=import-smoke
-    vm ui ducko-import-account.sh seed alice@example.com other@example.com,127.0.0.1,1 || exit 1
+    vm ui ducko-import-account.sh seed alice@ducko.test other@example.com,127.0.0.1,1 || exit 1
     vm ui ducko-launch.sh
-    vm ui ducko-import-account.sh fill 1 PASSWORD
+    vm ui ducko-import-account.sh fill 1 ALICE_FIXTURE_PASSWORD
     vm ui ducko-import-account.sh fill 2 PASSWORD
     vm ui ducko-import.sh || echo "import reported a failure (see above)"
     vm ui ducko-import-account.sh clean
@@ -1069,7 +1085,7 @@ To allow these scripts in `settings.local.json` without prompts:
   - Every discovered account starts ticked. An account whose keychain entry is missing, as in the VM, or empty shows its password field. Import stays disabled until a password is typed there or the account is unticked.
   - To reach the completion step with a failed account, seed it with a `127.0.0.1` server and a closed port, like `other@example.com` (ID 2) above. A rejected password returns to the account list instead.
   - `seed` writes no chat logs, so Import mode shows no log-file count. To stage logs, write them in the VM after `seed` and before the launch as `~/Library/Application Support/Adium 2.0/Users/Default/Logs/<Service>.<accountUID>/<contactUID>/<name>.chatlog/<name>.xml`. Discovery counts the `.xml`, `.html` and `.adiumhtmllog` files under each contact folder, including folders for accounts the list doesn't show. `clean` removes them with the rest of the seeded folder.
-  - An account that imports successfully needs a real server: the import always requires TLS, and the `/demo-screenshots` stub offers only a plaintext stream.
+  - An account that imports successfully needs a TLS server, such as the VM's `ducko.test` (`alice@ducko.test`, ID 1, above): the import always requires TLS, and the `/demo-screenshots` stub offers only a plaintext stream.
 - A throwaway profile folder (`~/Library/Application Support/Ducko-Dev-<profile>/`) holds file-based credentials and OMEMO keys. `rm` may be aliased to `trash` in the shell profile, so remove the folder with `/bin/rm -rf` to keep it out of the Trash.
 - A packaged bundle's app menu is "Ducko" (Ducko ▸ Quit Ducko); a bare debug binary's is "DuckoApp" (DuckoApp ▸ Quit DuckoApp). A script that quits or opens app-menu items by title must use the title matching how the instance was launched.
 - A leftover Open or Save panel, or a context menu left open, blocks the instance: AX walks and AppleScript calls then hang. Check for a leftover panel in the window list, which needs no AX: `Skills/demo-screenshots/scripts/windows.swift <pid>` lists every window of the instance. Cancel any panel it shows. Close a context menu as soon as its items are read, with `AXCancel` on the menu or Escape posted to the PID. Run probes and scripts under a timeout (for example `perl -e 'alarm 30; exec @ARGV' <command>`) so a stuck step fails fast.

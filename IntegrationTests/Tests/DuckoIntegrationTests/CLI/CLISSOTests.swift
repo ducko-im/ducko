@@ -5,7 +5,7 @@ extension DuckoIntegrationTests.CLILayer {
     /// Sign-in through the browser against the test server's own OAuth provider. The test plays the browser: it reads
     /// the sign-in page the CLI prints, submits the provider's login and consent forms, and delivers the redirect to the
     /// CLI's loopback port.
-    @Suite(.serialized, .enabled(if: TestCredentials.isSSOTestingEnabled, "DUCKO_TEST_SSO not set"))
+    @Suite(.serialized, .enabled(if: TestCredentials.isSSOTestingEnabled, TestCredentials.skipReason("DUCKO_TEST_SSO")))
     struct CLISSOTests {
         @Test(.timeLimit(.minutes(2)))
         func `account add --sso stores a grant and no password`() async throws {

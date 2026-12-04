@@ -394,6 +394,77 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
 
             await disconnectFast(client)
         }
+
+        @Test
+        func `A present occupant's presence reports an update only when it changes them`() async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+            let module = try #require(await client.module(ofType: MUCModule.self))
+            try await module.joinRoom(testRoomJID, nickname: "me")
+            let eventsTask = Task {
+                try await collectEvents(from: client) { event in
+                    if case .roomOccupantUpdated = event { return true }
+                    return false
+                }
+            }
+
+            for role in ["participant", "participant", "moderator"] {
+                await mock.simulateReceive("""
+                <presence from='room@conference.example.com/newcomer'>\
+                <x xmlns='http://jabber.org/protocol/muc#user'>\
+                <item affiliation='none' role='\(role)'/>\
+                </x>\
+                </presence>
+                """)
+            }
+
+            let events = try await eventsTask.value
+            let joins = events.filter { if case .roomOccupantJoined = $0 { true } else { false } }
+            let updates = events.compactMap { event -> RoomOccupant? in
+                if case let .roomOccupantUpdated(_, occupant) = event { return occupant }
+                return nil
+            }
+            #expect(joins.count == 1)
+            #expect(updates.map(\.role) == [.moderator])
+
+            await disconnectFast(client)
+        }
+
+        /// The room relays each presence the user sends after joining, such as one carrying a new avatar hash.
+        @Test
+        func `The user's own presence reports the join once, then an update only when it changes them`() async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+            let module = try #require(await client.module(ofType: MUCModule.self))
+            let eventsTask = Task {
+                try await collectEvents(from: client) { event in
+                    if case .roomOccupantUpdated = event { return true }
+                    return false
+                }
+            }
+            try await module.joinRoom(testRoomJID, nickname: "me")
+
+            for role in ["participant", "participant", "moderator"] {
+                await mock.simulateReceive("""
+                <presence from='room@conference.example.com/me'>\
+                <x xmlns='http://jabber.org/protocol/muc#user'>\
+                <item affiliation='member' role='\(role)'/><status code='110'/>\
+                </x>\
+                </presence>
+                """)
+            }
+
+            let events = try await eventsTask.value
+            let joins = events.filter { if case .roomJoined = $0 { true } else { false } }
+            let updates = events.compactMap { event -> RoomOccupant? in
+                if case let .roomOccupantUpdated(_, occupant) = event { return occupant }
+                return nil
+            }
+            #expect(joins.count == 1)
+            #expect(updates.map(\.role) == [.moderator])
+
+            await disconnectFast(client)
+        }
     }
 
     struct OccupantLeave {

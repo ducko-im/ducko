@@ -1,6 +1,6 @@
 # Integration suite patterns
 
-Patterns for live-server / end-to-end integration tests with Swift Testing: cross-suite serialization, trait propagation on nested enums, SwiftPM filter semantics, async teardown, and credential gating.
+Patterns for live-server / end-to-end integration tests with Swift Testing: cross-suite serialization, trait propagation on nested enums, `swift test` selection and reports, async teardown, and credential gating.
 
 
 ## Serializing across suites (not just within)
@@ -59,9 +59,13 @@ This preserves the parent suite's trait propagation while letting each test live
 The inheritance cuts both ways. A deterministic suite declared in an extension of a gated parent inherits its `.enabled(if:)` and skips silently wherever the gate is off, usually CI. Declare suites that need no live server at file top level. Check by running the suite with the gate's inputs removed and confirming it executes.
 
 
-## `swift test --filter` is regex-only — no `tag:` syntax
+## `swift test` selection and reports
 
-SwiftPM's `swift test --filter` matches a regex against test specifier names (`<target>.<suite>/<test>`). It does **not** support `tag:` syntax. Tag-based filtering (`--filter "tag:foo"`) is an Xcode Test Plan feature, not available via the `swift test` CLI.
+As measured with the swift-testing that ships with SwiftPM 6.4.
+
+`--filter` and `--skip` take Swift regular expressions, matched unanchored against `String(describing: test.id)`. They do **not** support `tag:` syntax. Tag-based filtering (`--filter "tag:foo"`) is an Xcode Test Plan feature, not available via the `swift test` CLI.
+
+A test function's ID ends in its source location, and a parameterized one carries its argument labels: `MyIntegrationTests.IntegrationTests/ProtocolLayer/ChatTests/sends(body:)/ChatTests.swift:42:6`. A suite's ID has no source location: `MyIntegrationTests.IntegrationTests/ProtocolLayer/ChatTests`.
 
 For layer-based filtering with `swift test`, use nested suite names that the regex can match:
 
@@ -69,7 +73,19 @@ For layer-based filtering with `swift test`, use nested suite names that the reg
 swift test --filter IntegrationTests.APILayer
 ```
 
-Specifiers join nested suites with `/` (`MyIntegrationTests.IntegrationTests/ProtocolLayer/ChatTests/<test>()`), so the `.` in a filter like the one above only matches as a regex wildcard. The regex is also unanchored, so a bare suite name matches every suite that contains it. `--filter ChatTests` runs `UIChatTests` too, which may need a different setup. Anchor on the separator (`/ChatTests`) or the parent suite (`ProtocolLayer/ChatTests`) to run only the suite named. A literal `\.ChatTests` matches nothing.
+IDs join nested suites with `/`, so the `.` in a filter like the one above only matches as a regex wildcard. The regex is also unanchored, so a bare suite name matches every suite that contains it. `--filter ChatTests` runs `UIChatTests` too, which may need a different setup. Anchor on both separators (`/ChatTests/`) or the parent suite (`ProtocolLayer/ChatTests`) to run only the suite named. `/ChatTests` alone also matches every test in a file named `ChatTests.swift`, through the ID's source location. A literal `\.ChatTests` matches nothing.
+
+Repeated `--filter`s are ORed, and each `--skip` excludes from what they select. `--skip` also matches suite IDs and skips everything under a matching suite. A negative-lookahead skip meant to leave one test running must therefore anchor on the `.swift:<line>:<column>` suffix, which suite IDs lack:
+
+```bash
+swift test --filter /ChatTests/ --skip '/ChatTests/(?!sends\().*\.swift:\d+:\d+$'
+```
+
+`swift test list` ignores `--filter` and lists every test, without the source location.
+
+SwiftPM writes the Swift Testing xUnit report beside the `--xunit-output` path as `<name>-swift-testing<.extension>`, or at the path itself under `--disable-xctest`. The last `--xunit-output` wins. A selected test that skips itself appears in the report even under `--quiet`, which hides it from the console.
+
+A usage error, such as an unknown option or a missing value, exits 64.
 
 
 ## Async teardown: scoped closure, not `defer { Task { ... } }`

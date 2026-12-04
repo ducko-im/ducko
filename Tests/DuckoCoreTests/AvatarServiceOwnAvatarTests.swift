@@ -2,6 +2,7 @@ import CoreGraphics
 import DuckoTestSupport
 import Foundation
 import ImageIO
+import struct os.OSAllocatedUnfairLock
 import Testing
 import UniformTypeIdentifiers
 @testable import DuckoCore
@@ -32,13 +33,29 @@ private func imageData(width: Int, height: Int, type: UTType, properties: [CFStr
     return data as Data
 }
 
-/// Answers every own-vCard get on `transport` with a vCard whose photo is the valid PNG, and every disco#info query
-/// with no features, so the account has no PEP.
-private func autoAnswerOwnVCardAndDisco(on transport: MockTransport) async {
+/// How `autoAnswerOwnVCardAndDisco` answers an own-vCard get.
+private enum OwnVCardReply {
+    case vcard
+    /// A server error, which fails the read.
+    case failure
+    /// No answer, so the test answers it itself.
+    case none
+}
+
+/// Answers every own-vCard get on `transport` as `reply` says, by default with a vCard whose photo is `photo` (the
+/// valid PNG unless given). Answers every disco#info query with no features, so the account has no PEP.
+private func autoAnswerOwnVCardAndDisco(
+    on transport: MockTransport, photo: @escaping @Sendable () -> String? = { AvatarPayloads.validPNGBase64 },
+    reply: @escaping @Sendable () -> OwnVCardReply = { .vcard }
+) async {
     await transport.autoReply { stanza in
         guard let id = extractIQID(from: stanza) else { return nil }
         if isOwnVCardGet(stanza) {
-            return "<iq type='result' id='\(id)'>\(vcardBody(binval: AvatarPayloads.validPNGBase64))</iq>"
+            return switch reply() {
+            case .vcard: "<iq type='result' id='\(id)'>\(vcardBody(binval: photo()))</iq>"
+            case .failure: "<iq type='error' id='\(id)'><error type='wait'><internal-server-error xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+            case .none: nil
+            }
         }
         if stanza.contains(XMPPNamespaces.discoInfo) {
             return "<iq type='result' id='\(id)'><query xmlns='\(XMPPNamespaces.discoInfo)'/></iq>"
@@ -317,6 +334,335 @@ extension AvatarServiceTests {
             #expect(sent.filter(isOwnVCardGet).count == 1)
 
             await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+    }
+
+    /// A resumed stream's contacts and rooms keep the presence it sent before the drop, and a room relays every
+    /// presence an occupant sends to the other occupants.
+    struct StreamResumption {
+        @Test
+        @MainActor
+        func `a resume whose vCard is unchanged sends no presence to contacts or rooms`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            let mucModule = try #require(await fixture.client1.module(ofType: MUCModule.self))
+            try await mucModule.rejoinRoom(#require(BareJID.parse("room@conference.example.com")), nickname: "alice")
+            let session = try #require(FullJID.parse("\(testJIDString)/ducko"))
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            let sentBefore = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(sentBefore.contains { $0.contains("<presence") && $0.contains("room@conference.example.com/alice") && $0.contains("<photo>") })
+            let presencesBefore = await presenceCount(on: fixture.transport1)
+
+            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+
+            let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(sent.filter(isOwnVCardGet).count == 2)
+            #expect(await presenceCount(on: fixture.transport1) == presencesBefore)
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a resume after the photo changed advertises the new hash`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            // The vCard holds no photo until another device sets one during the drop.
+            let photo = OSAllocatedUnfairLock<String?>(initialState: nil)
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { photo.withLock { $0 } }
+            let session = try #require(FullJID.parse("\(testJIDString)/ducko"))
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo/>"))
+
+            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            photo.withLock { $0 = AvatarPayloads.validPNGBase64 }
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+
+            let hash = sha1Hex(Array(validPNG))
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(hash)</photo>"))
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        /// The ways the status changes while the stream is down.
+        enum StatusChange: CaseIterable {
+            case chosen
+            case idle
+
+            @MainActor
+            func apply(to presenceService: PresenceService, accountID: UUID) async {
+                switch self {
+                case .chosen:
+                    await presenceService.setPresence(.away, message: "back soon", accountID: accountID)
+                case .idle:
+                    presenceService.myPresence = .away
+                    await presenceService.broadcastPresenceToAllAccounts()
+                }
+            }
+        }
+
+        @Test(arguments: StatusChange.allCases)
+        @MainActor
+        func `a resume sends a status change made while the stream was down`(change: StatusChange) async throws {
+            let fixture = try await connectWithPresenceModule()
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            let session = try ownResource("ducko")
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            let presencesBefore = await presenceCount(on: fixture.transport1)
+
+            try await changeStatusWhileDown(fixture, change: change)
+            #expect(await presenceCount(on: fixture.transport1) == presencesBefore)
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+
+            #expect(await presenceCount(on: fixture.transport1) == presencesBefore + 1)
+            let resent = try await lastBroadcastPresence(on: fixture.transport1)
+            #expect(resent.contains("<show>away</show>"))
+            #expect(resent.contains("<photo>\(sha1Hex(Array(validPNG)))</photo>"))
+            #expect(!fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a resume sends a status change made while the stream was down even when the vCard read fails`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            let session = try ownResource("ducko")
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            let presencesBefore = await presenceCount(on: fixture.transport1)
+
+            try await changeStatusWhileDown(fixture, change: .chosen)
+            reply.withLock { $0 = .failure }
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+
+            #expect(await presenceCount(on: fixture.transport1) == presencesBefore + 1)
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<show>away</show>"))
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a stream that drops again during the resume's vCard read keeps the status change for the next resume`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            let session = try ownResource("ducko")
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+
+            let connected = try await changeStatusWhileDown(fixture, change: .chosen)
+            reply.withLock { $0 = .none }
+            await fixture.transport1.clearSentBytes()
+            let resume = Task { @MainActor in await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID) }
+            _ = try await sentStanza(on: fixture.transport1, matching: isOwnVCardGet)
+            fixture.accountService.connectionStates[fixture.accountID] = .error("dropped again")
+            try await answerOwnVCardGet(on: fixture.transport1, with: vcardBody(binval: AvatarPayloads.validPNGBase64))
+            await resume.value
+
+            #expect(await presenceCount(on: fixture.transport1) == 0)
+            #expect(fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+
+            fixture.accountService.connectionStates[fixture.accountID] = connected
+            reply.withLock { $0 = .vcard }
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+
+            #expect(await presenceCount(on: fixture.transport1) == 1)
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<show>away</show>"))
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a change made while an older presence is still being written stays unsent when that write fails`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            try await fixture.service.handleEvent(.connected(ownResource("ducko")), accountID: fixture.accountID)
+            let connected = try #require(fixture.accountService.connectionStates[fixture.accountID])
+            await fixture.transport1.blockSends { $0.contains("<presence") && $0.contains("<show>away</show>") }
+            let away = Task { @MainActor in await fixture.presenceService.setPresence(.away, message: nil, accountID: fixture.accountID) }
+            await fixture.transport1.waitForBlockedSend()
+
+            // The stream drops while the client writes the away presence it took, and the user picks busy meanwhile.
+            fixture.accountService.connectionStates[fixture.accountID] = .error("dropped")
+            await fixture.presenceService.setPresence(.dnd, message: nil, accountID: fixture.accountID)
+            #expect(fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+            await fixture.transport1.failBlockedSends(with: XMPPClientError.notConnected)
+            await away.value
+
+            #expect(fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+
+            fixture.accountService.connectionStates[fixture.accountID] = connected
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        /// The stream has dropped and its client is tearing down, but the account still counts as connected.
+        @Test
+        @MainActor
+        func `a presence the tearing down client refuses stays unsent`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            try await fixture.service.handleEvent(.connected(ownResource("ducko")), accountID: fixture.accountID)
+            let entered = AsyncSemaphore()
+            let release = AsyncSemaphore()
+            await fixture.transport1.installDisconnectGate(entered: entered, release: release)
+            await fixture.transport1.simulateDisconnect()
+            try #require(try await boundedOutcome { await entered.wait() } != nil)
+            #expect(fixture.accountService.connectedClient(for: fixture.accountID) === fixture.client1)
+
+            await fixture.presenceService.setPresence(.away, message: nil, accountID: fixture.accountID)
+
+            #expect(fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+
+            await release.signal()
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a resume does not repeat a presence the dropped stream took before its write failed`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            let session = try ownResource("ducko")
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+
+            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            await fixture.transport1.failNextSend(matching: "<presence", error: XMPPClientError.notConnected)
+            await fixture.presenceService.setPresence(.away, message: "back soon", accountID: fixture.accountID)
+            #expect(!fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+            let presencesBefore = await presenceCount(on: fixture.transport1)
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+
+            let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(sent.filter(isOwnVCardGet).count == 2)
+            #expect(await presenceCount(on: fixture.transport1) == presencesBefore)
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        /// A fresh session's initial presence already says available, so it sends nothing more for a return to available
+        /// made while the stream was down.
+        @Test
+        @MainActor
+        func `a fresh session forgets a status change the dropped stream could not send`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            let session = try ownResource("ducko")
+            await fixture.presenceService.setPresence(.away, message: nil, accountID: fixture.accountID)
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+
+            let connected = try #require(fixture.accountService.connectionStates[fixture.accountID])
+            fixture.accountService.connectionStates[fixture.accountID] = .error("dropped")
+            await fixture.presenceService.setPresence(.available, message: nil, accountID: fixture.accountID)
+            fixture.accountService.connectionStates[fixture.accountID] = connected
+            #expect(fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+            await fixture.presenceService.handleEvent(.connected(session), accountID: fixture.accountID)
+
+            #expect(!fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a resume re-advertises the avatar a withholding presence left out`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            let presenceModule = try #require(await fixture.client1.module(ofType: PresenceModule.self))
+            let phone = try JID.full(ownResource("phone"))
+            let session = try ownResource("ducko")
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            var available = XMPPPresence()
+            available.from = phone
+            try presenceModule.handlePresence(available)
+            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: available), accountID: fixture.accountID)
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<x xmlns=\"\(XMPPNamespaces.vcardAvatarUpdate)\"/>"))
+
+            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            var unavailable = XMPPPresence(type: .unavailable)
+            unavailable.from = phone
+            try presenceModule.handlePresence(unavailable)
+            let presencesBefore = await presenceCount(on: fixture.transport1)
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+
+            #expect(await presenceCount(on: fixture.transport1) == presencesBefore + 1)
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(sha1Hex(Array(validPNG)))</photo>"))
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test(arguments: [false, true])
+        @MainActor
+        func `a resume that carries another device's withholding advertises the avatar once that device leaves`(readFails: Bool) async throws {
+            let fixture = try await connectWithPresenceModule()
+            let presenceModule = try #require(await fixture.client1.module(ofType: PresenceModule.self))
+            let phone = try JID.full(ownResource("phone"))
+            let session = try ownResource("ducko")
+            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            var available = XMPPPresence()
+            available.from = phone
+            try presenceModule.handlePresence(available)
+            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: available), accountID: fixture.accountID)
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+
+            // The fixture resumes on the same client, so its module still holds the withholding, as the module a resume
+            // builds does from what the dropped one carried over.
+            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            reply.withLock { $0 = readFails ? .failure : .vcard }
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            #expect(try await !lastBroadcastPresence(on: fixture.transport1).contains("<photo>"))
+            reply.withLock { $0 = .vcard }
+
+            var unavailable = XMPPPresence(type: .unavailable)
+            unavailable.from = phone
+            try presenceModule.handlePresence(unavailable)
+            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: unavailable), accountID: fixture.accountID)
+
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(sha1Hex(Array(validPNG)))</photo>"))
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `another device's avatar removal after a resume whose vCard read failed reads the vCard again`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
+            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            let session = try ownResource("ducko")
+            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            reply.withLock { $0 = .failure }
+            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            reply.withLock { $0 = .vcard }
+            let readsBefore = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter(isOwnVCardGet).count
+
+            try await fixture.service.handleEvent(.vcardAvatarHashReceived(from: .full(ownResource("phone")), hash: nil), accountID: fixture.accountID)
+
+            let reads = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter(isOwnVCardGet).count
+            #expect(reads == readsBefore + 1)
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        /// Takes the account's stream down, changes the status as `change` does, and brings the stream back for a
+        /// resume. Returns the connected state it restored.
+        @discardableResult
+        @MainActor
+        private func changeStatusWhileDown(_ fixture: PresenceModuleFixture, change: StatusChange) async throws -> AccountService.ConnectionState {
+            let connected = try #require(fixture.accountService.connectionStates[fixture.accountID])
+            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            fixture.accountService.connectionStates[fixture.accountID] = .error("dropped")
+            await change.apply(to: fixture.presenceService, accountID: fixture.accountID)
+            fixture.accountService.connectionStates[fixture.accountID] = connected
+            return connected
+        }
+
+        private func presenceCount(on transport: MockTransport) async -> Int {
+            await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter { $0.contains("<presence") }.count
         }
     }
 

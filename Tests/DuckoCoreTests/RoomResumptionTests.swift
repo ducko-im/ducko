@@ -454,16 +454,22 @@ struct RoomResumptionTests {
     }
 
     @Test
-    func `The production factory seeds the room module with the rooms carried for a resume`() async throws {
+    func `The production factory seeds the room, account and presence modules with what a resume carries`() async throws {
         let fixture = RoomResumptionFixture()
         try await fixture.signIn()
+        // Another resource of the account without vCard avatar support is online.
+        let presence = try #require(await fixture.environment.accountService.client(for: fixture.accountID)?.module(ofType: PresenceModule.self))
+        await fixture.transports[0].simulateReceive("<presence from='\(testJIDString)/phone'/>")
+        try await eventually { presence.withholdsOwnAvatar }
         try await fixture.drop(fixture.transports[0])
         try await fixture.resume(on: fixture.transports[1])
         let carried = try #require(await fixture.carried)
         let account = try #require(fixture.environment.accountService.accounts.first)
 
         let accountInfo = ServiceDiscoveryModule.InfoResult(identities: [], features: [XMPPNamespaces.stanzaID, XMPPNamespaces.mam])
-        let resuming = StreamResumeContext(streamManagement: carried.streamManagement, rooms: carried.rooms, accountInfo: accountInfo)
+        let resuming = StreamResumeContext(
+            streamManagement: carried.streamManagement, rooms: carried.rooms, accountInfo: accountInfo, presence: carried.presence
+        )
 
         let (client, _) = await DefaultXMPPClientFactory().makeClient(
             account: account, secret: .password("secret"), resuming: resuming, requireTLSOverride: nil, omemoService: nil
@@ -472,6 +478,7 @@ struct RoomResumptionTests {
         let occupancy = try #require(await client.module(ofType: MUCModule.self)?.roomOccupancies[room])
         #expect(Set(occupancy.occupants.map(\.nickname)) == ["alice", "bob"])
         #expect(await client.module(ofType: ServiceDiscoveryModule.self)?.knownAccountInfo?.features == accountInfo.features)
+        #expect(await client.module(ofType: PresenceModule.self)?.withholdsOwnAvatar == true)
         await fixture.close()
     }
 
@@ -744,6 +751,7 @@ private actor RoomResumeFactory: XMPPClientFactory {
         builder.withModule(sm)
         builder.withInterceptor(sm)
         builder.withModule(MUCModule(resuming: resuming?.rooms))
+        builder.withModule(PresenceModule(resuming: resuming?.presence))
         if let accountFeatures {
             builder.withModule(ServiceDiscoveryModule(resuming: resuming?.accountInfo))
             if isFirstSignIn {

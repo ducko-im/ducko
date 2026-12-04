@@ -39,7 +39,7 @@ extension DuckoIntegrationTests.CLILayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isDaveAvailable, "Dave credentials missing"))
+        @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `roster add inserts a contact`() async throws {
             try await CLIProcess.withProcess { cli in
                 let alice = TestCredentials.alice
@@ -64,7 +64,7 @@ extension DuckoIntegrationTests.CLILayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isDaveAvailable, "Dave credentials missing"))
+        @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `roster remove deletes a contact`() async throws {
             try await CLIProcess.withProcess { cli in
                 let alice = TestCredentials.alice
@@ -93,7 +93,7 @@ extension DuckoIntegrationTests.CLILayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isDaveAvailable, "Dave credentials missing"))
+        @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `REPL /deny revokes a subscription request from a peer`() async throws {
             // Hybrid harness: dave runs in-process so the harness can drive
             // RosterModule.subscribe directly and observe alice's revocation

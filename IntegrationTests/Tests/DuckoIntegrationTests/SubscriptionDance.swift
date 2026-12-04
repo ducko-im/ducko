@@ -121,9 +121,7 @@ enum SubscriptionDance {
 
     /// Asserts neither side has the other in their live-server roster.
     /// Reloads both rosters from the server before reading so a stale
-    /// local cache cannot mask drift. Used as a precondition guard in
-    /// `RosterTests` and as a postcondition for
-    /// `ResetTestServerState.scrubSubscription`.
+    /// local cache cannot mask drift.
     @MainActor
     static func assertNoSubscription(
         harness: TestHarness,
@@ -148,9 +146,7 @@ enum SubscriptionDance {
     /// In-harness symmetric variant: both sides have full
     /// `SubscriptionEndpoint`s, so the request-wait fires on the approver's
     /// `XMPPEvent` stream and the approve action calls
-    /// `RosterModule.approveSubscription` directly. Used by both
-    /// `ResetTestServerState.setUpMutualSubscription` and
-    /// `PresenceTests.setUpBobSubscribedToAlice`.
+    /// `RosterModule.approveSubscription` directly.
     @MainActor
     static func subscribeAndApproveInHarness(
         requester: SubscriptionEndpoint,

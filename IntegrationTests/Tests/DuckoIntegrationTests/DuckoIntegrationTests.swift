@@ -6,7 +6,7 @@ import Testing
 /// `XMPPClient` connection per account at a time avoids cross-test interference.
 /// `.enabled(if:)` skips the entire tree when test credentials are not configured,
 /// keeping the target buildable in CI without secrets.
-@Suite(.serialized, .enabled(if: TestCredentials.isAvailable, "XMPP test credentials not set"))
+@Suite(.serialized, .enabled(if: TestCredentials.isAvailable, TestCredentials.skipReason("The Alice, Bob and Carol credentials")))
 enum DuckoIntegrationTests {
     /// XMPP protocol-layer tests that drive `AppEnvironment` directly.
     enum ProtocolLayer {}

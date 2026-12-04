@@ -28,173 +28,10 @@ final class TestHarness {
         self.omemoStore = omemoStore
     }
 
-    // MARK: - Bootstrap-Reset Gate
-
-    /// Process-wide once-gate that runs `runBootstrapResetIfNeeded` before
-    /// the first `withHarness` invocation. An async actor (not a `static
-    /// let`-style once trick) so the body can await network I/O without
-    /// blocking the MainActor.
-    actor BootstrapResetGate {
-        private enum State {
-            case idle
-            case running(Task<Void, Error>)
-            case done
-            case failed(any Error)
-        }
-
-        private var state: State = .idle
-
-        func ensure(_ body: @Sendable @escaping () async throws -> Void) async throws {
-            switch state {
-            case .done:
-                return
-            case let .failed(error):
-                // Bootstrap is infra-fatal — a failed bootstrap means
-                // tests would run against undefined server state. Rethrow
-                // on every subsequent call rather than silently retrying.
-                throw error
-            case let .running(task):
-                try await task.value
-            case .idle:
-                let task = Task<Void, Error> { try await body() }
-                state = .running(task)
-                do {
-                    try await task.value
-                    state = .done
-                } catch {
-                    state = .failed(error)
-                    throw error
-                }
-            }
-        }
-    }
-
-    static let bootstrapResetGate = BootstrapResetGate()
-
-    /// Threshold (per account) of PEP devicelist entries beyond which the
-    /// bootstrap reset fires. Historical accumulation went to 400+ before
-    /// the captured-identity fixture path landed; expected steady-state
-    /// growth with fixtures is ≤ 1 device per process per account, so at
-    /// 32 the auto-reset fires at most once every ~128 process runs
-    /// across four accounts. Cost when it fires: ~102 s once.
-    static let autoResetDevicelistThreshold = 32
-
-    /// Per-probe timeout used by the bootstrap to detect a hung server
-    /// without blocking test startup. A timeout logs a warning and the
-    /// gate bails without firing the reset path.
-    static let bootstrapProbeTimeout: Duration = .seconds(10)
-
-    /// Builds a raw `XMPPClient` for `credential`, connects with TLS, fetches
-    /// the OMEMO devicelist via PEP, parses the `<device id="…"/>` children,
-    /// and returns the count. Used by the bootstrap-reset gate to measure
-    /// accumulation per account without standing up a full `AppEnvironment`.
-    /// Returns `nil` on probe failure so the caller can bail without
-    /// blocking test startup.
-    @MainActor
-    static func probeOMEMODevicelistCount(
-        for credential: TestCredentials.Credential,
-        timeout: Duration = bootstrapProbeTimeout
-    ) async -> Int? {
-        guard let jid = BareJID.parse(credential.jid),
-              let username = jid.localPart else { return nil }
-        var builder = XMPPClientBuilder(
-            domain: jid.domainPart, username: username, password: credential.password
-        )
-        builder.withPreferredResource("ducko-bootstrap-probe-\(UUID().uuidString.prefix(8))")
-        let pepModule = PEPModule()
-        builder.withModule(pepModule)
-        let client = await builder.build()
-        defer { Task { await client.disconnect() } }
-        do {
-            try await client.connect()
-            try await Self.waitForRawEvent(in: client.events, timeout: timeout) { event in
-                if case .connected = event { return true }
-                return false
-            }
-            let items = try await pepModule.retrieveItems(node: XMPPNamespaces.omemoDevices, from: nil)
-            let devices = items.first?.payload.children(named: "device") ?? []
-            return devices.count
-        } catch {
-            log.warning("OMEMO bootstrap probe for \(credential.label) failed: \(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    /// Bootstrap body for the auto-reset gate. Probes each available
-    /// credential's PEP devicelist count, and if any account is over
-    /// `autoResetDevicelistThreshold` triggers the same reset
-    /// `ResetTestServerState` runs manually for OMEMO.
-    @MainActor
-    static func runBootstrapResetIfNeeded(
-        probe: @MainActor @Sendable (TestCredentials.Credential) async -> Int? = { credential in
-            await TestHarness.probeOMEMODevicelistCount(for: credential)
-        },
-        reset: @MainActor @Sendable (TestCredentials.Credential) async throws -> Void = { credential in
-            try await DuckoIntegrationTests.ResetTestServerState.resetOMEMODeviceList(
-                for: credential, skipBootstrap: true
-            )
-        }
-    ) async throws {
-        guard TestCredentials.isAvailable else { return }
-
-        var credentials: [TestCredentials.Credential] = [
-            TestCredentials.alice,
-            TestCredentials.bob,
-            TestCredentials.carol
-        ]
-        if TestCredentials.isDaveAvailable {
-            credentials.append(TestCredentials.dave)
-        }
-
-        // Refuse to run reset on misconfigured creds aimed at a wrong server.
-        for credential in credentials {
-            guard let jid = BareJID.parse(credential.jid) else {
-                log.warning("OMEMO bootstrap: malformed credential JID for \(credential.label), skipping reset")
-                return
-            }
-            guard jid.domainPart == TestCredentials.testServerDomain else {
-                log.warning("OMEMO bootstrap: credential \(credential.label) domain \(jid.domainPart) does not match expected \(TestCredentials.testServerDomain); skipping reset")
-                return
-            }
-        }
-
-        var overThreshold = false
-        for credential in credentials {
-            guard let count = await probe(credential) else {
-                log.warning("OMEMO bootstrap probe inconclusive for \(credential.label); skipping reset")
-                return
-            }
-            if count > autoResetDevicelistThreshold {
-                log.info("OMEMO bootstrap: \(credential.label) devicelist count \(count) exceeds threshold, reset will fire")
-                overThreshold = true
-            }
-        }
-
-        guard overThreshold else { return }
-        for credential in credentials {
-            try await reset(credential)
-        }
-    }
-
     // MARK: - Lifecycle
 
     /// Runs `body` with a fresh harness, awaiting teardown on both success and failure paths.
     static func withHarness(_ body: (TestHarness) async throws -> Void) async throws {
-        try await withHarness(skipBootstrap: false, body)
-    }
-
-    /// Private variant that lets the bootstrap path itself call back through
-    /// `withHarness` without re-entering the once-gate. Public callers go
-    /// through the default-argument form above.
-    static func withHarness(
-        skipBootstrap: Bool,
-        _ body: (TestHarness) async throws -> Void
-    ) async throws {
-        if !skipBootstrap {
-            try await bootstrapResetGate.ensure {
-                try await TestHarness.runBootstrapResetIfNeeded()
-            }
-        }
         let router = EventRouter()
         let bundle = try TestEnvironmentFactory.makeEnvironment { event, accountID in
             MainActor.assumeIsolated {
@@ -220,8 +57,9 @@ final class TestHarness {
         await harness.tearDown()
     }
 
-    /// Creates and connects every account in `labels`, waiting for initial roster response
-    /// before returning. Cleanup for each successful account is registered immediately.
+    /// Creates and connects every account in `labels`, waiting until each session is ready
+    /// (`ConnectedAccount.waitForSessionReady`) before returning. Cleanup for each successful account is registered
+    /// immediately.
     ///
     /// `loadOMEMOFixtures` gates the OMEMO identity fixture seed + capture path.
     /// Default `true`: every connect reuses the captured identity so the
@@ -269,19 +107,13 @@ final class TestHarness {
             let connected = ConnectedAccount(accountID: accountID, router: router)
             accounts[label] = connected
 
-            // Register cleanup before waiting for the roster so a hang here still
+            // Register cleanup before waiting for the session so a hang here still
             // triggers full teardown via the LIFO chain.
             addCleanup { [environment] in
                 await environment.accountService.disconnect(accountID: accountID)
             }
 
-            _ = try await connected.waitForEvent(
-                matching: { event in
-                    if case let .rosterUpdated(update) = event, update.isInitialResponse { return true }
-                    return false
-                },
-                timeout: TestTimeout.connect
-            )
+            try await connected.waitForSessionReady()
 
             // Capture the freshly-generated OMEMO identity to disk for reuse by
             // subsequent test runs. No-op when a well-formed fixture is already
@@ -519,22 +351,15 @@ final class TestHarness {
     // MARK: - OMEMO Fixtures
 
     /// Seeds the harness's in-memory OMEMO store from a previously-captured
-    /// identity fixture resolved via `fixtureURL(for:)`. Returns `true` on a
+    /// identity fixture resolved via `fixtureURL(in:for:)`. Returns `true` on a
     /// successful seed, `false` if the fixture is missing, unreadable,
     /// malformed, or fails shape invariants (production code then generates a
     /// fresh identity on connect).
     private func loadOMEMOFixture(for credential: TestCredentials.Credential) async throws -> Bool {
-        let fixtureURL = Self.fixtureURL(for: credential.label)
+        let fixtureURL = Self.fixtureURL(in: Self.fixtureRoot, for: credential.jid)
         guard let data = try? Data(contentsOf: fixtureURL) else { return false }
         guard let fixture = try? JSONDecoder().decode(FixtureOMEMOIdentity.self, from: data), fixture.passesShapeInvariants else {
             log.warning("OMEMO fixture for \(credential.label) is malformed; ignoring and allowing fresh identity generation")
-            return false
-        }
-        // Refuse to seed identity material that was captured for a different
-        // JID — silent reuse across accounts would mask a renamed/recycled
-        // fixture file.
-        if !Self.fixtureJIDMatchesCredential(fixture.accountJID, credentialJID: credential.jid) {
-            log.warning("OMEMO fixture for \(credential.label) was captured for a different JID; ignoring and allowing fresh identity generation")
             return false
         }
 
@@ -567,7 +392,7 @@ final class TestHarness {
     }
 
     /// Captures the freshly-generated OMEMO identity for `credential` to the
-    /// path resolved by `fixtureURL(for:)` so later runs can reuse it via
+    /// path resolved by `fixtureURL(in:for:)` so later runs can reuse it via
     /// `loadOMEMOFixture`. Writes only when the encoded bytes differ from
     /// the on-disk file: idempotent runs stay byte-stable (no spurious git
     /// diffs in CI), but a test that consumes prekeys flips an `isUsed`
@@ -580,7 +405,7 @@ final class TestHarness {
     /// the store back. A timeout here logs a warning and returns — the next
     /// run regenerates.
     private func captureOMEMOFixture(for credential: TestCredentials.Credential) async throws {
-        let fixtureURL = Self.fixtureURL(for: credential.label)
+        let fixtureURL = Self.fixtureURL(in: Self.fixtureRoot, for: credential.jid)
         // Distinguish "file not present" (continue and write fresh) from
         // "file present but unreadable" (bail rather than clobber). A
         // transient I/O error reading a well-formed fixture must not result
@@ -599,17 +424,6 @@ final class TestHarness {
         }
         let existingDecoded = existing.flatMap { try? JSONDecoder().decode(FixtureOMEMOIdentity.self, from: $0) }
         let existingIsMalformed = existing != nil && existingDecoded?.passesShapeInvariants != true
-        // Refuse to overwrite a well-formed fixture whose accountJID disagrees
-        // with the credential — `loadOMEMOFixture` already rejected it as a
-        // mismatch and let connect generate fresh material; silently writing
-        // the new identity over the existing file would permanently destroy
-        // the original-account fixture without warning.
-        if let existingDecoded,
-           existingDecoded.passesShapeInvariants,
-           !Self.fixtureJIDMatchesCredential(existingDecoded.accountJID, credentialJID: credential.jid) {
-            log.warning("OMEMO fixture for \(credential.label) at \(fixtureURL.path) was captured for a different JID; preserving existing file. Move or delete it manually if you intend to reuse the path for \(credential.jid).")
-            return
-        }
 
         guard let fixture = try await buildFixture(for: credential) else { return }
         let encoded = try Self.encodeFixture(fixture)
@@ -657,8 +471,7 @@ final class TestHarness {
             signedPreKeyID: storedSignedPreKey.keyID,
             signedPreKeyRaw: Array(storedSignedPreKey.keyData),
             signedPreKeySignature: Array(storedSignedPreKey.signature),
-            preKeys: Self.sortedFixturePreKeys(storedPreKeys),
-            accountJID: credential.jid
+            preKeys: Self.sortedFixturePreKeys(storedPreKeys)
         )
     }
 
@@ -692,15 +505,6 @@ final class TestHarness {
         storedPreKeys
             .sorted { $0.keyID < $1.keyID }
             .map { FixtureOMEMOIdentity.PreKey(keyID: $0.keyID, keyRaw: Array($0.keyData), isUsed: $0.isUsed) }
-    }
-
-    /// Treats a missing (legacy) `captured` as a match (legacy fixtures
-    /// pre-date the field and load until rewritten). When present, compares
-    /// as parsed `BareJID` so localpart/domainpart case normalization doesn't
-    /// trigger a spurious mismatch.
-    nonisolated static func fixtureJIDMatchesCredential(_ captured: String?, credentialJID: String) -> Bool {
-        guard let captured else { return true }
-        return BareJID.parse(captured) == BareJID.parse(credentialJID)
     }
 
     /// Polls the OMEMO store for `credential`'s signed-prekey up to 10 s.
@@ -738,16 +542,15 @@ final class TestHarness {
         }
     }
 
-    /// Resolves `~/Library/Application Support/Ducko-IntegrationTests/omemo/<label>.json`.
+    /// `~/Library/Application Support/Ducko-IntegrationTests/omemo/`, where the identity fixtures live.
     ///
     /// Long-term OMEMO identity keys live outside the working tree — a
     /// `.gitignore` regression, `git clean`, or accidental `git add -f`
     /// inside the worktree cannot leak fixture contents into the repo.
-    /// The path is process-specific but deterministic across runs on the
-    /// same machine, so the identity-reuse invariant holds without risk
-    /// of checked-in private keys.
-    private static func fixtureURL(for label: String) -> URL {
-        let root: URL = if let support = try? FileManager.default.url(
+    /// The path is deterministic across runs on the same machine, so each
+    /// run reuses the identity the last one captured.
+    private static var fixtureRoot: URL {
+        let support: URL = if let support = try? FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true
         ) {
@@ -758,10 +561,16 @@ final class TestHarness {
             // of the repo.
             FileManager.default.temporaryDirectory
         }
-        return root
+        return support
             .appendingPathComponent("Ducko-IntegrationTests", isDirectory: true)
             .appendingPathComponent("omemo", isDirectory: true)
-            .appendingPathComponent("\(label).json")
+    }
+
+    /// The identity fixture of the account `jid` under `root`, named after its normalized bare JID, so one account's
+    /// identity never loads for another.
+    nonisolated static func fixtureURL(in root: URL, for jid: String) -> URL {
+        let name = BareJID.parse(jid)?.description ?? jid
+        return root.appendingPathComponent("\(name).json")
     }
 
     // MARK: - Teardown

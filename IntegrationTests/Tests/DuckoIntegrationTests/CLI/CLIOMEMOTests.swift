@@ -11,8 +11,9 @@ extension DuckoIntegrationTests.CLILayer {
         // device to the shared server devicelist (the harness identity-reuse
         // fixture path is not available to the spawned binary). Subsequent
         // invocations in the same profile reuse the persisted identity, so the
-        // device cost is one per test, not one per command. The bootstrap
-        // auto-reset absorbs the accumulation — connect cycles here are not free.
+        // device cost is one per test, not one per command. The fixture reset
+        // before every `vm.sh itest` clears the accumulation; a server the
+        // developer hosts keeps it, so connect cycles here are not free.
 
         @Test
         @MainActor func `omemo fingerprint prints the own device fingerprint`() async throws {

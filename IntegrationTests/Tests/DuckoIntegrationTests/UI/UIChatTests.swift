@@ -217,9 +217,9 @@ extension DuckoIntegrationTests.UILayer {
                 // `.composing` per XEP-0085, so a receiver gating on prior
                 // negotiation still shows the contact as typing.
                 //
-                // Address alice's bare JID. Prosody now routes to the
+                // Address alice's bare JID. Prosody routes to the
                 // live resource because the disconnect-side SM
-                // `<r/>`/`<a/>` ack handshake prevents prior test runs
+                // `<r/>`/`<a/>` ack handshake prevents earlier tests
                 // from leaving stale resources in mod_smacks resumption
                 // queue.
                 let chatStates = try #require(await client.module(ofType: ChatStatesModule.self))

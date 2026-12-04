@@ -45,6 +45,26 @@ final class ConnectedAccount {
         try await waitForRouter(timeout: timeout, deliver: extract)
     }
 
+    /// Waits until the account's session is ready for a test. Its initial roster response has arrived, and the server
+    /// has reflected its initial presence back, so the server counts the resource as available. Until then, the
+    /// server stores a message to the account's bare JID offline. Call it right after connecting, so the waiter also
+    /// receives the buffered `.connected` event that names the session.
+    func waitForSessionReady(timeout: Duration = TestTimeout.connect) async throws {
+        var session: FullJID?
+        var hasRoster = false
+        var isAvailable = false
+        _ = try await waitForRouter(timeout: timeout) { event -> Bool? in
+            if case let .connected(jid) = event {
+                session = jid
+            } else if case let .rosterUpdated(update) = event, update.isInitialResponse {
+                hasRoster = true
+            } else if case let .presenceUpdated(from, presence) = event, let session, from == .full(session), presence.presenceType == nil {
+                isAvailable = true
+            }
+            return hasRoster && isAvailable ? true : nil
+        }
+    }
+
     /// Collects every event up to and including the one that satisfies `predicate`.
     func collectEvents(
         until predicate: @Sendable @escaping (XMPPEvent) -> Bool,

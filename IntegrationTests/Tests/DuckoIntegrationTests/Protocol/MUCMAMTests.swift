@@ -108,13 +108,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
         private static func reconnect(_ account: ConnectedAccount, credential: TestCredentials.Credential, in harness: TestHarness) async throws {
             // The harness never saves the password, and a disconnect forgets it.
             try await harness.environment.accountService.connect(accountID: account.accountID, password: credential.password)
-            _ = try await account.waitForEvent(
-                matching: { event in
-                    if case let .rosterUpdated(update) = event, update.isInitialResponse { return true }
-                    return false
-                },
-                timeout: TestTimeout.connect
-            )
+            try await account.waitForSessionReady()
         }
     }
 }

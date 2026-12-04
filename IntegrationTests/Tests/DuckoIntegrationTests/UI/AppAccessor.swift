@@ -128,7 +128,10 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// VM (the Lume VM), or on this Mac only when `DUCKO_UI_HOST=1` says the
     /// user asked for that.
     static var mayDriveGUI: Bool {
-        if ProcessInfo.processInfo.environment["DUCKO_UI_HOST"] == "1" { return true }
+        ProcessInfo.processInfo.environment["DUCKO_UI_HOST"] == "1" || runsInVM
+    }
+
+    static var runsInVM: Bool {
         var hypervisor: Int32 = 0
         var size = MemoryLayout<Int32>.size
         return sysctlbyname("kern.hv_vmm_present", &hypervisor, &size, nil, 0) == 0 && hypervisor == 1

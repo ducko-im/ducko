@@ -262,7 +262,7 @@ struct JSONFormatter: CLIFormatter {
         case let .oobIQOfferReceived(offer): formatOOBIQOfferEvent(offer, account: account)
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated,
+             .presenceUpdated, .roomOccupantUpdated,
              .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,

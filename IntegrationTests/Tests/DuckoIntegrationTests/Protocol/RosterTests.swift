@@ -51,7 +51,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isDaveAvailable, "Dave credentials not set"))
+        @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `Presence subscription is approved`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
@@ -102,7 +102,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
         }
 
         @Test(
-            .enabled(if: TestCredentials.isDaveAvailable, "Dave credentials not set"),
+            .enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")),
             arguments: ["bob", "carol"]
         )
         @MainActor func `Peer has no baseline subscription with Dave`(
@@ -127,7 +127,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isDaveAvailable, "Dave credentials not set"))
+        @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `Presence subscription is denied`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
@@ -227,7 +227,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isDaveAvailable, "Dave credentials not set"))
+        @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `Service approveSubscription clears pending request`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
@@ -283,7 +283,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
-        @Test(.enabled(if: TestCredentials.isDaveAvailable, "Dave credentials not set"))
+        @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `Service denySubscription clears pending request`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [

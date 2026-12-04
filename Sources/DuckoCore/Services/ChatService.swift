@@ -927,7 +927,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case let .presenceUpdated(from, presence):
             handlePresenceForResourceLock(from: from, presence: presence, accountID: accountID)
         case let .roomJoined(room, occupancy, created): await handleRoomJoined(room, occupancy: occupancy, isNewlyCreated: created, accountID: accountID)
-        case let .roomOccupantJoined(room, occupant): roomService.handleRoomOccupantJoined(room: room, occupant: occupant, accountID: accountID)
+        case let .roomOccupantJoined(room, occupant), let .roomOccupantUpdated(room, occupant): roomService.upsertRoomOccupant(room: room, occupant: occupant, accountID: accountID)
         case let .roomOccupantLeft(room, occupant, reason, isSelf):
             await roomService.handleRoomOccupantLeft(room: room, occupant: occupant, reason: reason, isSelf: isSelf, accountID: accountID)
         case let .roomOccupantNickChanged(room, old, occupant, isSelf):

@@ -5,11 +5,13 @@ public struct StreamResumeContext: Sendable {
     public let streamManagement: SMResumeState
     public let rooms: MUCResumeState?
     public let accountInfo: ServiceDiscoveryModule.InfoResult?
+    public let presence: PresenceResumeState?
 
-    public init(streamManagement: SMResumeState, rooms: MUCResumeState?, accountInfo: ServiceDiscoveryModule.InfoResult?) {
+    public init(streamManagement: SMResumeState, rooms: MUCResumeState?, accountInfo: ServiceDiscoveryModule.InfoResult?, presence: PresenceResumeState?) {
         self.streamManagement = streamManagement
         self.rooms = rooms
         self.accountInfo = accountInfo
+        self.presence = presence
     }
 }
 

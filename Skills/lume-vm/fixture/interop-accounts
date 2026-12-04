@@ -1,0 +1,4 @@
+# Persistent accounts for interop clients on the Mac (lume-vm skill, Interop clients): JID and password per line.
+# Provisioning creates each once, and no reset touches them. Fixture-only values, valid only inside the VM.
+iris@interop.ducko.test iris-fixture-password
+ivan@interop.ducko.test ivan-fixture-password

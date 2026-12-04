@@ -56,6 +56,7 @@ public final class AccountService {
         var streamManagement: StreamManagementModule?
         var muc: MUCModule?
         var disco: ServiceDiscoveryModule?
+        var presence: PresenceModule?
         var resumeState: StreamResumeContext?
         var password: String?
         var eventTask: Task<Void, Never>?
@@ -251,6 +252,7 @@ public final class AccountService {
             connectionResources[accountID]?.streamManagement = nil
             connectionResources[accountID]?.muc = nil
             connectionResources[accountID]?.disco = nil
+            connectionResources[accountID]?.presence = nil
             connectionResources[accountID]?.eventTask = nil
             connectionResources[accountID]?.reconnectTask = nil
             connectionResources[accountID]?.retryDue = nil
@@ -686,11 +688,13 @@ public final class AccountService {
     func attach(_ client: XMPPClient, streamManagement sm: StreamManagementModule, accountID: UUID, attemptID: UUID) async -> Bool {
         let muc = await client.module(ofType: MUCModule.self)
         let disco = await client.module(ofType: ServiceDiscoveryModule.self)
+        let presence = await client.module(ofType: PresenceModule.self)
         guard !Task.isCancelled, connectionResources[accountID]?.attemptID == attemptID else { return false }
         connectionResources[accountID]?.client = client
         connectionResources[accountID]?.streamManagement = sm
         connectionResources[accountID]?.muc = muc
         connectionResources[accountID]?.disco = disco
+        connectionResources[accountID]?.presence = presence
         onRosterSessionStarted?(accountID, attemptID, client)
         startEventConsumption(for: accountID, client: client)
         return true
@@ -699,7 +703,10 @@ public final class AccountService {
     /// What the next client takes over from these session modules, or nil when their stream cannot be resumed.
     private static func resumeContext(of resources: AccountConnectionResources?) -> StreamResumeContext? {
         guard let state = resources?.streamManagement?.resumeState else { return nil }
-        return StreamResumeContext(streamManagement: state, rooms: resources?.muc?.resumeState, accountInfo: resources?.disco?.knownAccountInfo)
+        return StreamResumeContext(
+            streamManagement: state, rooms: resources?.muc?.resumeState, accountInfo: resources?.disco?.knownAccountInfo,
+            presence: resources?.presence?.resumeState
+        )
     }
 
     func buildClient(
@@ -767,7 +774,7 @@ public final class AccountService {
              .archivedMessagesLoaded,
              .chatStateChanged, .deliveryReceiptReceived,
              .chatMarkerReceived, .messageCorrected, .messageRetracted, .messageModerated, .messageError,
-             .roomJoined, .roomOccupantJoined, .roomOccupantLeft,
+             .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,
              .roomInviteReceived, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,
              .mucSelfPingFailed,
