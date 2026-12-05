@@ -1533,6 +1533,85 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
 
             await disconnectFast(client)
         }
+
+        @Test
+        func `A destruction presence under the confirmed nickname without status 110 emits roomDestroyed`() async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+            let module = try #require(await client.module(ofType: MUCModule.self))
+            try await joinConfirmed(module, mock: mock)
+
+            let eventsTask = Task {
+                try await collectEvents(from: client) { event in
+                    if case .roomDestroyed = event { return true }
+                    return false
+                }
+            }
+            // XEP-0045 §10.9's example carries no status 110.
+            await mock.simulateReceive("""
+            <presence type='unavailable' from='room@conference.example.com/me'><x xmlns='http://jabber.org/protocol/muc#user'>\
+            <item affiliation='none' role='none'/><destroy><reason>Closing down</reason></destroy></x></presence>
+            """)
+
+            let events = try await eventsTask.value
+            guard case let .roomDestroyed(room, reason, _) = events.last else {
+                throw XMPPClientError.unexpectedStreamState("Expected roomDestroyed event")
+            }
+            #expect(room == testRoomJID)
+            #expect(reason == "Closing down")
+            #expect(!module.isInRoom(testRoomJID))
+
+            await disconnectFast(client)
+        }
+
+        @Test
+        func `A destruction presence under another occupant's nickname is that occupant's departure`() async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+            let module = try #require(await client.module(ofType: MUCModule.self))
+            try await joinConfirmed(module, mock: mock)
+
+            let events = try await Self.events(untilDepartureAfter: """
+            <presence type='unavailable' from='room@conference.example.com/other'><x xmlns='http://jabber.org/protocol/muc#user'>\
+            <item affiliation='none' role='none'/><destroy/></x></presence>
+            """, client: client, mock: mock)
+
+            #expect(!events.contains { if case .roomDestroyed = $0 { true } else { false } })
+            #expect(module.isInRoom(testRoomJID))
+
+            await disconnectFast(client)
+        }
+
+        @Test
+        func `A destruction presence under the nickname a pending join asked for leaves the room tracked`() async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+            let module = try #require(await client.module(ofType: MUCModule.self))
+            try await module.joinRoom(testRoomJID, nickname: "me")
+
+            let events = try await Self.events(untilDepartureAfter: """
+            <presence type='unavailable' from='room@conference.example.com/me'><x xmlns='http://jabber.org/protocol/muc#user'>\
+            <item affiliation='none' role='none'/><destroy/></x></presence>
+            """, client: client, mock: mock)
+
+            #expect(!events.contains { if case .roomDestroyed = $0 { true } else { false } })
+            #expect(module.isInRoom(testRoomJID))
+            #expect(module.nickname(in: testRoomJID) == "me")
+
+            await disconnectFast(client)
+        }
+
+        /// The events from receiving `presence` up to the occupant departure it causes.
+        private static func events(untilDepartureAfter presence: String, client: XMPPClient, mock: MockTransport) async throws -> [XMPPEvent] {
+            let eventsTask = Task {
+                try await collectEvents(from: client) { event in
+                    if case .roomOccupantLeft = event { return true }
+                    return false
+                }
+            }
+            await mock.simulateReceive(presence)
+            return try await eventsTask.value
+        }
     }
 
     // MARK: - Room Configuration

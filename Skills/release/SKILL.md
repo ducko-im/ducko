@@ -51,7 +51,22 @@ git push origin main
 
 The tag must land on a `main` commit: `release.yml` signs only commits reachable from `origin/main`, and it reads `CHANGELOG.md` at the tagged commit.
 
-## Step 5: Tag and trigger the release
+## Step 5: Run the integration suites against every test server
+
+Run the live suites against every Lume VM test server, Openfire included, on the commit that will be tagged, so an interop regression is caught before it ships. `vm.sh itest` copies uncommitted files too, so first check that `git status --porcelain` prints nothing. Record `git rev-parse HEAD` as the release candidate, then run, outside the sandbox as the lume-vm skill says:
+
+```bash
+zsh Skills/lume-vm/scripts/vm.sh itest --server all
+```
+
+When it fails, name the failing tests and use `AskUserQuestion` to offer:
+
+- **Fix forward first** — fix the failure on `main`, push, and run this step again on the new commit
+- **Release anyway** — tag the recorded candidate despite the failure
+
+Step 6 tags exactly the recorded candidate. When a fix adds a commit, whether here or after Step 6's dry run, run this step again on that commit before tagging it.
+
+## Step 6: Tag and trigger the release
 
 Dispatch a dry run and wait for it to pass before tagging when the signing or packaging inputs changed since the last tag:
 
@@ -67,18 +82,18 @@ gh run list --workflow release.yml --limit 1   # run ID, when the dispatch print
 gh run watch <run-id> --exit-status
 ```
 
-If the dry run fails, fix the cause on `main`, push, and dispatch again. Tag only after a dry run passes. A passing dry run uploads its artifacts for inspection.
+If the dry run fails, fix the cause on `main`, push, run Step 5 on the fix, and dispatch again. Tag only after a dry run passes. A passing dry run uploads its artifacts for inspection.
 
-Tag the latest `main` commit (the changelog commit, or a later dry-run fix) and push the tag — this is what starts CI:
+Tag the candidate Step 5 recorded (the changelog commit, or a later fix) and push the tag — this is what starts CI:
 
 ```bash
-git tag -a X.Y.Z -m "X.Y.Z"
+git tag -a X.Y.Z -m "X.Y.Z" <candidate>
 git push origin X.Y.Z
 ```
 
 `release.yml` then builds, signs, notarizes, generates the appcast, creates the `X.Y.Z` GitHub Release (notes from the changelog section), commits the updated `appcast.xml` back to `main`, and asks ducko.im to rebuild for the new version. Its separate `Update Homebrew cask` job then writes the version and the zip's SHA-256 from the Release's `checksums.txt` into `Casks/ducko.rb` in `ducko-im/homebrew-tap`.
 
-## Step 6: Finish
+## Step 7: Finish
 
 ```bash
 git pull origin main    # pick up the appcast commit CI pushed
@@ -107,4 +122,4 @@ To bump the cask by hand, set `version` in `Casks/ducko.rb` to `X.Y.Z` and `sha2
 - Reserve each `X.Y.Z` for one set of artifacts — re-tagging a published version reuses the Release and appcast URLs for different content.
 - The Sparkle EdDSA private key lives in the login Keychain under `generate_keys --account ducko` and is backed up in 1Password. `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account ducko -p` must print the `SUPublicEDKey` in `Scripts/package_app.sh`. GitHub cannot show the `SPARKLE_PRIVATE_KEY` secret, so when its contents are in doubt, re-set it from that key (`generate_keys --account ducko -x <file>`, then `gh secret set SPARKLE_PRIVATE_KEY < <file>` and delete the file) rather than generating a new pair. A mismatched pair still publishes a release, but every later update fails signature verification for its users.
 - If CI is unavailable, see [references/local-release.md](references/local-release.md) for the manual release procedure.
-- When a published version's changelog section changes, update its GitHub Release body to match. First check that `gh release view <tag> --json body --jq .body` still equals the old section, then run `gh release edit <tag> --notes-file <file>`, where the file holds the new section without its `## [X.Y.Z]` heading and link references, as `release.yml` extracts it. Commit a changelog-only edit with `[ci skip]` in the subject, but never a commit that will be tagged, such as `Prepare release X.Y.Z` or a fix after it, since Step 6 needs `ci.yml` to run on the tagged commit.
+- When a published version's changelog section changes, update its GitHub Release body to match. First check that `gh release view <tag> --json body --jq .body` still equals the old section, then run `gh release edit <tag> --notes-file <file>`, where the file holds the new section without its `## [X.Y.Z]` heading and link references, as `release.yml` extracts it. Commit a changelog-only edit with `[ci skip]` in the subject, but never a commit that will be tagged, such as `Prepare release X.Y.Z` or a fix after it, since Step 7 needs `ci.yml` to run on the tagged commit.

@@ -21,9 +21,11 @@ usage: vm.sh <command>
   gui <command>                      run in the logged-in GUI session (AX, screencapture, CGEvents, open)
   sync                               copy the working tree into the VM's build folder
   ui <script> [args]                 sync, then run a ducko-ui script in the GUI session
-  itest [swift test args]            sync, reset the test servers, package, then run the integration tests
+  itest [--server prosody|openfire|all] [swift test args]
+                                     sync, build, reset the selected test servers (default: prosody), then run the integration tests
   tlstest [swift test args]          sync, then run DuckoXMPPTests' TLS cases, including the trust-store ones
-  fixture reset                      sync, then reset the test servers' accounts to their baseline
+  fixture reset [--server prosody|openfire|all]
+                                     sync, then reset the selected test servers (default: prosody) to their baseline
   push <host path> <guest path>      copy a file or bundle into the VM
   pull <guest path> <host path>      copy a file or bundle out of the VM
   screenshot <host png>              capture the whole VM screen
@@ -152,8 +154,15 @@ ui)
     ;;
 itest|tlstest) locked gui $command "$(copy_tree) && $FIXTURE $command ${(qq)GUEST_WORK} ${(j: :)${(@qq)@}}" ;;
 fixture)
-    [[ $# == 1 && $1 == reset ]] || usage
-    locked gui fixture-reset "$(copy_tree) && $FIXTURE reset ${(qq)GUEST_WORK}/Skills/lume-vm/fixture"
+    [[ ${1-} == reset ]] || usage
+    case "$#:${2-}" in
+    1:) server=prosody ;;
+    2:--server=*) server=${2#--server=} ;;
+    3:--server) server=$3 ;;
+    *) usage ;;
+    esac
+    [[ $server == (prosody|openfire|all) ]] || usage
+    locked gui fixture-reset "$(copy_tree) && $FIXTURE reset ${(qq)GUEST_WORK}/Skills/lume-vm/fixture $server"
     ;;
 push) (( $# == 2 )) || usage; push "$1" "$2" ;;
 pull)
@@ -195,7 +204,6 @@ provision)
         push /Applications/Xcode.app /Applications/Xcode.app
     fi
     guest "zsh ${(qq)GUEST_REPO}/Skills/lume-vm/scripts/provision-guest.sh ${(qq)$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')}"
-    locked gui provision "zsh ${(qq)GUEST_REPO}/Skills/lume-vm/scripts/fixture-guest.sh provision ${(qq)GUEST_REPO}/Skills/lume-vm/fixture"
     # The peekaboo CLI and its folder, copied from the host's install when present.
     if peekaboo=$(readlink -f "$(command -v peekaboo)" 2>/dev/null); then
         push "${peekaboo:h}" /tmp/peekaboo
@@ -208,6 +216,8 @@ provision)
     ( sleep 3; allow ) &
     gui "osascript -e 'tell application \"Finder\" to close every window'"
     wait
+    # Last, so a failed Openfire setup, which exits non-zero once the other servers are ready, skips nothing above.
+    locked gui provision "zsh ${(qq)GUEST_REPO}/Skills/lume-vm/scripts/fixture-guest.sh provision ${(qq)GUEST_REPO}/Skills/lume-vm/fixture"
     ;;
 *) usage ;;
 esac

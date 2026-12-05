@@ -45,7 +45,7 @@ The VM hosts its own XMPP servers (the `/lume-vm` skill, Test servers), so runs 
 | `bob@ducko.test` | Chat partner and second occupant | `BOB_FIXTURE_PASSWORD` (`DUCKO_TEST_BOB_PASSWORD`) |
 | `iris@interop.ducko.test`, `ivan@interop.ducko.test` | Data that must survive a reset | Their lines in `interop-accounts` |
 
-Every `vm.sh itest` and `vm.sh fixture reset` deletes the `ducko.test` accounts' data and recreates them, so their rosters, messages and rooms last only until then. Use the interop accounts, and rooms on `conference.interop.ducko.test`, for work that needs its data to survive. Keep `USER_JID` and `CHAT_PARTNER_JID` for steps that need the user's own account, such as a Mac run the user asked for.
+Every `vm.sh itest` and `vm.sh fixture reset`, unless given `--server openfire`, deletes the `ducko.test` accounts' data and recreates them, so their rosters, messages and rooms last only until then. Use the interop accounts, and rooms on `conference.interop.ducko.test`, for work that needs its data to survive. Keep `USER_JID` and `CHAT_PARTNER_JID` for steps that need the user's own account, such as a Mac run the user asked for.
 
 Run a script on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1` in its environment. Without it, every script stops with an error before touching any app. On the Mac the scripts still drive only the `DuckoUITest` copy, so an installed Ducko keeps running. The copy does take the foreground, though. A Mac run needs:
 

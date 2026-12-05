@@ -269,9 +269,12 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
                 let receivedTo = try await ctx.bob.waitForEvent(
                     extracting: { event -> JID? in
-                        // The priming reset's empty key exchange carries no payload, and went out before the lock.
+                        // The priming reset's empty key exchange carries no payload, and went out before the lock. A
+                        // delayed copy is one the server stored for Bob while he was offline in an earlier test, which
+                        // Openfire delivers at sign-in.
                         guard case let .messageReceived(message) = event,
                               message.element.child(named: "encrypted", namespace: XMPPNamespaces.omemo)?.child(named: "payload") != nil,
+                              message.element.child(named: "delay", namespace: XMPPNamespaces.delay) == nil,
                               message.to?.bareJID == bobJID else { return nil }
                         return message.to
                     },

@@ -57,7 +57,7 @@ public final class PEPModule: XMPPModule, Sendable {
         do {
             _ = try await context.sendIQ(makePublishIQ(node: node, itemID: itemID, payload: payload, options: options, context: context))
         } catch let error as XMPPStanzaError {
-            guard let options, Self.isPublishOptionsConflict(error) else { throw error }
+            guard let options, error.isPublishOptionsConflict else { throw error }
             try await configureNode(node: node, fields: options.filter { $0.variable != "FORM_TYPE" }, context: context)
             log.info("Reconfigured PEP node \(node) to match its publish options")
             _ = try await context.sendIQ(makePublishIQ(node: node, itemID: itemID, payload: payload, options: options, context: context))
@@ -153,12 +153,6 @@ public final class PEPModule: XMPPModule, Sendable {
         iq.element.addChild(pubsub)
 
         _ = try await context.sendIQ(iq)
-    }
-
-    /// Whether a publish failed because the node's configuration does not match its publish options (XEP-0060 §7.1.5).
-    private static func isPublishOptionsConflict(_ error: XMPPStanzaError) -> Bool {
-        guard error.condition == .conflict, let precondition = error.applicationCondition else { return false }
-        return precondition.name == "precondition-not-met" && precondition.namespace == XMPPNamespaces.pubsubErrors
     }
 
     // MARK: - Message Handling

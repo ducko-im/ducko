@@ -62,14 +62,24 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
         // MARK: - Helpers
 
-        /// Builds a second alice connection with CarbonsModule enabled.
+        /// Builds a second alice connection with CarbonsModule enabled, and returns once her first one has seen it come
+        /// online. A server routes a message to the bare JID, and its carbons, only to resources that sent their initial
+        /// presence, which Openfire may not have processed yet when the client reports itself connected. The waiter
+        /// still sees an available presence that arrived before it started, since the harness buffers events while no
+        /// waiter runs.
         @MainActor
         private static func buildSecondAliceClient(harness: TestHarness) async throws -> XMPPClient {
-            try await harness.buildStandaloneClient(
+            let alice = try #require(harness.accounts["alice"])
+            let (client, second) = try await harness.buildStandaloneSession(
                 for: TestCredentials.alice,
                 resource: "test2",
                 modules: [CarbonsModule(), PresenceModule()]
             )
+            _ = try await alice.waitForEvent { event in
+                guard case let .presenceUpdated(from: .full(from), presence) = event else { return false }
+                return from == second && presence.presenceType == nil
+            }
+            return client
         }
     }
 }

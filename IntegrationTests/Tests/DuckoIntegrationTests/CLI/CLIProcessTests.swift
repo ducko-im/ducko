@@ -25,23 +25,21 @@ extension DuckoIntegrationTests.CLILayer {
             #expect(order == ["bob", "alice"])
         }
 
-        /// Pins `CLIProcess.run`'s timeout path: a command that outlives the deadline must trip the
-        /// SIGTERM→SIGKILL escalation (`waitForProcessExit`/`killProcess`) and throw `TestHarnessError.timeout`,
-        /// after which the helper still runs a fresh invocation. Uses a short explicit `timeout:` against a
-        /// known-slow live connect rather than racing `Task.sleep`.
+        /// Pins `CLIProcess.run`'s timeout path: a command that outlives the deadline must be ended and throw
+        /// `TestHarnessError.timeout`, after which the helper still runs a fresh invocation. `presence --keep-alive`
+        /// never exits on its own, so it outlives any deadline. It ends on SIGTERM, so the SIGKILL that follows
+        /// an unanswered SIGTERM stays unexercised.
         @Test
-        func `run timeout escalates to kill and a later invocation still works`() async throws {
+        func `run timeout ends a command that outlives its deadline and a later invocation still works`() async throws {
             try await CLIProcess.withProcess { cli in
                 let alice = TestCredentials.alice
                 try await cli.seedAccount(alice)
 
-                // `roster list` performs a full live connect + roster sync (seconds); a sub-second timeout
-                // reliably trips the escalation path.
-                await #expect(throws: TestHarnessError.self) {
-                    _ = try await cli.run(["roster", "list"], timeout: .milliseconds(200))
+                await #expect(throws: TestHarnessError.timeout) {
+                    _ = try await cli.run(["presence", "away", "--keep-alive", "--output", "plain"], timeout: .milliseconds(200))
                 }
 
-                // The runner recovered from the kill: a fast, local-only invocation still succeeds.
+                // The runner recovered from the timeout: a fast, local-only invocation still succeeds.
                 let listed = try await cli.run(["account", "list"])
                 #expect(listed.exitCode == 0)
             }

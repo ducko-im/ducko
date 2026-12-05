@@ -85,7 +85,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let carolOccupantID = try #require(carolRow.roomSender?.occupantID)
                 #expect(carolOccupantID != ownOccupantID)
                 let caughtUp = await chatService.loadMessages(for: aliceRoom.id)
-                #expect(caughtUp.map(\.body).sorted() == [bobBody, carolBody].sorted())
+                Self.expectCaughtUp(caughtUp.map(\.body), live: bobBody, archived: carolBody)
 
                 // A second catch-up starts where the first one ended, so it reads Carol's message again. Bob's message,
                 // sent after it, shows when that catch-up has read past it.
@@ -100,6 +100,23 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let recaught = await chatService.loadMessages(for: aliceRoom.id)
                 #expect(Set(recaught.map(\.id)) == Set(caughtUp.map(\.id) + [laterRow.id]))
                 #expect(recaught.first { $0.id == carolRow.id }?.isOutgoing == false)
+            }
+        }
+
+        /// Expects the room's messages after a catch-up to be the one received live and the one read from the archive,
+        /// each once.
+        private static func expectCaughtUp(_ bodies: [String], live: String, archived: String) {
+            #expect(Set(bodies) == [live, archived])
+            #expect(bodies.count { $0 == archived } == 1)
+            #expect((1 ... 2).contains(bodies.count { $0 == live }))
+            // XEP-0313: the stanza-id says under what id the archive stores a message. Openfire's Monitoring plugin
+            // 2.8.0 stamps the live copy with one id and returns the archived one under another (`<result id>`), so
+            // the catch-up stores the live message a second time. Reported to the Monitoring plugin as issue #____
+            // (number pending).
+            withKnownIssue("The test server archives a room message under another id than its stanza-id") {
+                #expect(bodies.count { $0 == live } == 1)
+            } when: {
+                TestCredentials.isMUCArchiveIDMismatched
             }
         }
 

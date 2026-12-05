@@ -7,12 +7,11 @@ extension DuckoIntegrationTests.ProtocolLayer {
     struct StreamResumptionTests {
         @Test @MainActor func `A room keeps working across a dropped and resumed connection`() async throws {
             try await TestHarness.withHarness { harness in
-                // The relay forwards to port 5222 at alice's domain, where the test server takes client connections.
-                // Cutting it drops alice as a lost network does.
+                // Cutting the relay drops alice as a lost network does.
                 let relay = ConnectionRelay()
                 harness.addCleanup { await relay.stop() }
                 let server = try harness.jid(for: TestCredentials.alice).domainPart
-                let relayPort = try await relay.start(forwardingTo: server, port: 5222)
+                let relayPort = try await relay.start(forwardingTo: server, port: TestCredentials.clientPort)
                 try await harness.setUp(
                     accounts: ["alice": TestCredentials.alice, "bob": TestCredentials.bob],
                     endpoints: ["alice": (host: "127.0.0.1", port: Int(relayPort))]

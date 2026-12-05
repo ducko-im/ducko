@@ -12,6 +12,10 @@ import Testing
 /// Integration tests skip cleanly when these are unset (`isAvailable == false`),
 /// so the test target builds and runs in CI without requiring secrets.
 ///
+/// `vm.sh itest --server openfire` adds `Skills/lume-vm/fixture/openfire.env` on top of fixture.env for the fixture's
+/// Openfire. Through the keys below, it describes what that server lacks or gets wrong. It also blanks the keys of the
+/// suites only Prosody and ejabberd serve, so those skip.
+///
 /// ## Test account preconditions
 ///
 /// The fixture's reset recreates the baseline below before every `vm.sh itest`. A server the developer hosts gets no
@@ -58,9 +62,14 @@ enum TestCredentials {
         "conference.\(serverDomain(ofJID: jid))"
     }
 
-    /// The skip reason of a suite whose gate is off: what is missing, and how to get it.
+    /// The skip reason of a suite whose gate is off. Off the VM fixture it says how to set what is missing. On the
+    /// fixture, the server under test's env file leaves the key blank on purpose, as `openfire.env` does for what only
+    /// Prosody and ejabberd offer.
     static func skipReason(_ missing: String) -> Comment {
-        Comment(rawValue: "\(missing) not set: run the suites in the VM with zsh Skills/lume-vm/scripts/vm.sh itest, or set them in IntegrationTests/.env.test")
+        if isFixture {
+            return Comment(rawValue: "\(missing) not set for the VM fixture's server under test")
+        }
+        return Comment(rawValue: "\(missing) not set: run the suites in the VM with zsh Skills/lume-vm/scripts/vm.sh itest, or set them in IntegrationTests/.env.test")
     }
 
     /// Baseline gate for the root integration suite — requires Alice, Bob, Carol.
@@ -93,6 +102,29 @@ enum TestCredentials {
     /// there fails the test instead of passing as a known issue.
     static var isFixture: Bool {
         env("DUCKO_TEST_FIXTURE") == "1"
+    }
+
+    /// The port the test server takes client connections on.
+    static var clientPort: UInt16 {
+        env("DUCKO_TEST_CLIENT_PORT").flatMap { UInt16($0) } ?? 5222
+    }
+
+    /// Whether the test server's rooms offer XEP-0425 message moderation. Only `DUCKO_TEST_MUC_MODERATION=0` turns it
+    /// off, so a server set up without the key keeps the moderation tests.
+    static var isMUCModerationAvailable: Bool {
+        env("DUCKO_TEST_MUC_MODERATION") != "0"
+    }
+
+    /// Whether the test server refuses a PEP publish to an existing node whose publish options name
+    /// `pubsub#send_last_published_item`. The tests that hit it record the refusal as a known issue.
+    static var isPEPRepublishPreconditionBroken: Bool {
+        env("DUCKO_TEST_PEP_REPUBLISH_PRECONDITION_BROKEN") == "1"
+    }
+
+    /// Whether the test server's room archive stores a message under another id than the stanza-id it stamped on the
+    /// live copy. Its tests record the duplicate this leaves after a catch-up as a known issue.
+    static var isMUCArchiveIDMismatched: Bool {
+        env("DUCKO_TEST_MUC_ARCHIVE_ID_MISMATCH") == "1"
     }
 
     /// Gate for the room-listing test: a public room the test server lists.

@@ -53,6 +53,27 @@ struct VMScriptTests {
         }
     }
 
+    @Test(arguments: [
+        (["fixture", "reset"], "prosody"),
+        (["fixture", "reset", "--server", "openfire"], "openfire"),
+        (["fixture", "reset", "--server=all"], "all")
+    ])
+    func `fixture reset hands the selected servers to the guest's reset`(_ arguments: [String], server: String) throws {
+        let run = try runVM(arguments, servesThisCheckout: true)
+        #expect(run.result.exitCode == 0, "\(arguments) failed: \(run.result.stderr)")
+        // The command reaches the guest quoted twice over, once for each shell it passes through.
+        let reset = try #require(run.guestCommands.last { $0.contains("fixture-guest.sh") })
+            .replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "'", with: "")
+        #expect(reset.hasSuffix("fixture-guest.sh reset /Users/lume/work/ducko/Skills/lume-vm/fixture \(server)"))
+    }
+
+    @Test(arguments: [["fixture", "reset", "--server", "ejabberd"], ["fixture", "reset", "--server"], ["fixture", "reset", "openfire"]])
+    func `fixture reset refuses an unknown server selection`(_ arguments: [String]) throws {
+        let run = try runVM(arguments, servesThisCheckout: true)
+        #expect(run.result.exitCode == 2)
+        #expect(!run.guestCommands.contains { $0.contains("fixture-guest.sh") })
+    }
+
     /// Provisioning copies Peekaboo and Xcode from the host, so it is read rather than run.
     @Test func `provisioning builds the test servers under the run lock`() throws {
         let script = try String(contentsOf: ScriptRunner.skillsDirectory.appendingPathComponent("lume-vm/scripts/vm.sh"), encoding: .utf8)
@@ -67,18 +88,8 @@ struct VMScriptTests {
     /// swift test matches `--skip` against each test's ID as a Swift regular expression, which this test uses too.
     /// itest finds the proxy-only test in the main pass's xUnit report by its name.
     @Test func `the proxy-only pass skips every test function but the proxy-only transfer, and no suite`() throws {
-        let script = ScriptRunner.skillsDirectory.appendingPathComponent("lume-vm/scripts/fixture-guest.sh").path
-        let zsh = Process()
-        zsh.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        zsh.arguments = ["-f", "-c", #"eval "$(grep -E '^PROXY_(TEST|ONLY)=' "$1")"; print -r -- $PROXY_TEST; print -r -- $PROXY_ONLY"#, "zsh", script]
-        let output = Pipe()
-        zsh.standardOutput = output
-        try zsh.run()
-        zsh.waitUntilExit()
-        let lines = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n")
-        try #require(zsh.terminationStatus == 0 && lines.count == 2)
-        let name = try Regex(String(lines[0]))
-        let skip = try Regex(String(lines[1]))
+        let name = try Regex(fixtureGuestDefinition("PROXY_(TEST|ONLY)", printing: "$PROXY_TEST"))
+        let skip = try Regex(fixtureGuestDefinition("PROXY_(TEST|ONLY)", printing: "$PROXY_ONLY"))
         let tests = try String(
             contentsOf: ScriptRunner.skillsDirectory.deletingLastPathComponent()
                 .appendingPathComponent("IntegrationTests/Tests/DuckoIntegrationTests/Protocol/FileTransferTests.swift"),
@@ -97,6 +108,113 @@ struct VMScriptTests {
         for id in ["DuckoIntegrationTests", "DuckoIntegrationTests.DuckoIntegrationTests/ProtocolLayer", suite] {
             #expect(!id.contains(skip))
         }
+    }
+
+    @Test func `the Openfire passes skip every test function outside the Protocol and CLI layers, and no suite`() throws {
+        let skip = try Regex(fixtureGuestDefinition("OPENFIRE_ONLY", printing: "$OPENFIRE_ONLY"))
+        let root = "DuckoIntegrationTests.DuckoIntegrationTests"
+        let kept = [
+            "\(root)/ProtocolLayer/BookmarksTests/`Bookmark add and remove round-trips via PEP`()/BookmarksTests.swift:10:9",
+            "\(root)/CLILayer/CLIAccountTests/`account list`()/CLIAccountTests.swift:12:9",
+            // A parameterized test's ID carries its argument labels.
+            "\(root)/ProtocolLayer/ChatTests/`Chat state reaches the peer`(chatState:)/ChatTests.swift:42:9"
+        ]
+        let skipped = [
+            "\(root)/UILayer/UIChatTests/`Sends a message`()/UIChatTests.swift:20:9",
+            "DuckoIntegrationTests.RosterReopenedCacheTests/`A reopened roster keeps its cache`()/RosterReopenedCacheTests.swift:8:5",
+            "DuckoIntegrationTests.AXTraversalTests/`Traversal stops at the depth limit`()/AXTraversalTests.swift:15:5"
+        ]
+        let suites = ["DuckoIntegrationTests", root, "\(root)/UILayer", "\(root)/UILayer/UIChatTests", "DuckoIntegrationTests.RosterReopenedCacheTests"]
+
+        for id in kept {
+            #expect(!id.contains(skip), "skipped: \(id)")
+        }
+        for id in skipped {
+            #expect(id.contains(skip), "kept: \(id)")
+        }
+        for id in suites {
+            #expect(!id.contains(skip), "skips the suite \(id)")
+        }
+    }
+
+    @Test(arguments: [("1 2", "1"), ("0 2", "2"), ("0 0", "0")])
+    func `itest keeps the first failing unit's status`(_ statuses: String, first: String) throws {
+        let result = try fixtureGuestDefinition("first_failure", printing: "$(first_failure \(statuses))")
+        #expect(result == first)
+    }
+
+    /// One call of itest's `integration_passes`: the report suffix and the caller's arguments, and what each
+    /// `swift test` pass gets after `--package-path IntegrationTests`. `F/` stands for the fixture folder and `PO` for
+    /// the proxy-only skip pattern.
+    struct PassesCase: Sendable, CustomTestStringConvertible {
+        let label: String
+        let suffix: String
+        let arguments: [String]
+        let main: [String]
+        let proxy: [String]
+
+        var testDescription: String {
+            label
+        }
+    }
+
+    nonisolated static let passesCases = [
+        PassesCase(
+            label: "default report", suffix: "", arguments: ["--filter", "X"],
+            main: ["--xunit-output=F/logs/itest-selection.xml", "--filter", "X"], proxy: ["--skip", "PO", "--filter", "X"]
+        ),
+        PassesCase(
+            label: "suffixed reports before a trailing --", suffix: "openfire", arguments: ["--xunit-output", "F/r.xml", "--filter", "X", "--"],
+            main: ["--xunit-output=F/r-openfire.xml", "--filter", "X", "--"],
+            proxy: ["--skip", "PO", "--xunit-output=F/r-openfire-proxy.xml", "--filter", "X", "--"]
+        ),
+        PassesCase(
+            label: "a report option after --", suffix: "", arguments: ["--", "--xunit-output=F/kept.xml"],
+            main: ["--xunit-output=F/logs/itest-selection.xml", "--", "--xunit-output=F/kept.xml"],
+            proxy: ["--skip", "PO", "--", "--xunit-output=F/kept.xml"]
+        ),
+        PassesCase(
+            label: "an empty report option", suffix: "", arguments: ["--xunit-output=", "--xunit-output=F/r.xml"],
+            main: ["--xunit-output=", "--xunit-output=F/r.xml"], proxy: ["--skip", "PO", "--xunit-output=", "--xunit-output=F/r-proxy.xml"]
+        )
+    ]
+
+    /// swift test reads a `--` and a repeated or empty --xunit-output by position, so each pass keeps the caller's order
+    /// with only its report option rewritten, and never reads an option after the `--`.
+    @Test(arguments: passesCases)
+    func `itest's passes keep the caller's argument order and give each pass its own report`(_ testCase: PassesCase) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("itest-passes-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let kept = folder.appendingPathComponent("kept.xml")
+        try Data().write(to: kept)
+        let script = ScriptRunner.skillsDirectory.appendingPathComponent("lume-vm/scripts/fixture-guest.sh").path
+        // Each stubbed `swift test` call writes its arguments one per line and an end marker, and leaves no report, so
+        // the proxy pass always runs.
+        let driver = #"""
+        set -eu
+        eval "$(grep -E '^PROXY_(TEST|ONLY)=|^(pass_report|first_failure)\(\) ' "$1")"
+        eval "$(sed -n '/^integration_passes() {/,/^}/p' "$1")"
+        F=$2 suffix=$3
+        shift 3
+        step() { :; }
+        swift() { print -rl -- "$@" --end-- >>$F/calls; }
+        integration_passes "$suffix" "$@"
+        """#
+        let proxyOnly = try fixtureGuestDefinition("PROXY_(TEST|ONLY)", printing: "$PROXY_ONLY")
+        func resolved(_ arguments: [String]) -> [String] {
+            arguments.map { $0 == "PO" ? proxyOnly : $0.replacingOccurrences(of: "F/", with: folder.path + "/") }
+        }
+        let result = try ScriptRunner.zsh(["-c", driver, "zsh", script, folder.path, testCase.suffix] + resolved(testCase.arguments))
+        try #require(result.exitCode == 0, "\(result.stderr)")
+        let calls = try String(contentsOf: folder.appendingPathComponent("calls"), encoding: .utf8)
+            .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            .split(separator: "--end--").map(Array.init)
+        func expected(_ arguments: [String]) -> [String] {
+            ["test", "--package-path", "IntegrationTests"] + resolved(arguments)
+        }
+        #expect(calls.prefix(2).map(Array.init) == [expected(testCase.main), expected(testCase.proxy)])
+        #expect(FileManager.default.fileExists(atPath: kept.path))
     }
 
     @Test func `the zsh runner keeps startup files from changing the stub PATH`() throws {
@@ -129,6 +247,15 @@ struct VMScriptTests {
         }
         try #require(commands.count == 2)
         #expect(commands[0] != commands[1])
+    }
+
+    /// Evaluates the one-line definitions in `fixture-guest.sh` whose name matches the regular expression `name`,
+    /// variables or functions, without running the script, and returns what `expression` prints.
+    private func fixtureGuestDefinition(_ name: String, printing expression: String) throws -> String {
+        let script = ScriptRunner.skillsDirectory.appendingPathComponent("lume-vm/scripts/fixture-guest.sh").path
+        let result = try ScriptRunner.zsh(["-c", #"eval "$(grep -E "^$2(=|\(\) )" "$1")"; print -r -- "# + expression, "zsh", script, name])
+        try #require(result.exitCode == 0 && result.stdout.hasSuffix("\n"), "\(result.stderr)")
+        return String(result.stdout.dropLast())
     }
 
     /// Runs a copy of `vm.sh` placed in a stand-in checkout, so the paths it

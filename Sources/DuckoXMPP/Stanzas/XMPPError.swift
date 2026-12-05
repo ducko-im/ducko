@@ -83,6 +83,13 @@ public struct XMPPStanzaError: Sendable, Error {
         if let text, !text.allSatisfy(\.isWhitespace) { text } else { condition.displayText }
     }
 
+    /// Whether a pubsub publish was refused because the node's configuration does not match its publish options
+    /// (XEP-0060 §7.1.5).
+    public var isPublishOptionsConflict: Bool {
+        guard condition == .conflict, let precondition = applicationCondition else { return false }
+        return precondition.name == "precondition-not-met" && precondition.namespace == XMPPNamespaces.pubsubErrors
+    }
+
     /// Parses a stanza error from an `<error>` child element.
     public static func parse(from element: XMLElement?) -> XMPPStanzaError? {
         guard let element else { return nil }

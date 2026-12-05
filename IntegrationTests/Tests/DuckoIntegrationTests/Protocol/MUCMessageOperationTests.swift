@@ -5,6 +5,8 @@ import Testing
 
 extension DuckoIntegrationTests.ProtocolLayer {
     struct MUCMessageOperationTests {
+        private static let moderationUnavailable: Comment = "DUCKO_TEST_MUC_MODERATION=0: the test server offers no XEP-0425 message moderation"
+
         /// Extracts the room-assigned stanza-id from a message element.
         private static func roomStanzaID(from element: DuckoXMPP.XMLElement, roomJID: BareJID) -> String? {
             element.children(named: "stanza-id")
@@ -49,7 +51,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
-        @Test @MainActor func `Moderator retracts a message`() async throws {
+        @Test(.enabled(if: TestCredentials.isMUCModerationAvailable, moderationUnavailable))
+        @MainActor func `Moderator retracts a message`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
                     "alice": TestCredentials.alice,
@@ -94,7 +97,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
         // MARK: - Service Layer
 
-        @Test @MainActor func `Service moderates a message`() async throws {
+        @Test(.enabled(if: TestCredentials.isMUCModerationAvailable, moderationUnavailable))
+        @MainActor func `Service moderates a message`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
                     "alice": TestCredentials.alice,

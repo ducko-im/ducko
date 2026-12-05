@@ -42,6 +42,23 @@ struct SignedInRegistration: RegistrationAttempt {
 /// The most registrations one command sends, counting one Ducko sent itself before showing the form.
 private let maxRegistrationSubmissions = 3
 
+/// Finishes a registration whose server asked for more than the account details, submitting it unprompted where it
+/// can. A refusal of the unprompted submission ends the command, since a fresh form could not be filled in without a
+/// terminal either.
+func finishRegistration(_ pending: PendingRegistration, stdinIsTerminal: Bool, formatter: any CLIFormatter) async throws -> UUID {
+    guard submitsWithoutPrompting(pending, stdinIsTerminal: stdinIsTerminal) else {
+        return try await completeRegistration(pending, formatter: formatter)
+    }
+    return try await pending.submit(pending.form)
+}
+
+/// Whether a registration goes out without prompting: there is no terminal to prompt on, the server has refused
+/// nothing yet, and the form, with the values the flags and the server filled in, is complete and sends the user
+/// nowhere else.
+func submitsWithoutPrompting(_ pending: PendingRegistration, stdinIsTerminal: Bool) -> Bool {
+    !stdinIsTerminal && pending.rejection == nil && pending.form.canSubmit && pending.form.redirectURL == nil
+}
+
 /// Prints the server's refusal of the registration Ducko sent itself, if any, then shows the form, prompts for its
 /// fields and submits it. The connection is closed on every exit.
 func completeRegistration(_ pending: PendingRegistration, formatter: any CLIFormatter) async throws -> UUID {

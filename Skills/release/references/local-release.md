@@ -19,12 +19,23 @@ export APP_STORE_CONNECT_ISSUER_ID="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 
 Promote the `## [Unreleased]` entries to a `## [x.y.z] - YYYY-MM-DD` heading and update the link references, as in the release skill's Step 3.
 
-### 2. Tag
+### 2. Commit, test and tag
 
 ```bash
 git add CHANGELOG.md
 git commit -m "Prepare release x.y.z"
-git tag x.y.z
+```
+
+Check that `git status --porcelain` prints nothing, record `git rev-parse HEAD` as the candidate, and run the integration suites against every test server, as in the release skill's Step 5:
+
+```bash
+zsh Skills/lume-vm/scripts/vm.sh itest --server all
+```
+
+When it fails, use `AskUserQuestion` to offer two choices: fix forward and run the suites again on the new commit, or release anyway. Then tag the commit the last run tested:
+
+```bash
+git tag x.y.z <candidate>
 ```
 
 ### 3. Build, Sign, and Notarize
@@ -79,4 +90,4 @@ The last command asks ducko.im to rebuild for the new version. Without it, the s
 
 ### 6. Update the Homebrew cask
 
-Bump `Casks/ducko.rb` in `ducko-im/homebrew-tap` as in the release skill's Step 6, with the hash from `shasum -a 256 Ducko-x.y.z.zip`.
+Bump `Casks/ducko.rb` in `ducko-im/homebrew-tap` as in the release skill's Step 7, with the hash from `shasum -a 256 Ducko-x.y.z.zip`.

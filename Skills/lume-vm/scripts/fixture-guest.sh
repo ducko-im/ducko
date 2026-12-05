@@ -1,12 +1,17 @@
 #!/bin/zsh
-# Guest side of the VM test fixture: Prosody and ejabberd under /Users/lume/fixture, trusted through a CA that only
-# this guest trusts. vm.sh runs provision, reset, itest and tlstest under vm-locked.sh. See ../SKILL.md.
+# Guest side of the VM test fixture: Prosody, ejabberd and Openfire under /Users/lume/fixture, trusted through a CA
+# that only this guest trusts. vm.sh runs provision, reset, itest and tlstest under vm-locked.sh. See ../SKILL.md.
 #
-#   provision <fixture dir>        install, build and configure everything, then reset; safe to re-run
-#   reset <fixture dir>            redeploy the configs and recreate the test accounts' baseline
-#   itest <tree> [swift args]      reset, package the app, and run the integration suites against the fixture
-#   tlstest <tree> [swift args]    run DuckoXMPPTests' TLS matrix and its opt-in trust-store cases
-#   captcha-pow <1-64>|off         set ejabberd's registration proof of work
+#   provision <fixture dir>                  install, build and configure everything, then reset all; safe to re-run
+#   reset <fixture dir> [prosody|openfire|all]   redeploy the configs and recreate the servers' baseline (default: prosody)
+#   itest <tree> [--server prosody|openfire|all] [swift args]   build, reset, and run the integration suites (default: prosody)
+#   tlstest <tree> [swift args]              run DuckoXMPPTests' TLS matrix and its opt-in trust-store cases
+#   check-openfire                           confirm Openfire's baseline without resetting it
+#   captcha-pow <1-64>|off                   set ejabberd's registration proof of work
+#
+# Work whose failure is isolated and captured, such as the Openfire reset or one server's share of itest, runs as a
+# child process (reset-openfire, itest-unit). zsh turns errexit off inside a subshell or function whose status is
+# captured, as in `( … ) || code=$?`, while a child zsh keeps its own `set -eu`.
 set -eu
 
 F=/Users/lume/fixture
@@ -21,9 +26,12 @@ export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTA
 
 PROSODY_LABEL=im.ducko.fixture.prosody
 EJABBERD_LABEL=im.ducko.fixture.ejabberd
+OPENFIRE_LABEL=im.ducko.fixture.openfire
+DNS_LABEL=im.ducko.fixture.dns
 CA_NAME="Ducko VM Fixture CA"
 # Every name the fixture serves, all mapped to 127.0.0.1 in the guest's /etc/hosts.
-DOMAINS=(ducko.test conference.ducko.test upload.ducko.test proxy.ducko.test interop.ducko.test conference.interop.ducko.test ejabberd.ducko.test)
+DOMAINS=(ducko.test conference.ducko.test upload.ducko.test proxy.ducko.test interop.ducko.test conference.interop.ducko.test ejabberd.ducko.test
+    openfire.ducko.test conference.openfire.ducko.test)
 # The hosts whose data every reset deletes, as Prosody's data folder names them.
 RESET_HOSTS=(ducko%2etest conference%2educko%2etest upload%2educko%2etest proxy%2educko%2etest)
 
@@ -238,13 +246,18 @@ await_tls() { # domain port
     python3 -I $SCRIPTS/fixture-binding.py $1 $2 $F/tls/ca.pem || fail "$1:$2 does not accept TLS"
 }
 
+# Whether the server on port $1 serves the current fixture leaf when STARTTLS names the domain $2.
+serves_fixture_leaf() { # port domain
+    local served
+    served=$(print | $OSSL/bin/openssl s_client -connect 127.0.0.1:$1 -starttls xmpp -xmpphost $2 2>/dev/null | fingerprint)
+    [[ $served == "$(fingerprint -in $F/tls/leaf.pem)" ]]
+}
+
 restart_ejabberd() {
     step "restarting ejabberd"
     sudo -n launchctl kickstart -k system/$EJABBERD_LABEL
     await_tls ejabberd.ducko.test 5322 >/dev/null
-    local served
-    served=$(print | $OSSL/bin/openssl s_client -connect 127.0.0.1:5322 -starttls xmpp -xmpphost ejabberd.ducko.test 2>/dev/null | fingerprint)
-    [[ $served == "$(fingerprint -in $F/tls/leaf.pem)" ]] || fail "ejabberd does not serve the current fixture leaf"
+    serves_fixture_leaf 5322 ejabberd.ducko.test || fail "ejabberd does not serve the current fixture leaf"
     ejabberd_config_hash >$EJABBERD_APPLIED
 }
 
@@ -284,21 +297,41 @@ check_idle() {
     (( ! found )) || fail "stop it first: vm.sh ui ducko-stop.sh for the DuckoUITest copy; for DuckoCLI, end the smoke-test party, or append quit to a detached REPL's input file"
 }
 
-reset() {
+# Boots the system job $1 out and waits until launchd has unloaded it, so its data can be deleted.
+boot_out() {
+    sudo -n launchctl bootout system/$1 2>/dev/null || true
+    local attempt
+    for attempt in {1..30}; do job_loaded $1 || break; sleep 1; done
+    if job_loaded $1; then
+        fail "$1 is still loaded 30 s after its bootout, so its data stays in place"
+    fi
+}
+
+# Redeploys the configs, then resets the servers $2 names: prosody, the default, openfire, or all. With all, Prosody
+# is reset first, and a failed Openfire reset is reported and returned without undoing Prosody's.
+reset() { # fixture-dir [prosody|openfire|all]
+    local server=${2:-prosody}
+    [[ $server == (prosody|openfire|all) ]] || fail "usage: fixture-guest.sh reset <fixture dir> [prosody|openfire|all]"
     check_idle
     local changed
     changed=$(deploy_configs $1)
-    step "resetting ducko.test"
-    sudo -n launchctl bootout system/$PROSODY_LABEL 2>/dev/null || true
-    local attempt
-    for attempt in {1..30}; do job_loaded $PROSODY_LABEL || break; sleep 1; done
-    if job_loaded $PROSODY_LABEL; then
-        fail "$PROSODY_LABEL is still loaded 30 s after its bootout, so its data stays in place"
+    if [[ $server != openfire ]]; then reset_prosody $changed; fi
+    [[ $server == prosody ]] && return
+    local code=0
+    zsh $SCRIPTS/fixture-guest.sh reset-openfire || code=$?
+    if (( code )) && [[ $server == all ]]; then
+        print -r -- "fixture: Prosody and ejabberd are ready; Openfire is not" >&2
     fi
+    return $code
+}
+
+reset_prosody() { # what deploy_configs printed
+    step "resetting ducko.test"
+    boot_out $PROSODY_LABEL
     local host
     for host in $RESET_HOSTS; do rm -rf "$F/data/prosody/$host"; done
     sudo -n launchctl bootstrap system /Library/LaunchDaemons/$PROSODY_LABEL.plist
-    [[ $changed == *ejabberd* ]] && restart_ejabberd
+    [[ ${1-} == *ejabberd* ]] && restart_ejabberd
     await_prosody
     step "seeding"
     prosody_eval "return dofile('$F/etc/seed.lua')" || fail "seeding failed (above); Prosody is running without the baseline"
@@ -306,6 +339,195 @@ reset() {
     step "checking the baseline"
     prosody_eval "return dofile('$F/etc/check.lua')" || fail "the baseline check failed (above)"
     check_binding
+}
+
+OPENFIRE_REST=http://127.0.0.1:9090/plugins/restapi/v1
+# Openfire's baseline: its accounts, by the <NAME> of openfire.env's DUCKO_TEST_<NAME>_JID, and each one's contacts.
+OPENFIRE_ACCOUNTS=(ALICE BOB CAROL DAVE)
+typeset -A OPENFIRE_CONTACTS=(ALICE "BOB CAROL" BOB ALICE CAROL ALICE DAVE "")
+
+# Sends a request to Openfire's REST API as admin, with any further curl arguments, and prints the response body.
+# Returns 1 when curl fails, or, after printing the status and body on stderr, when the answer's status is not $1.
+openfire_rest() { # status method resource [curl args]
+    local expected=$1 method=$2 resource=$3 response code body
+    shift 3
+    response=$(curl -sS --max-time 10 -u "admin:$OPENFIRE_ADMIN_PASSWORD" -X $method -w '\n%{http_code}' "$OPENFIRE_REST$resource" "$@") || return 1
+    code=${response##*$'\n'} body=${response%$'\n'*}
+    print -r -- $body
+    [[ $code == $expected ]] && return
+    print -r -- "fixture: $method $resource answered $code: $body" >&2
+    return 1
+}
+
+# The Openfire part's prerequisites, each skipped when already in place: its JDK, the DNS stub with its resolver entry,
+# and the pinned build and plugins. Only reset-openfire runs it, so a failure here never stops the other servers.
+install_openfire() {
+    source $F/etc/versions.env
+    if ! brew list --versions $OPENFIRE_JDK >/dev/null; then
+        step "installing $OPENFIRE_JDK"
+        brew install $OPENFIRE_JDK
+    fi
+    brew pin $OPENFIRE_JDK
+    JDK_HOME=$B/opt/$OPENFIRE_JDK/libexec/openjdk.jdk/Contents/Home
+    [[ -x $JDK_HOME/bin/keytool ]] || fail "$OPENFIRE_JDK has no keytool in $JDK_HOME"
+    install_dns
+    step "Openfire $OPENFIRE_BUILD and its plugins, pinned as OPENFIRE_* in versions.env; a failed download means a daily build's pin has aged out"
+    mkdir -p $F/src/openfire-plugins
+    download $OPENFIRE_URL $OPENFIRE_SHA256 $F/src/openfire-$OPENFIRE_BUILD.tar.gz
+    local plugin fields
+    for plugin in ${(s:|:)OPENFIRE_PLUGINS}; do
+        fields=(${=plugin})
+        download $fields[2] $fields[3] $F/src/openfire-plugins/$fields[1]
+    done
+}
+
+# Installs the DNS stub that answers Openfire's service record, and the resolver entry that sends lookups under
+# openfire.ducko.test to it. The stub runs from its own copy in $F/dns, since every deploy replaces $F/etc.
+install_dns() {
+    local script=$F/dns/fixture-dns.py changed=0
+    if ! cmp -s $SCRIPTS/fixture-dns.py $script; then
+        mkdir -p $F/dns
+        cp $SCRIPTS/fixture-dns.py $script
+        changed=1
+    fi
+    write_daemon $DNS_LABEL "<key>ProgramArguments</key><array>
+<string>$B/bin/python3</string><string>-I</string><string>$script</string></array>"
+    (( ! changed )) || sudo -n launchctl kickstart -k system/$DNS_LABEL
+    write_resolver
+}
+
+write_resolver() {
+    local entry=$'nameserver 127.0.0.1\nport 53536' resolver=/etc/resolver/openfire.ducko.test
+    [[ -f $resolver && $(<$resolver) == "$entry" ]] && return
+    sudo -n mkdir -p /etc/resolver
+    print -r -- $entry | sudo -n tee $resolver >/dev/null
+    sudo -n dscacheutil -flushcache
+}
+
+# The <users> block of Openfire's autosetup: the baseline's accounts and contacts, which autosetup writes at
+# subscription=both, each roster item named after the contact's localpart.
+openfire_users() {
+    local index=0 item name contact jid password peer
+    print -r -- "<users>"
+    for name in $OPENFIRE_ACCOUNTS; do
+        (( ++index ))
+        jid=${(P)${:-DUCKO_TEST_${name}_JID}} password=${(P)${:-DUCKO_TEST_${name}_PASSWORD}}
+        [[ $jid == *@openfire.ducko.test ]] || fail "openfire.env has no $name account on openfire.ducko.test"
+        print -r -- "<user$index><username>${jid%@*}</username><password>$password</password><roster>"
+        item=0
+        for contact in ${=OPENFIRE_CONTACTS[$name]}; do
+            (( ++item ))
+            peer=${(P)${:-DUCKO_TEST_${contact}_JID}}
+            print -r -- "<item$item><jid>$peer</jid><nickname>${peer%@*}</nickname></item$item>"
+        done
+        print -r -- "</roster></user$index>"
+    done
+    print -r -- "</users>"
+}
+
+# Rebuilds Openfire from an empty install of the pinned build, seeds it through its REST API and checks the baseline.
+# It reads the pins and openfire.env from $F/etc, which the caller's reset deployed. Runs as reset-openfire.
+reset_openfire() {
+    install_openfire
+    source $F/etc/openfire.env
+    step "resetting openfire.ducko.test"
+    boot_out $OPENFIRE_LABEL
+    rm -rf $F/openfire
+    tar -xzf $F/src/openfire-$OPENFIRE_BUILD.tar.gz -C $F
+    [[ -f $F/openfire/bin/openfire.sh ]] || fail "the Openfire tarball did not unpack to $F/openfire"
+    # Openfire serves the fixture leaf from its keystore and then generates no certificate of its own.
+    local p12=$F/openfire-leaf.p12 output
+    (umask 077; $OSSL/bin/openssl pkcs12 -export -in $F/tls/leaf.pem -inkey $F/tls/leaf.key -certfile $F/tls/ca.pem \
+        -name openfire.ducko.test -passout pass:changeit -out $p12)
+    rm -f $F/openfire/resources/security/keystore
+    output=$($JDK_HOME/bin/keytool -importkeystore -noprompt -srckeystore $p12 -srcstoretype PKCS12 -srcstorepass changeit \
+        -destkeystore $F/openfire/resources/security/keystore -deststoretype JKS -deststorepass changeit 2>&1) ||
+        { print -r -- $output >&2; rm -f $p12; fail "building Openfire's keystore failed"; }
+    rm -f $p12
+    local template users
+    template=$(<$F/etc/openfire.xml)
+    users=$(openfire_users)
+    template=${template//"@OPENFIRE_ADMIN_PASSWORD@"/$OPENFIRE_ADMIN_PASSWORD}
+    print -r -- ${template//"<!-- USERS -->"/$users} >$F/openfire/conf/openfire.xml
+    local plugin
+    for plugin in ${(s:|:)OPENFIRE_PLUGINS}; do cp $F/src/openfire-plugins/${plugin%% *} $F/openfire/plugins/; done
+    write_daemon $OPENFIRE_LABEL "<key>ProgramArguments</key><array>
+<string>/bin/sh</string><string>$F/openfire/bin/openfire.sh</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>JAVA_HOME</key><string>$JDK_HOME</string>
+<key>OPENFIRE_HOME</key><string>$F/openfire</string>
+<key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string></dict>"
+    await_tls openfire.ducko.test 5422 >/dev/null
+    await_openfire_rest
+    step "seeding"
+    local alice=${DUCKO_TEST_ALICE_JID%@*} room=$DUCKO_TEST_PUBLIC_ROOM
+    openfire_rest 200 PUT /users/$alice/vcard -H 'Content-Type: application/xml' \
+        --data-binary "<vCard xmlns='vcard-temp'><FN>Alice Fixture</FN><NICKNAME>$alice</NICKNAME></vCard>" >/dev/null ||
+        fail "seeding $alice's vCard failed (above)"
+    openfire_rest 201 POST "/chatrooms?servicename=${${room#*@}%%.*}" -H 'Content-Type: application/json' \
+        --data-binary "{\"roomName\":\"${room%@*}\",\"naturalName\":\"$DUCKO_TEST_PUBLIC_ROOM_NAME\",\"description\":\"$DUCKO_TEST_PUBLIC_ROOM_NAME\",\"persistent\":true,\"publicRoom\":true}" >/dev/null ||
+        fail "creating $room failed (above)"
+    check_openfire
+}
+
+# Waits until Openfire's REST API answers the admin, polling once a second up to 60 times.
+await_openfire_rest() {
+    local attempt code=
+    for attempt in {1..60}; do
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -u "admin:$OPENFIRE_ADMIN_PASSWORD" $OPENFIRE_REST/users || true)
+        [[ $code == 200 ]] && return
+        sleep 1
+    done
+    [[ $code == 302 ]] && fail "Openfire's REST API redirects to login.jsp, so the admin console does not exclude restapi/*"
+    fail "Openfire's REST API answers $code, not 200, after 60 s"
+}
+
+# Prints the roster items in the REST API's JSON on stdin as sorted "<jid> <subscription>" lines, with each
+# subscriptionType named. Sorting in Python keeps its exit status, so JSON it cannot read fails rather than reading as
+# an empty roster.
+roster_items() {
+    python3 -I -c 'import json, sys
+names = {-1: "remove", 0: "none", 1: "to", 2: "from", 3: "both"}
+items = json.load(sys.stdin).get("rosterItem") or []
+items = items if isinstance(items, list) else [items]
+print("\n".join(sorted("%s %s" % (item["jid"], names.get(item["subscriptionType"], item["subscriptionType"])) for item in items)))'
+}
+
+# Confirms the baseline reset_openfire seeds, reading openfire.env's accounts and room, and fails naming the first item
+# that does not hold.
+check_openfire() {
+    step "checking the baseline"
+    local name contact user expected actual body
+    local -a peers
+    for name in $OPENFIRE_ACCOUNTS; do
+        user=${${(P)${:-DUCKO_TEST_${name}_JID}}%@*}
+        openfire_rest 200 GET /users/$user -H 'Accept: application/json' >/dev/null ||
+            fail "baseline check failed: $user exists"
+        peers=()
+        for contact in ${=OPENFIRE_CONTACTS[$name]}; do peers+=${(P)${:-DUCKO_TEST_${contact}_JID}}; done
+        expected=$(for contact in $peers; do print -r -- "$contact both"; done | LC_ALL=C sort)
+        body=$(openfire_rest 200 GET /users/$user/roster -H 'Accept: application/json') ||
+            fail "baseline check failed: reading $user's roster"
+        actual=$(print -r -- $body | roster_items) || fail "baseline check failed: reading $user's roster items (above)"
+        [[ $actual == "$expected" ]] ||
+            fail "baseline check failed: $user's roster holds exactly ${${(j:, :)peers}:-nobody} at subscription=both (it holds: ${${actual//$'\n'/, }:-nobody})"
+    done
+    user=${DUCKO_TEST_ALICE_JID%@*}
+    body=$(openfire_rest 200 GET /users/$user/vcard -H 'Accept: application/xml') ||
+        fail "baseline check failed: reading $user's vCard"
+    [[ $body == *'<FN>Alice Fixture</FN>'* ]] || fail "baseline check failed: $user's vCard holds the seeded full name"
+    local room=$DUCKO_TEST_PUBLIC_ROOM
+    body=$(openfire_rest 200 GET "/chatrooms/${room%@*}?servicename=${${room#*@}%%.*}" -H 'Accept: application/json') ||
+        fail "baseline check failed: $room exists"
+    actual=$(print -r -- $body | python3 -I -c 'import json, sys; room = json.load(sys.stdin); print(room.get("persistent"), room.get("publicRoom"), room.get("naturalName"))')
+    [[ $actual == "True True $DUCKO_TEST_PUBLIC_ROOM_NAME" ]] ||
+        fail "baseline check failed: $room is a persistent, public room named $DUCKO_TEST_PUBLIC_ROOM_NAME (persistent, public, name: $actual)"
+    local bindings
+    bindings=$(await_tls openfire.ducko.test 5422)
+    [[ " $bindings " == *" tls-server-end-point "* ]] ||
+        fail "baseline check failed: openfire.ducko.test:5422 advertises the channel bindings '$bindings', without tls-server-end-point"
+    serves_fixture_leaf 5422 openfire.ducko.test || fail "baseline check failed: Openfire serves the current fixture leaf"
+    print -r -- "openfire.ducko.test channel bindings: $bindings"
 }
 
 create_interop_accounts() {
@@ -335,7 +557,9 @@ provision() {
     [[ $changed == *ejabberd* ]] && restart_ejabberd
     await_prosody
     create_interop_accounts
-    reset $dir
+    # Installs Openfire's prerequisites and sets it up too. A failure there is reported once Prosody and ejabberd are
+    # ready, and ends provision with its status.
+    reset $dir all
     step "provisioned"
 }
 
@@ -345,52 +569,116 @@ provision() {
 # and no suite, so the caller's own --filter and --skip still decide whether it runs.
 PROXY_TEST='Jingle transfer completes over the server.s proxy'
 PROXY_ONLY="^(?!.*FileTransferTests/.$PROXY_TEST).*\\.swift:[0-9]+:[0-9]+\$"
+# A --skip pattern that leaves only the Protocol and CLI layers' test functions, for the Openfire passes. Like
+# PROXY_ONLY, it matches only IDs with a source location, so it never skips a suite, which would take the kept tests
+# with it.
+OPENFIRE_ONLY='^(?!.*/(ProtocolLayer|CLILayer)/).*\.swift:[0-9]+:[0-9]+$'
 
-# Resets the fixture, packages the app the UI suites launch (which also builds the DuckoCLI the CLI suites spawn),
-# and runs the integration suites with the fixture's settings. The proxy-only transfer test needs a client that
-# offers no direct candidates, so it runs in a pass of its own when the caller's arguments select it. Returns the first
-# failing pass's status.
-itest() {
-    local tree=${1:A} code=0
+# Builds what the selected servers' suites run, then runs each server's share as an itest-unit child, which resets
+# that server and runs the suites with its settings. Prosody, the default, gets every suite. Its build packages the app
+# the UI suites launch, which also builds the DuckoCLI the CLI suites spawn. Openfire gets the Protocol and CLI layers,
+# so only the DuckoCLI is built. With all, Openfire runs even when Prosody failed, unless Prosody's unit ended with a
+# usage error. Returns the first failing unit's status.
+itest() { # tree [--server prosody|openfire|all] [swift args]
+    local tree=${1:A} server=prosody given arguments=() index=1
     shift
-    reset $tree/Skills/lume-vm/fixture
+    given=("$@")
+    while (( index <= $#given )); do
+        case $given[index] in
+        --server) server=${given[index+1]-}; (( index += 2 )) ;;
+        --server=*) server=${given[index]#--server=}; (( index++ )) ;;
+        *) arguments+=$given[index]; (( index++ )) ;;
+        esac
+    done
+    if [[ $server != (prosody|openfire|all) ]]; then
+        print -r -- "fixture: usage: fixture-guest.sh itest <tree> [--server prosody|openfire|all] [swift test args]" >&2
+        return 64
+    fi
     cd $tree
-    step "packaging the app"
-    SIGNING_MODE=adhoc ./Scripts/package_app.sh debug
-    source $tree/Skills/lume-vm/fixture/fixture.env
+    if [[ $server == openfire ]]; then
+        step "building DuckoCLI"
+        swift build --product DuckoCLI
+    else
+        step "packaging the app"
+        SIGNING_MODE=adhoc ./Scripts/package_app.sh debug
+    fi
+    local units=($server) unit code=0 unit_code
+    [[ $server == all ]] && units=(prosody openfire)
+    for unit in $units; do
+        unit_code=0
+        zsh $SCRIPTS/fixture-guest.sh itest-unit $unit $tree "${arguments[@]}" || unit_code=$?
+        code=$(first_failure $code $unit_code)
+        # 64 is swift test's usage error, which the next unit would only repeat.
+        (( unit_code != 64 )) || return $code
+    done
+    return $code
+}
 
+first_failure() { (( $1 )) && print $1 || print $2; }
+
+# One server's share of itest, run as a child process so its own errexit ends it at a failed reset, before any test.
+itest_unit() { # prosody|openfire tree [swift args]
+    local server=$1 tree=$2
+    shift 2
+    reset $tree/Skills/lume-vm/fixture $server
+    cd $tree
+    source $tree/Skills/lume-vm/fixture/fixture.env
+    if [[ $server == openfire ]]; then
+        source $tree/Skills/lume-vm/fixture/openfire.env
+        integration_passes openfire --skip $OPENFIRE_ONLY "$@"
+    else
+        integration_passes '' "$@"
+    fi
+}
+
+# Runs the integration suites. The proxy-only transfer test needs a client that offers no direct candidates, so it
+# runs in a pass of its own when the caller's arguments select it. A caller's --xunit-output report gets
+# "-<suffix>" for the main pass when a suffix is given, and "-<suffix>-proxy", or "-proxy" without one, for the proxy
+# pass. Returns the first failing pass's status.
+integration_passes() { # report suffix or '' [swift args]
+    local suffix=$1 code=0
+    shift
     # The main pass's xUnit report lists every test the arguments select, the proxy-only one included, which skips
     # itself there. The last --xunit-output wins. SwiftPM writes the Swift Testing report beside that path as
-    # <name>-swift-testing<.extension>, or at the path itself under --disable-xctest. The proxy pass gets the caller's
-    # arguments with a report path of its own.
-    local arguments=("$@") report=$F/logs/itest-selection.xml own=(--xunit-output=$F/logs/itest-selection.xml)
-    local others=() index=1 xctest=1 value
+    # <name>-swift-testing<.extension>, or at the path itself under --disable-xctest.
+    # Each pass's arguments keep the caller's order, its report option rewritten in place, since swift test reads a
+    # `--` and an empty --xunit-output= by their position. What follows a `--` is positional and passes through as is.
+    local arguments=("$@") report=$F/logs/itest-selection.xml main=() others=() index=1 xctest=1 rewrite value
+    local own=(--xunit-output=$report)
     while (( index <= $#arguments )); do
-        value=
+        rewrite=0
         case $arguments[index] in
+        --) main+=("${(@)arguments[index,-1]}"); others+=("${(@)arguments[index,-1]}"); break ;;
+        --xunit-output=*) rewrite=1 value=${arguments[index]#--xunit-output=} ;;
         --xunit-output)
-            # A missing value, or an option in its place, is swift test's usage error.
-            (( index < $#arguments )) && [[ $arguments[index+1] != -* ]] && value=$arguments[index+1]
-            if [[ -z $value ]]; then
-                others+=$arguments[index]; (( index++ )); continue
-            fi
-            (( index += 2 )) ;;
-        --xunit-output=*) value=${arguments[index]#--xunit-output=}; (( index++ )) ;;
-        --disable-xctest) xctest=0; others+=$arguments[index]; (( index++ )); continue ;;
-        --enable-xctest) xctest=1; others+=$arguments[index]; (( index++ )); continue ;;
-        *) others+=$arguments[index]; (( index++ )); continue ;;
+            # A missing value, or an option in its place, is swift test's usage error, so it passes through as is.
+            if (( index < $#arguments )) && [[ $arguments[index+1] != -* ]]; then
+                rewrite=1 value=$arguments[index+1]
+                (( ++index ))
+            fi ;;
+        --disable-xctest) xctest=0 ;;
+        --enable-xctest) xctest=1 ;;
         esac
-        report=$value
-        own=()
-        [[ -z $value ]] && others+=--xunit-output= || others+="--xunit-output=$(pass_report $value proxy)"
+        if (( ! rewrite )); then
+            main+=$arguments[index]; others+=$arguments[index]
+        elif [[ -z $value ]]; then
+            own=() report=
+            main+=--xunit-output=; others+=--xunit-output=
+        else
+            own=()
+            [[ -n $suffix ]] && report=$(pass_report $value $suffix) || report=$value
+            main+="--xunit-output=$report"
+            others+="--xunit-output=$(pass_report $value ${suffix:+$suffix-}proxy)"
+        fi
+        (( ++index ))
     done
     local selection=
     if [[ -n $report ]]; then
         (( xctest )) && selection=$(pass_report $report swift-testing) || selection=$report
         rm -f -- $selection
     fi
-    step "integration tests"
-    swift test --package-path IntegrationTests $own "$@" || code=$?
+    step "integration tests${suffix:+ ($suffix)}"
+    swift test --package-path IntegrationTests "${own[@]}" "${main[@]}" || code=$?
     # 64 is swift test's usage error, which the second pass would only repeat.
     (( code != 64 )) || return $code
     # Only a complete report settles that the arguments left the proxy-only test out. A missing or cut-off one, as from
@@ -400,11 +688,10 @@ itest() {
         return $code
     fi
 
-    step "proxy-only file transfer"
+    step "proxy-only file transfer${suffix:+ ($suffix)}"
     local proxy=0
-    DUCKO_JINGLE_PROXY_ONLY=1 swift test --package-path IntegrationTests $others --skip $PROXY_ONLY || proxy=$?
-    (( code )) || code=$proxy
-    return $code
+    DUCKO_JINGLE_PROXY_ONLY=1 swift test --package-path IntegrationTests --skip $PROXY_ONLY "${others[@]}" || proxy=$?
+    return $(first_failure $code $proxy)
 }
 
 # The caller's report path with "-<suffix>" before its extension: a later pass's own report, or the Swift Testing
@@ -500,13 +787,20 @@ captcha_pow() {
     ejabberdctl reload_config
 }
 
-(( $# )) || fail "usage: fixture-guest.sh provision|reset <fixture dir> | itest|tlstest <tree> [args] | captcha-pow <n>|off"
+(( $# )) || fail "usage: fixture-guest.sh provision|reset <fixture dir> | itest|tlstest <tree> [args] | check-openfire | captcha-pow <n>|off"
 command=$1
 shift
 case $command in
 provision) (( $# == 1 )) || fail "usage: fixture-guest.sh provision <fixture dir>"; provision ${1:A} ;;
-reset) (( $# == 1 )) || fail "usage: fixture-guest.sh reset <fixture dir>"; reset ${1:A} ;;
-itest) (( $# >= 1 )) || fail "usage: fixture-guest.sh itest <tree> [swift test args]"; itest "$@" ;;
+reset) (( $# == 1 || $# == 2 )) || fail "usage: fixture-guest.sh reset <fixture dir> [prosody|openfire|all]"; reset ${1:A} ${2-} ;;
+reset-openfire) (( $# == 0 )) || fail "usage: fixture-guest.sh reset-openfire (internal: reset runs it)"; reset_openfire ;;
+check-openfire)
+    (( $# == 0 )) || fail "usage: fixture-guest.sh check-openfire"
+    source $F/etc/openfire.env
+    check_openfire
+    ;;
+itest) (( $# >= 1 )) || fail "usage: fixture-guest.sh itest <tree> [--server prosody|openfire|all] [swift test args]"; itest "$@" ;;
+itest-unit) (( $# >= 2 )) || fail "usage: fixture-guest.sh itest-unit prosody|openfire <tree> [swift test args] (internal: itest runs it)"; itest_unit "$@" ;;
 tlstest) (( $# >= 1 )) || fail "usage: fixture-guest.sh tlstest <tree> [swift test args]"; tlstest "$@" ;;
 captcha-pow) (( $# == 1 )) || fail "usage: fixture-guest.sh captcha-pow <difficulty 1-64>|off"; captcha_pow $1 ;;
 *) fail "unknown command $command" ;;

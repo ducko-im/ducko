@@ -351,7 +351,8 @@ extension DuckoCLI {
                 }
                 let accountID = switch outcome {
                 case let .registered(accountID): accountID
-                case let .needsMoreFields(pending): try await completeRegistration(pending, formatter: formatter)
+                case let .needsMoreFields(pending):
+                    try await finishRegistration(pending, stdinIsTerminal: isatty(STDIN_FILENO) != 0, formatter: formatter)
                 }
                 let jid = await MainActor.run {
                     context.environment.accountService.accounts.first { $0.id == accountID }?.jid.description

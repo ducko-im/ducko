@@ -79,15 +79,19 @@ Never install fixture trust into a developer's normal keychains. Ordinary tests 
 
 Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run against live XMPP servers.
 
-Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM and resets the VM's own test servers, Prosody and ejabberd, which `vm.sh provision` sets up (see the lume-vm skill's Test servers). It then packages the debug app and runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
+Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM, packages the debug app, and resets the VM's own Prosody and ejabberd, which `vm.sh provision` sets up (see the lume-vm skill's Test servers). It then runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
 
 The fixture turns on the opt-in suites: the destructive `account register`/`unregister` round-trip in `CLIAccountTests` (`DUCKO_TEST_REGISTRATION=1`), the XEP-0480 SCRAM upgrade in `SASLUpgradeTests` against the fixture's ejabberd, and the XEP-0493 browser sign-in in `CLISSOTests` (`DUCKO_TEST_SSO=1`), which acts as the browser against the fixture's OAuth provider. When the arguments select the proxy-only file transfer, it runs in a second pass under `DUCKO_JINGLE_PROXY_ONLY=1`. `sync`, `ui`, `itest`, `tlstest`, `fixture reset` and the test-server part of `provision` run one at a time under a guest lock. A second one exits with the holder's name.
+
+The VM also runs Openfire for `openfire.ducko.test`. `itest --server openfire` resets it and runs the Protocol and CLI layers against it with `Skills/lume-vm/fixture/openfire.env` on top of `fixture.env`. `--server all` runs the Prosody passes, then the Openfire ones. Without `--server`, `itest` and `fixture reset` leave Openfire alone. See the lume-vm skill's Openfire section for its coverage and known issues.
 
 ```
 zsh Skills/lume-vm/scripts/vm.sh itest
 zsh Skills/lume-vm/scripts/vm.sh itest --filter AvatarTests
 zsh Skills/lume-vm/scripts/vm.sh itest --filter "Alice connects to server"
-zsh Skills/lume-vm/scripts/vm.sh fixture reset     # reset the test servers without testing
+zsh Skills/lume-vm/scripts/vm.sh itest --server all             # Prosody, then Openfire
+zsh Skills/lume-vm/scripts/vm.sh fixture reset     # reset Prosody and ejabberd without testing
+zsh Skills/lume-vm/scripts/vm.sh fixture reset --server openfire
 ```
 
 On the Mac, `swift test --package-path IntegrationTests` skips the credential-gated suites with a reason naming `vm.sh itest`, and still runs the credential-free ones.

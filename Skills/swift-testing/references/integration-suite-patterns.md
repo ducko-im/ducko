@@ -159,3 +159,12 @@ enum LiveServerFixture {
 ```
 
 An env file copied from a template sets blank variables, which pass a `!= nil` gate and make the suite fail on DNS or auth instead of skipping. Check that values are non-empty and that numbers parse.
+
+## Running one suite against several servers: capability gates and bug flags
+
+When the same suite runs against servers that differ, describe each difference with an env key of one of two kinds:
+
+- **Capability gate**: the server lacks a feature the test needs. Gate the test with `.enabled(if:)` on a key that only an explicit `0` turns off, so a server set up without the key keeps the coverage. Give the gate a comment naming the key and the missing feature.
+- **Bug flag**: the server has the feature but gets it wrong. Wrap only the failing assertion or call in a non-intermittent `withKnownIssue(…) { … } when: { flag } matching: { … }`. Match the observed failure narrowly, such as the stanza error's condition, so any other failure still fails the test. A body that holds only the failing expectation needs no matcher, since nothing else in it can fail. Compute the values it checks before the block, because an error thrown inside the block would count as the known issue too. A non-intermittent known issue fails the test once the bug stops showing, which tells you to drop the flag. Where the bug shows only in some order or selection of tests, make the test reach the buggy path every time under the flag, rather than accepting an intermittent known issue.
+
+Add a known issue only after observing the failure and tracing it to the server, with its cause and report link in a comment. A failure not yet traced may be the client's.

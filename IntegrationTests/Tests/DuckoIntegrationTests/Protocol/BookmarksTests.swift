@@ -8,10 +8,37 @@ extension DuckoIntegrationTests.ProtocolLayer {
         // MARK: - Service Layer
 
         @Test @MainActor func `Bookmark add and remove round-trips via PEP`() async throws {
+            try await Self.withRepublishKnownIssue {
+                try await Self.bookmarkRoundTrip()
+            }
+        }
+
+        @Test(.timeLimit(.minutes(2))) @MainActor func `Autojoin bookmark drives joinRoom on the next connection`() async throws {
+            // Room JID persists across both harness scopes; only phase 2 destroys
+            // the room and retracts the bookmark. Swift `defer` cannot await, so
+            // a catch-block recovery harness is the async-safe cleanup path. It runs
+            // inside the known issue, so a recorded refusal still cleans up.
+            let roomJID = try #require(BareJID.parse("inttest-\(UUID().uuidString.prefix(8))@\(TestCredentials.mucService)"))
+            try await Self.withRepublishKnownIssue {
+                do {
+                    try await Self.bookmarkPhase1(roomJID: roomJID)
+                    try await Self.bookmarkPhase2(roomJID: roomJID)
+                } catch {
+                    await Self.bookmarkRecovery(roomJID: roomJID)
+                    throw error
+                }
+            }
+        }
+
+        // MARK: - Helpers
+
+        @MainActor
+        private static func bookmarkRoundTrip() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice])
 
                 let alice = try #require(harness.accounts["alice"])
+                try await primeBookmarksNode(harness: harness, accountID: alice.accountID)
                 let roomJID = try await harness.createEphemeralRoom(using: "alice")
 
                 // Register the remove BEFORE adding so a crashed test still
@@ -50,21 +77,45 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
-        @Test(.timeLimit(.minutes(2))) @MainActor func `Autojoin bookmark drives joinRoom on the next connection`() async throws {
-            // Room JID persists across both harness scopes; only phase 2 destroys
-            // the room and retracts the bookmark. Swift `defer` cannot await, so
-            // a catch-block recovery harness is the async-safe cleanup path.
-            let roomJID = try #require(BareJID.parse("inttest-\(UUID().uuidString.prefix(8))@\(TestCredentials.mucService)"))
-            do {
-                try await Self.bookmarkPhase1(roomJID: roomJID)
-                try await Self.bookmarkPhase2(roomJID: roomJID)
-            } catch {
-                await Self.bookmarkRecovery(roomJID: roomJID)
-                throw error
+        /// Runs `body`, recording a publish refusal as a known issue where the test server has the bug its flag names.
+        /// Openfire refuses a publish to an existing node whose publish options carry
+        /// `pubsub#send_last_published_item`, as XEP-0402's publish-options example does. Its precondition check
+        /// rejects any field its node configuration form lacks, and that form lacks this one. A node configuration ignores the field, so `PEPModule`'s
+        /// reconfigure-and-retry is refused again. Reported to Openfire as OF-____ (number pending).
+        @MainActor
+        private static func withRepublishKnownIssue(_ body: @MainActor () async throws -> Void) async throws {
+            try await withKnownIssue("The test server refuses a publish to an existing PEP node over pubsub#send_last_published_item") {
+                try await body()
+            } when: {
+                TestCredentials.isPEPRepublishPreconditionBroken
+            } matching: { issue in
+                issue.error.map(isPublishPreconditionRefusal) ?? false
             }
         }
 
-        // MARK: - Helpers
+        /// Where the test server refuses a publish to an existing bookmarks node, makes sure the node exists, so the
+        /// test's own publish meets that refusal whether or not it is the first since the reset. A throwaway bookmark
+        /// creates the node, or is refused because it exists already.
+        @MainActor
+        private static func primeBookmarksNode(harness: TestHarness, accountID: UUID) async throws {
+            guard TestCredentials.isPEPRepublishPreconditionBroken else { return }
+            let bookmarksService = harness.environment.bookmarksService
+            let throwaway = RoomBookmark(
+                // Lowercase, as the bookmark's item id is the normalized JID, which its removal names.
+                jidString: "inttest-prime-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.mucService)",
+                name: nil, autojoin: false, nickname: "alice", password: nil
+            )
+            do {
+                try await bookmarksService.addBookmark(throwaway, accountID: accountID)
+            } catch where isPublishPreconditionRefusal(error) {
+                return
+            }
+            try await bookmarksService.removeBookmark(jidString: throwaway.jidString, accountID: accountID)
+        }
+
+        private static func isPublishPreconditionRefusal(_ error: any Error) -> Bool {
+            (error as? XMPPStanzaError)?.isPublishOptionsConflict == true
+        }
 
         /// Phase 1: create the room server-side and publish an autojoin bookmark
         /// for it. Does NOT destroy the room or retract the bookmark — phase 2
@@ -74,6 +125,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice])
                 let alice = try #require(harness.accounts["alice"])
+                try await primeBookmarksNode(harness: harness, accountID: alice.accountID)
                 let mucModule = try await harness.module(MUCModule.self, for: "alice")
 
                 // Do NOT use harness.createEphemeralRoom — it auto-registers a

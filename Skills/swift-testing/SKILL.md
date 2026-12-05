@@ -330,7 +330,7 @@ End of example.
 ### Integration & snapshot
 
 - [references/integration-testing.md](references/integration-testing.md) — module interaction testing patterns.
-- [references/integration-suite-patterns.md](references/integration-suite-patterns.md) — cross-suite serialization, nested `@Suite` enums for layered test targets, `swift test` `--filter`/`--skip` regex and test-ID semantics, xUnit report paths, async teardown without `defer`, credential gating.
+- [references/integration-suite-patterns.md](references/integration-suite-patterns.md) — cross-suite serialization, nested `@Suite` enums for layered test targets, `swift test` `--filter`/`--skip` regex and test-ID semantics, xUnit report paths, async teardown without `defer`, credential gating, capability gates and bug flags for running one suite against several servers.
 - [references/snapshot-testing.md](references/snapshot-testing.md) — UI regression testing with SnapshotTesting library.
 - [references/dump-snapshot-testing.md](references/dump-snapshot-testing.md) — text-based snapshot testing for data structures.
 

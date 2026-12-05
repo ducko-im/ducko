@@ -373,7 +373,7 @@ ducko avatar set photo.png
 
 ### `account register --server <domain> --username <user> --password <pw> [--email <email>] [--host <host>] [--port <port>]`
 
-Register a new account on a server via XEP-0077 In-Band Registration. Fetches the server's form first and registers on the same connection, then saves the account locally and signs in. With `--host`, and `--port` when given, every connection goes through that endpoint. As in `account add`, a bare `--port` without `--host` is rejected, and `--port` must be between 1 and 65535. When the form asks for more than username, password and email, or for an email `--email` did not give, the command prints it. It does the same with a fresh form when the server refuses the registration. It then prompts for the form's fields as `/submit-registration` does, with the given values filled in. A form that only names a web page is printed, and the command exits 1. The new account starts with PLAIN allowed, since the registration already gave the server the password over TLS. A sign-in that verifies a SCRAM server signature turns it off (see `account set`).
+Register a new account on a server via XEP-0077 In-Band Registration. Fetches the server's form first and registers on the same connection, then saves the account locally and signs in. With `--host`, and `--port` when given, every connection goes through that endpoint. As in `account add`, a bare `--port` without `--host` is rejected, and `--port` must be between 1 and 65535. When the form asks for more than username, password and email, or for an email `--email` did not give, the command prints it. It does the same with a fresh form when the server refuses the registration. It then prompts for the form's fields as `/submit-registration` does, with the given values filled in. When stdin is not a terminal, the command can submit the form without printing it or prompting, and then reads nothing piped on stdin. It does so only when the form, with the flags' and the server's values, already holds every required value and does not send the user to a web page, and the server has refused nothing yet. `openfire.ducko.test`'s form is one such case. A refusal of that submission ends the command with the error. A form that only names a web page is printed, and the command exits 1. The new account starts with PLAIN allowed, since the registration already gave the server the password over TLS. A sign-in that verifies a SCRAM server signature turns it off (see `account set`).
 
 ```
 ducko account register --server example.com --username alice --password secret
@@ -629,17 +629,18 @@ rm -f "$HOME/Library/Preferences/im.ducko.dev.<unique>.plist"
 
 Any command except `logs` creates the directory of a profile that has none yet, read-only `account list` included. To find a profile with an account, list `~/Library/Application Support/Ducko-Dev-*` and run `account list` only against the names it shows, rather than against guessed names.
 
-The first sign-in on a fresh profile publishes a new OMEMO device to the account's device list, which the cleanup above does not remove. The next `vm.sh fixture reset` or `vm.sh itest` removes it with the rest of the account's data.
+The first sign-in on a fresh profile publishes a new OMEMO device to the account's device list, which the cleanup above does not remove. The next reset of the account's server removes it with the rest of the account's data. For `ducko.test` that is a `vm.sh fixture reset` or `vm.sh itest` without `--server openfire`. For `openfire.ducko.test` it is either one with `--server openfire` or `all`.
 
 ## Live Smoke Testing
 
-Live runs go against the Lume VM's test servers (the `/lume-vm` skill, Test servers), whose accounts and passwords are in `Skills/lume-vm/fixture/fixture.env`. Their CA is trusted only inside the VM, so run a DuckoCLI built there. After a `vm.sh sync`, build it with `vm.sh gui 'cd /Users/lume/work/ducko && swift build --product DuckoCLI'`, then run each command as `vm.sh gui 'DUCKO_PROFILE=<unique> /Users/lume/work/ducko/.build/debug/DuckoCLI …'`.
+Live runs go against the Lume VM's test servers (the `/lume-vm` skill, Test servers), whose accounts and passwords are in `Skills/lume-vm/fixture/fixture.env`, and Openfire's in `openfire.env` beside it. Their CA is trusted only inside the VM, so run a DuckoCLI built there. After a `vm.sh sync`, build it with `vm.sh gui 'cd /Users/lume/work/ducko && swift build --product DuckoCLI'`, then run each command as `vm.sh gui 'DUCKO_PROFILE=<unique> /Users/lume/work/ducko/.build/debug/DuckoCLI …'`.
 
 The commands below write a password as `ALICE_FIXTURE_PASSWORD`, `BOB_FIXTURE_PASSWORD` and so on, for that account's `DUCKO_TEST_<NAME>_PASSWORD` in `fixture.env`. What the servers offer:
 
 - `ducko.test` (Prosody) holds alice, bob, carol and dave, and one public room, `lobby@conference.ducko.test`. It allows in-band registration of any name.
 - `ejabberd.ducko.test` (ejabberd, port 5322) allows registration only of `ducko-it-*` names, behind a CAPTCHA. Pass `--host ejabberd.ducko.test --port 5322`, since it has no service record.
-- Every `vm.sh itest` and `vm.sh fixture reset` deletes the `ducko.test` accounts' data and seeds them again.
+- `openfire.ducko.test` (Openfire, port 5422) holds alice, bob, carol and dave, with the passwords in `Skills/lume-vm/fixture/openfire.env`, and the public room `lobby@conference.openfire.ducko.test`. Its service record points at 5422, so it needs no `--host` or `--port`. Only `vm.sh fixture reset --server openfire` or `all`, the Openfire passes of `vm.sh itest`, and `vm.sh provision` reset it.
+- Every `vm.sh itest` and `vm.sh fixture reset`, unless given `--server openfire`, deletes the `ducko.test` accounts' data and seeds them again.
 
 Drive the REPL non-interactively against a live account by piping one command per line into `interactive`, ending with `quit`. Pass `--output plain`: the default format keys off stdout being a terminal, so piped stdin alone still yields ANSI. The session exits 0 even when commands fail, so read the transcript for the outcome. Piped commands run only once the connect has completed. When the connect fails, the REPL exits 1 before reading them: stderr shows `Error: …` and no "Connected." line, and nothing runs.
 
@@ -714,7 +715,7 @@ vm gui 'DUCKO_PROFILE=smoke-connect /Users/lume/work/ducko/.build/debug/DuckoCLI
 vm gui 'DUCKO_PROFILE=smoke-connect /Users/lume/work/ducko/.build/debug/DuckoCLI account delete alice@ducko.test'
 ```
 
-Then clean up the profile in the VM as Throwaway Profiles describes. The fresh profile's first sign-in publishes an OMEMO device, which the next `vm.sh fixture reset` or `vm.sh itest` removes with the rest of the account's data.
+Then clean up the profile in the VM as Throwaway Profiles describes. The fresh profile's first sign-in publishes an OMEMO device, which the next `vm.sh fixture reset` or `vm.sh itest` without `--server openfire` removes with the rest of the account's data.
 
 To stage a connection that drops and resumes, run the relay in the VM, detached, and add the account pointing at it, since the account needs the relay's host and port:
 
@@ -746,7 +747,7 @@ The receiver's REPL prints an incoming encrypted message as it arrives, and `/hi
 
 On the test server, a message sent while the receiver is offline reaches it through the archive sync on its next sign-in rather than as a live delivery. The sync decrypts it, so this setup checks archive decryption rather than how a live delivery from offline storage decrypts.
 
-Each throwaway profile adds a device to both of its account's device lists, and a legacy bundle node. The next `vm.sh fixture reset` or `vm.sh itest` removes them with the rest of the account's data. End both REPLs, then clean up both profiles in the VM as Throwaway Profiles describes.
+Each throwaway profile adds a device to both of its account's device lists, and a legacy bundle node. The next `vm.sh fixture reset` or `vm.sh itest` without `--server openfire` removes them with the rest of the account's data. End both REPLs, then clean up both profiles in the VM as Throwaway Profiles describes.
 
 ## Examples
 

@@ -137,6 +137,13 @@ public final class MUCModule: XMPPModule, Sendable {
         var isSelfPresence: Bool {
             statusCodes.contains(110)
         }
+
+        /// Whether the presence is the user's: the room says so with status 110, or it names the nickname the room
+        /// already confirmed as the user's. XEP-0045's ban, affiliation and destroy examples leave out the 110. While a
+        /// join is pending, the nickname asked for may be another occupant's.
+        func isOwn(in state: State) -> Bool {
+            isSelfPresence || state.rooms[roomJID]?.confirmedNickname == nickname
+        }
     }
 
     public func handlePresence(_ presence: XMPPPresence) throws {
@@ -200,16 +207,22 @@ public final class MUCModule: XMPPModule, Sendable {
             return
         }
 
-        // Room destruction: check for <destroy> in muc#user
-        if info.isSelfPresence, let destroy = info.mucUser?.child(named: "destroy") {
-            let reason = destroy.child(named: "reason")?.textContent
-            let alternateVenue = destroy.attribute("jid").flatMap { BareJID.parse($0) }
-            let pingTask = state.withLock { $0.removeRoom(info.roomJID) }
-            pingTask?.cancel()
-            log.info("A joined room was destroyed")
-            log.debug("The destroyed room is \(info.roomJID)")
-            context?.emitEvent(.roomDestroyed(room: info.roomJID, reason: reason, alternateVenue: alternateVenue))
-            return
+        // The room's destruction reaches each occupant as its own unavailable presence carrying <destroy/>, without
+        // status 110 in XEP-0045 §10.9's example.
+        if let destroy = info.mucUser?.child(named: "destroy") {
+            let (isOwn, pingTask) = state.withLock { state -> (Bool, Task<Void, Never>?) in
+                guard info.isOwn(in: state) else { return (false, nil) }
+                return (true, state.removeRoom(info.roomJID))
+            }
+            if isOwn {
+                pingTask?.cancel()
+                let reason = destroy.child(named: "reason")?.textContent
+                let alternateVenue = destroy.attribute("jid").flatMap { BareJID.parse($0) }
+                log.info("A joined room was destroyed")
+                log.debug("The destroyed room is \(info.roomJID)")
+                context?.emitEvent(.roomDestroyed(room: info.roomJID, reason: reason, alternateVenue: alternateVenue))
+                return
+            }
         }
 
         // Parse leave reason from MUC status codes
@@ -324,16 +337,15 @@ public final class MUCModule: XMPPModule, Sendable {
         }
     }
 
-    /// The departure is the user's when the room says so with status 110, or when it names the nickname the room
-    /// already confirmed as the user's. XEP-0045's ban and affiliation examples leave out the 110. While a join is
-    /// pending, the nickname asked for may be another occupant's, whose departure leaves the join as it is.
+    /// A departure that is not the user's own (`PresenceInfo.isOwn`), such as another occupant's under the nickname a
+    /// pending join asked for, leaves the room tracked.
     private func handleOccupantLeft(_ info: PresenceInfo, leaveReason: OccupantLeaveReason?, context: ModuleContext?) {
         let roomJID = info.roomJID
         let nickname = info.nickname
         let (isSelf, pingTask) = state.withLock { state -> (Bool, Task<Void, Never>?) in
             state.rooms[roomJID]?.occupants.removeValue(forKey: nickname)
             state.rooms[roomJID]?.presenceSessions.removeValue(forKey: nickname)
-            let selfLeft = info.isSelfPresence || state.rooms[roomJID]?.confirmedNickname == nickname
+            let selfLeft = info.isOwn(in: state)
             return (selfLeft, selfLeft ? state.removeRoom(roomJID) : nil)
         }
         pingTask?.cancel()

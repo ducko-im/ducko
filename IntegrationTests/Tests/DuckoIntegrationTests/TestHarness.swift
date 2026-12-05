@@ -206,6 +206,20 @@ final class TestHarness {
         interceptors: [any StanzaInterceptor] = [],
         timeout: Duration = TestTimeout.connect
     ) async throws -> XMPPClient {
+        try await buildStandaloneSession(
+            for: credential, resource: resource, modules: modules, interceptors: interceptors, timeout: timeout
+        ).client
+    }
+
+    /// ``buildStandaloneClient``, also returning the full JID the server bound the session to, which may differ from
+    /// the requested resource.
+    func buildStandaloneSession(
+        for credential: TestCredentials.Credential,
+        resource: String,
+        modules: [any XMPPModule] = [],
+        interceptors: [any StanzaInterceptor] = [],
+        timeout: Duration = TestTimeout.connect
+    ) async throws -> (client: XMPPClient, jid: FullJID) {
         let jid = try #require(BareJID.parse(credential.jid))
         let username = try #require(jid.localPart)
 
@@ -222,12 +236,12 @@ final class TestHarness {
         addCleanup { await client.disconnect() }
         try await client.connect()
 
-        try await Self.waitForRawEvent(in: client.events, timeout: timeout) { event in
-            if case .connected = event { return true }
-            return false
+        let bound = try await Self.waitForRawEvent(in: client.events, timeout: timeout) { event -> FullJID? in
+            if case let .connected(bound) = event { return bound }
+            return nil
         }
 
-        return client
+        return (client, bound)
     }
 
     /// Joins `roomJID` via the MUCModule of the account registered under
@@ -604,22 +618,31 @@ final class TestHarness {
         timeout: Duration = TestTimeout.event,
         matching predicate: @Sendable @escaping (XMPPEvent) -> Bool
     ) async throws {
-        let found = try await withThrowingTaskGroup(of: Bool.self) { group in
+        _ = try await waitForRawEvent(in: events, timeout: timeout) { predicate($0) ? true : nil }
+    }
+
+    /// Races an event extraction against a timeout on a raw `AsyncStream<XMPPEvent>`, returning the first non-nil
+    /// value `extract` gives. Throws `TestHarnessError.timeout` if no such event arrives in time.
+    static func waitForRawEvent<T: Sendable>(
+        in events: AsyncStream<XMPPEvent>,
+        timeout: Duration = TestTimeout.event,
+        extracting extract: @Sendable @escaping (XMPPEvent) -> T?
+    ) async throws -> T {
+        let found = try await withThrowingTaskGroup(of: T?.self) { group in
             group.addTask {
-                for await event in events where predicate(event) {
-                    return true
+                for await event in events {
+                    if let value = extract(event) { return value }
                 }
-                return false
+                return nil
             }
             group.addTask {
                 try await Task.sleep(for: timeout)
-                return false
+                return nil
             }
             defer { group.cancelAll() }
-            return try await group.next() ?? false
+            return try await group.next() ?? nil
         }
-        if !found {
-            throw TestHarnessError.timeout
-        }
+        guard let found else { throw TestHarnessError.timeout }
+        return found
     }
 }

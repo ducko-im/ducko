@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Openfire config of the VM test fixture, for openfire.ducko.test. fixture-guest.sh renders it into a fresh install's
+    conf/openfire.xml on every Openfire reset: it replaces @OPENFIRE_ADMIN_PASSWORD@ and the USERS marker with values
+    from openfire.env. Autosetup copies every property outside <autosetup> into the database, except the admin
+    console's port, secure port and interface, the locale and the connection provider, which Openfire reads from this
+    file alone.
+    Ports: c2s 5422, BOSH and HTTP upload 7070/7443, proxy65 7777, admin console and REST API 127.0.0.1:9090.
+-->
+<jive>
+    <adminConsole>
+        <port>9090</port>
+        <securePort>-1</securePort>
+        <interface>127.0.0.1</interface>
+        <!-- Without it the console's login filter ignores the REST plugin's restapi/* exclusion and redirects every
+             REST call to login.jsp. -->
+        <access>
+            <allow-wildcards-in-excludes>true</allow-wildcards-in-excludes>
+        </access>
+    </adminConsole>
+
+    <locale>en</locale>
+
+    <connectionProvider>
+        <className>org.jivesoftware.database.EmbeddedConnectionProvider</className>
+    </connectionProvider>
+
+    <xmpp>
+        <socket>
+            <plain>
+                <port>5422</port>
+            </plain>
+        </socket>
+        <client>
+            <tls>
+                <policy>required</policy>
+            </tls>
+        </client>
+        <!-- No s2s and no components: test accounts talk only to each other. -->
+        <server>
+            <socket>
+                <active>false</active>
+                <ssl>
+                    <active>false</active>
+                </ssl>
+            </socket>
+        </server>
+        <component>
+            <socket>
+                <active>false</active>
+            </socket>
+            <ssl>
+                <active>false</active>
+            </ssl>
+        </component>
+        <proxy>
+            <externalip>openfire.ducko.test</externalip>
+            <!-- Without it proxy65 refuses Jingle activations. -->
+            <transfer>
+                <required>false</required>
+            </transfer>
+        </proxy>
+    </xmpp>
+
+    <!-- Openfire names its host, without a port, as the place to resume a stream (XEP-0198 'location'). A location
+         without a port means 5222, which is Prosody's in the fixture, so it is off. -->
+    <stream>
+        <management>
+            <location>
+                <enabled>false</enabled>
+            </location>
+        </management>
+    </stream>
+
+    <plugin>
+        <restapi>
+            <enabled>true</enabled>
+            <httpAuth>basic</httpAuth>
+        </restapi>
+        <httpfileupload>
+            <announcedWebHost>openfire.ducko.test</announcedWebHost>
+        </httpfileupload>
+    </plugin>
+
+    <autosetup>
+        <run>true</run>
+        <locale>en</locale>
+        <xmpp>
+            <domain>openfire.ducko.test</domain>
+            <fqdn>openfire.ducko.test</fqdn>
+            <auth>
+                <anonymous>false</anonymous>
+            </auth>
+            <!-- Direct TLS off: STARTTLS on 5422 only. -->
+            <socket>
+                <ssl>
+                    <active>false</active>
+                </ssl>
+            </socket>
+        </xmpp>
+        <encryption>
+            <algorithm>AES</algorithm>
+            <key>duckofixturekey1</key>
+        </encryption>
+        <database>
+            <mode>embedded</mode>
+        </database>
+        <admin>
+            <email>admin@openfire.ducko.test</email>
+            <password>@OPENFIRE_ADMIN_PASSWORD@</password>
+        </admin>
+        <!-- USERS -->
+    </autosetup>
+</jive>
