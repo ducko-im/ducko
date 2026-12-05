@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-05
+
 ### Added
 
 - Choose the account in Add Contact, Join Room and Add Bookmark when several accounts are enabled, and pick which account's profile to edit from Contact ▸ My Profile
@@ -625,7 +627,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.17.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.18.0...HEAD
+[0.18.0]: https://github.com/ducko-im/ducko/compare/0.17.0...0.18.0
 [0.17.0]: https://github.com/ducko-im/ducko/compare/0.16.0...0.17.0
 [0.16.0]: https://github.com/ducko-im/ducko/compare/0.15.0...0.16.0
 [0.15.0]: https://github.com/ducko-im/ducko/compare/0.14.1...0.15.0
