@@ -118,9 +118,13 @@ start)
         lume run "$VM" --storage "$STORAGE" --detach --display none --shared-dir "$REPO/:ro" --shared-dir "$EXCHANGE"
         print -r -- "$REPO" >"$EXCHANGE/vm-checkout"
     fi
-    # Ready once the auto-login session's Dock runs.
+    # Ready once the auto-login session's Dock runs. The guest's sound plays through the host's speakers, so it is muted.
     for _ in {1..60}; do
-        DUCKO_VM_TIMEOUT=10 guest 'pgrep -x Dock >/dev/null' >/dev/null 2>&1 && { echo "$VM ready"; exit 0; }
+        if DUCKO_VM_TIMEOUT=10 guest 'pgrep -x Dock >/dev/null' >/dev/null 2>&1; then
+            DUCKO_VM_TIMEOUT=10 gui 'osascript -e "set volume output muted true"' >/dev/null 2>&1 || echo "$VM: could not mute the guest" >&2
+            echo "$VM ready"
+            exit 0
+        fi
         sleep 3
     done
     echo "$VM: no GUI session after 3 minutes" >&2
