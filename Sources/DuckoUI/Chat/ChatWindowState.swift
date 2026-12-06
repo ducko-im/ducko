@@ -145,8 +145,12 @@ public final class ChatWindowState {
     }
 
     var canRetryOMEMOSetup: Bool {
+        isAccountConnected && !isRetryingOMEMOSetup
+    }
+
+    private var isAccountConnected: Bool {
         guard let accountID = resolvedAccountID, case .connected = environment.accountService.connectionStates[accountID] else { return false }
-        return !isRetryingOMEMOSetup
+        return true
     }
 
     /// The files this chat's contact is sending right now, each of which gets a row at the end of the timeline until
@@ -199,8 +203,15 @@ public final class ChatWindowState {
 
     var isLoadingOlder = false
     var hasReachedEnd = false
-    /// Set when fetching older messages fails.
+    /// Set when fetching older messages fails for a reason the user should see.
     var lastLoadHistoryError: String?
+    /// Set when a page of older messages needed the server archive while the account was not connected.
+    private var olderPageAwaitsConnection = false
+
+    /// Whether the older page asked for while the account was not connected can be loaded now.
+    var canLoadOlderPageAwaitingConnection: Bool {
+        olderPageAwaitsConnection && isAccountConnected
+    }
 
     // MARK: - Search
 
@@ -503,6 +514,7 @@ public final class ChatWindowState {
     func loadOlderMessages() async {
         guard let conversationID = conversation?.id, !isLoading, !isLoadingOlder, !hasReachedEnd else { return }
 
+        olderPageAwaitsConnection = false
         isLoadingOlder = true
         do {
             guard let older = try await fetchOlderPage(conversationID) else {
@@ -520,6 +532,10 @@ public final class ChatWindowState {
             scroller.performWhenAtRest { [weak self] in
                 self?.insert(older, fetchedNotes: fetchedNotes)
             }
+        } catch ChatService.ChatServiceError.notConnected {
+            // The list asks again once the account connects.
+            olderPageAwaitsConnection = true
+            isLoadingOlder = false
         } catch ChatService.ChatServiceError.archiveNotReady {
             // The next scroll to the top asks again.
             isLoadingOlder = false

@@ -77,7 +77,7 @@ def stage(work, tabs, unread):
     for room in content["rooms"]:
         if not R.wait_until(lambda room=room: os.path.exists(os.path.join(work.joined, room["jid"])), 20):
             R.fail("%s not joined after 20 s" % room["key"])
-    # A restored chat can show "Couldn't load older messages" from a request sent just before the connection was up.
+    # Close any error banner, so a failed request does not show in the shots.
     time.sleep(2)
     try:
         print(work.drive(pid, "dismiss-banners"))

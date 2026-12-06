@@ -261,14 +261,14 @@ struct ChatWindowHistoryTests {
         #expect(fixture.windowState.lastLoadHistoryError == nil)
     }
 
-    @Test func `a load that fails ends loading and says why`() async throws {
+    @Test func `a load before the account connects ends loading without saying it failed`() async throws {
         let (fixture, _) = try await Self.loaded(5)
 
         // The store has nothing older, and the account is not connected.
         await fixture.windowState.loadOlderMessages()
 
         #expect(!fixture.windowState.isLoadingOlder)
-        #expect(fixture.windowState.lastLoadHistoryError != nil)
+        #expect(fixture.windowState.lastLoadHistoryError == nil)
         #expect(!fixture.windowState.hasReachedEnd)
         #expect(fixture.windowState.messages.count == 5)
     }
@@ -496,10 +496,11 @@ struct ChatWindowHistoryTests {
 // MARK: - With the server archive
 
 extension ChatWindowHistoryTests {
-    /// A chat with `jidString` over a connected account, whose archives `featureSource` tells apart.
+    /// A chat with `jidString` over an account that is connected unless `connects` is false, whose archives
+    /// `featureSource` tells apart.
     private static func connected(
         jidString: String = ChatWindowFixture.jidString, type: Conversation.ConversationType = .chat,
-        featureSource: FixedFeatureSource = .archiving()
+        featureSource: FixedFeatureSource = .archiving(), connects: Bool = true
     ) async throws -> (ChatWindowFixture, MockServerSession) {
         let transport = MockTransport()
         let fixture = try await ChatWindowFixture.make(
@@ -507,7 +508,9 @@ extension ChatWindowHistoryTests {
         )
         fixture.environment.chatService.featureSource = featureSource
         let server = MockServerSession(transport: transport)
-        try await server.connect(fixture.environment, accountID: fixture.accountID)
+        if connects {
+            try await server.connect(fixture.environment, accountID: fixture.accountID)
+        }
         return (fixture, server)
     }
 
@@ -571,6 +574,26 @@ extension ChatWindowHistoryTests {
 
         #expect(fixture.windowState.hasReachedEnd)
         #expect(fixture.windowState.lastLoadHistoryError == nil)
+        await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
+    }
+
+    @Test func `a page asked for before the account connected loads once it has`() async throws {
+        let (fixture, server) = try await Self.connected(connects: false)
+        await fixture.transcripts.addMessage(Self.message(fixture, at: 0))
+        await fixture.windowState.load()
+        _ = Self.scrolledUpList(fixture)
+        await fixture.windowState.loadOlderMessages()
+        try #require(!fixture.windowState.canLoadOlderPageAwaitingConnection)
+
+        try await server.connect(fixture.environment, accountID: fixture.accountID)
+        try #require(fixture.windowState.canLoadOlderPageAwaitingConnection)
+        let paging = Task { await fixture.windowState.loadOlderMessages() }
+        _ = try await Self.answerArchiveQuery(server, with: [])
+        await paging.value
+
+        #expect(fixture.windowState.hasReachedEnd)
+        #expect(fixture.windowState.lastLoadHistoryError == nil)
+        #expect(!fixture.windowState.canLoadOlderPageAwaitingConnection)
         await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
     }
 

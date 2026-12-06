@@ -66,16 +66,6 @@ struct ChatWindowStateTests {
         #expect(windowState.contact?.name == "Bob-B")
     }
 
-    @Test func `loadOlderMessages sets lastLoadHistoryError when server fetch fails`() async throws {
-        let fixture = try await ChatWindowFixture.make()
-        #expect(fixture.windowState.lastLoadHistoryError == nil)
-
-        // No connected client → `fetchServerHistory` throws `ChatServiceError.notConnected`.
-        await fixture.windowState.loadOlderMessages()
-
-        #expect(fixture.windowState.lastLoadHistoryError != nil)
-    }
-
     @Test func `loadOlderMessages in a private chat within a room asks no archive`() async throws {
         let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
         let accountID = UUID()
@@ -93,8 +83,7 @@ struct ChatWindowStateTests {
 
     @Test func `clearLoadHistoryError resets the error state`() async throws {
         let fixture = try await ChatWindowFixture.make()
-        await fixture.windowState.loadOlderMessages()
-        try #require(fixture.windowState.lastLoadHistoryError != nil)
+        fixture.windowState.lastLoadHistoryError = "stale error"
 
         fixture.windowState.clearLoadHistoryError()
 

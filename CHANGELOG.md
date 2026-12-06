@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Write `device_id` as a string in the CLI's JSON `omemo_recipients_partial` record, like every other OMEMO record, which breaks scripts that read it as a number
 
+### Fixed
+
+- Stop showing "Couldn't load older messages" in a chat opened while its account is offline or still connecting, and load its older history once the account connects
+
 ## [0.18.0] - 2026-12-05
 
 ### Added

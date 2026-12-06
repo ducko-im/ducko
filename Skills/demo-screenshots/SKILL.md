@@ -150,7 +150,7 @@ Compile `scripts/drive.swift`, which drives the windows by PID, once per work fo
 mkdir -p "$WORK/bin" && swiftc -O $SCRIPTS/drive.swift -o "$WORK/bin/drive"
 ```
 
-A restored chat can ask for older messages a moment before the connection is up, which leaves a "Couldn't load older messages" banner in it. Close it first. The command prints `dismissed` and the number of banners it closed:
+Close any error banner before capturing, so a failed request does not show in the shot. The command prints `dismissed` and the number of banners it closed:
 
 ```bash
 PID=$(pgrep -f "^${APP:?}/Contents/MacOS/DuckoApp")
