@@ -378,7 +378,7 @@ End of example.
 
 - [references/macos-scenes.md](references/macos-scenes.md) — scene types: `WindowGroup`, `Window`, `UtilityWindow`, `Settings`, `MenuBarExtra`, `DocumentGroup`, `openWindow`.
 - [references/macos-window-styling.md](references/macos-window-styling.md) — window/toolbar styles, `windowResizability`, `defaultSize`/`defaultPosition`, animating a window's frame in AppKit, `Inspector`, `CommandGroup`, keyboard shortcuts.
-- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop, custom-UTI `onCopyCommand` and `DragGesture` cancellation traps, `NSViewRepresentable` + Coordinator, context menus on hosted `NSTableView` rows.
+- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop, custom-UTI `onCopyCommand`, `onPasteCommand` on a focused `TextField` and `DragGesture` cancellation traps, `NSViewRepresentable` + Coordinator, context menus on hosted `NSTableView` rows.
 
 ### Component patterns (`references/components/`)
 

@@ -287,7 +287,16 @@ Use `onCopyCommand` only as the Edit-menu trigger and write the pasteboard yours
 }
 ```
 
-`onPasteCommand(of:)` gates Edit ▸ Paste on the type correctly either way.
+`onPasteCommand(of:)` gates Edit ▸ Paste on the type correctly either way, unless a text field has focus (next section).
+
+### `onPasteCommand` on a focused `TextField` never runs
+
+Seen on macOS 26 and 27 with a vertical-axis `TextField` carrying `.onPasteCommand(of: [.image, .fileURL])`. While the field has focus, its field editor (an `NSTextView`) is first responder and handles Paste and its menu validation itself. A copied file pastes as its path, and an image-only pasteboard leaves Edit ▸ Paste disabled. By responder-chain order the same should hold for a single-line field and for the modifier on an ancestor, but that is untested.
+
+Two untested routes to taking files or images pasted into a text field:
+
+- Subclass `NSTextView`, override `paste(_:)` and `validateMenuItem(_:)`, and return an instance as the field editor from the window delegate's `windowWillReturnFieldEditor(_:to:)`. SwiftUI owns the window, so forward every other delegate call to the delegate it installed.
+- Host an `NSTextView` through `NSViewRepresentable` (see AppKit Interop) instead of the `TextField`.
 
 ### `DragGesture` cancellation never calls `.onEnded`
 

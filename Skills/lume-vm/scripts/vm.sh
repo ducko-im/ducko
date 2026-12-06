@@ -92,11 +92,12 @@ require_this_checkout() {
 # The guest command that copies the working tree into the build folder. The share answers the first lookup of a
 # replaced file (editors save by replacing) with the old file and refreshes it, so a dry run walks the tree once
 # before the copy. The build folder gets no IntegrationTests/.env.test, which names live accounts, because its runs
-# use the fixture's. --delete leaves excluded paths alone, so an exact rm removes a copy from an earlier sync.
+# use the fixture's. Nor does it get .claude/worktrees: other sessions' worktrees, whose builds change during the
+# walk. --delete leaves excluded paths alone, so an exact rm removes a copy from an earlier sync.
 # --delete-excluded would also delete the excluded build folders.
 copy_tree() {
-    local tree="--delete --exclude /.build --exclude /IntegrationTests/.build --exclude /Ducko.app --exclude /.git --exclude /IntegrationTests/.env.test ${(qq)GUEST_REPO}/ ${(qq)GUEST_WORK}/"
-    print -r -- "mkdir -p ${(qq)GUEST_WORK} && rsync -an $tree >/dev/null && rsync -a $tree && rm -f ${(qq)GUEST_WORK}/IntegrationTests/.env.test"
+    local tree="--delete --exclude /.build --exclude /IntegrationTests/.build --exclude /Ducko.app --exclude /.git --exclude /IntegrationTests/.env.test --exclude /.claude/worktrees ${(qq)GUEST_REPO}/ ${(qq)GUEST_WORK}/"
+    print -r -- "mkdir -p ${(qq)GUEST_WORK} && rsync -an $tree >/dev/null && rsync -a $tree && rm -f ${(qq)GUEST_WORK}/IntegrationTests/.env.test && rm -rf ${(qq)GUEST_WORK}/.claude/worktrees"
 }
 
 # Runs a guest command as one unit under the guest's run lock (vm-locked.sh), through the `guest` or `gui` runner
