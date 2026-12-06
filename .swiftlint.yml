@@ -15,7 +15,6 @@ excluded:
   - .build
   - DerivedData
   - Sources/DuckoXMPP/Stanzas/Normalization/UnicodeTables.generated.swift
-  - IntegrationTests
 
 disabled_rules:
   - closure_parameter_position
@@ -52,6 +51,11 @@ custom_rules:
     included: "Sources/.*\\.swift"
     regex: '\bProgressView\s*\([^)\n]*\bvalue\s*:'
     message: "A determinate ProgressView hangs the app while an accessibility client watches the window. Use ProgressBar (Sources/DuckoUI/Shared/ProgressBar.swift)."
+  no_file_line_citations:
+    name: No File:Line Citations
+    regex: '\b[\w+-]+\.(swift|sh|md):\d+'
+    match_kinds: [comment, doccomment]
+    message: "Name the symbol instead of citing file:line; line numbers go stale."
   no_unchecked_sendable:
     name: No Unchecked Sendable
     # `@unchecked` has no other use than on `Sendable`, so the attribute alone is matched, also when a module name or

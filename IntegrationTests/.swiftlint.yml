@@ -1,40 +1,17 @@
+# Inherits every rule from the root .swiftlint.yml and holds only what differs here.
+parent_config: ../.swiftlint.yml
+
 included:
   - Tests
 
+# The parent's included paths name the root package, which the root pass lints.
 excluded:
   - .build
   - DerivedData
+  - ../Sources
+  - ../Tests
 
+# SwiftLint flags this package's raw-identifier test names (func `Alice joins a room`()), which it leaves alone in the
+# root package's test targets.
 disabled_rules:
-  - closure_parameter_position
   - identifier_name
-  - line_length
-  - optional_data_string_conversion
-  - todo
-
-opt_in_rules:
-  - redundant_sendable
-
-identifier_name:
-  min_length: 1
-  allowed_symbols:
-    - _
-
-nesting:
-  type_level: 2
-
-# Length ratchet, mirrored from the root .swiftlint.yml; AGENTS.md carries the authoring rule.
-file_length:
-  warning: 1000
-  ignore_comment_only_lines: true
-
-type_body_length:
-  warning: 800
-
-custom_rules:
-  # Mirrored from the root .swiftlint.yml.
-  no_unchecked_sendable:
-    name: No Unchecked Sendable
-    regex: '@unchecked\b'
-    match_kinds: [attribute.builtin]
-    message: "Make the type checked Sendable: use an actor, value types, a lock-held state (Mutex/OSAllocatedUnfairLock), or `sending` (AGENTS.md › Code Conventions)."

@@ -71,6 +71,11 @@ jobs:
       - name: Build
         run: swift build --build-tests
 
+      - name: Build integration tests
+        # Nothing else compiles the IntegrationTests package, so a public-API change that breaks its suites would
+        # otherwise pass until someone runs them. Building them needs no credentials.
+        run: swift build --package-path IntegrationTests --build-tests
+
       - name: Test
         run: swift test --skip-build --no-parallel
         timeout-minutes: 10
