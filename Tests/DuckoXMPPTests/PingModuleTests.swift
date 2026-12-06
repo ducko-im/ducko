@@ -140,8 +140,10 @@ enum PingModuleTests {
             let client = try await makeConnectedClient(mock: mock, pingInterval: .seconds(300))
             let ping = try #require(await client.module(ofType: PingModule.self))
 
-            await ping.checkLiveness(timeout: .milliseconds(200))
+            // An answered check returns at once. One whose answer the client does not take waits out the whole timeout.
+            let elapsed = await ContinuousClock().measure { await ping.checkLiveness(timeout: .seconds(10)) }
 
+            #expect(elapsed < .seconds(5))
             #expect(await client.acceptsStanzas)
             await disconnectFast(client)
         }
@@ -162,11 +164,13 @@ enum PingModuleTests {
     }
 }
 
-/// Answers each ping the client sends with an IQ of `type`.
+/// Answers each ping the client sends with an IQ of `type`. A result carries no `from`, as a server answers a request
+/// with no `to` (RFC 6120 §8.1.2.1). The client takes a result from the server's domain for no answer at all.
 private func answeringPings(type: String) -> @Sendable (String) -> String? {
     { stanza in
         guard stanza.contains(XMPPNamespaces.ping), let id = extractIQID(from: stanza) else { return nil }
         let error = type == "error" ? "<error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>" : ""
-        return "<iq type='\(type)' id='\(id)' from='example.com'>\(error)</iq>"
+        let from = type == "error" ? " from='example.com'" : ""
+        return "<iq type='\(type)' id='\(id)'\(from)>\(error)</iq>"
     }
 }
