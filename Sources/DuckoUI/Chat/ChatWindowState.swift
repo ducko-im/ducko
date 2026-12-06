@@ -153,6 +153,39 @@ public final class ChatWindowState {
         return true
     }
 
+    /// Whether the user is in this room, joining it, or out of it and why. Nil for a chat that is not a room, and while
+    /// the account is not connected.
+    var roomMembership: RoomMembership? {
+        guard isGroupchat, let accountID = resolvedAccountID else { return nil }
+        return environment.chatService.roomMembership(forRoomJIDString: jidString, accountID: accountID)
+    }
+
+    /// A room the user is not in takes no messages, though the draft stays.
+    var blocksRoomSend: Bool {
+        roomMembership.map { $0 != .joined } ?? false
+    }
+
+    /// Rejoin is offered once the account's bookmark list is settled, which room actions need.
+    var canRejoinRoom: Bool {
+        resolvedAccountID.map { environment.bookmarksService.isBookmarkListSettled(accountID: $0) } ?? false
+    }
+
+    /// Joins the room again under the stored nickname. The room's answer shows in the membership. A failure other than
+    /// the room's refusal, and a bookmark that could not be updated, show in the send error banner.
+    func rejoinRoom() async {
+        guard let accountID = resolvedAccountID, let room = conversation?.jid else { return }
+        do {
+            let outcome = try await environment.joinRoom(room, nickname: nil, password: nil, accountID: accountID)
+            if let bookmarkError = outcome.bookmarkError {
+                lastSendError = bookmarkError.localizedDescription
+            }
+        } catch ChatService.ChatServiceError.roomJoinRefused {
+            // The membership banner shows the refusal.
+        } catch {
+            lastSendError = error.localizedDescription
+        }
+    }
+
     /// The files this chat's contact is sending right now, each of which gets a row at the end of the timeline until
     /// its message replaces it. A room's occupant shares the room's address, so only a chat with one contact has them.
     var receivingTransfers: [FileTransferService.ActiveTransfer] {
@@ -340,7 +373,7 @@ public final class ChatWindowState {
     }
 
     func sendMessage(_ body: String) async {
-        guard let accountID = resolvedAccountID, let conversation else { return }
+        guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation else { return }
         // Read before the send waits, so a reply or edit started meanwhile is not taken for this send's.
         let editing = editingMessage
         let replyTarget = replyingTo
@@ -364,7 +397,16 @@ public final class ChatWindowState {
             plaintextRequest = (requester, reason)
             offersSendUnencrypted = editing == nil
             blockedSendReplyTarget = replyTarget
+        } catch ChatService.ChatServiceError.notInRoom {
+            // The room put the user out while the message was prepared.
+            keepUnsentRoomMessage(body)
         } catch {
+            // Being put out of the room can fail the send in other ways too, such as a member list the room no longer
+            // gives out.
+            guard !blocksRoomSend else {
+                keepUnsentRoomMessage(body)
+                return
+            }
             // A failed send leaves no message in the chat, so the composer keeps the reply or edit and restores the body.
             lastSendError = error.localizedDescription
             lastFailedSendBody = body
@@ -377,7 +419,7 @@ public final class ChatWindowState {
     /// the new message or reply it was. It never goes out as a correction, since Send Unencrypted is offered only for a
     /// blocked new message. An edit or another reply the composer started since stays in the composer.
     func confirmPlaintextAndSend() async {
-        guard let accountID = resolvedAccountID, let conversation, let body = lastFailedSendBody else { return }
+        guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation, let body = lastFailedSendBody else { return }
         let replyTarget = blockedSendReplyTarget
         // Taken before the first wait, so pressing Send Unencrypted again meanwhile finds nothing left to send.
         clearSendError()
@@ -385,6 +427,11 @@ public final class ChatWindowState {
             try await environment.chatService.setEncryptionEnabled(false, for: conversation.id, accountID: accountID)
         } catch {
             lastSendError = error.localizedDescription
+            lastFailedSendBody = body
+            return
+        }
+        // The room may have put the user out while encryption was switched off. The body waits for another try.
+        guard !blocksRoomSend else {
             lastFailedSendBody = body
             return
         }
@@ -406,6 +453,21 @@ public final class ChatWindowState {
         if replyingTo?.id == replyTarget?.id {
             replyingTo = nil
         }
+    }
+
+    /// Puts an unsent body back as the draft, unless another draft was started meanwhile.
+    private func restoreDraft(_ body: String) {
+        if draftText.isEmpty {
+            draftText = body
+        }
+    }
+
+    /// Keeps a body the room refused because it put the user out. The membership banner says why, so any earlier send
+    /// error and its failed body are cleared. The body goes back as the draft unless another draft was started
+    /// meanwhile.
+    func keepUnsentRoomMessage(_ body: String) {
+        clearSendError()
+        restoreDraft(body)
     }
 
     func clearSendError() {
@@ -843,7 +905,16 @@ public final class ChatWindowState {
         lastSendError = nil
 
         let fileTransferService = environment.fileTransferService
+        // Puts the files from `index` on back in the queue, ahead of any added meanwhile.
+        func requeue(from index: Int) {
+            pendingAttachments = Array(attachmentsToSend[index...]) + pendingAttachments
+        }
         for (index, attachment) in attachmentsToSend.enumerated() {
+            // The room may put the user out while the files send. The rest wait in the queue.
+            guard !blocksRoomSend else {
+                requeue(from: index)
+                return
+            }
             do {
                 if directly {
                     // Returns once the file has its row in the chat, which reports how the transfer goes from there.
@@ -853,10 +924,20 @@ public final class ChatWindowState {
                 }
             } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
                 // The request came in while the files were sending. The rest would be refused the same way.
-                pendingAttachments = Array(attachmentsToSend[index...]) + pendingAttachments
+                requeue(from: index)
                 showPlaintextRequestBlockingFiles(requester: requester, reason: reason)
                 return
+            } catch ChatService.ChatServiceError.notInRoom {
+                // The room put the user out while this file uploaded. It and the rest wait in the queue.
+                requeue(from: index)
+                return
             } catch {
+                // Being put out of the room can fail the file in other ways too, such as a member list the room no longer
+                // gives out. It and the rest wait in the queue then as well.
+                guard !blocksRoomSend else {
+                    requeue(from: index)
+                    return
+                }
                 lastSendError = error.localizedDescription
             }
         }

@@ -21,6 +21,7 @@ extension ConversationRecord {
             roomNickname: roomNickname,
             roomOccupantID: roomOccupantID,
             rejoinsOnConnect: rejoinsOnConnect,
+            isListed: isListed,
             encryptionEnabled: encryptionEnabled,
             encryptionOptedOut: encryptionOptedOut,
             plaintextRequest: plaintextRequester.map {
@@ -46,6 +47,7 @@ extension ConversationRecord {
         roomNickname = conversation.roomNickname
         roomOccupantID = conversation.roomOccupantID
         rejoinsOnConnect = conversation.rejoinsOnConnect
+        isListed = conversation.isListed
         encryptionEnabled = conversation.encryptionEnabled
         encryptionOptedOut = conversation.encryptionOptedOut
         plaintextRequester = conversation.plaintextRequest?.requester

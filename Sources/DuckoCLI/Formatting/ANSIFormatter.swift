@@ -135,7 +135,7 @@ struct ANSIFormatter: CLIFormatter {
         case let .connected(jid): "\(Color.green)connected as \(jid)\(Color.reset)"
         case let .streamResumed(jid): "\(Color.green)stream resumed as \(jid)\(Color.reset)"
         case let .disconnected(reason): formatDisconnect(reason)
-        case let .authenticationFailed(failure): "\(Color.red)authentication failed: \(failure.message)\(Color.reset)"
+        case let .authenticationFailed(failure): "\(Color.red)authentication failed: \(failure.message.collapsedToOneLine ?? "")\(Color.reset)"
         case .plainSignInRefused: "\(Color.red)\(plainSignInRefusedLine)\(Color.reset)"
         case let .messageReceived(message): formatIncomingMessage(message)
         case let .messageCarbonReceived(forwarded): formatCarbonEvent(forwarded, isOutgoing: false)
@@ -143,11 +143,11 @@ struct ANSIFormatter: CLIFormatter {
         case let .presenceSubscriptionRequest(from: jid): "\(Color.yellow)⚡ Subscription request from \(jid) — use /approve or /deny\(Color.reset)"
         case let .presenceSubscriptionApproved(from: jid): "\(Color.green)✓ Subscription approved by \(jid)\(Color.reset)"
         case let .presenceSubscriptionRevoked(from: jid): "\(Color.yellow)✗ Subscription revoked by \(jid)\(Color.reset)"
-        case let .deliveryReceiptReceived(messageID, from): "\(Color.dim)\u{2713} delivery receipt: \(messageID) from \(from.bareJID)\(Color.reset)"
-        case let .chatMarkerReceived(messageID, .displayed, from): "\(Color.dim)\u{2713}\u{2713} read marker: \(messageID) from \(from.bareJID)\(Color.reset)"
+        case let .deliveryReceiptReceived(messageID, from): "\(Color.dim)\u{2713} delivery receipt: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)\(Color.reset)"
+        case let .chatMarkerReceived(messageID, .displayed, from): "\(Color.dim)\u{2713}\u{2713} read marker: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)\(Color.reset)"
         case let .messageCorrected(_, newBody, _, from, _, _): "\(Color.yellow)message corrected by \(from.bareJID): \(newBody)\(Color.reset)"
-        case let .messageError(_, from, error): "\(Color.red)message error from \(from.bareJID): \(error.displayText)\(Color.reset)"
-        case let .messageRetracted(originalID, from, _, _): "\(Color.dim)\u{2298} message retracted by \(from.bareJID) (id: \(originalID))\(Color.reset)"
+        case let .messageError(_, from, error): "\(Color.red)message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")\(Color.reset)"
+        case let .messageRetracted(originalID, from, _, _): "\(Color.dim)\u{2298} message retracted by \(from.bareJID) (id: \(originalID.collapsedToOneLine ?? ""))\(Color.reset)"
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(Color.yellow)\(room): \(occupant.nickname) joined\(Color.reset)"
@@ -158,7 +158,7 @@ struct ANSIFormatter: CLIFormatter {
         case let .roomMessageReceived(message, _): formatIncomingRoomMessage(message)
         case let .mucPrivateMessageReceived(message, _): formatIncomingPrivateMessage(message)
         case let .roomDestroyed(room, reason, alternate): formatRoomDestroyedMUC(room: room, reason: reason, alternate: alternate)
-        case .mucSelfPingFailed: nil
+        case let .roomJoinRefused(room, _, error): "\(Color.red)error: \(roomJoinRefusedLine(room: room, error: error))\(Color.reset)"
         case let .jingleFileTransferReceived(offer): formatFileOffer(fileName: offer.fileName, fileSize: offer.fileSize, from: offer.from.bareJID.description, offerID: offer.offerID)
         case let .jingleFileTransferProgress(sid, _, bytesTransferred, totalBytes, bytesPerSecond): formatTransferProgress(sid: sid, bytesTransferred: bytesTransferred, totalBytes: totalBytes, bytesPerSecond: bytesPerSecond)
         case let .jingleFileTransferCompleted(sid, _, transport): formatJingleTransferCompleted(sid: sid, transport: transport)
@@ -172,7 +172,7 @@ struct ANSIFormatter: CLIFormatter {
         case .omemoEncryptedMessageReceived, .omemoSessionAdvanced: nil
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated, .roomOccupantUpdated,
+             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
              .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
@@ -184,8 +184,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     private func formatModeratedMessage(originalID: String, moderator: String, room: BareJID, reason: String?) -> String {
-        let reasonStr = reason.map { ": \($0)" } ?? ""
-        return "\(Color.dim)\u{2298} message moderated by \(moderator) in \(room) (id: \(originalID))\(reasonStr)\(Color.reset)"
+        "\(Color.dim)\u{2298} message moderated\(byActor(moderator)) in \(room) (id: \(originalID.collapsedToOneLine ?? ""))\(reasonSuffix(reason))\(Color.reset)"
     }
 
     private func formatRoomSubject(room: BareJID, subject: String?, setter: JID?) -> String? {
@@ -196,7 +195,7 @@ struct ANSIFormatter: CLIFormatter {
         let (progress, state) = jingleProgressState(bytesTransferred: bytesTransferred, totalBytes: totalBytes)
         let rate = TransferRate(bytesPerSecond: bytesPerSecond, bytesTransferred: bytesTransferred, totalBytes: totalBytes)
         return formatJingleTransferProgress(
-            fileName: sid, fileSize: totalBytes, progress: progress, state: state
+            fileName: sid.collapsedToOneLine ?? "", fileSize: totalBytes, progress: progress, state: state
         ) + transferRateSuffix(rate)
     }
 
@@ -211,15 +210,16 @@ struct ANSIFormatter: CLIFormatter {
     // MARK: - Room Formatting
 
     func formatRoom(_ room: DiscoveredRoom) -> String {
-        if let name = room.name {
+        if let name = room.name?.collapsedToOneLine {
             return "\(Color.bold)\(name)\(Color.reset) (\(room.jidString))"
         }
         return room.jidString
     }
 
     func formatBookmark(_ bookmark: RoomBookmark) -> String {
-        var line = "\(Color.bold)\(bookmark.name ?? bookmark.jidString)\(Color.reset)"
-        if bookmark.name != nil {
+        let name = bookmark.name?.collapsedToOneLine
+        var line = "\(Color.bold)\(name ?? bookmark.jidString)\(Color.reset)"
+        if name != nil {
             line += " (\(bookmark.jidString))"
         }
         if bookmark.autojoin {
@@ -305,7 +305,7 @@ struct ANSIFormatter: CLIFormatter {
         if occupancy.flags.contains(.logged) {
             line += " \(Color.yellow)[logged]\(Color.reset)"
         }
-        if let subject = occupancy.subject, !subject.isEmpty {
+        if let subject = occupancy.subject?.collapsedToOneLine {
             line += " \(Color.dim)— topic: \(subject)\(Color.reset)"
         }
         return line
@@ -317,7 +317,7 @@ struct ANSIFormatter: CLIFormatter {
 
     private func formatRoomInviteMUC(_ invite: RoomInvite) -> String {
         var line = "\(Color.yellow)Room invite: \(invite.from.bareJID) invites you to \(Color.bold)\(invite.room)\(Color.reset)"
-        if let reason = invite.reason {
+        if let reason = invite.reason?.collapsedToOneLine {
             line += "\(Color.yellow) (\(reason))\(Color.reset)"
         }
         return line
@@ -325,7 +325,7 @@ struct ANSIFormatter: CLIFormatter {
 
     private func formatRoomDestroyedMUC(room: BareJID, reason: String?, alternate: BareJID?) -> String {
         var line = "\(Color.red)Room \(room) was destroyed\(Color.reset)"
-        if let reason {
+        if let reason = reason?.collapsedToOneLine {
             line += " \(Color.dim)(\(reason))\(Color.reset)"
         }
         if let alternate {
@@ -382,14 +382,15 @@ struct ANSIFormatter: CLIFormatter {
         case .requested:
             return "\(Color.yellow)disconnected\(Color.reset)"
         case let .streamError(condition, text):
-            return "\(Color.red)disconnected: \(AccountService.streamErrorMessage(condition: condition, text: text))\(Color.reset)"
+            return "\(Color.red)disconnected: \(AccountService.streamErrorMessage(condition: condition, text: text).collapsedToOneLine ?? "")\(Color.reset)"
         case let .connectionLost(message):
-            return "\(Color.red)disconnected: \(AccountService.connectionLostMessage(message))\(Color.reset)"
+            return "\(Color.red)disconnected: \(AccountService.connectionLostMessage(message).collapsedToOneLine ?? "")\(Color.reset)"
         case let .redirect(host, port):
-            let target = port.map { "\(host):\($0)" } ?? host
+            let shownHost = host.collapsedToOneLine ?? ""
+            let target = port.map { "\(shownHost):\($0)" } ?? shownHost
             return "\(Color.yellow)redirected to \(target)\(Color.reset)"
         case let .setupFailed(error):
-            return "\(Color.red)disconnected: \(error.localizedDescription)\(Color.reset)"
+            return "\(Color.red)disconnected: \(error.localizedDescription.collapsedToOneLine ?? "")\(Color.reset)"
         }
     }
 
@@ -412,7 +413,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     func formatFileOffer(fileName: String, fileSize: Int64, from: String, offerID: String) -> String {
-        "\(Color.yellow)\u{1F4E5} [File offer] \(fileName) (\(formatByteCount(fileSize))) from \(from) (\(offerID)) \u{2014} /accept or /decline\(Color.reset)"
+        "\(Color.yellow)\u{1F4E5} [File offer] \(fileName.collapsedToOneLine ?? "") (\(formatByteCount(fileSize))) from \(from) (\(offerID)) \u{2014} /accept or /decline\(Color.reset)"
     }
 
     func formatJingleTransferProgress(fileName: String, fileSize: Int64, progress: Double, state: String) -> String {
@@ -420,11 +421,11 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     func formatJingleTransferCompleted(sid: String, transport: JingleTransportKind) -> String {
-        "\(Color.green)\u{2705} Transfer completed: \(sid) \u{2014} \(transportLabel(for: transport))\(Color.reset)"
+        "\(Color.green)\u{2705} Transfer completed: \(sid.collapsedToOneLine ?? "") \u{2014} \(transportLabel(for: transport))\(Color.reset)"
     }
 
     func formatJingleTransferFailed(sid: String, reason: JingleTransferFailureReason) -> String {
-        "\(Color.red)error: \(reason.displayText) (sid: \(sid))\(Color.reset)"
+        "\(Color.red)error: \(reason.displayText) (sid: \(sid.collapsedToOneLine ?? ""))\(Color.reset)"
     }
 
     private func transportLabel(for transport: JingleTransportKind) -> String {
@@ -545,8 +546,9 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     func formatSearchedChannel(_ channel: SearchedChannel) -> String {
-        var line = "\(Color.bold)\(channel.name ?? channel.jidString)\(Color.reset)"
-        if channel.name != nil {
+        let name = channel.name?.collapsedToOneLine
+        var line = "\(Color.bold)\(name ?? channel.jidString)\(Color.reset)"
+        if name != nil {
             line += " (\(channel.jidString))"
         }
         if let userCount = channel.userCount {

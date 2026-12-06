@@ -12,6 +12,15 @@ struct SwiftDataPersistenceStoreTests {
         return SwiftDataPersistenceStore(modelContainer: container)
     }
 
+    /// A store on the same file whose saves all fail, while its context still holds what a failed write set.
+    private func readOnlyStore(at directory: URL) throws -> SwiftDataPersistenceStore {
+        let readOnly = try ModelContainer(
+            for: ModelContainerFactory.schema,
+            configurations: [ModelConfiguration(url: directory.appendingPathComponent("default.store"), allowsSave: false)]
+        )
+        return SwiftDataPersistenceStore(modelContainer: readOnly)
+    }
+
     private func makeAccount(
         id: UUID = UUID(),
         jid: String = "user@example.com",
@@ -130,15 +139,6 @@ struct SwiftDataPersistenceStoreTests {
             #expect(try await store.fetchAccounts().map(\.id) == [first.id])
         }
 
-        /// A store on the same file whose saves all fail, while its context still holds what a failed write set.
-        private func readOnlyStore(at directory: URL) throws -> SwiftDataPersistenceStore {
-            let readOnly = try ModelContainer(
-                for: ModelContainerFactory.schema,
-                configurations: [ModelConfiguration(url: directory.appendingPathComponent("default.store"), allowsSave: false)]
-            )
-            return SwiftDataPersistenceStore(modelContainer: readOnly)
-        }
-
         /// Accounts saved in the order given, a second apart.
         private func saveAccounts(_ jids: [String], to store: SwiftDataPersistenceStore) async throws -> [Account] {
             var saved: [Account] = []
@@ -206,7 +206,7 @@ struct SwiftDataPersistenceStoreTests {
             try await withTemporaryDirectory { directory in
                 let writable = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
                 let accounts = try await saveAccounts(["a@example.com", "b@example.com"], to: writable)
-                let store = try readOnlyStore(at: directory)
+                let store = try outer.readOnlyStore(at: directory)
 
                 await #expect(throws: (any Error).self) { try await store.setAccountOrder([accounts[1].id, accounts[0].id]) }
 
@@ -311,7 +311,7 @@ struct SwiftDataPersistenceStoreTests {
             try await withTemporaryDirectory { directory in
                 let account = outer.makeAccount()
                 try await SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory)).saveAccount(account)
-                let store = try readOnlyStore(at: directory)
+                let store = try outer.readOnlyStore(at: directory)
 
                 await #expect(throws: (any Error).self) { try await writer.write(to: store, accountID: account.id) }
 
@@ -527,6 +527,7 @@ struct SwiftDataPersistenceStoreTests {
             conversation.roomNickname = "Self"
             conversation.roomOccupantID = "occupant-self"
             conversation.rejoinsOnConnect = true
+            conversation.isListed = false
             conversation.encryptionEnabled = true
             conversation.encryptionOptedOut = true
             conversation.plaintextRequest = PlaintextRequest(requester: "Other", reason: "No OMEMO here", isConfirmed: true)
@@ -564,6 +565,7 @@ struct SwiftDataPersistenceStoreTests {
             conversation.roomNickname = nil
             conversation.roomOccupantID = nil
             conversation.rejoinsOnConnect = false
+            conversation.isListed = true
             conversation.encryptionEnabled = false
             conversation.encryptionOptedOut = false
             conversation.plaintextRequest = nil
@@ -581,6 +583,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(cleared.roomNickname == nil)
             #expect(cleared.roomOccupantID == nil)
             #expect(cleared.rejoinsOnConnect == false)
+            #expect(cleared.isListed == true)
             #expect(cleared.encryptionEnabled == false)
             #expect(cleared.encryptionOptedOut == false)
             #expect(cleared.plaintextRequest == nil)
@@ -605,6 +608,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(inserted.roomNickname == "Self")
             #expect(inserted.roomOccupantID == "occupant-self")
             #expect(inserted.rejoinsOnConnect == true)
+            #expect(inserted.isListed == false)
             #expect(inserted.encryptionEnabled == true)
             #expect(inserted.encryptionOptedOut == true)
             #expect(inserted.plaintextRequest == PlaintextRequest(requester: "Other", reason: "No OMEMO here", isConfirmed: true))
@@ -785,6 +789,34 @@ struct SwiftDataPersistenceStoreTests {
             let remaining = try await store.fetchConversations(for: account.id)
             #expect(remaining.count == 1)
             #expect(remaining.first?.id == other.id)
+        }
+
+        @Test
+        func `A conversation record that never set its listing reads back as listed`() async throws {
+            let container = try ModelContainerFactory.makeContainer(inMemory: true)
+            let context = ModelContext(container)
+            context.insert(ConversationRecord(id: UUID(), jid: "room@conference.example.com", type: "groupchat"))
+            try context.save()
+
+            let stored = try #require(try await SwiftDataPersistenceStore(modelContainer: container).fetchAllConversations().first)
+
+            #expect(stored.isListed)
+        }
+
+        @Test
+        func `A delete whose save fails leaves the conversation fetchable`() async throws {
+            try await withTemporaryDirectory { directory in
+                let account = outer.makeAccount()
+                let conversation = outer.makeConversation(accountID: account.id)
+                let writable = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+                try await writable.saveAccount(account)
+                try await writable.upsertConversation(conversation)
+                let store = try outer.readOnlyStore(at: directory)
+
+                await #expect(throws: (any Error).self) { try await store.deleteConversation(conversation.id) }
+
+                #expect(try await store.fetchConversations(for: account.id).map(\.id) == [conversation.id])
+            }
         }
 
         @Test

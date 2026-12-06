@@ -5,10 +5,13 @@ import Foundation
 actor CLIEventHandler {
     private let formatter: any CLIFormatter
     private let isInteractive: Bool
+    /// Whether a refused room join prints as an event. A command that awaits its own join reports the refusal itself.
+    private let reportsRoomJoinRefusals: Bool
 
-    init(formatter: any CLIFormatter, isInteractive: Bool = false) {
+    init(formatter: any CLIFormatter, isInteractive: Bool = false, reportsRoomJoinRefusals: Bool = false) {
         self.formatter = formatter
         self.isInteractive = isInteractive
+        self.reportsRoomJoinRefusals = reportsRoomJoinRefusals
     }
 
     func handleEvent(_ event: XMPPEvent, accountID: UUID) {
@@ -35,6 +38,8 @@ actor CLIEventHandler {
             return
         case .omemoSetupChanged:
             guard isInteractive else { return }
+        case .roomJoinRefused:
+            guard reportsRoomJoinRefusals else { return }
         case .connected, .streamResumed, .disconnected, .authenticationFailed, .plainSignInRefused,
              .presenceReceived, .iqReceived,
              .rosterUpdated,

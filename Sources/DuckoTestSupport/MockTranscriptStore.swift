@@ -10,6 +10,7 @@ public actor MockTranscriptStore: TranscriptStore {
     public private(set) var matchedDays: [TranscriptDay] = []
     private var fetchMessagesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchNotesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
+    private var deleteTranscriptsError: (any Error)?
 
     /// The file store keeps one file per GMT day.
     private static let dayCalendar: Calendar = {
@@ -30,6 +31,11 @@ public actor MockTranscriptStore: TranscriptStore {
     /// A caller that fetches its messages first is held with those already read.
     public func installFetchNotesGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
         fetchNotesGate = (entered, release)
+    }
+
+    /// Makes every `deleteTranscripts(for:)` throw `error`, deleting nothing, until it is set back to nil.
+    public func setDeleteTranscriptsError(_ error: (any Error)?) {
+        deleteTranscriptsError = error
     }
 
     public func addMessage(_ message: ChatMessage) {
@@ -182,6 +188,7 @@ public actor MockTranscriptStore: TranscriptStore {
     // MARK: - Lifecycle
 
     public func deleteTranscripts(for conversationID: UUID) async throws {
+        if let deleteTranscriptsError { throw deleteTranscriptsError }
         deletedTranscriptConversationIDs.append(conversationID)
         messages.removeAll { $0.conversationID == conversationID }
         // Conversation-targeted amendments are kept (orphaned but harmless) for mock simplicity.

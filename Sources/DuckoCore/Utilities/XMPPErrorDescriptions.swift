@@ -73,6 +73,7 @@ extension MUCModule.MUCError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case let .invalidNickname(nickname): "Invalid nickname: \(nickname)"
+        case .roomLeft: "The room was left or joined anew meanwhile"
         }
     }
 }

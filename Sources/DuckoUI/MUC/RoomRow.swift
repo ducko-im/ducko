@@ -6,17 +6,24 @@ struct RoomRow: View {
     let conversation: Conversation
     let isCompact: Bool
 
-    /// One lookup feeds both the ring and the caption, so a row cannot say it is joined in one place and not the other.
     private var participantCount: Int {
         RoomCaption.participantCount(for: conversation, chatService: environment.chatService)
     }
 
-    private var caption: RoomCaption {
-        RoomCaption.resolve(roomSubject: conversation.roomSubject, participantCount: participantCount, isCompact: isCompact)
+    /// One derivation feeds the ring, the caption and the accessibility value, so a row cannot say it is joined in one
+    /// place and not another.
+    private var membership: RoomMembership? {
+        RoomCaption.membership(of: conversation, chatService: environment.chatService)
+    }
+
+    /// The state the row names while the user is not in the room on a connected account.
+    private var stateText: String? {
+        guard let membership, membership != .joined else { return nil }
+        return membership.displayText
     }
 
     private var display: ContactPresenceDisplay {
-        ContactPresenceDisplay.resolve(isJoined: participantCount > 0)
+        ContactPresenceDisplay.resolve(isJoined: membership == .joined)
     }
 
     private var activity: ConversationActivitySlot {
@@ -25,6 +32,10 @@ struct RoomRow: View {
 
     var body: some View {
         let activity = activity
+        let membership = membership
+        let caption = RoomCaption.resolve(
+            roomSubject: conversation.roomSubject, participantCount: participantCount, membership: membership, isCompact: isCompact
+        )
         HStack(spacing: 8) {
             // Laid out as wide as the dot, so the dot and name line up with the "me" header's bare dot.
             activity
@@ -46,6 +57,11 @@ struct RoomRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .singleLine()
+                case let .membership(membership):
+                    Text(membership.displayText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .singleLine()
                 case .none:
                     EmptyView()
                 }
@@ -64,7 +80,7 @@ struct RoomRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue(activity.accessibilityDescription)
+        .accessibilityValue([stateText, activity.accessibilityDescription].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityIdentifier("room-row-\(conversation.jid)")
     }
 }

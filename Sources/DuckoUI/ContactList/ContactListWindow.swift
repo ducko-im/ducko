@@ -99,8 +99,11 @@ struct ContactListWindow: View {
             AddContactSheet { state.presentRosterNotice($0, accountID: $1, environment: environment) }
         }
         .sheet(isPresented: $state.isShowingJoinRoom) {
-            RoomJoinDialog { jidString, accountID in
+            RoomJoinDialog { jidString, accountID, bookmarkError in
                 openChat(jidString, accountID: accountID)
+                if let bookmarkError, let accountID {
+                    state.presentRoomActionError(bookmarkError, room: jidString, accountID: accountID, environment: environment)
+                }
             }
         }
         .sheet(isPresented: $state.isShowingBookmarks) {
@@ -125,6 +128,25 @@ struct ContactListWindow: View {
                 Task { await state.confirmRemoval(contact, environment: environment) }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Remove \(state.pendingRoomRemoval?.displayTitle ?? "") from the list?",
+            isPresented: Binding(
+                get: { state.pendingRoomRemoval != nil },
+                set: { if !$0 { state.pendingRoomRemoval = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: state.pendingRoomRemoval
+        ) { room in
+            Button("Keep History") {
+                Task { await state.confirmRoomRemoval(room, includeHistory: false, environment: environment) }
+            }
+            Button("Delete History", role: .destructive) {
+                Task { await state.confirmRoomRemoval(room, includeHistory: true, environment: environment) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You leave the room, and it is no longer joined when you connect. Its history stays readable in History unless you delete it.")
         }
         .alert(
             "Certificate Changed",

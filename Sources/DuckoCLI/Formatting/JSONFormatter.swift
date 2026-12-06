@@ -254,7 +254,7 @@ struct JSONFormatter: CLIFormatter {
         case let .roomMessageReceived(message, _): formatIncomingRoomMessage(message, account: account)
         case let .mucPrivateMessageReceived(message, _): formatIncomingPrivateMessage(message, account: account)
         case let .roomDestroyed(room, reason, alternate): formatRoomDestroyedEvent(room: room, reason: reason, alternate: alternate, account: account)
-        case .mucSelfPingFailed: nil
+        case let .roomJoinRefused(room, _, error): formatRoomJoinRefusedEvent(room: room, error: error, account: account)
         case let .jingleFileTransferReceived(offer): formatFileOfferEvent(offer, account: account)
         case let .jingleFileTransferProgress(sid, offerID, bytesTransferred, totalBytes, bytesPerSecond): formatTransferProgress(["sid": sid, "offer_id": offerID, "account": account], bytesTransferred: bytesTransferred, totalBytes: totalBytes, bytesPerSecond: bytesPerSecond)
         case let .jingleFileTransferCompleted(sid, offerID, transport): encode(["type": "jingle_transfer_completed", "sid": sid, "offer_id": offerID, "transport": transport.rawValue, "account": account])
@@ -262,7 +262,7 @@ struct JSONFormatter: CLIFormatter {
         case let .oobIQOfferReceived(offer): formatOOBIQOfferEvent(offer, account: account)
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated, .roomOccupantUpdated,
+             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
              .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
@@ -630,20 +630,34 @@ struct JSONFormatter: CLIFormatter {
             dict["self"] = "true"
         }
         switch reason {
-        case let .kicked(r):
+        case let .kicked(actor, r):
             dict["leave_reason"] = "kicked"
+            dict["moderator"] = actor
             if let r { dict["reason_text"] = r }
-        case let .banned(r):
+        case let .banned(actor, r):
             dict["leave_reason"] = "banned"
+            dict["moderator"] = actor
             if let r { dict["reason_text"] = r }
-        case let .affiliationChanged(r):
+        case let .affiliationChanged(actor, r):
             dict["leave_reason"] = "affiliation_changed"
+            dict["moderator"] = actor
             if let r { dict["reason_text"] = r }
         case .serviceShutdown:
             dict["leave_reason"] = "service_shutdown"
         case nil:
             break
         }
+        return encode(dict)
+    }
+
+    private func formatRoomJoinRefusedEvent(room: BareJID, error: XMPPStanzaError, account: String) -> String {
+        var dict: [String: String] = [
+            "type": "room_join_refused",
+            "room": room.description,
+            "condition": error.condition.rawValue,
+            "account": account
+        ]
+        if let text = error.text { dict["text"] = text }
         return encode(dict)
     }
 

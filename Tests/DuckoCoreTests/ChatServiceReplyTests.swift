@@ -106,6 +106,7 @@ extension ChatServiceReplyTests {
                 timestamp: Date(), isOutgoing: false, isDelivered: false, isEdited: false, type: "groupchat"
             )
 
+            await harness.chatService.confirmJoin(of: room.jid, accountID: harness.accountID)
             try await harness.chatService.sendMessage("ok", in: room, replyingTo: quoted, accountID: harness.accountID)
 
             let sent = try #require(await harness.transport.waitForSent { $0.contains("<reply") })
@@ -126,6 +127,9 @@ extension ChatServiceReplyTests {
             let conversation = kind.conversation(accountID: harness.accountID)
             try await harness.store.upsertConversation(conversation)
             let quoted = kind.message(in: conversation, stanzaID: "q1", serverID: "t1", body: "secret", isOutgoing: false, isEncrypted: true)
+            if kind == .room {
+                await harness.chatService.confirmJoin(of: conversation.jid, accountID: harness.accountID)
+            }
 
             try await harness.chatService.sendMessage("ok", in: conversation, replyingTo: quoted, accountID: harness.accountID)
 

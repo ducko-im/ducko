@@ -37,12 +37,79 @@ struct ChatServiceRoomEncryptionGateTests {
     @Test func `an encrypted send to a room whose features are not known yet asks the room before deciding`() async throws {
         let harness = try await EncryptedSendHarness.connect()
         harness.chatService.featureSource = UnaskedRoomFeatureSource()
+        await harness.chatService.confirmJoin(of: room, accountID: harness.accountID)
 
         try await harness.chatService.sendGroupMessage(to: room, body: "secret", accountID: harness.accountID)
 
         let sent = await harness.transport.waitForSent { $0.hasPrefix("<message") && $0.contains("<encrypted") }
         #expect(sent != nil)
         await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test func `a send whose room puts the user out while it is prepared is refused, and nothing is stored or sent`() async throws {
+        let harness = try await EncryptedSendHarness.connect()
+        let features = HeldRoomFeatureSource()
+        harness.chatService.featureSource = features
+        let chatService = harness.chatService
+        let accountID = harness.accountID
+        await chatService.confirmJoin(of: room, accountID: accountID)
+
+        let send = Task { try await chatService.sendGroupMessage(to: room, body: "secret", accountID: accountID) }
+        await features.waitUntilAsked()
+        let me = RoomOccupant(nickname: "me", affiliation: .none, role: .none)
+        await chatService.handleEvent(.roomOccupantLeft(room: room, occupant: me, reason: .kicked(actor: nil, reason: nil), isSelf: true), accountID: accountID)
+        features.answer()
+
+        await #expect {
+            try await send.value
+        } throws: { error in
+            if case ChatService.ChatServiceError.notInRoom(room) = error { true } else { false }
+        }
+        let sent = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+        #expect(!sent.contains { $0.hasPrefix("<message") })
+        #expect(await harness.transcripts.messages.isEmpty)
+        await harness.accountService.disconnect(accountID: accountID)
+    }
+}
+
+/// Rooms that list `muc_nonanonymous`, whose features are not known before and are given only once the test answers.
+@MainActor
+private final class HeldRoomFeatureSource: DiscoveredFeatureSource {
+    private let features = FixedFeatureSource(roomFeatures: [XMPPNamespaces.mucNonAnonymous])
+    private var asked: CheckedContinuation<Void, Never>?
+    private var isAsked = false
+    private var pendingAnswer: CheckedContinuation<Void, Never>?
+
+    func waitUntilAsked() async {
+        guard !isAsked else { return }
+        await withCheckedContinuation { asked = $0 }
+    }
+
+    func answer() {
+        pendingAnswer?.resume()
+        pendingAnswer = nil
+    }
+
+    func accountInfo(accountID: UUID) async -> ServiceDiscoveryModule.InfoResult? {
+        await features.accountInfo(accountID: accountID)
+    }
+
+    func roomInfo(_ room: BareJID, accountID: UUID) async -> ServiceDiscoveryModule.InfoResult? {
+        await withCheckedContinuation { continuation in
+            pendingAnswer = continuation
+            isAsked = true
+            asked?.resume()
+            asked = nil
+        }
+        return await features.roomInfo(room, accountID: accountID)
+    }
+
+    func knownAccountInfo(accountID: UUID) -> ServiceDiscoveryModule.InfoResult? {
+        features.knownAccountInfo(accountID: accountID)
+    }
+
+    func knownRoomInfo(_ room: BareJID, accountID: UUID) -> ServiceDiscoveryModule.InfoResult? {
+        nil
     }
 }
 

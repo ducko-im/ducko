@@ -16,6 +16,8 @@ struct ContactListTableInputs {
     var transcriptScope: TranscriptScope?
     var presentSheet: (ContactListRowSheet) -> Void = { _ in }
     var requestRemoval: (Contact) -> Void = { _ in }
+    var requestRoomRemoval: (Conversation) -> Void = { _ in }
+    var runRoomAction: RoomActionRunner = { _, _, _ in }
     var onSelectionChange: (ContactListRow?) -> Void = { _ in }
     var preferences: ContactListPreferences?
     var incomingRows: [ContactListRow] = []
@@ -47,6 +49,8 @@ struct ContactListTableView: NSViewRepresentable {
     let hasConnectedAccount: Bool
     let presentSheet: (ContactListRowSheet) -> Void
     let requestRemoval: (Contact) -> Void
+    let requestRoomRemoval: (Conversation) -> Void
+    let runRoomAction: RoomActionRunner
     let onSelectionChange: (ContactListRow?) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -66,6 +70,8 @@ struct ContactListTableView: NSViewRepresentable {
             transcriptScope: transcriptScope,
             presentSheet: presentSheet,
             requestRemoval: requestRemoval,
+            requestRoomRemoval: requestRoomRemoval,
+            runRoomAction: runRoomAction,
             onSelectionChange: onSelectionChange,
             preferences: preferences,
             incomingRows: rows,
@@ -472,7 +478,8 @@ struct ContactListTableView: NSViewRepresentable {
             guard rows.indices.contains(index), let environment = inputs.environment else { return nil }
             return ContactListMenuBuilder(
                 openChat: inputs.openChat, openWindow: inputs.openWindow, transcriptScope: inputs.transcriptScope,
-                presentSheet: inputs.presentSheet, requestRemoval: inputs.requestRemoval, target: self, action: #selector(performMenuItem(_:))
+                presentSheet: inputs.presentSheet, requestRemoval: inputs.requestRemoval, requestRoomRemoval: inputs.requestRoomRemoval,
+                runRoomAction: inputs.runRoomAction, target: self, action: #selector(performMenuItem(_:))
             )
             .menu(for: rows[index], environment: environment)
         }

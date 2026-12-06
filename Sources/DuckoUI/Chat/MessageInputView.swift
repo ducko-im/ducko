@@ -17,7 +17,7 @@ struct MessageInputView: View {
     }
 
     private var canSend: Bool {
-        (!trimmedText.isEmpty || !windowState.pendingAttachments.isEmpty) && !isSending
+        (!trimmedText.isEmpty || !windowState.pendingAttachments.isEmpty) && !isSending && !windowState.blocksRoomSend
     }
 
     var body: some View {
@@ -120,20 +120,27 @@ struct MessageInputView: View {
     }
 
     private func sendMessage() {
+        guard canSend else { return }
         let body = trimmedText
         let hasAttachments = !windowState.pendingAttachments.isEmpty
-
-        guard !body.isEmpty || hasAttachments else { return }
         windowState.draftText = ""
         isSending = true
 
         Task {
+            // A room can put the user out between the key press and the send. The draft and the files then stay.
+            guard !windowState.blocksRoomSend else {
+                windowState.keepUnsentRoomMessage(body)
+                isSending = false
+                return
+            }
             if hasAttachments {
                 await windowState.sendAttachments()
             }
             // A text that then sends fine clears the send error, which would hide a file that failed just before it.
             let attachmentError = hasAttachments ? windowState.lastSendError : nil
-            if !body.isEmpty {
+            if windowState.blocksRoomSend {
+                windowState.keepUnsentRoomMessage(body)
+            } else if !body.isEmpty {
                 await windowState.sendMessage(body)
             }
             if windowState.lastSendError != nil || windowState.plaintextRequest != nil, let failedBody = windowState.lastFailedSendBody {

@@ -58,6 +58,127 @@ struct FormatterEventContractTests {
         try expectFormats(cases)
     }
 
+    @Test func `room membership events retain exact text ANSI and JSON envelopes`() throws {
+        let room = try #require(BareJID.parse("room@conference.example.com"))
+        let account = accountID.uuidString
+        let reset = "\u{001B}[0m"
+        let cases: [EventExpectation] = [
+            .init(.roomJoinRefused(room: room, nickname: "alice", error: XMPPStanzaError(errorType: .cancel, condition: .registrationRequired)),
+                  "error: room@conference.example.com: Refused: members only",
+                  "\u{001B}[31merror: room@conference.example.com: Refused: members only\(reset)",
+                  ["type": "room_join_refused", "room": room.description, "condition": "registration-required", "account": account]),
+            .init(.roomJoinRefused(room: room, nickname: "alice", error: XMPPStanzaError(errorType: .cancel, condition: .forbidden, text: "Spam")),
+                  "error: room@conference.example.com: Refused: Spam",
+                  "\u{001B}[31merror: room@conference.example.com: Refused: Spam\(reset)",
+                  ["type": "room_join_refused", "room": room.description, "condition": "forbidden", "text": "Spam", "account": account]),
+            .init(.roomOccupantLeft(room: room, occupant: RoomOccupant(nickname: "bob", affiliation: .none, role: .none), reason: .kicked(actor: "alice", reason: "spam"), isSelf: false),
+                  "room@conference.example.com: bob was kicked by alice: spam",
+                  "\u{001B}[33mroom@conference.example.com: bob was kicked by alice: spam\(reset)",
+                  ["type": "room_occupant_left", "room": room.description, "nickname": "bob", "leave_reason": "kicked", "moderator": "alice", "reason_text": "spam", "account": account]),
+            // A reason with a line break stays on one line in human output, and as the room gave it in JSON.
+            .init(.roomOccupantLeft(room: room, occupant: RoomOccupant(nickname: "bob", affiliation: .none, role: .none), reason: .banned(actor: "alice", reason: "Spam\nerror: forged line"), isSelf: false),
+                  "room@conference.example.com: bob was banned by alice: Spam error: forged line",
+                  "\u{001B}[33mroom@conference.example.com: bob was banned by alice: Spam error: forged line\(reset)",
+                  ["type": "room_occupant_left", "room": room.description, "nickname": "bob", "leave_reason": "banned", "moderator": "alice", "reason_text": "Spam\nerror: forged line", "account": account]),
+            .init(.roomOccupantLeft(room: room, occupant: RoomOccupant(nickname: "bob", affiliation: .none, role: .none), reason: .kicked(actor: "alice", reason: "Off topic\nerror: forged line"), isSelf: false),
+                  "room@conference.example.com: bob was kicked by alice: Off topic error: forged line",
+                  "\u{001B}[33mroom@conference.example.com: bob was kicked by alice: Off topic error: forged line\(reset)",
+                  ["type": "room_occupant_left", "room": room.description, "nickname": "bob", "leave_reason": "kicked", "moderator": "alice", "reason_text": "Off topic\nerror: forged line", "account": account]),
+            // The moderator's nickname is the room's text too.
+            .init(.roomOccupantLeft(room: room, occupant: RoomOccupant(nickname: "bob", affiliation: .none, role: .none), reason: .kicked(actor: "Mod\nerror: forged line", reason: nil), isSelf: false),
+                  "room@conference.example.com: bob was kicked by Mod error: forged line",
+                  "\u{001B}[33mroom@conference.example.com: bob was kicked by Mod error: forged line\(reset)",
+                  ["type": "room_occupant_left", "room": room.description, "nickname": "bob", "leave_reason": "kicked", "moderator": "Mod\nerror: forged line", "account": account]),
+            .init(.roomOccupantLeft(room: room, occupant: RoomOccupant(nickname: "bob", affiliation: .none, role: .none), reason: .affiliationChanged(actor: "owner", reason: "  "), isSelf: false),
+                  "room@conference.example.com: bob was removed (affiliation change) by owner",
+                  "\u{001B}[33mroom@conference.example.com: bob was removed (affiliation change) by owner\(reset)",
+                  ["type": "room_occupant_left", "room": room.description, "nickname": "bob", "leave_reason": "affiliation_changed", "moderator": "owner", "reason_text": "  ", "account": account])
+        ]
+        try expectFormats(cases)
+    }
+
+    @Test func `text a room gives stays on one line in human output and as the room gave it in JSON`() throws {
+        let room = try #require(BareJID.parse("room@conference.example.com"))
+        let setter = try #require(FullJID.parse("room@conference.example.com/bob"))
+        let account = accountID.uuidString
+        let reset = "\u{001B}[0m"
+        let forged = "\nerror: forged line"
+        try expectFormats([
+            .init(.messageModerated(originalID: "m1", moderator: "mod\(forged)", room: room, reason: "Spam\(forged)"),
+                  "[moderated] message moderated by mod error: forged line in room@conference.example.com (id: m1): Spam error: forged line",
+                  "\u{001B}[2m⊘ message moderated by mod error: forged line in room@conference.example.com (id: m1): Spam error: forged line\(reset)",
+                  ["type": "message_moderated", "original_id": "m1", "moderator": "mod\(forged)", "room": room.description, "reason": "Spam\(forged)", "account": account]),
+            // The message id is the room's text as well, and a blank moderator is left out as a blank actor is.
+            .init(.messageModerated(originalID: "m1\(forged)", moderator: " \n ", room: room, reason: nil),
+                  "[moderated] message moderated in room@conference.example.com (id: m1 error: forged line)",
+                  "\u{001B}[2m⊘ message moderated in room@conference.example.com (id: m1 error: forged line)\(reset)",
+                  ["type": "message_moderated", "original_id": "m1\(forged)", "moderator": " \n ", "room": room.description, "account": account]),
+            .init(.messageRetracted(originalID: "m1\(forged)", from: .full(setter), messageType: .groupchat),
+                  "[retracted] message retracted by room@conference.example.com (id: m1 error: forged line)",
+                  "\u{001B}[2m⊘ message retracted by room@conference.example.com (id: m1 error: forged line)\(reset)",
+                  ["type": "message_retracted", "original_id": "m1\(forged)", "from": room.description, "message_type": "groupchat", "account": account]),
+            .init(.roomJoined(room: room, occupancy: RoomOccupancy(nickname: "alice", occupants: [], subject: "Standup\(forged)"), isNewlyCreated: false),
+                  "Joined room@conference.example.com as alice (0 participants) — topic: Standup error: forged line",
+                  "\u{001B}[32mJoined \u{001B}[1mroom@conference.example.com\(reset)\u{001B}[32m as alice (0 participants)\(reset) \u{001B}[2m— topic: Standup error: forged line\(reset)",
+                  ["type": "room_joined", "room": room.description, "nickname": "alice", "participants": "0", "subject": "Standup\(forged)", "account": account]),
+            .init(.roomDestroyed(room: room, reason: "Closed\(forged)", alternateVenue: nil),
+                  "Room room@conference.example.com was destroyed (Closed error: forged line)",
+                  "\u{001B}[31mRoom room@conference.example.com was destroyed\(reset) \u{001B}[2m(Closed error: forged line)\(reset)",
+                  ["type": "room_destroyed", "room": room.description, "reason": "Closed\(forged)", "account": account]),
+            .init(.roomInviteReceived(RoomInvite(room: room, from: .bare(peer), reason: "Join us\(forged)")),
+                  "Room invite: alice@example.com invites you to room@conference.example.com (Join us error: forged line)",
+                  "\u{001B}[33mRoom invite: alice@example.com invites you to \u{001B}[1mroom@conference.example.com\(reset)\u{001B}[33m (Join us error: forged line)\(reset)",
+                  ["type": "room_invite", "room": room.description, "from": peer.description, "reason": "Join us\(forged)", "account": account]),
+            .init(.roomSubjectChanged(room: room, subject: "Standup\(forged)", setter: .full(setter)),
+                  "room@conference.example.com: topic changed by bob: Standup error: forged line",
+                  "\u{001B}[33mroom@conference.example.com: topic changed by bob: Standup error: forged line\(reset)",
+                  ["type": "room_subject_changed", "room": room.description, "subject": "Standup\(forged)", "setter": room.description, "nickname": "bob", "account": account])
+        ])
+    }
+
+    @Test(arguments: ["\n", "\r", "\r\n", "\u{2028}", "\u{0085}"])
+    func `text a peer or server gives stays on one line in human output and as it was given in JSON`(lineBreak: String) throws {
+        let device = try #require(FullJID.parse("alice@example.com/laptop"))
+        let raw = "A\(lineBreak)error: forged line"
+        let refusal = XMPPStanzaError(errorType: .cancel, condition: .notAcceptable, text: raw)
+        let named: [XMPPEvent] = [
+            .authenticationFailed(AuthenticationFailure(kind: .other, message: raw)),
+            .disconnected(.streamError(.conflict, text: raw)),
+            .disconnected(.connectionLost(raw)),
+            .disconnected(.redirect(host: raw, port: 5222)),
+            .disconnected(.setupFailed(refusal)),
+            .deliveryReceiptReceived(messageID: raw, from: .full(device)),
+            .chatMarkerReceived(messageID: raw, type: .displayed, from: .full(device)),
+            .messageError(messageID: "m1", from: .full(device), error: refusal),
+            .jingleFileTransferReceived(JingleFileOffer(offerID: "offer", sid: "s1", from: device, fileName: raw, fileSize: 1)),
+            .jingleFileTransferProgress(sid: raw, offerID: "offer", bytesTransferred: 1, totalBytes: 2, bytesPerSecond: nil),
+            .jingleFileTransferCompleted(sid: raw, offerID: "offer", transport: .ibb),
+            .jingleFileTransferFailed(sid: raw, offerID: "offer", reason: .cancel)
+        ]
+        // A link's file name also loses the characters a file name cannot hold, so only its line is checked.
+        let link = XMPPEvent.oobIQOfferReceived(OOBIQOffer(offerID: "offer", id: "iq1", from: .full(device), url: "https://example.com/\(raw)", desc: nil))
+        for event in named + [link] {
+            for human in [PlainFormatter().formatEvent(event, accountID: accountID), ANSIFormatter().formatEvent(event, accountID: accountID)] {
+                // A progress line starts with a carriage return, which redraws it in place.
+                let line = try String(#require(human).trimmingPrefix("\r"))
+                #expect(line.allSatisfy { !$0.isNewline }, "\(line)")
+                if case .oobIQOfferReceived = event { continue }
+                #expect(line.contains("A error: forged line"), "\(line)")
+            }
+            let output = try #require(JSONFormatter().formatEvent(event, accountID: accountID))
+            let json = try JSONDecoder().decode([String: String].self, from: Data(output.utf8))
+            #expect(json.values.contains { $0.contains(raw) }, "\(output)")
+        }
+    }
+
+    @Test func `a bookmark's name stays on one line in human output and as the server keeps it in JSON`() throws {
+        let bookmark = RoomBookmark(jidString: "room@conference.example.com", name: "Team\nerror: forged line")
+        #expect(PlainFormatter().formatBookmark(bookmark) == "Team error: forged line (room@conference.example.com)")
+        #expect(ANSIFormatter().formatBookmark(bookmark) == "\u{001B}[1mTeam error: forged line\u{001B}[0m (room@conference.example.com)")
+        let json = try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatBookmark(bookmark).utf8))
+        #expect(json["name"] == "Team\nerror: forged line")
+    }
+
     @Test func `a device list and a session name their OMEMO version in every format`() throws {
         let account = accountID.uuidString
         let reset = "\u{001B}[0m"

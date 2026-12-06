@@ -8,6 +8,8 @@ import Testing
 private let room = BareJID(localPart: "room", domainPart: "conference.example.com")!
 private let otherRoom = BareJID(localPart: "other", domainPart: "conference.example.com")!
 private let rememberedRoom = BareJID(localPart: "remembered", domainPart: "conference.example.com")!
+/// A room whose features are never sent, so a join of it waits for them.
+private let unansweredRoom = BareJID(localPart: "unanswered", domainPart: "conference.example.com")!
 
 @MainActor
 struct RoomResumptionTests {
@@ -392,14 +394,271 @@ struct RoomResumptionTests {
         let fixture = RoomResumptionFixture()
         try await fixture.signIn()
         try await fixture.drop(fixture.transports[0])
+        let removed = RoomMembership.removed(RoomRemoval(kind: .kicked, actor: nil, reason: nil))
 
         let replay = occupantPresence("carol") + occupantPresence("alice", type: "unavailable", statusCodes: [110, 307])
         try await fixture.resume(on: fixture.transports[1], replaying: replay) {
-            // The replayed join is shown until the resume is handled.
-            try await eventually { fixture.participants(in: room) == ["carol"] }
+            // The account is not connected again until the resume is announced, so the room service is read directly.
+            try await eventually { fixture.chat.roomService.membership(forRoomJIDString: room.description, accountID: fixture.accountID) == removed }
+            #expect(fixture.participants(in: room).isEmpty)
         }
 
-        try await eventually { fixture.participants(in: room).isEmpty }
+        try await eventually { fixture.membership(of: room) == removed }
+        #expect(fixture.participants(in: room).isEmpty)
+        await fixture.close()
+    }
+
+    @Test
+    func `A room the account was removed from before a drop still reads removed once the stream resumes`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        let removed = RoomMembership.removed(RoomRemoval(kind: .kicked, actor: nil, reason: nil))
+        await fixture.transports[0].simulateReceive(occupantPresence("alice", type: "unavailable", statusCodes: [110, 307]))
+        try await eventually { fixture.membership(of: room) == removed }
+
+        try await fixture.drop(fixture.transports[0])
+        #expect(fixture.chat.roomService.membership(forRoomJIDString: room.description, accountID: fixture.accountID) == removed)
+        try await fixture.resume(on: fixture.transports[1])
+
+        try await eventually { fixture.membership(of: room) != nil }
+        #expect(fixture.membership(of: room) == removed)
+        await fixture.close()
+    }
+
+    @Test
+    func `Room actions wait for the bookmarks again after a drop, until the resume or the next sign-in has settled them`() async throws {
+        let fixture = RoomResumptionFixture(transports: [MockTransport(), MockTransport(), MockTransport()])
+        try await fixture.signIn()
+        let bookmarks = fixture.environment.bookmarksService
+        let accountID = fixture.accountID
+        try #require(bookmarks.isBookmarkListSettled(accountID: accountID))
+
+        try await fixture.drop(fixture.transports[0])
+        try await eventually { !bookmarks.isBookmarkListSettled(accountID: accountID) }
+        try await fixture.resume(on: fixture.transports[1])
+        try await eventually { bookmarks.isBookmarkListSettled(accountID: accountID) }
+
+        try await fixture.drop(fixture.transports[1])
+        try await eventually { !bookmarks.isBookmarkListSettled(accountID: accountID) }
+        try await fixture.reconnectFresh(on: fixture.transports[2])
+        // The new session's bookmark fetch is not answered yet.
+        _ = try await sentStanza(on: fixture.transports[2], containing: XMPPNamespaces.bookmarks2)
+        #expect(!bookmarks.isBookmarkListSettled(accountID: accountID))
+        try await answerBookmarksFetch(on: fixture.transports[2], autoJoin: [room])
+        try await eventually { bookmarks.isBookmarkListSettled(accountID: accountID) }
+        await fixture.close()
+    }
+
+    @Test
+    func `A message to a room the user has left is refused and nothing goes out`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        let transport = fixture.transports[0]
+        try await fixture.chat.leaveRoom(jid: room, accountID: fixture.accountID)
+
+        await #expect {
+            try await fixture.chat.sendGroupMessage(to: room, body: "Too late", accountID: fixture.accountID)
+        } throws: { error in
+            if case ChatService.ChatServiceError.notInRoom(room) = error { true } else { false }
+        }
+
+        let sent = await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+        #expect(!sent.contains { $0.contains("Too late") })
+        #expect(try await fixture.storedBodies(in: room).contains("Too late") == false)
+        await fixture.close()
+    }
+
+    @Test
+    func `A self-ping failure handled after the room was left does not join it again`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        let transport = fixture.transports[0]
+        let joinsBefore = await fixture.joins(of: room, on: transport)
+
+        try await fixture.chat.leaveRoom(jid: room, accountID: fixture.accountID)
+        await fixture.chat.handleEvent(.mucSelfPingFailed(room: room, reason: .notJoined), accountID: fixture.accountID)
+
+        #expect(await fixture.joins(of: room, on: transport) == joinsBefore)
+        #expect(fixture.membership(of: room) == .notJoined)
+        await fixture.close()
+    }
+
+    @Test
+    func `A Leave that lands while a self-ping rejoin waits for the room's features stands`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        let transport = fixture.transports[0]
+        let chat = fixture.chat
+        let accountID = fixture.accountID
+        let joinsBefore = await fixture.joins(of: room, on: transport)
+        await transport.blockSends { $0.contains(XMPPNamespaces.discoInfo) && $0.contains("to=\"\(room)\"") }
+
+        let rejoin = Task { await chat.handleEvent(.mucSelfPingFailed(room: room, reason: .notJoined), accountID: accountID) }
+        await transport.waitForBlockedSend()
+        try await chat.leaveRoom(jid: room, accountID: accountID)
+        await transport.releaseBlockedSends()
+        await rejoin.value
+
+        #expect(await fixture.joins(of: room, on: transport) == joinsBefore)
+        #expect(fixture.membership(of: room) == .notJoined)
+        await fixture.close()
+    }
+
+    @Test
+    func `A self-ping rejoin reads as joining until the room answers, and as not joined when it cannot be sent`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        let transport = fixture.transports[0]
+        let chat = fixture.chat
+        let accountID = fixture.accountID
+        await transport.clearSentBytes()
+
+        await chat.handleEvent(.mucSelfPingFailed(room: room, reason: .notJoined), accountID: accountID)
+        #expect(fixture.membership(of: room) == .joining)
+        try await fixture.completeJoin(of: room, on: transport)
+        try await eventually { fixture.membership(of: room) == .joined }
+
+        await transport.blockSends { $0.hasPrefix("<presence") && $0.contains("to=\"\(room)/alice\"") }
+        let rejoin = Task { await chat.handleEvent(.mucSelfPingFailed(room: room, reason: .notJoined), accountID: accountID) }
+        await transport.waitForBlockedSend()
+        #expect(fixture.membership(of: room) == .joining)
+        await transport.failBlockedSends(with: XMPPClientError.notConnected)
+        await rejoin.value
+
+        #expect(fixture.membership(of: room) == .notJoined)
+        await fixture.close()
+    }
+
+    @Test
+    func `A join pending across a resume reads as joining until the room answers`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.connectFresh(on: fixture.transports[0])
+        try await answerBookmarksFetch(on: fixture.transports[0], autoJoin: [])
+        try await fixture.awaitSignInPass()
+        try await fixture.chat.joinRoom(jid: otherRoom, nickname: "alice", accountID: fixture.accountID)
+        _ = try await sentStanza(on: fixture.transports[0], containing: "to=\"\(otherRoom)/alice\"")
+        try await fixture.drop(fixture.transports[0])
+
+        try await fixture.resume(on: fixture.transports[1])
+
+        try await eventually { fixture.membership(of: otherRoom) == .joining }
+        await fixture.transports[1].simulateReceive(occupantPresence("alice", in: otherRoom, statusCodes: [110]))
+        try await eventually { fixture.membership(of: otherRoom) == .joined }
+        await fixture.close()
+    }
+
+    // MARK: Auto-join lost to a drop
+
+    @Test
+    func `An auto-join bookmark pushed during the drop has its room joined once the stream resumes`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        try await fixture.drop(fixture.transports[0])
+
+        let push = bookmarksEvent("<item id='\(otherRoom)'><conference xmlns='urn:xmpp:bookmarks:1' autojoin='true'/></item>")
+        try await fixture.resume(on: fixture.transports[1], replaying: push)
+
+        let join = try await sentStanza(on: fixture.transports[1], containing: "to=\"\(otherRoom)/alice\"")
+        #expect(join.hasPrefix("<presence"))
+        await fixture.close()
+    }
+
+    @Test
+    func `An auto-join refused by a client tearing down is joined once on the resumed stream`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        let entered = AsyncSemaphore()
+        let release = AsyncSemaphore()
+        await fixture.transports[0].installDisconnectGate(entered: entered, release: release)
+        await fixture.transports[0].simulateDisconnect()
+        // The client is tearing down, and the account still counts as connected until it has finished.
+        try #require(try await boundedOutcome { await entered.wait() } != nil)
+
+        await fixture.environment.bookmarksService.handleEvent(fixture.autojoinPush(of: otherRoom), accountID: fixture.accountID)
+        #expect(await fixture.joins(of: otherRoom, on: fixture.transports[0]) == 0)
+        await release.signal()
+        try await fixture.awaitDropped()
+        try await fixture.resume(on: fixture.transports[1])
+
+        _ = try await sentStanza(on: fixture.transports[1], containing: "to=\"\(otherRoom)/alice\"")
+        try await fixture.syncAfterResume()
+        #expect(await fixture.joins(of: otherRoom, on: fixture.transports[1]) == 1)
+        await fixture.close()
+    }
+
+    @Test
+    func `An auto-join lost before a fresh connect is joined once, by the sign-in pass`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        try await fixture.drop(fixture.transports[0])
+        await fixture.environment.bookmarksService.handleEvent(fixture.autojoinPush(of: otherRoom), accountID: fixture.accountID)
+
+        try await fixture.reconnectFresh(on: fixture.transports[1])
+        try await answerBookmarksFetch(on: fixture.transports[1], autoJoin: [room, otherRoom])
+        try await fixture.awaitSignInPass()
+
+        #expect(await fixture.joins(of: otherRoom, on: fixture.transports[1]) == 1)
+        await fixture.close()
+    }
+
+    @Test
+    func `An auto-join bookmark lost to the drop is not joined where auto-join is off`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        fixture.environment.bookmarksService.autoJoinEnabled = false
+        try await fixture.drop(fixture.transports[0])
+
+        let push = bookmarksEvent("<item id='\(otherRoom)'><conference xmlns='urn:xmpp:bookmarks:1' autojoin='true'/></item>")
+        try await fixture.resume(on: fixture.transports[1], replaying: push)
+        try await fixture.syncAfterResume()
+
+        #expect(await fixture.joins(of: otherRoom, on: fixture.transports[1]) == 0)
+        await fixture.close()
+    }
+
+    @Test(arguments: [false, true])
+    func `A lost auto-join is joined on the resume unless its bookmark was retracted first`(retracted: Bool) async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        try await fixture.drop(fixture.transports[0])
+        // Handled while the account is offline, the push's join is lost to the connection and waits for the resume.
+        let bookmarks = fixture.environment.bookmarksService
+        await bookmarks.handleEvent(fixture.autojoinPush(of: otherRoom), accountID: fixture.accountID)
+        if retracted {
+            let retraction = try XMPPEvent.pepItemsRetracted(from: #require(BareJID.parse(testJIDString)), node: XMPPNamespaces.bookmarks2, itemIDs: [otherRoom.description])
+            await bookmarks.handleEvent(retraction, accountID: fixture.accountID)
+        }
+
+        try await fixture.resume(on: fixture.transports[1])
+        try await fixture.syncAfterResume()
+        if !retracted {
+            _ = try await sentStanza(on: fixture.transports[1], containing: "to=\"\(otherRoom)/alice\"")
+        }
+
+        #expect(await fixture.joins(of: otherRoom, on: fixture.transports[1]) == (retracted ? 0 : 1))
+        await fixture.close()
+    }
+
+    @Test
+    func `An auto-join lost while a fresh client's sign-in pass runs is joined once in total`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        // The room's features are never sent, so its join waits for them.
+        let push = Task { await fixture.environment.bookmarksService.handleEvent(fixture.autojoinPush(of: unansweredRoom), accountID: fixture.accountID) }
+        _ = try await sentStanza(on: fixture.transports[0]) { $0.contains(XMPPNamespaces.discoInfo) && $0.contains("to=\"\(unansweredRoom)\"") }
+        try await fixture.drop(fixture.transports[0])
+
+        try await fixture.reconnectFresh(on: fixture.transports[1])
+        await push.value
+        try await answerBookmarksFetch(on: fixture.transports[1], autoJoin: [room, unansweredRoom])
+        let disco = try await sentStanza(on: fixture.transports[1]) { $0.contains(XMPPNamespaces.discoInfo) && $0.contains("to=\"\(unansweredRoom)\"") }
+        let discoID = try #require(extractIQID(from: disco))
+        await fixture.transports[1].simulateReceive(
+            "<iq type='result' id='\(discoID)' from='\(unansweredRoom)'><query xmlns='\(XMPPNamespaces.discoInfo)'/></iq>"
+        )
+        try await fixture.awaitSignInPass()
+
+        #expect(await fixture.joins(of: unansweredRoom, on: fixture.transports[0]) + fixture.joins(of: unansweredRoom, on: fixture.transports[1]) == 1)
         await fixture.close()
     }
 
@@ -587,6 +846,30 @@ private final class RoomResumptionFixture {
 
     func participants(in room: BareJID) -> [String] {
         chat.participants(forRoomJIDString: room.description, accountID: accountID).map(\.nickname).sorted()
+    }
+
+    func membership(of room: BareJID) -> RoomMembership? {
+        chat.roomMembership(forRoomJIDString: room.description, accountID: accountID)
+    }
+
+    func joins(of room: BareJID, on transport: MockTransport) async -> Int {
+        await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            .count { $0.hasPrefix("<presence") && $0.contains("to=\"\(room)/alice\"") && !$0.contains("type=\"unavailable\"") }
+    }
+
+    /// The account's own notification of an auto-join bookmark for `room`.
+    func autojoinPush(of room: BareJID) -> XMPPEvent {
+        let conference = DuckoXMPP.XMLElement(name: "conference", namespace: XMPPNamespaces.bookmarks2, attributes: ["autojoin": "true"])
+        return .pepItemsPublished(
+            from: BareJID.parse(testJIDString)!, node: XMPPNamespaces.bookmarks2, items: [PEPItem(id: room.description, payload: conference)]
+        )
+    }
+
+    /// Waits until the resumed stream is handled up to the bookmarks, then for a message sent after that to go out.
+    func syncAfterResume() async throws {
+        try await eventually { !self.bookmarks.isEmpty }
+        try await chat.sendGroupMessage(to: room, body: "After the resume", accountID: accountID)
+        _ = try await sentStanza(on: transports[1], containing: "After the resume")
     }
 
     func storedBodies(in room: BareJID) async throws -> [String] {

@@ -124,6 +124,7 @@ public final class AppEnvironment {
             presenceService.purgeAccount(accountID)
             chatService.purgeAccount(accountID)
             bookmarksService.purgeAccount(accountID)
+            bookmarksService.endSettlementWaits(accountID: accountID)
             avatarService.purgeAccount(accountID)
             fileTransferService.purgeAccount(accountID)
             omemoService.clearSetupState(accountID: accountID)
@@ -255,6 +256,98 @@ public final class AppEnvironment {
     public func cancelAccount(_ id: UUID, includeHistory: Bool) async throws {
         try await accountService.cancelRegistration(accountID: id)
         await removeAccount(id, includeHistory: includeHistory)
+    }
+
+    // MARK: - Room Actions
+
+    /// Leaves the room, stops it rejoining on connect, and turns off auto-join in its bookmark.
+    public func leaveRoom(_ room: BareJID, accountID: UUID) async throws -> RoomActionOutcome {
+        try await requireRoomActionsAllowed(in: room, accountID: accountID, within: Self.bookmarkSettlementWait)
+        return try await leaveAndStopAutojoin(room, accountID: accountID)
+    }
+
+    /// Joins the room under `nickname`, else the stored one, else the account's local part, with `password`, else the
+    /// bookmark's. The room rejoins on connect, and auto-join is turned on in an existing bookmark of it. `timeout`
+    /// bounds the wait for the account's bookmarks, then the wait for the room's answer.
+    public func joinRoom(
+        _ room: BareJID, nickname: String?, password: String?, accountID: UUID, timeout: Duration = .seconds(5)
+    ) async throws -> RoomActionOutcome {
+        try await requireRoomActionsAllowed(in: room, accountID: accountID, within: timeout)
+        var resolvedNickname = nickname
+        if resolvedNickname == nil {
+            resolvedNickname = await chatService.ownNickname(inRoom: room, accountID: accountID)
+        }
+        let accountLocalPart = accountService.accounts.first { $0.id == accountID }?.jid.localPart
+        var resolvedPassword = password
+        if resolvedPassword == nil {
+            resolvedPassword = try? await bookmarksService.bookmark(for: room, accountID: accountID)?.password
+        }
+        try await chatService.joinRoomAwaitingEcho(
+            jid: room, nickname: resolvedNickname ?? accountLocalPart ?? "", password: resolvedPassword, accountID: accountID, timeout: timeout
+        )
+        // A Leave, Remove, removal or refusal handled since the room answered stands, so auto-join is left alone. Checked
+        // in the same step that queues the bookmark update, so one handled later queues its own update after this one. An
+        // account that dropped meanwhile has no membership, and its bookmark update is tried, so its failure is reported.
+        let membership = chatService.roomMembership(forRoomJIDString: room.description, accountID: accountID)
+        if let membership, membership != .joined {
+            return RoomActionOutcome(bookmarkError: nil)
+        }
+        return await autojoinOutcome(true, room: room, accountID: accountID)
+    }
+
+    /// String overload of `joinRoom(_:nickname:password:accountID:timeout:)`. Throws `.invalidJID` on parse failure.
+    public func joinRoom(
+        jidString: String, nickname: String?, password: String?, accountID: UUID, timeout: Duration = .seconds(5)
+    ) async throws -> RoomActionOutcome {
+        guard let room = BareJID.parse(jidString) else { throw ChatService.ChatServiceError.invalidJID(jidString) }
+        return try await joinRoom(room, nickname: nickname, password: password, accountID: accountID, timeout: timeout)
+    }
+
+    /// Hides the room's row, or with `includeHistory` deletes its transcript and conversation, after leaving it and
+    /// turning off its rejoin on connect and its bookmark's auto-join. It runs in any membership except a join still
+    /// awaiting its answer.
+    public func removeRoomFromList(_ room: BareJID, accountID: UUID, includeHistory: Bool) async throws -> RoomActionOutcome {
+        try await requireRoomActionsAllowed(in: room, accountID: accountID, within: Self.bookmarkSettlementWait)
+        let outcome = try await leaveAndStopAutojoin(room, accountID: accountID)
+        if includeHistory {
+            try await chatService.deleteRoomConversation(jid: room, accountID: accountID)
+        } else {
+            try await chatService.setRoomListed(false, jid: room, accountID: accountID)
+        }
+        return outcome
+    }
+
+    /// How long Leave and Remove wait for the account's bookmarks to settle.
+    private static let bookmarkSettlementWait = Duration.seconds(5)
+
+    /// Room actions run only on a connected account, once the room's join has its answer and the account's bookmarks
+    /// are settled for the session, so nothing loaded or answered later undoes them. They wait up to `timeout` for the
+    /// bookmarks, and change nothing when they may not run.
+    private func requireRoomActionsAllowed(in room: BareJID, accountID: UUID, within timeout: Duration) async throws {
+        guard chatService.roomMembership(forRoomJIDString: room.description, accountID: accountID) != nil else {
+            throw ChatService.ChatServiceError.notConnected(accountID)
+        }
+        let settled = await bookmarksService.awaitBookmarkListSettled(accountID: accountID, timeout: timeout)
+        guard let membership = chatService.roomMembership(forRoomJIDString: room.description, accountID: accountID) else {
+            throw ChatService.ChatServiceError.notConnected(accountID)
+        }
+        guard settled, membership != .joining else {
+            throw ChatService.ChatServiceError.roomBusy(room)
+        }
+    }
+
+    private func leaveAndStopAutojoin(_ room: BareJID, accountID: UUID) async throws -> RoomActionOutcome {
+        try await chatService.leaveRoom(jid: room, accountID: accountID)
+        return await autojoinOutcome(false, room: room, accountID: accountID)
+    }
+
+    private func autojoinOutcome(_ autojoin: Bool, room: BareJID, accountID: UUID) async -> RoomActionOutcome {
+        do {
+            try await bookmarksService.setAutojoin(autojoin, roomJID: room, accountID: accountID)
+            return RoomActionOutcome(bookmarkError: nil)
+        } catch {
+            return RoomActionOutcome(bookmarkError: error)
+        }
     }
 
     // MARK: - Filters

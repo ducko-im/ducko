@@ -356,6 +356,30 @@ extension DuckoIntegrationTests.CLILayer {
         }
 
         @Test
+        @MainActor func `room join to a members-only room prints its refusal once and fails`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice])
+                let alice = try #require(harness.accounts["alice"])
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+                var fields = try await harness.environment.chatService.getRoomConfig(jidString: roomJID.description, accountID: alice.accountID).fields
+                let membersOnly = try #require(fields.firstIndex { $0.variable == "muc#roomconfig_membersonly" })
+                fields[membersOnly].values = ["1"]
+                try await harness.environment.chatService.submitRoomConfig(jidString: roomJID.description, fields: fields, accountID: alice.accountID)
+
+                try await CLIProcess.withProcess { bobCLI in
+                    try await bobCLI.seedAccount(TestCredentials.bob)
+
+                    let output = try await bobCLI.run(["room", "join", roomJID.description, "--output", "json"], stdin: "quit\n")
+
+                    let refusals = try output.jsonRecords().filter { $0["type"] == "room_join_refused" }
+                    #expect(refusals.count == 1, Comment(rawValue: output.stdout))
+                    #expect(refusals.first?["condition"] == "registration-required", Comment(rawValue: output.stdout))
+                    #expect(output.exitCode != 0)
+                }
+            }
+        }
+
+        @Test
         @MainActor func `JSON REPL prints the unjoined-room hint on standard error`() async throws {
             try await CLIProcess.withProcess { aliceCLI in
                 try await aliceCLI.seedAccount(TestCredentials.alice)

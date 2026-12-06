@@ -865,13 +865,13 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
             }
             #expect(room == testRoomJID)
             #expect(occupant.nickname == "troublemaker")
-            #expect(reason == OccupantLeaveReason.kicked(reason: nil))
+            #expect(reason == OccupantLeaveReason.kicked(actor: nil, reason: nil))
 
             await disconnectFast(client)
         }
 
         @Test
-        func `Ban status code 301 with reason`() async throws {
+        func `Ban status code 301 with actor and reason`() async throws {
             let mock = MockTransport()
             let client = try await makeConnectedClient(mock: mock)
             let module = try #require(await client.module(ofType: MUCModule.self))
@@ -898,6 +898,7 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
             <presence type='unavailable' from='room@conference.example.com/spammer'>\
             <x xmlns='http://jabber.org/protocol/muc#user'>\
             <item affiliation='outcast' role='none'>\
+            <actor nick='moderator'/>\
             <reason>spam</reason>\
             </item>\
             <status code='301'/>\
@@ -911,7 +912,7 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
             }
             #expect(room == testRoomJID)
             #expect(occupant.nickname == "spammer")
-            #expect(reason == .banned(reason: "spam"))
+            #expect(reason == .banned(actor: "moderator", reason: "spam"))
 
             await disconnectFast(client)
         }
@@ -953,7 +954,7 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
             guard case let .roomOccupantLeft(_, _, reason, _) = events.last else {
                 throw XMPPClientError.unexpectedStreamState("Expected roomOccupantLeft event")
             }
-            #expect(reason == .affiliationChanged(reason: nil))
+            #expect(reason == .affiliationChanged(actor: nil, reason: nil))
 
             await disconnectFast(client)
         }

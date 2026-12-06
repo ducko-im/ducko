@@ -25,7 +25,7 @@ The Chat window's tabs survive a relaunch, in their order and with the same tab 
 
 `ducko-stop.sh` ends the app without the disconnect a normal quit sends, so the server keeps the old resource for a while and a contact's first messages after the relaunch can go to it and be lost. When a test exchanges messages after a relaunch, send from the relaunched instance first.
 
-A room joined through the Join Room sheet, an accepted invitation or the REPL's `/join` is joined again on every connect until Leave Room, `/leave`, or being kicked or banned. A profile that ended a run inside a room therefore starts the next one in it. To end a run clean, run `ducko-leave-room.sh` for each joined room and `ducko-chat-tabs.sh close-all` before `ducko-stop.sh`.
+A room joined through the Join Room sheet, the room menu's Join, an accepted invitation or the REPL's `/join` is joined again on every connect until Leave Room, Remove from List…, `/leave` or `/remove-room`, or until the room puts you out or refuses you as banned or members-only. One-shot CLI room commands (`room join`, `room members`, `room send`) are visits: they add no row, leave the app's rejoin nickname alone, and are not joined again on connect. A profile that ended a run inside a room therefore starts the next one in it. To end a run clean, run `ducko-leave-room.sh` for each joined room and `ducko-chat-tabs.sh close-all` before `ducko-stop.sh`.
 
 The Contacts window has **no toolbar**. Its actions live in the app menu bar. File holds New Chat (⌘N), Join Room… (⌘⇧N), Bookmarks… (⌘⇧B) and Close All Chats (⌥⌘W). The Contact menu holds Add Contact… (⌘D) and My Profile…. With more than one account enabled, My Profile is a submenu with one item per account. Its Get Info (⌘⇧I), History (⌘L) and Send File… (⌘⇧F) act on the selected Contacts row or the active chat, while Remove Contact… (⌘⌫) acts only on the selected Contacts row. The Status menu sets presence (⌘⇧Y Available, ⌘Y toggle, Custom…). View holds sort order and Hide Offline (⌘⇧H). Window holds Show/Hide Contact List (⌘/) and chat tab cycling (⌃⇥/⌃⇧⇥). `⌘F` reveals the roster search field (`contact-search-field`). Scripts drive these via keyboard shortcuts or menu-bar clicks (`menu bar item ... of menu bar 1`), not window buttons.
 
@@ -110,7 +110,7 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 | `contact-menu-history` | Contact ▸ History (⌘L) for the selected Contacts row or the active chat | Menu bar |
 | `contact-menu-send-file` | Contact ▸ Send File… (⌘⇧F): opens the chat's file picker (from Contacts, opens the chat first) | Menu bar |
 | `contact-menu-remove` | Contact ▸ Remove Contact… (⌘⌫) for the selected contact, with confirmation | Menu bar |
-| `room-row-{jid}` | Room row in Rooms section. Its leading slot shows the unread count (capped at 9+), else a green dot when joined or a gray ring when not. Its accessibility value reads "N unread message(s)", and is empty otherwise. Its label contains its name and, when shown, its subject or participant count, read the same way as a contact row's. | Contacts |
+| `room-row-{jid}` | Room row in Rooms section. Its leading slot shows the unread count (capped at 9+), else a green dot when joined or a gray ring when not. While the account is connected and you are not in the room, its caption names the state in place of the subject: "Joining…", "Not joined", "Removed", "Banned" or "Removed from the members" (each followed by " by {nick}" and ": {reason}" when the room named them), or "Refused: {reason}". Its accessibility value reads that state, then "N unread message(s)", and is empty otherwise. A compact row has no caption, so its state shows only in this value. Its label contains its name and, when shown, its caption, read the same way as a contact row's. While the account is offline, the caption shows the subject or participant count and no state. | Contacts |
 | `room-invite-banner` | Pending room invitation banner | Contacts |
 | `room-jid-field` | Room JID field in Join Room dialog | Contacts |
 | `room-join-account-picker` | Account picker in Join Room dialog (shown only when more than one account is enabled). Switching accounts rediscovers the room service and refills a nickname the dialog filled in | Contacts |
@@ -152,6 +152,9 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 | `code-block` | Text of a code block in a message bubble: code that fills whole lines, drawn in its own box. Its "Copy Code" accessibility action copies the code without hovering. | Chat |
 | `code-block-copy-button` | Copy button of a code block, present only while the pointer is over the block | Chat |
 | `room-settings-menu-item` | "Room Settings…" context menu item | Contacts |
+| `room-leave-menu-item` | "Leave Room" context menu item, offered while you are in the room | Contacts |
+| `room-join-menu-item` | "Join" context menu item, offered in place of Leave Room while you are not in the room | Contacts |
+| `room-remove-menu-item` | "Remove from List…" context menu item. Opens a dialog with Keep History, Delete History and Cancel | Contacts |
 | `room-settings-view` | Room settings sheet (tabs + destroy) | Room Settings |
 | `room-settings-destroy` | Destroy Room button | Room Settings |
 | `room-config-view` | Room config form (General tab) | Room Settings |
@@ -292,6 +295,9 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 | `contact-info-button` | Profile-info (i) button in chat header | Chat |
 | `history-button` | History (clock) button in chat header | Chat |
 | `disconnected-strip` | "You're offline" strip under the chat header | Chat |
+| `room-membership-state` | A room header's state line in place of the participant count, while the account is connected and you are not in the room: the same text as the room row's caption | Chat |
+| `room-membership-banner` | Banner under a room's subject while the account is connected and you are not in the room, saying why. When only a room admin can let you back in (banned, removed from the members, or refused as members-only), it says so and has no button. A join in flight shows only in the header. Sending is blocked while you are not in the room, a join in flight included: the Send button is disabled, Return sends nothing, and the draft stays | Chat |
+| `room-rejoin-button` | "Rejoin" in `room-membership-banner` joins under the stored nickname. After the room refused the nickname or asked for a password, it reads "Rejoin…" and opens the Join Room sheet, fixed to the room and account, with the attempted nickname filled in. Disabled until the account's bookmarks have loaded | Chat |
 | `chat-tab-bar` | Bottom conversation tab bar | Chat |
 | `chat-tab-{jid}` | Individual conversation tab chip (account-qualified as `chat-tab-{jid}\|{account-jid}` when the same JID is open under more than one account). Its leading slot shows an unread count (capped at 9+), else a typing bubble while the contact types, else the presence dot or the room or private-chat icon. Its accessibility value reads "N unread message(s)" or "Typing", and is empty otherwise. | Chat |
 | `chat-tab-close-{jid}` | Close button on a conversation tab (revealed on hover, replacing the leading slot; account-qualified to match the chip) | Chat |
@@ -339,7 +345,11 @@ Right-click a room row in the Rooms section:
 - **Mute / Unmute** — mute or unmute notifications
 - **Invite User** — invite a JID to the room
 - **Room Settings** — open room config sheet (owner only)
-- **Leave Room** — leave the room
+- **Leave Room** — leave the room, stop it rejoining on connect, and turn its bookmark's auto-join off. The row stays and reads "Not joined"
+- **Join** — in place of Leave Room while you are not in the room. Joins under the stored nickname and turns its bookmark's auto-join back on
+- **Remove from List…** — leave the room as Leave Room does and hide its row. The dialog asks Keep History (the transcript viewer still opens it) or Delete History
+
+Leave Room, Join and Remove from List… are hidden while the account is offline, while the room is being joined, and until the account's bookmarks have loaded.
 
 ### Participant Sidebar
 
@@ -395,6 +405,9 @@ Right-click an account row in Preferences ▸ Accounts:
 | `ducko-add-bookmark.sh` | Add a bookmark via the Bookmarks sheet. Succeeds once the Add Bookmark sheet has closed and the bookmark's row has appeared, plain or account-qualified (see `bookmark-row-{jid}`), and fails with the sheet's error when it shows one. ACCOUNT picks the account in the sheet's account picker. The script turns `bookmark-autojoin-toggle` off unless `--autojoin` is given, since an auto-join bookmark joins the room on every connect and creates it when it does not exist | `[--autojoin] ROOM_JID [NICKNAME] [ACCOUNT]` |
 | `ducko-remove-bookmark.sh` | Remove a bookmark from the Bookmarks sheet. Succeeds once the bookmark's row is gone, which happens after the server confirms the removal, and fails when the sheet closes first. A room bookmarked on several accounts needs ACCOUNT_JID to pick the row, and for any other room passing it fails | `ROOM_JID [ACCOUNT_JID]` |
 | `ducko-leave-room.sh` | Leave a room via context menu | `ROOM_JID` |
+| `ducko-rejoin-room.sh` | Join a listed room you are not in via its context menu's Join | `ROOM_JID` |
+| `ducko-remove-room.sh` | Remove a room from the list via its context menu, keeping or deleting its history in the dialog. Stops before confirming when the room is listed for more than one account | `ROOM_JID keep\|delete` |
+| `ducko-room-banner-rejoin.sh` | Press Rejoin in the active room tab's `room-membership-banner`. Prints whether the Join Room sheet opened (for a refused nickname or a needed password), with the nickname it filled in and whether the room field is fixed | none |
 | `ducko-retract.sh` | Retract a message via context menu. A room message offers Retract only once the room has echoed it, and only in a room whose disco#info lists `urn:xmpp:sid:0` | `[TEXT]` (optional, matches message containing TEXT; default: last message) |
 | `ducko-moderate.sh` | Moderate (remove) a message via context menu | `[TEXT]` (optional, matches message containing TEXT; default: last message) |
 | `ducko-reveal.sh` | Reveal a message's saved files in Finder via context menu | `[TEXT]` (optional, matches message containing TEXT; default: last message) |

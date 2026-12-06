@@ -57,11 +57,12 @@ public enum MUCRole: String, Sendable, Hashable {
     case moderator, participant, visitor, none
 }
 
-/// Reason an occupant was removed from a MUC room per XEP-0045 status codes.
+/// Reason an occupant was removed from a MUC room per XEP-0045 status codes. `actor` is the nickname of the moderator
+/// or admin who removed them, when the room names one.
 public enum OccupantLeaveReason: Sendable, Hashable {
-    case kicked(reason: String?) // status 307
-    case banned(reason: String?) // status 301
-    case affiliationChanged(reason: String?) // status 321
+    case kicked(actor: String?, reason: String?) // status 307
+    case banned(actor: String?, reason: String?) // status 301
+    case affiliationChanged(actor: String?, reason: String?) // status 321
     case serviceShutdown // status 332
 }
 

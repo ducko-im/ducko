@@ -28,6 +28,8 @@ struct REPLCommand {
         case changePassword = "/change-password"
         case join = "/join"
         case leave = "/leave"
+        case rejoin = "/rejoin"
+        case removeRoom = "/remove-room"
         case members = "/members"
         case topic = "/topic"
         case nick = "/nick"
@@ -84,6 +86,8 @@ struct REPLCommand {
             case .changePassword: ["  /change-password         Change the account's password on the server"]
             case .join: ["  /join <room> [nick]      Join a MUC room"]
             case .leave: ["  /leave [room]            Leave a MUC room"]
+            case .rejoin: ["  /rejoin [room]           Rejoin a room you left"]
+            case .removeRoom: ["  /remove-room <room> keep-history|delete-history  Remove a room from the list"]
             case .members: ["  /members [room]          Show room occupants"]
             case .topic: ["  /topic [room] [text]     View or set room topic"]
             case .nick: ["  /nick <nickname>         Change nickname in current room"]
@@ -119,7 +123,7 @@ struct REPLCommand {
             switch self {
             case .send, .add, .remove, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .block, .unblock, .directedPresence, .savefile, .encrypt, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
             case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .omemoSetup, .help, .quit: !hasArguments
-            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .rooms, .avatar: true
+            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .rooms, .avatar: true
             }
         }
     }
@@ -148,12 +152,17 @@ enum RoomSelectionChange: Equatable {
     case unchanged
     case clear
     case select(String)
+    /// The user left the room, which stops being the current one.
+    case left(String)
+    /// The user removed the room from the list, which stops being the current one.
+    case removed(String)
 
     func applying(to currentRoom: String?) -> String? {
         switch self {
         case .unchanged: currentRoom
         case .clear: nil
         case let .select(room): room
+        case let .left(room), let .removed(room): currentRoom == room ? nil : currentRoom
         }
     }
 }

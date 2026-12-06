@@ -354,7 +354,7 @@ struct DuckoApp: App {
     }
 
     private var totalUnread: Int {
-        environment.chatService.openConversations.reduce(0) { $0 + $1.unreadCount }
+        environment.chatService.openConversations.filter(\.isListed).reduce(0) { $0 + $1.unreadCount }
     }
 
     private func wireNotifications() {

@@ -15,6 +15,8 @@ public final class MUCModule: XMPPModule, Sendable {
     /// Errors from the MUC module.
     public enum MUCError: Error {
         case invalidNickname(String)
+        /// A rejoin found the room left, or joined anew, while it waited.
+        case roomLeft(BareJID)
     }
 
     /// Normalizes a user-supplied nickname via PRECIS OpaqueString, throwing on failure so every
@@ -32,6 +34,9 @@ public final class MUCModule: XMPPModule, Sendable {
     private let selfPingInterval: Duration
 
     struct RoomState {
+        /// Tells this join apart from a later one of the same room, whatever nickname either asked for, including one
+        /// carried over a resume.
+        let joinID = UInt64.random(in: .min ... .max)
         var nickname: String
         /// Whether the room confirmed `nickname` with the user's own presence. Until then the join is pending, and
         /// another occupant may still hold the nickname asked for.
@@ -157,7 +162,7 @@ public final class MUCModule: XMPPModule, Sendable {
         guard isTracked else { return }
 
         if presence.presenceType == .error {
-            handleErrorPresence(presence, roomJID: roomJID)
+            handleErrorPresence(presence, roomJID: roomJID, context: context)
             return
         }
 
@@ -181,18 +186,21 @@ public final class MUCModule: XMPPModule, Sendable {
         }
     }
 
-    /// A refused join (wrong password, banned, members-only, nickname in use) stops tracking its room. An error for a
-    /// room already joined, such as a refused nickname change, leaves the room as it was.
-    private func handleErrorPresence(_ presence: XMPPPresence, roomJID: BareJID) {
-        let (wasPendingJoin, pingTask) = state.withLock { state -> (Bool, Task<Void, Never>?) in
-            guard let room = state.rooms[roomJID], !room.isJoined else { return (false, nil) }
-            return (true, state.removeRoom(roomJID))
+    /// A refused join (wrong password, banned, members-only, nickname in use) stops tracking its room and is reported
+    /// with the nickname it asked for. An error for a room already joined, such as a refused nickname change, leaves
+    /// the room as it was.
+    private func handleErrorPresence(_ presence: XMPPPresence, roomJID: BareJID, context: ModuleContext?) {
+        let (refusedNickname, pingTask) = state.withLock { state -> (String?, Task<Void, Never>?) in
+            guard let room = state.rooms[roomJID], !room.isJoined else { return (nil, nil) }
+            return (room.nickname, state.removeRoom(roomJID))
         }
-        guard wasPendingJoin else { return }
+        guard let refusedNickname else { return }
         pingTask?.cancel()
-        let condition = XMPPStanzaError.parse(from: presence.element.child(named: "error"))?.condition.rawValue ?? "an unknown error"
-        log.info("Room join refused with \(condition)")
+        let error = XMPPStanzaError.parse(from: presence.element.child(named: "error"))
+            ?? XMPPStanzaError(errorType: .cancel, condition: .undefinedCondition)
+        log.info("Room join refused with \(error.condition.rawValue)")
         log.debug("The room that refused the join is \(roomJID)")
+        context?.emitEvent(.roomJoinRefused(room: roomJID, nickname: refusedNickname, error: error))
     }
 
     private func handleUnavailablePresence(_ info: PresenceInfo, context: ModuleContext?) {
@@ -227,12 +235,13 @@ public final class MUCModule: XMPPModule, Sendable {
 
         // Parse leave reason from MUC status codes
         let itemReason = info.item?.child(named: "reason")?.textContent
+        let itemActor = info.item?.child(named: "actor")?.attribute("nick")
         let leaveReason: OccupantLeaveReason? = if info.statusCodes.contains(301) {
-            .banned(reason: itemReason)
+            .banned(actor: itemActor, reason: itemReason)
         } else if info.statusCodes.contains(307) {
-            .kicked(reason: itemReason)
+            .kicked(actor: itemActor, reason: itemReason)
         } else if info.statusCodes.contains(321) {
-            .affiliationChanged(reason: itemReason)
+            .affiliationChanged(actor: itemActor, reason: itemReason)
         } else if info.statusCodes.contains(332) {
             .serviceShutdown
         } else {
@@ -543,16 +552,26 @@ public final class MUCModule: XMPPModule, Sendable {
     }
 
     /// Joins `room` afresh, dropping what the module tracked for it, as after the room let the user go without the
-    /// client noticing.
-    public func rejoinRoom(_ room: BareJID, nickname: String, password: String? = nil, history: RoomHistoryFetch = .initial) async throws {
+    /// client noticing. With `whileTracked`, the join goes out only if the join the module tracked for the room before
+    /// the feature wait is still the tracked one afterwards. Otherwise it throws `roomLeft`, so a leave or a new join
+    /// under any nickname in that time stands.
+    public func rejoinRoom(
+        _ room: BareJID, nickname: String, password: String? = nil, history: RoomHistoryFetch = .initial, whileTracked: Bool = false
+    ) async throws {
         guard let context = state.withLock({ $0.context }) else { return }
         let nickname = try Self.normalizedNickname(nickname)
         let password = password ?? state.withLock { $0.rooms[room]?.password }
         // Every join asks afresh, since the room may have changed its features since it last answered. The answer is
         // stored before the join goes out, so it is in place for the room's first stanzas. One that does not come
         // leaves the features unknown.
-        state.withLock { _ = $0.knownRoomInfo.removeValue(forKey: room) }
+        let trackedJoin = state.withLock { state in
+            _ = state.knownRoomInfo.removeValue(forKey: room)
+            return state.rooms[room]?.joinID
+        }
         _ = await roomInfo(for: room, timeout: Self.joinRoomInfoTimeout)
+        if whileTracked, trackedJoin == nil || state.withLock({ $0.rooms[room]?.joinID }) != trackedJoin {
+            throw MUCError.roomLeft(room)
+        }
 
         let presence = buildJoinPresence(room: room, nickname: nickname, password: password, history: history, context: context)
         // The room is tracked from the moment the client takes the join: stream management re-sends it on a resume

@@ -83,6 +83,7 @@ enum ChatServiceFilterTests {
             let conversation = try await seedPlaintextRoom(harness)
             await harness.chatService.selectConversation(conversation.id, accountID: harness.accountID)
 
+            await harness.chatService.confirmJoin(of: roomJID, accountID: harness.accountID)
             try await harness.chatService.sendGroupMessage(to: roomJID, body: "hi :)", accountID: harness.accountID)
 
             let persisted = try #require(await harness.transcripts.messages.first)

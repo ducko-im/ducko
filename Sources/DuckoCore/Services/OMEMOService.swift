@@ -211,7 +211,7 @@ public final class OMEMOService {
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,
              .roomInviteReceived, .roomMessageReceived, .mucPrivateMessageReceived,
-             .roomDestroyed, .mucSelfPingFailed,
+             .roomDestroyed, .mucSelfPingFailed, .roomJoinRefused,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress,
              .jingleChecksumReceived,

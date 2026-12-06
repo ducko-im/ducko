@@ -18,6 +18,7 @@ final class ConversationRecord {
     var roomNickname: String?
     var roomOccupantID: String?
     var rejoinsOnConnect: Bool = false
+    var isListed: Bool = true
     var encryptionEnabled: Bool = false
     var encryptionOptedOut: Bool = false
     var plaintextRequester: String?

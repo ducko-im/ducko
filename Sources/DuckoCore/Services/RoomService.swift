@@ -22,6 +22,20 @@ struct RoomJoinNotifier {
     let continuation: AsyncStream<Void>.Continuation
 }
 
+/// What a lookup of a room's conversation may change about it.
+enum RoomListing {
+    /// Creates the conversation unlisted when there is none, and leaves an existing one as it is.
+    case createUnlisted
+    /// Lists the conversation with the nickname and occupant id the room confirmed, creating it when there is none.
+    case list(nickname: String, occupantID: String?)
+}
+
+/// A room's membership and the join attempt that set it, so a failed attempt settles only the state it wrote.
+private struct MembershipEntry {
+    let membership: RoomMembership
+    let attempt: UUID
+}
+
 @MainActor @Observable
 final class RoomService {
     private typealias ChatServiceError = ChatService.ChatServiceError
@@ -35,9 +49,19 @@ final class RoomService {
     /// Rooms replaying their history after a join. XEP-0045 sends it after the user's own presence and before the
     /// subject.
     private var roomsReplayingHistory: Set<RoomJoinKey> = []
+    /// Each room's membership on its account. A room without an entry is not joined.
+    private var roomMemberships: [RoomJoinKey: MembershipEntry] = [:]
+    /// How many times each room's rejoin on connect was withdrawn: by a Leave, by the room putting the user out, or by a
+    /// refusal the room repeats for every join. A join storing the room's rejoin while that count changes turns it off
+    /// again, since the withdrawal came after the join. The counts are never cleared, not even per account: a join
+    /// compares the count before and after its wait, and a count cleared in between could read the same again.
+    private var rejoinWithdrawals: [RoomJoinKey: Int] = [:]
+    /// Whether this process's joins are visits: they neither list the room nor change the nickname and occupant id it
+    /// is joined again with, and they are not remembered for later connects.
+    var roomJoinsAreVisits = false
     private let store: any PersistenceStore
     private weak var accountService: AccountService?
-    private let ensureConversation: (BareJID, String?, String?, UUID) async throws -> Void
+    private let ensureConversation: (BareJID, RoomListing, UUID) async throws -> Void
     private let didUpdateConversation: (Conversation) -> Void
     private var pendingTasks: [UUID: Task<Void, Never>] = [:]
     private let channelSearchNow: @Sendable () -> Date
@@ -46,7 +70,7 @@ final class RoomService {
 
     init(
         store: any PersistenceStore,
-        ensureConversation: @escaping (BareJID, String?, String?, UUID) async throws -> Void,
+        ensureConversation: @escaping (BareJID, RoomListing, UUID) async throws -> Void,
         didUpdateConversation: @escaping (Conversation) -> Void,
         channelSearchNow: @Sendable @escaping () -> Date = { Date() }
     ) {
@@ -74,6 +98,10 @@ final class RoomService {
         pendingLeaves = pendingLeaves.filter { $0.accountID != accountID }
     }
 
+    func clearRoomMemberships(accountID: UUID) {
+        roomMemberships = roomMemberships.filter { $0.key.accountID != accountID }
+    }
+
     /// Joins `jid`, or with `afresh` joins it again from scratch, as after the room let the user go unnoticed.
     @discardableResult
     func joinRoom(jid: BareJID, nickname: String, password: String? = nil, accountID: UUID, afresh: Bool = false) async throws -> RoomJoinOutcome {
@@ -81,17 +109,29 @@ final class RoomService {
         guard let mucModule = await client.module(ofType: MUCModule.self) else { return .joining }
         guard let nickname = FullJID.normalizeResourcePart(nickname) else { throw ChatServiceError.invalidJID(nickname) }
 
-        let outcome: RoomJoinOutcome
-        if afresh {
-            try await mucModule.rejoinRoom(jid, nickname: nickname, password: password)
-            outcome = .joining
-        } else {
-            outcome = try await mucModule.joinRoom(jid, nickname: nickname, password: password)
+        let key = RoomJoinKey(accountID: accountID, room: jid)
+        let attempt = UUID()
+        // A nickname change in a room the user is in keeps it joined. The self-ping rejoin joins afresh while the
+        // module still holds the room's old confirmation.
+        if afresh || mucModule.confirmedNickname(in: jid) == nil {
+            roomMemberships[key] = MembershipEntry(membership: .joining, attempt: attempt)
         }
-        // The nickname is stored once the room confirms it (`handleRoomJoined`): until then it may be refused,
-        // rewritten, or another occupant's.
-        try await ensureConversation(jid, nil, nil, accountID)
-        return outcome
+        do {
+            // Before the join, so the history the room sends right after it finds the conversation. The nickname is
+            // stored once the room confirms it (`handleRoomJoined`): until then it may be refused, rewritten, or
+            // another occupant's.
+            try await ensureConversation(jid, .createUnlisted, accountID)
+            if afresh {
+                try await mucModule.rejoinRoom(jid, nickname: nickname, password: password, whileTracked: true)
+                return .joining
+            }
+            return try await mucModule.joinRoom(jid, nickname: nickname, password: password)
+        } catch {
+            if roomMemberships[key]?.attempt == attempt {
+                roomMemberships.removeValue(forKey: key)
+            }
+            throw error
+        }
     }
 
     func joinRoomAwaitingEcho(
@@ -99,8 +139,7 @@ final class RoomService {
         nickname: String,
         password: String? = nil,
         accountID: UUID,
-        timeout: Duration = .seconds(5),
-        remember: Bool = true
+        timeout: Duration = .seconds(5)
     ) async throws {
         let (notifierID, stream) = registerRoomJoinNotifier(jid: jid, accountID: accountID)
         // `clearRoomJoinNotifier` is identity-aware and idempotent, so running
@@ -108,13 +147,26 @@ final class RoomService {
         // times out) without duplicating cleanup at each return site.
         defer { clearRoomJoinNotifier(jid: jid, accountID: accountID, id: notifierID) }
 
+        let key = RoomJoinKey(accountID: accountID, room: jid)
+        let withdrawals = rejoinWithdrawals[key]
         // A room the user is in already needs no answer; a nickname change is answered by the user's own rename.
         let outcome = try await joinRoom(jid: jid, nickname: nickname, password: password, accountID: accountID)
         if outcome != .alreadyJoined, await !awaitRoomJoinedEcho(stream: stream, timeout: timeout) {
-            throw ChatServiceError.timeout(jid)
+            // The room's refusal is reported first, though a definitive one also withdrew the rejoin.
+            if case let .refused(refusal)? = roomMemberships[key]?.membership {
+                throw ChatServiceError.roomJoinRefused(jid, refusal)
+            }
+            // A Leave handled meanwhile ended the wait. The user left on purpose, so the join ends without an error.
+            guard rejoinWithdrawals[key] == withdrawals else { return }
+            throw ChatServiceError.timeout
         }
-        if remember {
+        // A withdrawal handled since the join started stands, so the rejoin it turned off is turned off again. This
+        // repair is no withdrawal of its own.
+        if !roomJoinsAreVisits {
             await setRejoinsOnConnect(true, room: jid, accountID: accountID)
+            if rejoinWithdrawals[key] != withdrawals {
+                await setRejoinsOnConnect(false, room: jid, accountID: accountID)
+            }
         }
     }
 
@@ -123,16 +175,12 @@ final class RoomService {
         nickname: String,
         password: String? = nil,
         accountID: UUID,
-        timeout: Duration = .seconds(5),
-        remember: Bool = true
+        timeout: Duration = .seconds(5)
     ) async throws {
         guard let jid = BareJID.parse(jidString) else {
             throw ChatServiceError.invalidJID(jidString)
         }
-        try await joinRoomAwaitingEcho(
-            jid: jid, nickname: nickname, password: password,
-            accountID: accountID, timeout: timeout, remember: remember
-        )
+        try await joinRoomAwaitingEcho(jid: jid, nickname: nickname, password: password, accountID: accountID, timeout: timeout)
     }
 
     func registerRoomJoinNotifier(jid: BareJID, accountID: UUID) -> (id: UUID, stream: AsyncStream<Void>) {
@@ -176,7 +224,7 @@ final class RoomService {
     func leaveRoom(jid: BareJID, accountID: UUID, forget: Bool = true) async throws {
         // Before the connection check, so leaving while offline still keeps the room from being joined again.
         if forget {
-            await setRejoinsOnConnect(false, room: jid, accountID: accountID)
+            await withdrawRejoin(room: jid, accountID: accountID)
         }
         guard let client = accountService?.connectedClient(for: accountID) else {
             pendingLeaves.insert(RoomJoinKey(accountID: accountID, room: jid))
@@ -210,11 +258,13 @@ final class RoomService {
     }
 
     /// Rejoins the rooms the user is in. Rooms in `skipped` are left alone: the ones a resumed stream is still in, and
-    /// the ones with an auto-join bookmark, whose nickname and password apply.
+    /// the ones with an auto-join bookmark, whose nickname and password apply. Each room is read again right before
+    /// its join, since the user may have left or removed it while an earlier join waited.
     func rejoinRooms(accountID: UUID, excluding skipped: Set<BareJID>) async {
         let conversations = await (try? store.fetchConversations(for: accountID)) ?? []
         for conversation in conversations where conversation.rejoinsOnConnect && !skipped.contains(conversation.jid) {
-            guard let nickname = conversation.roomNickname else { continue }
+            guard let current = await storedRoom(conversation.jid, accountID: accountID), current.rejoinsOnConnect,
+                  let nickname = current.roomNickname else { continue }
             do {
                 try await joinRoom(jid: conversation.jid, nickname: nickname, accountID: accountID)
             } catch {
@@ -226,6 +276,13 @@ final class RoomService {
 
     private func storedRoom(_ room: BareJID, accountID: UUID) async -> Conversation? {
         try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
+    }
+
+    /// Turns the room's rejoin on connect off and counts the withdrawal, so a join storing the rejoin meanwhile turns
+    /// it off again. Counted before the stored room is read, so a room not stored yet counts too.
+    private func withdrawRejoin(room: BareJID, accountID: UUID) async {
+        rejoinWithdrawals[RoomJoinKey(accountID: accountID, room: room), default: 0] += 1
+        await setRejoinsOnConnect(false, room: room, accountID: accountID)
     }
 
     /// Reads the stored room, not the cached one: the cache is only filled where conversations are listed.
@@ -305,6 +362,11 @@ final class RoomService {
     func isRoomNewlyCreated(jidString: String, accountID: UUID) -> Bool {
         guard let key = roomKey(jidString, accountID: accountID) else { return false }
         return newlyCreatedRoomKeys.contains(key)
+    }
+
+    func membership(forRoomJIDString jidString: String, accountID: UUID) -> RoomMembership {
+        guard let key = roomKey(jidString, accountID: accountID) else { return .notJoined }
+        return roomMemberships[key]?.membership ?? .notJoined
     }
 
     func knownRoomDomains(accountID: UUID) -> Set<String> {
@@ -562,8 +624,13 @@ final class RoomService {
             log.warning("MUC self-ping: no longer joined, rejoining the room")
             log.debug("The room being rejoined is \(room)")
             let nickname = await storedRoom(room, accountID: accountID)?.roomNickname ?? room.localPart ?? "user"
+            // A Leave handled since the ping failed untracked the room, and that leave stands.
+            guard accountService?.connectedRoomModule(for: accountID)?.isInRoom(room) == true else { return }
             do {
                 try await joinRoom(jid: room, nickname: nickname, accountID: accountID, afresh: true)
+            } catch MUCModule.MUCError.roomLeft {
+                // The room was left, or joined anew, while the rejoin waited, and that stands.
+                return
             } catch {
                 log.warning("MUC self-ping rejoin failed: \(error)")
                 log.debug("The room that could not be rejoined is \(room)")
@@ -591,11 +658,15 @@ final class RoomService {
     /// resumed stream and applies every replayed change before it announces it. Its state is therefore the complete
     /// one, whether a replayed occupant event is handled before or after this replacement.
     private func restoreRooms(accountID: UUID) {
-        guard let occupancies = accountService?.connectedRoomModule(for: accountID)?.roomOccupancies else { return }
+        guard let mucModule = accountService?.connectedRoomModule(for: accountID) else { return }
         roomParticipants = roomParticipants.filter { $0.key.accountID != accountID }
         roomFlags = roomFlags.filter { $0.key.accountID != accountID }
-        for (room, occupancy) in occupancies {
-            setOccupancy(occupancy, for: RoomJoinKey(accountID: accountID, room: room))
+        for (room, occupancy) in mucModule.roomOccupancies {
+            let key = RoomJoinKey(accountID: accountID, room: room)
+            setOccupancy(occupancy, for: key)
+            // The module tracks a pending join as well as a confirmed one.
+            let membership: RoomMembership = mucModule.confirmedNickname(in: room) == nil ? .joining : .joined
+            roomMemberships[key] = MembershipEntry(membership: membership, attempt: UUID())
         }
     }
 
@@ -606,6 +677,7 @@ final class RoomService {
 
     func handleRoomJoined(room: BareJID, occupancy: RoomOccupancy, isNewlyCreated: Bool, accountID: UUID) async {
         let key = RoomJoinKey(accountID: accountID, room: room)
+        roomMemberships[key] = MembershipEntry(membership: .joined, attempt: UUID())
         roomsReplayingHistory.insert(key)
         setOccupancy(occupancy, for: key)
         if isNewlyCreated {
@@ -613,7 +685,7 @@ final class RoomService {
         }
 
         let notifierID = roomJoinNotifiers[key]?.id
-        try? await ensureConversation(room, occupancy.nickname, occupancy.ownOccupantID, accountID)
+        try? await ensureConversation(room, .list(nickname: occupancy.nickname, occupantID: occupancy.ownOccupantID), accountID)
         guard !Task.isCancelled else {
             if let notifierID { clearRoomJoinNotifier(jid: room, accountID: accountID, id: notifierID) }
             return
@@ -644,15 +716,40 @@ final class RoomService {
 
     func handleRoomOccupantLeft(room: BareJID, occupant: RoomOccupant, reason: OccupantLeaveReason?, isSelf: Bool, accountID: UUID) async {
         let key = RoomJoinKey(accountID: accountID, room: room)
-        roomParticipants[key]?.removeAll { $0.nickname == occupant.nickname }
+        guard isSelf else {
+            roomParticipants[key]?.removeAll { $0.nickname == occupant.nickname }
+            return
+        }
+        // The key stays, so the room's domain is still known as a room service.
+        roomParticipants[key] = []
 
+        let removal: RoomRemoval
         switch reason {
-        case .kicked, .banned, .affiliationChanged:
-            guard isSelf else { return }
-            await setRejoinsOnConnect(false, room: room, accountID: accountID)
+        case let .kicked(actor, text):
+            removal = RoomRemoval(kind: .kicked, actor: actor, reason: text)
+        case let .banned(actor, text):
+            removal = RoomRemoval(kind: .banned, actor: actor, reason: text)
+        case let .affiliationChanged(actor, text):
+            removal = RoomRemoval(kind: .membershipRevoked, actor: actor, reason: text)
         case .serviceShutdown, nil:
             // Only being thrown out ends the user's stay. A service that shuts down comes back.
-            break
+            roomMemberships.removeValue(forKey: key)
+            return
+        }
+        roomMemberships[key] = MembershipEntry(membership: .removed(removal), attempt: UUID())
+        await withdrawRejoin(room: room, accountID: accountID)
+    }
+
+    /// Records the room's refusal of a join that asked for `nickname`, and finishes the join waiting on it. A room that
+    /// will refuse every later join the same way is no longer joined on connect.
+    func handleRoomJoinRefused(room: BareJID, nickname: String?, error: XMPPStanzaError, accountID: UUID) async {
+        let key = RoomJoinKey(accountID: accountID, room: room)
+        let refusal = RoomJoinRefusal(error, attemptedNickname: nickname)
+        roomMemberships[key] = MembershipEntry(membership: .refused(refusal), attempt: UUID())
+        roomParticipants[key] = []
+        roomJoinNotifiers.removeValue(forKey: key)?.continuation.finish()
+        if refusal.isDefinitive {
+            await withdrawRejoin(room: room, accountID: accountID)
         }
     }
 
@@ -694,8 +791,9 @@ final class RoomService {
             pendingTasks[taskID] = Task { [weak self] in
                 defer { self?.pendingTasks[taskID] = nil }
                 guard let self else { return }
-                // The stored room, not the cached one: the cache is only filled where conversations are listed.
-                if let stored = await storedRoom(room, accountID: accountID) {
+                // The stored room, not the cached one: the cache is only filled where conversations are listed. A visit
+                // leaves the nickname the room is joined again with as it is.
+                if !roomJoinsAreVisits, let stored = await storedRoom(room, accountID: accountID) {
                     let nickname = occupant.nickname
                     // Conditional update, not upsert: a `.roomDestroyed` could have
                     // deleted this room while we awaited — never resurrect it.
@@ -720,14 +818,23 @@ final class RoomService {
         roomFlags.removeValue(forKey: key)
         newlyCreatedRoomKeys.remove(key)
         roomsReplayingHistory.remove(key)
+        roomMemberships.removeValue(forKey: key)
         roomJoinNotifiers.removeValue(forKey: key)?.continuation.finish()
     }
 
+    /// Keeps the account's removals and refusals, so a blip does not lose why the user is out of a room.
     func clearRoomState(forAccount accountID: UUID) {
         roomParticipants = roomParticipants.filter { $0.key.accountID != accountID }
         roomFlags = roomFlags.filter { $0.key.accountID != accountID }
         newlyCreatedRoomKeys = newlyCreatedRoomKeys.filter { $0.accountID != accountID }
         roomsReplayingHistory = roomsReplayingHistory.filter { $0.accountID != accountID }
+        roomMemberships = roomMemberships.filter { key, entry in
+            guard key.accountID == accountID else { return true }
+            switch entry.membership {
+            case .removed, .refused: return true
+            case .joining, .joined, .notJoined: return false
+            }
+        }
         for key in roomJoinNotifiers.keys where key.accountID == accountID {
             roomJoinNotifiers.removeValue(forKey: key)?.continuation.finish()
         }

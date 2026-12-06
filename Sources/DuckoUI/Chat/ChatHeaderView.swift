@@ -83,7 +83,13 @@ struct ChatHeaderView: View {
                 .font(.headline)
                 .singleLine()
 
-            if participantCount > 0 {
+            if let membership = RoomCaption.membership(of: conversation, chatService: environment.chatService), membership != .joined {
+                Text(membership.displayText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .singleLine()
+                    .accessibilityIdentifier("room-membership-state")
+            } else if participantCount > 0 {
                 HStack(spacing: 4) {
                     Text("\(participantCount) participants")
                     if roomFlags.contains(.nonAnonymous) {

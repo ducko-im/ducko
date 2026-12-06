@@ -153,6 +153,7 @@ enum ChatServiceSendErrorTests {
             let conversation = try await seedPlaintextRoom(store, accountID: accountID)
             await chatService.selectConversation(conversation.id, accountID: accountID)
 
+            await chatService.confirmJoin(of: roomJID, accountID: accountID)
             await transport.simulateSendFailure(TestError())
 
             await #expect(throws: TestError.self) {
@@ -198,6 +199,7 @@ enum ChatServiceSendErrorTests {
             let conversation = try await seedPlaintextRoom(store, accountID: accountID)
             await chatService.selectConversation(conversation.id, accountID: accountID)
 
+            await chatService.confirmJoin(of: roomJID, accountID: accountID)
             try await chatService.sendGroupMessage(to: roomJID, body: "hello", accountID: accountID)
 
             let persistedMessages = await transcripts.messages

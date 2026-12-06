@@ -98,7 +98,8 @@ struct ContactListOwnersTests {
         var sheet: ContactListRowSheet?
         let builder = ContactListMenuBuilder(
             openChat: OpenChatAction { jid, accountID in opened = ConversationKey(accountID: accountID, jid: jid) },
-            openWindow: nil, transcriptScope: nil, presentSheet: { sheet = $0 }, requestRemoval: { _ in }, target: target, action: Selector(("unused:"))
+            openWindow: nil, transcriptScope: nil, presentSheet: { sheet = $0 }, requestRemoval: { _ in }, requestRoomRemoval: { _ in },
+            runRoomAction: { _, _, _ in }, target: target, action: Selector(("unused:"))
         )
         let selectedRoom = room()
         var rows: [ContactListRow] = [.room(selectedRoom), .room(room(name: "Other"))]
@@ -117,5 +118,58 @@ struct ContactListOwnersTests {
         #expect(contactMenu.items.first { $0.title == "Get Info" }?.accessibilityIdentifier() == "contact-context-get-info")
         #expect(contactMenu.items.first { $0.title == "History" }?.accessibilityIdentifier() == "contact-context-history")
         #expect(contactMenu.items.allSatisfy { $0.isSeparatorItem || $0.target === target })
+    }
+
+    @Test
+    func `a room's menu offers no leave, join or removal while its account is offline`() throws {
+        let builder = ContactListMenuBuilder(
+            openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in }, requestRemoval: { _ in },
+            requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, target: NSView(), action: Selector(("unused:"))
+        )
+
+        let menu = try #require(builder.menu(for: .room(room()), environment: environment()))
+
+        let identifiers = Set(menu.items.compactMap { $0.accessibilityIdentifier() })
+        #expect(identifiers.isDisjoint(with: ["room-leave-menu-item", "room-join-menu-item", "room-remove-menu-item"]))
+        #expect(menu.items.last?.isSeparatorItem == false)
+    }
+
+    @Test
+    func `a connected room's menu offers Leave Room while joined, Join once left, and neither while its join waits`() async throws {
+        let room = "room@conference.example.com"
+        let transport = MockTransport()
+        let fixture = try await ChatWindowFixture.make(
+            jidString: room, type: .groupchat, clientFactory: MockXMPPClientFactory(transport: transport, modules: [MUCModule()])
+        )
+        let session = MockServerSession(transport: transport)
+        try await session.connect(fixture.environment, accountID: fixture.accountID)
+        let environment = fixture.environment
+        let accountID = fixture.accountID
+        try await eventually { environment.bookmarksService.isBookmarkListSettled(accountID: accountID) }
+        let conversation = try #require(environment.chatService.openConversations.first { $0.id == fixture.conversationID })
+        let builder = ContactListMenuBuilder(
+            openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in }, requestRemoval: { _ in },
+            requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, target: NSView(), action: Selector(("unused:"))
+        )
+        let membershipIdentifiers: Set = ["room-leave-menu-item", "room-join-menu-item", "room-remove-menu-item"]
+        func offered() throws -> Set<String> {
+            let menu = try #require(builder.menu(for: .room(conversation), environment: environment))
+            return Set(menu.items.compactMap { $0.accessibilityIdentifier() }).intersection(membershipIdentifiers)
+        }
+        #expect(try offered() == ["room-join-menu-item", "room-remove-menu-item"])
+
+        await transport.answerDiscoInfo(of: room)
+        try await environment.chatService.joinRoom(jidString: room, nickname: "nick", accountID: accountID)
+        _ = try await session.next("to=\"\(room)/nick\"")
+        #expect(try offered().isEmpty)
+
+        await transport.simulateReceive(
+            "<presence from='\(room)/nick'><x xmlns='http://jabber.org/protocol/muc#user'>"
+                + "<item affiliation='member' role='participant'/><status code='110'/></x></presence>"
+        )
+        try await eventually { (try? offered()) == ["room-leave-menu-item", "room-remove-menu-item"] }
+
+        try await environment.chatService.leaveRoom(jid: #require(BareJID.parse(room)), accountID: accountID)
+        #expect(try offered() == ["room-join-menu-item", "room-remove-menu-item"])
     }
 }

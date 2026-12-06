@@ -30,11 +30,12 @@ private func occupantPresence(_ nickname: String) -> String {
 }
 
 /// The error presence with which a room refuses a join or nickname change to `nickname`.
-private func errorPresence(from nickname: String, condition: XMPPStanzaError.Condition) -> String {
-    """
+private func errorPresence(from nickname: String, condition: XMPPStanzaError.Condition, text: String? = nil) -> String {
+    let textElement = text.map { "<text xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'>\($0)</text>" } ?? ""
+    return """
     <presence type='error' from='room@conference.example.com/\(nickname)'>\
     <x xmlns='http://jabber.org/protocol/muc'/>\
-    <error type='cancel'><\(condition.rawValue) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>\
+    <error type='cancel'><\(condition.rawValue) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>\(textElement)</error>\
     </presence>
     """
 }
@@ -469,15 +470,22 @@ enum MUCModuleResumeTests {
 
     struct RefusedPresence {
         @Test
-        func `A join the room refuses is no longer tracked and is not carried to a resumed session`() async throws {
+        func `A join the room refuses is reported once, no longer tracked and not carried to a resumed session`() async throws {
             let harness = ModuleHarness()
             try await harness.module.joinRoom(testRoomJID, nickname: "me")
 
-            try harness.receivePresence(errorPresence(from: "me", condition: .registrationRequired))
+            try harness.receivePresence(errorPresence(from: "me", condition: .registrationRequired, text: "Members only"))
 
             #expect(harness.module.nickname(in: testRoomJID) == nil)
             #expect(MUCModule(resuming: harness.module.resumeState).nickname(in: testRoomJID) == nil)
-            #expect(harness.events.isEmpty)
+            guard harness.events.count == 1, case let .roomJoinRefused(room, nickname, error)? = harness.events.first else {
+                Issue.record("Expected one roomJoinRefused, got \(harness.events)")
+                return
+            }
+            #expect(room == testRoomJID)
+            #expect(nickname == "me")
+            #expect(error.condition == .registrationRequired)
+            #expect(error.text == "Members only")
         }
 
         @Test

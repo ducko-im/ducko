@@ -24,7 +24,7 @@ struct ContactListView: View {
     }
 
     private var roomConversations: [Conversation] {
-        environment.chatService.openConversations.filter { $0.type == .groupchat }
+        environment.chatService.openConversations.filter { $0.type == .groupchat && $0.isListed }
     }
 
     /// The room a just-completed create flow marked, so its settings sheet can
@@ -77,6 +77,10 @@ struct ContactListView: View {
             hasConnectedAccount: hasConnectedAccount,
             presentSheet: { windowState.activeRowSheet = $0 },
             requestRemoval: { windowState.requestRemoval(of: $0) },
+            requestRoomRemoval: { windowState.requestRoomRemoval(of: $0) },
+            runRoomAction: { room, accountID, action in
+                Task { await windowState.runRoomAction(on: room, accountID: accountID, environment: environment, action) }
+            },
             onSelectionChange: { windowState.selectedRow = $0 }
         )
         // The table-owned AppKit context menu routes sheet presentation back

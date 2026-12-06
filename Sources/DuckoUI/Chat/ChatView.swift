@@ -6,6 +6,7 @@ struct ChatView: View {
     let messageFieldFocusRequest: Int
     let searchFieldFocusRequest: Int
     let messageField: MessageFieldReference
+    @State private var roomJoinRetry: RoomJoinRetry?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -20,6 +21,8 @@ struct ChatView: View {
                     Divider()
                 }
             }
+
+            RoomMembershipBanner(windowState: windowState) { roomJoinRetry = $0 }
 
             OMEMOSetupBanner(windowState: windowState)
 
@@ -64,5 +67,13 @@ struct ChatView: View {
         }
         .fileDropTarget(windowState: windowState)
         .animation(.easeInOut(duration: 0.2), value: windowState.showParticipantSidebar)
+        // The room's tab is open already, so a join only has its bookmark error to report.
+        .sheet(item: $roomJoinRetry) { retry in
+            RoomJoinDialog(retry: retry) { _, _, bookmarkError in
+                if let bookmarkError {
+                    windowState.lastSendError = bookmarkError.localizedDescription
+                }
+            }
+        }
     }
 }

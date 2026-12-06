@@ -2,6 +2,9 @@ import AppKit
 import DuckoCore
 import SwiftUI
 
+/// Runs a room action on a room of an account, and reports how it went in the window's notice banner.
+typealias RoomActionRunner = (Conversation, UUID, @escaping @MainActor () async throws -> RoomActionOutcome) -> Void
+
 @MainActor
 final class ContactListMenuBuilder {
     private let openChat: OpenChatAction
@@ -9,18 +12,23 @@ final class ContactListMenuBuilder {
     private let transcriptScope: TranscriptScope?
     private let presentSheet: (ContactListRowSheet) -> Void
     private let requestRemoval: (Contact) -> Void
+    private let requestRoomRemoval: (Conversation) -> Void
+    private let runRoomAction: RoomActionRunner
     private weak var target: AnyObject?
     private let action: Selector
 
     init(
         openChat: OpenChatAction, openWindow: OpenWindowAction?, transcriptScope: TranscriptScope?,
-        presentSheet: @escaping (ContactListRowSheet) -> Void, requestRemoval: @escaping (Contact) -> Void, target: AnyObject, action: Selector
+        presentSheet: @escaping (ContactListRowSheet) -> Void, requestRemoval: @escaping (Contact) -> Void,
+        requestRoomRemoval: @escaping (Conversation) -> Void, runRoomAction: @escaping RoomActionRunner, target: AnyObject, action: Selector
     ) {
         self.openChat = openChat
         self.openWindow = openWindow
         self.transcriptScope = transcriptScope
         self.presentSheet = presentSheet
         self.requestRemoval = requestRemoval
+        self.requestRoomRemoval = requestRoomRemoval
+        self.runRoomAction = runRoomAction
         self.target = target
         self.action = action
     }
@@ -97,11 +105,38 @@ final class ContactListMenuBuilder {
                 self.presentSheet(.roomSettings(conversation))
             })
         }
-        menu.addItem(.separator())
-        menu.addItem(item("Leave Room") {
-            Task { try? await environment.chatService.leaveRoom(jidString: conversation.jid.description, accountID: accountID) }
-        })
+        let membershipItems = membershipItems(for: conversation, accountID: accountID, environment: environment)
+        if !membershipItems.isEmpty {
+            menu.addItem(.separator())
+            for menuItem in membershipItems {
+                menu.addItem(menuItem)
+            }
+        }
         return menu
+    }
+
+    /// Leave Room or Join, as the user is in the room or not, and Remove from List…. None of them is offered while
+    /// the account is offline, while the room's join waits for its answer, or until the account's bookmarks are
+    /// loaded: unavailable items are hidden rather than dimmed.
+    private func membershipItems(for conversation: Conversation, accountID: UUID, environment: AppEnvironment) -> [NSMenuItem] {
+        guard let membership = environment.chatService.roomMembership(forRoomJIDString: conversation.jid.description, accountID: accountID),
+              membership != .joining, environment.bookmarksService.isBookmarkListSettled(accountID: accountID) else { return [] }
+        let room = conversation.jid
+        let membershipItem = if membership == .joined {
+            item("Leave Room", identifier: "room-leave-menu-item") {
+                self.runRoomAction(conversation, accountID) { try await environment.leaveRoom(room, accountID: accountID) }
+            }
+        } else {
+            item("Join", identifier: "room-join-menu-item") {
+                self.runRoomAction(conversation, accountID) {
+                    try await environment.joinRoom(room, nickname: nil, password: nil, accountID: accountID)
+                }
+            }
+        }
+        let removeItem = item("Remove from List…", identifier: "room-remove-menu-item") {
+            self.requestRoomRemoval(conversation)
+        }
+        return [membershipItem, removeItem]
     }
 
     /// The Pin/Unpin + Mute/Unmute pair shared by the contact and room menus.

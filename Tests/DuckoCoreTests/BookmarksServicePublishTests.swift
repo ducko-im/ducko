@@ -8,16 +8,8 @@ private let pepIdentity = "<identity category='pubsub' type='pep'/>"
 private let publishOptionsFeature = "<feature var='http://jabber.org/protocol/pubsub#publish-options'/>"
 private let roomJIDString = "room@conference.example.com"
 
-/// How the server answers a bookmark retraction.
-private enum RetractAnswer {
-    case result
-    case error
-    case none
-}
-
-/// A connected account whose server answers its own disco#info with `ownInfo`, accepts every publish and answers every
-/// retraction with `retractAnswer`. Every items request is answered with `serverCopy`, the stored item, or with an
-/// error of `fetchCondition` when it is nil. The bookmarks service joins and leaves rooms through a chat service.
+/// A connected account whose server keeps its bookmarks as `ScriptedBookmarkServer` does, starting from `serverCopy`.
+/// The bookmarks service joins and leaves rooms through a chat service.
 @MainActor
 private struct PublishHarness {
     let service: BookmarksService
@@ -47,36 +39,13 @@ private struct PublishHarness {
 
 @MainActor
 private func makePublishHarness(
-    ownInfo: String, serverCopy: String? = nil, fetchCondition: String = "item-not-found", retractAnswer: RetractAnswer = .result
+    ownInfo: String, serverCopy: String? = nil, fetchCondition: String = "item-not-found", retractAnswer: ScriptedAnswer = .result
 ) async throws -> PublishHarness {
     let transport = MockTransport()
-    await transport.autoReply { stanza in
-        guard let id = extractIQID(from: stanza) else { return nil }
-        if stanza.contains("disco#info"), stanza.contains("to=\"\(testJIDString)\"") {
-            return "<iq type='result' id='\(id)'><query xmlns='http://jabber.org/protocol/disco#info'>\(ownInfo)</query></iq>"
-        }
-        if stanza.contains("<items ") {
-            guard let serverCopy else {
-                return "<iq type='error' id='\(id)'><error type='cancel'><\(fetchCondition) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-            }
-            return """
-            <iq type='result' id='\(id)'>\
-            <pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:bookmarks:1'>\(serverCopy)</items></pubsub>\
-            </iq>
-            """
-        }
-        if stanza.contains("<publish ") {
-            return "<iq type='result' id='\(id)'/>"
-        }
-        if stanza.contains("<retract ") {
-            switch retractAnswer {
-            case .result: return "<iq type='result' id='\(id)'/>"
-            case .error: return "<iq type='error' id='\(id)'><error type='cancel'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-            case .none: return nil
-            }
-        }
-        return nil
-    }
+    let server = ScriptedBookmarkServer(
+        .init(ownInfo: ownInfo, fetchCondition: fetchCondition, retractAnswer: retractAnswer), items: serverCopy.map { [$0] } ?? []
+    )
+    await server.serve(on: transport)
     for room in [roomJIDString, "other@conference.example.com"] {
         await transport.answerDiscoInfo(of: room)
     }
@@ -216,10 +185,15 @@ struct BookmarksServicePublishTests {
         ))
         let service = harness.service
         let accountID = harness.accountID
+        if !refused {
+            // The retraction's answer is lost, though the account stays connected to read the server's copy back.
+            await harness.transport.blockSends { $0.contains("<retract ") }
+        }
         let removal = Task { @MainActor in try await service.removeBookmark(jidString: roomJIDString, accountID: accountID) }
         if !refused {
-            _ = try await sentStanza(on: harness.transport, containing: "<retract ")
-            await harness.transport.simulateDisconnect()
+            let transport = harness.transport
+            try #require(try await boundedOutcome { await transport.waitForBlockedSend() } != nil, "The retraction was not sent")
+            await transport.failBlockedSends(with: XMPPClientError.notConnected)
         }
         await #expect(throws: (any Error).self) { try await removal.value }
 

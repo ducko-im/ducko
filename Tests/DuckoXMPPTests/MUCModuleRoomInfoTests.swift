@@ -143,4 +143,47 @@ enum MUCModuleRoomInfoTests {
             #expect((next.knownRoomInfo(for: testRoomJID) != nil) == resumed)
         }
     }
+
+    struct TrackedRejoin {
+        /// A join under the same nickname as well as under another replaces the join the rejoin started from.
+        @Test(arguments: ["other", "me"])
+        func `A rejoin while tracked stops when the room was joined anew during its wait for the room's features`(nickname: String) async throws {
+            let mock = MockTransport()
+            let (client, module) = try await makeConnectedClient(mock: mock)
+            let firstJoin = Task { try await module.joinRoom(testRoomJID, nickname: "me") }
+            let firstQuery = try await awaitRoomInfoQuery(on: mock, excluding: [])
+            await mock.simulateReceive(roomInfoAnswer(to: firstQuery))
+            try await firstJoin.value
+            try module.handlePresence(XMPPPresence(element: stanza(selfPresence())))
+
+            let rejoin = Task { try await module.rejoinRoom(testRoomJID, nickname: "me", whileTracked: true) }
+            let staleQuery = try await awaitRoomInfoQuery(on: mock, excluding: [firstQuery])
+            try await module.leaveRoom(testRoomJID)
+            let newJoin = Task { try await module.joinRoom(testRoomJID, nickname: nickname) }
+            let newQuery = try await awaitRoomInfoQuery(on: mock, excluding: [firstQuery, staleQuery])
+            await mock.simulateReceive(roomInfoAnswer(to: newQuery))
+            try await newJoin.value
+            let joinsBefore = await joinPresences(on: mock)
+            await mock.simulateReceive(roomInfoAnswer(to: staleQuery))
+
+            await #expect(throws: MUCModule.MUCError.self) { try await rejoin.value }
+            #expect(await joinPresences(on: mock) == joinsBefore)
+            await disconnectFast(client)
+        }
+
+        private func awaitRoomInfoQuery(on mock: MockTransport, excluding answered: [String]) async throws -> String {
+            try await awaitOutgoingIQ(on: mock, type: .get, namespace: XMPPNamespaces.discoInfo) { stanza in
+                stanza.contains("to=\"room@conference.example.com\"") && !answered.contains { stanza.contains("id=\"\($0)\"") }
+            }.id
+        }
+
+        private func roomInfoAnswer(to id: String) -> String {
+            "<iq type='result' id='\(id)' from='room@conference.example.com'><query xmlns='\(XMPPNamespaces.discoInfo)'/></iq>"
+        }
+
+        private func joinPresences(on mock: MockTransport) async -> Int {
+            await mock.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+                .count { $0.hasPrefix("<presence") && $0.contains("to=\"room@conference.example.com/") && !$0.contains("unavailable") }
+        }
+    }
 }

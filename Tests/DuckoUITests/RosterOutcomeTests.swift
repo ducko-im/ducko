@@ -25,13 +25,46 @@ struct RosterOutcomeTests {
         await fixture.tearDown()
     }
 
+    /// A failed room action, and a failed bookmark update after a room action that worked, each name the account and
+    /// the room in the notice. One that worked entirely shows none.
+    @Test(arguments: [RoomActionResult.failed, .bookmarkFailed, .succeeded])
+    func `a room action's failure or failed bookmark update shows a notice naming the account and the room`(result: RoomActionResult) async throws {
+        let fixture = try await RosterUIFixture.connected()
+        let room = try #require(BareJID.parse("room@conference.example.com"))
+        let conversation = Conversation(
+            id: UUID(), accountID: fixture.accountID, jid: room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+        )
+        let error = ChatService.ChatServiceError.roomBusy(room)
+        let windowState = ContactListWindowState()
+
+        await windowState.runRoomAction(on: conversation, accountID: fixture.accountID, environment: fixture.environment) {
+            switch result {
+            case .failed: throw error
+            case .bookmarkFailed: return RoomActionOutcome(bookmarkError: error)
+            case .succeeded: return RoomActionOutcome(bookmarkError: nil)
+            }
+        }
+
+        if result == .succeeded {
+            #expect(windowState.rosterNotice == nil)
+        } else {
+            #expect(windowState.rosterNotice == "alice@example.com: room@conference.example.com: \(error.localizedDescription)")
+        }
+        await fixture.tearDown()
+    }
+
+    enum RoomActionResult {
+        case failed, bookmarkFailed, succeeded
+    }
+
     @Test func `the contact list removal confirms first and preserves a partial notice`() async throws {
         let fixture = try await RosterUIFixture.connected()
         let contact = try #require(fixture.environment.rosterService.contact(jidString: "bob@example.com", accountID: fixture.accountID))
         let windowState = ContactListWindowState()
         let builder = ContactListMenuBuilder(
             openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in },
-            requestRemoval: { windowState.requestRemoval(of: $0) }, target: NSView(), action: Selector(("unused:"))
+            requestRemoval: { windowState.requestRemoval(of: $0) }, requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in },
+            target: NSView(), action: Selector(("unused:"))
         )
         let menu = try #require(builder.menu(for: .contact(sectionName: "Ungrouped", contact: contact), environment: fixture.environment))
         let item = try #require(menu.items.first { $0.accessibilityIdentifier() == "contact-context-remove" })

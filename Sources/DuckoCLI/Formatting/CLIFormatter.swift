@@ -149,6 +149,11 @@ func omemoSetupLine(_ status: OMEMOSetupStatus) -> String {
     }
 }
 
+/// The line the human-readable formatters print, after their `error:` marker, for a join the room refused.
+func roomJoinRefusedLine(room: BareJID, error: XMPPStanzaError) -> String {
+    "\(room): \(RoomJoinRefusal(error, attemptedNickname: nil).displayText)"
+}
+
 /// A data form field's values as one line of text, with a text-private value hidden.
 func dataFormValueText(_ field: RoomConfigField) -> String {
     hidesDataFormValue(field) ? obscuredDataFormValue : field.values.joined(separator: ", ")
@@ -263,10 +268,10 @@ func occupantNickname(_ jid: JID?) -> String? {
     return occupant.resourcePart
 }
 
-/// A room subject change as text, or nil for an empty subject from the room's own address. A room without a subject
-/// sends such an empty one to each occupant who joins (XEP-0045).
+/// A room subject change as text, with the subject on one line, or nil for an empty subject from the room's own
+/// address. A room without a subject sends such an empty one to each occupant who joins (XEP-0045).
 func roomSubjectText(room: BareJID, subject: String?, setter: JID?) -> String? {
-    switch (subject, occupantNickname(setter)) {
+    switch (subject?.collapsedToOneLine, occupantNickname(setter)) {
     case (nil, nil): nil
     case let (nil, nickname?): "\(room): topic cleared by \(nickname)"
     case let (subject?, nickname?): "\(room): topic changed by \(nickname): \(subject)"
@@ -314,17 +319,28 @@ func oobFileName(_ url: String) -> String {
     Attachment.fileName(forLink: url)
 }
 
+/// How an occupant left a room, with the moderator's nickname and the reason each on one line.
 func occupantLeaveText(_ reason: OccupantLeaveReason?) -> String {
     switch reason {
-    case let .kicked(r):
-        "was kicked" + (r.map { ": \($0)" } ?? "")
-    case let .banned(r):
-        "was banned" + (r.map { ": \($0)" } ?? "")
-    case let .affiliationChanged(r):
-        "was removed (affiliation change)" + (r.map { ": \($0)" } ?? "")
+    case let .kicked(actor, r):
+        "was kicked" + byActor(actor) + reasonSuffix(r)
+    case let .banned(actor, r):
+        "was banned" + byActor(actor) + reasonSuffix(r)
+    case let .affiliationChanged(actor, r):
+        "was removed (affiliation change)" + byActor(actor) + reasonSuffix(r)
     case .serviceShutdown:
         "was removed (service shutdown)"
     case nil:
         "left"
     }
+}
+
+/// " by" and the moderator's nickname on one line, or nothing for a blank one.
+func byActor(_ actor: String?) -> String {
+    actor?.collapsedToOneLine.map { " by \($0)" } ?? ""
+}
+
+/// ": " and a room-supplied reason on one line, or nothing for a blank one.
+func reasonSuffix(_ reason: String?) -> String {
+    reason?.collapsedToOneLine.map { ": \($0)" } ?? ""
 }

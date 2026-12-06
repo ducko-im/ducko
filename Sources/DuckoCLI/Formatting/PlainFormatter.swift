@@ -110,7 +110,7 @@ struct PlainFormatter: CLIFormatter {
         case let .connected(jid): "connected as \(jid)"
         case let .streamResumed(jid): "stream resumed as \(jid)"
         case let .disconnected(reason): formatDisconnect(reason)
-        case let .authenticationFailed(failure): "authentication failed: \(failure.message)"
+        case let .authenticationFailed(failure): "authentication failed: \(failure.message.collapsedToOneLine ?? "")"
         case .plainSignInRefused: plainSignInRefusedLine
         case let .messageReceived(message): formatIncomingMessage(message)
         case let .messageCarbonReceived(forwarded): formatCarbonEvent(forwarded, isOutgoing: false)
@@ -118,11 +118,11 @@ struct PlainFormatter: CLIFormatter {
         case let .presenceSubscriptionRequest(from: jid): "Subscription request from \(jid)"
         case let .presenceSubscriptionApproved(from: jid): "Subscription approved by \(jid)"
         case let .presenceSubscriptionRevoked(from: jid): "Subscription revoked by \(jid)"
-        case let .deliveryReceiptReceived(messageID, from): "delivery receipt: \(messageID) from \(from.bareJID)"
-        case let .chatMarkerReceived(messageID, .displayed, from): "read marker: \(messageID) from \(from.bareJID)"
+        case let .deliveryReceiptReceived(messageID, from): "delivery receipt: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)"
+        case let .chatMarkerReceived(messageID, .displayed, from): "read marker: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)"
         case let .messageCorrected(_, newBody, _, from, _, _): "message corrected by \(from.bareJID): \(newBody)"
-        case let .messageError(_, from, error): "message error from \(from.bareJID): \(error.displayText)"
-        case let .messageRetracted(originalID, from, _, _): "[retracted] message retracted by \(from.bareJID) (id: \(originalID))"
+        case let .messageError(_, from, error): "message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")"
+        case let .messageRetracted(originalID, from, _, _): "[retracted] message retracted by \(from.bareJID) (id: \(originalID.collapsedToOneLine ?? ""))"
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(room): \(occupant.nickname) joined"
@@ -133,7 +133,7 @@ struct PlainFormatter: CLIFormatter {
         case let .roomMessageReceived(message, _): formatIncomingRoomMessage(message)
         case let .mucPrivateMessageReceived(message, _): formatIncomingPrivateMessage(message)
         case let .roomDestroyed(room, reason, alternate): formatRoomDestroyedMUC(room: room, reason: reason, alternate: alternate)
-        case .mucSelfPingFailed: nil
+        case let .roomJoinRefused(room, _, error): "error: \(roomJoinRefusedLine(room: room, error: error))"
         case let .jingleFileTransferReceived(offer): formatFileOffer(fileName: offer.fileName, fileSize: offer.fileSize, from: offer.from.bareJID.description, offerID: offer.offerID)
         case let .jingleFileTransferProgress(sid, _, bytesTransferred, totalBytes, bytesPerSecond): formatTransferProgress(sid: sid, bytesTransferred: bytesTransferred, totalBytes: totalBytes, bytesPerSecond: bytesPerSecond)
         case let .jingleFileTransferCompleted(sid, _, transport): formatJingleTransferCompleted(sid: sid, transport: transport)
@@ -141,7 +141,7 @@ struct PlainFormatter: CLIFormatter {
         case let .oobIQOfferReceived(offer): formatOOBOffer(offer: offer)
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated, .roomOccupantUpdated,
+             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
              .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
@@ -158,15 +158,14 @@ struct PlainFormatter: CLIFormatter {
     }
 
     private func formatModeratedMessage(originalID: String, moderator: String, room: BareJID, reason: String?) -> String {
-        let reasonStr = reason.map { ": \($0)" } ?? ""
-        return "[moderated] message moderated by \(moderator) in \(room) (id: \(originalID))\(reasonStr)"
+        "[moderated] message moderated\(byActor(moderator)) in \(room) (id: \(originalID.collapsedToOneLine ?? ""))\(reasonSuffix(reason))"
     }
 
     private func formatTransferProgress(sid: String, bytesTransferred: Int64, totalBytes: Int64, bytesPerSecond: Double?) -> String {
         let (progress, state) = jingleProgressState(bytesTransferred: bytesTransferred, totalBytes: totalBytes)
         let rate = TransferRate(bytesPerSecond: bytesPerSecond, bytesTransferred: bytesTransferred, totalBytes: totalBytes)
         return formatJingleTransferProgress(
-            fileName: sid, fileSize: totalBytes, progress: progress, state: state
+            fileName: sid.collapsedToOneLine ?? "", fileSize: totalBytes, progress: progress, state: state
         ) + transferRateSuffix(rate)
     }
 
@@ -226,7 +225,7 @@ struct PlainFormatter: CLIFormatter {
         if occupancy.flags.contains(.logged) {
             line += " [logged]"
         }
-        if let subject = occupancy.subject, !subject.isEmpty {
+        if let subject = occupancy.subject?.collapsedToOneLine {
             line += " — topic: \(subject)"
         }
         return line
@@ -238,7 +237,7 @@ struct PlainFormatter: CLIFormatter {
 
     private func formatRoomInviteMUC(_ invite: RoomInvite) -> String {
         var line = "Room invite: \(invite.from.bareJID) invites you to \(invite.room)"
-        if let reason = invite.reason {
+        if let reason = invite.reason?.collapsedToOneLine {
             line += " (\(reason))"
         }
         return line
@@ -246,7 +245,7 @@ struct PlainFormatter: CLIFormatter {
 
     private func formatRoomDestroyedMUC(room: BareJID, reason: String?, alternate: BareJID?) -> String {
         var line = "Room \(room) was destroyed"
-        if let reason {
+        if let reason = reason?.collapsedToOneLine {
             line += " (\(reason))"
         }
         if let alternate {
@@ -298,29 +297,31 @@ struct PlainFormatter: CLIFormatter {
         case .requested:
             return "disconnected"
         case let .streamError(condition, text):
-            return "disconnected: \(AccountService.streamErrorMessage(condition: condition, text: text))"
+            return "disconnected: \(AccountService.streamErrorMessage(condition: condition, text: text).collapsedToOneLine ?? "")"
         case let .connectionLost(message):
-            return "disconnected: \(AccountService.connectionLostMessage(message))"
+            return "disconnected: \(AccountService.connectionLostMessage(message).collapsedToOneLine ?? "")"
         case let .redirect(host, port):
-            let target = port.map { "\(host):\($0)" } ?? host
+            let shownHost = host.collapsedToOneLine ?? ""
+            let target = port.map { "\(shownHost):\($0)" } ?? shownHost
             return "redirected to \(target)"
         case let .setupFailed(error):
-            return "disconnected: \(error.localizedDescription)"
+            return "disconnected: \(error.localizedDescription.collapsedToOneLine ?? "")"
         }
     }
 
     // MARK: - Room Formatting
 
     func formatRoom(_ room: DiscoveredRoom) -> String {
-        if let name = room.name {
+        if let name = room.name?.collapsedToOneLine {
             return "\(name) (\(room.jidString))"
         }
         return room.jidString
     }
 
     func formatBookmark(_ bookmark: RoomBookmark) -> String {
-        var line = bookmark.name ?? bookmark.jidString
-        if bookmark.name != nil {
+        let name = bookmark.name?.collapsedToOneLine
+        var line = name ?? bookmark.jidString
+        if name != nil {
             line += " (\(bookmark.jidString))"
         }
         if bookmark.autojoin {
@@ -377,7 +378,7 @@ struct PlainFormatter: CLIFormatter {
     }
 
     func formatFileOffer(fileName: String, fileSize: Int64, from: String, offerID: String) -> String {
-        "[File offer] \(fileName) (\(formatByteCount(fileSize))) from \(from) (\(offerID)) — /accept or /decline"
+        "[File offer] \(fileName.collapsedToOneLine ?? "") (\(formatByteCount(fileSize))) from \(from) (\(offerID)) — /accept or /decline"
     }
 
     func formatJingleTransferProgress(fileName: String, fileSize: Int64, progress: Double, state: String) -> String {
@@ -386,11 +387,11 @@ struct PlainFormatter: CLIFormatter {
     }
 
     func formatJingleTransferCompleted(sid: String, transport: JingleTransportKind) -> String {
-        "Transfer completed: \(sid) — \(transportLabel(for: transport))"
+        "Transfer completed: \(sid.collapsedToOneLine ?? "") — \(transportLabel(for: transport))"
     }
 
     func formatJingleTransferFailed(sid: String, reason: JingleTransferFailureReason) -> String {
-        "error: \(reason.displayText) (sid: \(sid))"
+        "error: \(reason.displayText) (sid: \(sid.collapsedToOneLine ?? ""))"
     }
 
     private func transportLabel(for transport: JingleTransportKind) -> String {
@@ -496,8 +497,9 @@ struct PlainFormatter: CLIFormatter {
     }
 
     func formatSearchedChannel(_ channel: SearchedChannel) -> String {
-        var line = channel.name ?? channel.jidString
-        if channel.name != nil {
+        let name = channel.name?.collapsedToOneLine
+        var line = name ?? channel.jidString
+        if name != nil {
             line += " (\(channel.jidString))"
         }
         if let userCount = channel.userCount {

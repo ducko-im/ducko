@@ -33,7 +33,7 @@ struct REPLCommandTests {
     }
 
     @Test(arguments: [
-        REPLCommand.Kind.status, .history, .checkRegistration, .submitRegistration, .join, .leave, .members, .topic,
+        REPLCommand.Kind.status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic,
         .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline,
         .cancel, .rooms, .avatar
     ])
@@ -74,6 +74,46 @@ struct REPLCommandTests {
         #expect(RoomSelectionChange.unchanged.applying(to: current) == current)
         #expect(RoomSelectionChange.clear.applying(to: current) == nil)
         #expect(RoomSelectionChange.select("second@rooms.example.com").applying(to: current) == "second@rooms.example.com")
+        #expect(RoomSelectionChange.left("second@rooms.example.com").applying(to: current) == current)
+        #expect(RoomSelectionChange.left("first@rooms.example.com").applying(to: current) == nil)
+        #expect(RoomSelectionChange.removed("second@rooms.example.com").applying(to: current) == current)
+        #expect(RoomSelectionChange.removed("first@rooms.example.com").applying(to: current) == nil)
+    }
+
+    @Test
+    func `a bare rejoin targets the current room, else the room the last leave left, never a removed one`() {
+        let left = REPLRooms(current: nil, lastLeft: nil).applying(.left("a@rooms.example.com"))
+        #expect(left.rejoinTarget("") == "a@rooms.example.com")
+        #expect(left.rejoinTarget("c@rooms.example.com") == "c@rooms.example.com")
+        #expect(left.applying(.select("b@rooms.example.com")).rejoinTarget("") == "b@rooms.example.com")
+
+        #expect(left.applying(.removed("b@rooms.example.com")).rejoinTarget("") == "a@rooms.example.com")
+        #expect(left.applying(.removed("a@rooms.example.com")).rejoinTarget("") == nil)
+        #expect(REPLRooms(current: nil, lastLeft: nil).rejoinTarget("") == nil)
+    }
+
+    struct RemoveRoomCase: Sendable, CustomTestStringConvertible {
+        let arguments: String
+        let room: String?
+        let includeHistory: Bool?
+
+        var testDescription: String {
+            "\"\(arguments)\""
+        }
+    }
+
+    @Test(arguments: [
+        RemoveRoomCase(arguments: "r@rooms.example.com keep-history", room: "r@rooms.example.com", includeHistory: false),
+        RemoveRoomCase(arguments: "r@rooms.example.com delete-history", room: "r@rooms.example.com", includeHistory: true),
+        RemoveRoomCase(arguments: "r@rooms.example.com", room: nil, includeHistory: nil),
+        RemoveRoomCase(arguments: "r@rooms.example.com forget", room: nil, includeHistory: nil),
+        RemoveRoomCase(arguments: "keep-history", room: nil, includeHistory: nil),
+        RemoveRoomCase(arguments: "", room: nil, includeHistory: nil)
+    ])
+    func `removing a room needs the room and a history choice`(removeCase: RemoveRoomCase) {
+        let parsed = parseRemoveRoomArguments(removeCase.arguments)
+        #expect(parsed?.room == removeCase.room)
+        #expect(parsed?.includeHistory == removeCase.includeHistory)
     }
 }
 
@@ -104,6 +144,8 @@ Commands:
   /change-password         Change the account's password on the server
   /join <room> [nick]      Join a MUC room
   /leave [room]            Leave a MUC room
+  /rejoin [room]           Rejoin a room you left
+  /remove-room <room> keep-history|delete-history  Remove a room from the list
   /members [room]          Show room occupants
   /topic [room] [text]     View or set room topic
   /nick <nickname>         Change nickname in current room

@@ -5,6 +5,13 @@ struct DefaultNickname {
     private var filled: String?
     private var isEdited = false
 
+    init() {}
+
+    /// Starts with a nickname given to the sheet as the user's own, so choosing an account keeps it.
+    init(keeping nickname: String?) {
+        self.isEdited = nickname?.isEmpty == false
+    }
+
     /// Marks the nickname as the user's once it differs from what the sheet filled in. Call it on every change to the
     /// field; the changes `follow` makes leave it unmarked.
     mutating func noteChange(_ nickname: String) {

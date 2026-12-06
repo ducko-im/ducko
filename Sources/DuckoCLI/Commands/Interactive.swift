@@ -14,9 +14,15 @@ extension DuckoCLI {
         func run() async throws {
             let formatter = global.formatter
 
-            let prepared = try await ConnectedOperation.prepare(formatter: formatter, account: accountOption.account, isInteractive: true)
+            // The REPL's own joins report nothing on a refusal, so a refused join prints once, as its event.
+            let prepared = try await ConnectedOperation.prepare(
+                formatter: formatter, account: accountOption.account, isInteractive: true, reportsRoomJoinRefusals: true
+            )
             let env = prepared.environment
-            await MainActor.run { env.bookmarksService.autoJoinEnabled = true }
+            await MainActor.run {
+                env.bookmarksService.autoJoinEnabled = true
+                env.chatService.roomJoinsAreVisits = false
+            }
             let selectedAccount = prepared.account
             let password = prepared.password
             let accountJID = selectedAccount.jid

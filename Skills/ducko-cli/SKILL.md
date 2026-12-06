@@ -54,13 +54,15 @@ ducko send --file photo.jpg --method jingle alice@example.com/resource
 
 REPL mode. Connects once, then accepts commands on stdin:
 
-- `send <jid> <message>` — send a message. It goes to a room only once the account is in it in this session, by `/join` or by a rejoin or autojoin on connect. Otherwise it is sent as a 1:1 message, with a stderr hint when the JID's domain hosts a room the account is in
+- `send <jid> <message>` — send a message. It goes to a room only once the account is in it in this session, by `/join` or `/rejoin`, or by a rejoin or autojoin on connect. Otherwise it is sent as a 1:1 message, with a stderr hint when the JID's domain hosts a room the account is in
 - `/roster` — show contacts grouped with presence indicators
 - `/status [status] [message]` — get or set presence status
 - `/who` — show online contacts only
 - `/history <jid> [limit]` — show message history (default 20 messages)
-- `/join <room> [nickname]` — join a MUC room (sets as current room)
-- `/leave [room]` — leave a MUC room (uses current room if omitted)
+- `/join <room> [nickname]` — join a MUC room (sets as current room). As the app's Join does, the room is listed in the app, joined again on every connect, and an existing bookmark of it gets auto-join on. A join the room refuses prints the refusal as `error: <room>: Refused: …`
+- `/leave [room]` — leave a MUC room (uses current room if omitted). As the app's Leave Room does, it also stops the room rejoining on connect and turns auto-join off in its bookmark. A bookmark that could not be updated prints as its own error line, and the leave still counts
+- `/rejoin [room]` — join a room you left, under its stored nickname, with the same effects as `/join`. Without an argument it takes the current room, else the room the last `/leave` left
+- `/remove-room <room> keep-history|delete-history` — leave the room as `/leave` does and remove it from the app's list, keeping its history or deleting it. Without the choice it prints usage and changes nothing
 - `/members [room]` — show room occupants
 - `/pm <nickname> <message>` — send private message to a room occupant (current room)
 - `/topic [room] [text]` — view or set room topic
@@ -109,7 +111,7 @@ REPL mode. Connects once, then accepts commands on stdin:
 - `help` — show available commands
 - `quit` / `exit` — disconnect and exit
 
-Interactive mode also prints async events as they arrive: typing indicators, delivery receipts, read markers, message corrections, Jingle transfer state changes, and MUC lifecycle events (`[new room]`, nickname changes, room destruction). Terminal bell rings on incoming messages and file transfer offers. A direct transfer's progress line names its sid. Once the transfer has run for a second, the line also shows the rate and the time left, as in plain output: `<sid> (<size>): transferring 50% · 250 kB/s · 20 sec left`.
+Interactive mode also prints async events as they arrive: typing indicators, delivery receipts, read markers, message corrections, Jingle transfer state changes, and MUC lifecycle events (`[new room]`, nickname changes, room destruction, a refused room join). A kick, ban or removal from the members names who did it when the room says, as `bob was kicked by alice: spam`. Terminal bell rings on incoming messages and file transfer offers. A direct transfer's progress line names its sid. Once the transfer has run for a second, the line also shows the rate and the time left, as in plain output: `<sid> (<size>): transferring 50% · 250 kB/s · 20 sec left`.
 
 ```
 ducko interactive
@@ -438,6 +440,8 @@ ducko room list -q "general"
 
 Join a room and monitor incoming messages. Stays connected until `quit` or stdin EOF. Supports `send <message>` to send to the room.
 
+`room join`, `room members` and `room send` are visits: they add no room to the app's list, leave the nickname the app rejoins with alone, and are not joined again on connect. A room that refuses the join prints the refusal as `error: <room>: Refused: members only` (in JSON a `room_join_refused` record), and the command exits 1.
+
 ```
 ducko room join chat@conference.example.com
 ducko room join chat@conference.example.com --nickname alice
@@ -607,7 +611,9 @@ A send that skips any recipient device, the contact's or the account's own, such
 
 A confirmation or single answer is a `command_result` record: an `action`, its fields and the human `message`. For example `{"action":"block","jid":"carol@example.com","message":"Blocked carol@example.com.","type":"command_result"}`. The actions are `block`, `unblock`, `add_bookmark`, `remove_bookmark`, `save_avatar` and `publish_avatar` (with `hash` and `size`, and `save_avatar` adding `path` and `mime_type`), and `register_account`.
 
-`interactive` adds `unregister_account` (with `result`: `cancelled`, or `unregistered` with `history_deleted`), `submit_registration`, `change_password`, `send_file_directly`, `accept_transfer`, `decline_transfer`, `cancel_transfer`, `save_encrypted_file` (with `path`), `retract`, `edit`, `get_preference` and `set_preference` (with `key` and `enabled`), `set_encryption`, `retry_omemo_setup` (with `account`), `send_presence`, `approve_subscription`, `deny_subscription`, `leave_room`, `destroy_room`, `current_room`, `grant_voice`, `revoke_voice`, `kick`, `submit_room_config`, `moderate`, `send_private_message`, `own_avatar` and `avatar`. There, `help` prints one `{"text":"...","type":"help"}` record, and `/affiliations` prints an `affiliation_group` record (`affiliation`, `count`) before one `affiliation` record (`jid`, `affiliation`, `nickname`) per entry. `/transfers` prints one `transfer` record per transfer, with `file_name`, `file_size`, `file_size_bytes`, `direction`, `method`, `state` and `account`, and `sid` and `offer_id` once set. `state` is a token such as `transferring`, and `progress`, `bytes_per_second`, `seconds_remaining`, `url`, `reason` or `path` come in fields of their own.
+`interactive` adds `unregister_account` (with `result`: `cancelled`, or `unregistered` with `history_deleted`), `submit_registration`, `change_password`, `send_file_directly`, `accept_transfer`, `decline_transfer`, `cancel_transfer`, `save_encrypted_file` (with `path`), `retract`, `edit`, `get_preference` and `set_preference` (with `key` and `enabled`), `set_encryption`, `retry_omemo_setup` (with `account`), `send_presence`, `approve_subscription`, `deny_subscription`, `leave_room`, `remove_room` (with `room` and `history_deleted`), `destroy_room`, `current_room`, `grant_voice`, `revoke_voice`, `kick`, `submit_room_config`, `moderate`, `send_private_message`, `own_avatar` and `avatar`. There, `help` prints one `{"text":"...","type":"help"}` record, and `/affiliations` prints an `affiliation_group` record (`affiliation`, `count`) before one `affiliation` record (`jid`, `affiliation`, `nickname`) per entry. `/transfers` prints one `transfer` record per transfer, with `file_name`, `file_size`, `file_size_bytes`, `direction`, `method`, `state` and `account`, and `sid` and `offer_id` once set. `state` is a token such as `transferring`, and `progress`, `bytes_per_second`, `seconds_remaining`, `url`, `reason` or `path` come in fields of their own.
+
+A room that refuses a join prints a `room_join_refused` record with `room`, `condition` (the stanza error condition, such as `registration-required`), `text` when the room gave one, and `account`. A `room_occupant_left` record of a kick, ban or removal from the members carries `moderator`, the nickname of who did it, when the room names one.
 
 Errors are `error` records with a `message`. In `interactive`, a usage mistake prints one carrying the usage line, and an unknown command one naming it. A mistake in the arguments themselves, caught before the command runs, prints only on stderr. A command that throws an error once it runs prints one on stdout, while stderr gets `Error: …` and the exit status is the same as in the other formats.
 

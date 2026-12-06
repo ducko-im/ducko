@@ -211,8 +211,23 @@ struct ChatWindowStateTests {
         return own
     }
 
+    /// A room tab whose account is connected and in the room as "nick".
+    private static func joinedRoomTab() async throws -> (ChatWindowFixture, MockServerSession) {
+        let room = "room@conference.example.com"
+        let (fixture, session) = try await connectedRoomTab(room, type: .groupchat)
+        await session.transport.answerDiscoInfo(of: room)
+        try await fixture.environment.chatService.joinRoom(jidString: room, nickname: "nick", accountID: fixture.accountID)
+        _ = try await session.next("to=\"\(room)/nick\"")
+        await session.transport.simulateReceive(
+            "<presence from='\(room)/nick'><x xmlns='http://jabber.org/protocol/muc#user'>"
+                + "<item affiliation='member' role='participant'/><status code='110'/></x></presence>"
+        )
+        try await eventually { !fixture.windowState.blocksRoomSend }
+        return (fixture, session)
+    }
+
     @Test func `a reply in a room goes to the room and names the message by the room's stanza-id`() async throws {
-        let (fixture, session) = try await Self.connectedRoomTab("room@conference.example.com", type: .groupchat)
+        let (fixture, session) = try await Self.joinedRoomTab()
         fixture.windowState.startReply(to: ChatMessage(
             id: UUID(), conversationID: fixture.conversationID, stanzaID: "bob-1", serverID: "t1", fromJID: "bob", body: "Lunch?",
             timestamp: Date(), isOutgoing: false, isDelivered: true, isEdited: false, type: "groupchat"
@@ -246,6 +261,62 @@ struct ChatWindowStateTests {
         let retraction = try await session.next("<retract")
         #expect(retraction.contains("to=\"room@conference.example.com/bob\"") && retraction.contains("type=\"chat\""))
         #expect(retraction.contains("<retract xmlns=\"urn:xmpp:message-retract:1\" id=\"m1\"/>"))
+    }
+
+    /// The room's account is connected and the user has not joined it.
+    @Test func `a room the user is not in sends nothing and leaves the composer's state as it was`() async throws {
+        let (fixture, session) = try await Self.connectedRoomTab("room@conference.example.com", type: .groupchat)
+        let windowState = fixture.windowState
+        try #require(windowState.blocksRoomSend)
+        try await fixture.store.updateConversation(fixture.conversationID) { $0.encryptionEnabled = true }
+        try await fixture.environment.chatService.loadConversations(for: fixture.accountID)
+        windowState.lastSendError = "Earlier failure"
+        windowState.lastFailedSendBody = "Blocked earlier"
+
+        await windowState.sendMessage("Hello")
+        await windowState.confirmPlaintextAndSend()
+
+        #expect(windowState.lastSendError == "Earlier failure")
+        #expect(windowState.lastFailedSendBody == "Blocked earlier")
+        let stored = try await fixture.store.fetchConversations(for: fixture.accountID).first { $0.id == fixture.conversationID }
+        #expect(stored?.encryptionEnabled == true)
+        let sent = await session.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+        #expect(!sent.contains { $0.contains("<body") })
+    }
+
+    /// The room puts the user out while the message is on its way, and its send then fails.
+    @Test func `a send the room interrupts keeps the body as the draft and drops the earlier send error`() async throws {
+        let (fixture, session) = try await Self.joinedRoomTab()
+        let windowState = fixture.windowState
+        windowState.lastSendError = "Earlier failure"
+        windowState.lastFailedSendBody = "Blocked earlier"
+        await session.transport.blockSends { $0.hasPrefix("<message") && $0.contains("Hello") }
+
+        let send = Task { await windowState.sendMessage("Hello") }
+        await session.transport.waitForBlockedSend()
+        await session.transport.simulateReceive(
+            "<presence from='room@conference.example.com/nick' type='unavailable'><x xmlns='http://jabber.org/protocol/muc#user'>"
+                + "<item affiliation='none' role='none'/><status code='110'/><status code='307'/></x></presence>"
+        )
+        try await eventually { windowState.blocksRoomSend }
+        await session.transport.failBlockedSends(with: XMPPClientError.notConnected)
+        await send.value
+
+        #expect(windowState.draftText == "Hello")
+        #expect(windowState.lastSendError == nil)
+        #expect(windowState.lastFailedSendBody == nil)
+    }
+
+    @Test func `files queued in a room the user is not in stay queued`() async throws {
+        let (fixture, _) = try await Self.connectedRoomTab("room@conference.example.com", type: .groupchat)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).txt")
+        try Data("queued".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        fixture.windowState.addAttachment(url: file)
+
+        await fixture.windowState.sendAttachments()
+
+        #expect(fixture.windowState.pendingAttachments.map(\.url) == [file])
     }
 
     @Test func `clearSendError resets lastSendError`() async throws {

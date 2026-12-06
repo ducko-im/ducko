@@ -12,8 +12,12 @@ enum ConnectedOperation {
     }
 
     /// Bootstraps the environment and resolves the selected account and its password without connecting.
-    static func prepare(formatter: any CLIFormatter, account: String?, isInteractive: Bool = false) async throws -> Preparation {
-        let environment = try CLIBootstrap.setUp(formatter: formatter, isInteractive: isInteractive).environment
+    static func prepare(
+        formatter: any CLIFormatter, account: String?, isInteractive: Bool = false, reportsRoomJoinRefusals: Bool = false
+    ) async throws -> Preparation {
+        let environment = try CLIBootstrap.setUp(
+            formatter: formatter, isInteractive: isInteractive, reportsRoomJoinRefusals: reportsRoomJoinRefusals
+        ).environment
         let selectedAccount = try await resolveAccount(account, environment: environment)
         let password = try CredentialHelper.storedSignInPassword(for: selectedAccount, using: environment.credentialStore)
         return Preparation(environment: environment, account: selectedAccount, password: password)

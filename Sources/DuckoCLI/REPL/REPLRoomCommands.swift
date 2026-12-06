@@ -10,31 +10,92 @@ func handleJoinREPLCommand(_ arguments: String, context: REPLContext) async -> R
     let parts = arguments.split(separator: " ", maxSplits: 1)
     let roomJID = String(parts[0])
     let nick = parts.count > 1 ? String(parts[1]) : context.accountJID.localPart ?? context.accountJID.description
+    guard let room = await joinREPLRoom(roomJID, nickname: nick, context: context) else { return .unchanged }
+    let isNewlyCreated = await MainActor.run { context.environment.chatService.isRoomNewlyCreated(jidString: room, accountID: context.accountID) }
+    if isNewlyCreated {
+        printToStandardError("Room created and locked — run /config submit-default to open it, or /config to customize.")
+    }
+    return .select(room)
+}
+
+/// Joins a room again under the stored nickname, as `REPLRooms.rejoinTarget` picks it.
+func handleRejoinREPLCommand(_ arguments: String, context: REPLContext, rooms: REPLRooms) async -> RoomSelectionChange {
+    guard let roomJID = rooms.rejoinTarget(arguments) else {
+        print(context.formatter.formatUsageError("Usage: /rejoin [room]"))
+        return .unchanged
+    }
+    guard let room = await joinREPLRoom(roomJID, nickname: nil, context: context) else { return .unchanged }
+    return .select(room)
+}
+
+/// Joins the room as the app's Join does, and returns the room's address as the services spell it, or nil when the join
+/// did not work. The room's refusal is printed by its event line, so only other failures print here. A failed bookmark
+/// update prints on its own line.
+private func joinREPLRoom(_ roomJID: String, nickname: String?, context: REPLContext) async -> String? {
     do {
-        try await context.environment.chatService.joinRoomAwaitingEcho(
-            jidString: roomJID, nickname: nick,
-            accountID: context.accountID, timeout: .seconds(15)
-        )
-        let isNewlyCreated = await MainActor.run { context.environment.chatService.isRoomNewlyCreated(jidString: roomJID, accountID: context.accountID) }
-        if isNewlyCreated {
-            printToStandardError("Room created and locked — run /config submit-default to open it, or /config to customize.")
-        }
-        return .select(roomJID)
+        let room = try parseREPLRoom(roomJID)
+        let outcome = try await context.environment.joinRoom(room, nickname: nickname, password: nil, accountID: context.accountID, timeout: .seconds(15))
+        printBookmarkError(of: outcome, context: context)
+        return room.description
+    } catch ChatService.ChatServiceError.roomJoinRefused {
+        return nil
     } catch {
         print(context.formatter.formatError(error))
-        return .unchanged
+        return nil
     }
 }
 
 func handleLeaveREPLCommand(_ arguments: String, context: REPLContext, currentRoom: String?) async -> RoomSelectionChange {
     guard let roomJID = targetRoom(arguments, currentRoom: currentRoom, context: context) else { return .unchanged }
     do {
-        try await context.environment.chatService.leaveRoom(jidString: roomJID, accountID: context.accountID)
-        print(context.formatter.formatCommandResult(.roomLeft(room: roomJID)))
-        return currentRoom == roomJID ? .clear : .unchanged
+        let room = try parseREPLRoom(roomJID)
+        let outcome = try await context.environment.leaveRoom(room, accountID: context.accountID)
+        print(context.formatter.formatCommandResult(.roomLeft(room: room.description)))
+        printBookmarkError(of: outcome, context: context)
+        return .left(room.description)
     } catch {
         print(context.formatter.formatError(error))
         return .unchanged
+    }
+}
+
+/// Parses `/remove-room`'s arguments: the room, then `keep-history` or `delete-history`. Nil without both.
+func parseRemoveRoomArguments(_ arguments: String) -> (room: String, includeHistory: Bool)? {
+    let parts = arguments.split(separator: " ")
+    guard parts.count == 2 else { return nil }
+    switch parts[1] {
+    case "keep-history": return (String(parts[0]), false)
+    case "delete-history": return (String(parts[0]), true)
+    default: return nil
+    }
+}
+
+func handleRemoveRoomREPLCommand(_ arguments: String, context: REPLContext) async -> RoomSelectionChange {
+    guard let (roomJID, includeHistory) = parseRemoveRoomArguments(arguments) else {
+        print(context.formatter.formatUsageError("Usage: /remove-room <room> keep-history|delete-history"))
+        return .unchanged
+    }
+    do {
+        let room = try parseREPLRoom(roomJID)
+        let outcome = try await context.environment.removeRoomFromList(room, accountID: context.accountID, includeHistory: includeHistory)
+        print(context.formatter.formatCommandResult(.roomRemoved(room: room.description, historyDeleted: includeHistory)))
+        printBookmarkError(of: outcome, context: context)
+        return .removed(room.description)
+    } catch {
+        print(context.formatter.formatError(error))
+        return .unchanged
+    }
+}
+
+private func parseREPLRoom(_ roomJID: String) throws -> BareJID {
+    guard let room = BareJID.parse(roomJID) else { throw CLIError.invalidJID(roomJID) }
+    return room
+}
+
+/// A bookmark update that failed after a room action is reported on its own, and the action still counts as done.
+private func printBookmarkError(of outcome: RoomActionOutcome, context: REPLContext) {
+    if let bookmarkError = outcome.bookmarkError {
+        print(context.formatter.formatError(bookmarkError))
     }
 }
 

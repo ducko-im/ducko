@@ -19,6 +19,9 @@ public struct Conversation: Sendable, Identifiable {
     public var roomOccupantID: String?
     /// The user is in this room, so it is joined again on connect until they leave or are removed.
     public var rejoinsOnConnect: Bool
+    /// Whether the room shows in the contact list. A room only visited, or removed from the list, keeps its history
+    /// without a row.
+    public var isListed: Bool
     public var encryptionEnabled: Bool
     /// The user switched encryption off in this chat, so a contact's encrypted message does not switch it back on.
     public var encryptionOptedOut: Bool
@@ -48,6 +51,7 @@ public struct Conversation: Sendable, Identifiable {
         roomNickname: String? = nil,
         roomOccupantID: String? = nil,
         rejoinsOnConnect: Bool = false,
+        isListed: Bool = true,
         encryptionEnabled: Bool = false,
         encryptionOptedOut: Bool = false,
         plaintextRequest: PlaintextRequest? = nil,
@@ -70,6 +74,7 @@ public struct Conversation: Sendable, Identifiable {
         self.roomNickname = roomNickname
         self.roomOccupantID = roomOccupantID
         self.rejoinsOnConnect = rejoinsOnConnect
+        self.isListed = isListed
         self.encryptionEnabled = encryptionEnabled
         self.encryptionOptedOut = encryptionOptedOut
         self.plaintextRequest = plaintextRequest

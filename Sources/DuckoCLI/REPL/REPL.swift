@@ -4,7 +4,7 @@ import Foundation
 
 func runREPL(formatter: any CLIFormatter, environment: AppEnvironment, accountID: UUID, accountJID: BareJID) async {
     let context = REPLContext(formatter: formatter, environment: environment, accountID: accountID, accountJID: accountJID)
-    var currentRoom: String?
+    var rooms = REPLRooms(current: nil, lastLeft: nil)
 
     while let line = readLine() {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -16,11 +16,11 @@ func runREPL(formatter: any CLIFormatter, environment: AppEnvironment, accountID
             continue
         }
         let arguments = command.arguments.trimmingCharacters(in: .whitespaces)
-        let change = await dispatchREPLCommand(kind, arguments: arguments, context: context, currentRoom: currentRoom)
-        currentRoom = change.applying(to: currentRoom)
+        let change = await dispatchREPLCommand(kind, arguments: arguments, context: context, rooms: rooms)
+        rooms = rooms.applying(change)
     }
 
-    await quitREPL(context: context, currentRoom: currentRoom)
+    await quitREPL(context: context, currentRoom: rooms.current)
 }
 
 private func quitREPL(context: REPLContext, currentRoom: String?) async -> Never {
@@ -33,6 +33,26 @@ private func quitREPL(context: REPLContext, currentRoom: String?) async -> Never
     Foundation.exit(0)
 }
 
+/// The REPL's current room, and the room the last `/leave` left, which a bare `/rejoin` falls back to.
+struct REPLRooms: Equatable {
+    let current: String?
+    let lastLeft: String?
+
+    /// The room a `/rejoin` with `arguments` joins: the argument, else the current room, else the last-left one.
+    func rejoinTarget(_ arguments: String) -> String? {
+        arguments.isEmpty ? current ?? lastLeft : arguments
+    }
+
+    /// The rooms after a command made `change`. A room removed from the list is no room to rejoin.
+    func applying(_ change: RoomSelectionChange) -> REPLRooms {
+        switch change {
+        case let .left(room): REPLRooms(current: change.applying(to: current), lastLeft: room)
+        case let .removed(room): REPLRooms(current: change.applying(to: current), lastLeft: lastLeft == room ? nil : lastLeft)
+        case .unchanged, .clear, .select: REPLRooms(current: change.applying(to: current), lastLeft: lastLeft)
+        }
+    }
+}
+
 struct REPLContext {
     let formatter: any CLIFormatter
     let environment: AppEnvironment
@@ -42,8 +62,9 @@ struct REPLContext {
 
 /// Handlers that can change the current room report the change.
 private func dispatchREPLCommand(
-    _ kind: REPLCommand.Kind, arguments: String, context: REPLContext, currentRoom: String?
+    _ kind: REPLCommand.Kind, arguments: String, context: REPLContext, rooms: REPLRooms
 ) async -> RoomSelectionChange {
+    let currentRoom = rooms.current
     switch kind {
     case .send: await handleSendCommand(arguments, context: context)
     case .roster: await handleRosterCommand(context: context)
@@ -65,8 +86,8 @@ private func dispatchREPLCommand(
     case .unregisterAccount: await handleUnregisterAccountREPLCommand(context: context)
     case .checkRegistration, .submitRegistration: await handleRegistrationREPLCommand(arguments, context: context, submitting: kind == .submitRegistration)
     case .changePassword: await handleChangePasswordREPLCommand(context: context)
-    case .join, .leave, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate:
-        return await dispatchRoomREPLCommand(kind, arguments: arguments, context: context, currentRoom: currentRoom)
+    case .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate:
+        return await dispatchRoomREPLCommand(kind, arguments: arguments, context: context, rooms: rooms)
     case .sendfile, .senddirect: await handleSendFileREPLCommand(arguments, context: context, currentRoom: currentRoom, directly: kind == .senddirect)
     case .accept, .decline: await handleOfferREPLCommand(arguments, context: context, declining: kind == .decline)
     case .cancel: await handleCancelREPLCommand(arguments, context: context)
@@ -89,11 +110,14 @@ private func dispatchREPLCommand(
 
 /// The room commands, which can act on the current room or change it. `dispatchREPLCommand` handles every other command.
 private func dispatchRoomREPLCommand(
-    _ kind: REPLCommand.Kind, arguments: String, context: REPLContext, currentRoom: String?
+    _ kind: REPLCommand.Kind, arguments: String, context: REPLContext, rooms: REPLRooms
 ) async -> RoomSelectionChange {
+    let currentRoom = rooms.current
     switch kind {
     case .join: return await handleJoinREPLCommand(arguments, context: context)
     case .leave: return await handleLeaveREPLCommand(arguments, context: context, currentRoom: currentRoom)
+    case .rejoin: return await handleRejoinREPLCommand(arguments, context: context, rooms: rooms)
+    case .removeRoom: return await handleRemoveRoomREPLCommand(arguments, context: context)
     case .members: await handleMembersREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .topic: await handleTopicREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .nick: await handleNickREPLCommand(arguments, context: context, currentRoom: currentRoom)

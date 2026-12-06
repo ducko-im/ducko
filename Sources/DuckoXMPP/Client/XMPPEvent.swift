@@ -50,6 +50,9 @@ public enum XMPPEvent: Sendable {
     case mucPrivateMessageReceived(XMPPMessage, author: RoomAuthorIdentity? = nil)
     case roomDestroyed(room: BareJID, reason: String?, alternateVenue: BareJID?)
     case mucSelfPingFailed(room: BareJID, reason: MUCSelfPingFailure)
+    /// The room refused a join, which asked for `nickname`. A presence error without an `<error>` child arrives as an
+    /// undefined condition.
+    case roomJoinRefused(room: BareJID, nickname: String?, error: XMPPStanzaError)
 
     // Jingle File Transfer (XEP-0166/0234). A session's events carry the id this side gave its offer, which names the
     // session apart from a later one reusing its sid.

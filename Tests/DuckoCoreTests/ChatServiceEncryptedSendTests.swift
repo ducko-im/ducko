@@ -185,6 +185,7 @@ struct ChatServiceEncryptedSendTests {
         try await harness.omemoStore.saveTrust(OMEMOTrust(
             accountJID: testJIDString, peerJID: carol.description, deviceID: 300, fingerprint: "", trustLevel: .untrusted
         ))
+        await harness.chatService.confirmJoin(of: room, accountID: harness.accountID)
 
         try await harness.chatService.sendGroupMessage(to: room, body: "secret", accountID: harness.accountID)
 
@@ -480,6 +481,7 @@ struct EncryptedSendHarness {
     /// Sends `body` to bob, or to the room when `inRoom`.
     func send(_ body: String, inRoom: Bool) async throws {
         if inRoom {
+            await chatService.confirmJoin(of: room, accountID: accountID)
             try await chatService.sendGroupMessage(to: room, body: body, accountID: accountID)
         } else {
             try await chatService.sendMessage(to: contact, body: body, accountID: accountID)

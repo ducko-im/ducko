@@ -204,6 +204,7 @@ struct ChatServiceOptOutTests {
         #expect(try await conversation(inRoom ? room : bob, in: harness).plaintextRequest == nil)
         #expect(try await notes(in: chat, of: harness).count == 1)
         if inRoom {
+            await harness.chatService.confirmJoin(of: room, accountID: harness.accountID)
             try await harness.chatService.sendGroupMessage(to: room, body: "secret", accountID: harness.accountID)
         } else {
             try await harness.chatService.sendMessage(to: bob, body: "secret", accountID: harness.accountID)
@@ -280,6 +281,7 @@ struct ChatServiceOptOutTests {
         #expect(chat.plaintextRequest == nil)
         #expect(try await notes(in: chat, of: harness).isEmpty)
         if inRoom {
+            await harness.chatService.confirmJoin(of: room, accountID: harness.accountID)
             try await harness.chatService.sendGroupMessage(to: room, body: "secret", accountID: harness.accountID)
         } else {
             try await harness.chatService.sendMessage(to: bob, body: "secret", accountID: harness.accountID)

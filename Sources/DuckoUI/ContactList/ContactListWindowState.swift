@@ -24,6 +24,7 @@ public final class ContactListWindowState {
     var customStatusPreset: CustomStatusPreset?
     var activeRowSheet: ContactListRowSheet?
     var pendingRemoval: Contact?
+    var pendingRoomRemoval: Conversation?
 
     init() {}
 
@@ -92,7 +93,7 @@ public final class ContactListWindowState {
     public var canRemoveSelectedContact: Bool {
         guard case .contact? = selectedRow else { return false }
         return !isSearching && !isEditingInviteNickname && !isShowingAddContact && !isShowingJoinRoom && !isShowingBookmarks
-            && profileAccount == nil && customStatusPreset == nil && activeRowSheet == nil && pendingRemoval == nil
+            && profileAccount == nil && customStatusPreset == nil && activeRowSheet == nil && pendingRemoval == nil && pendingRoomRemoval == nil
     }
 
     public func removeSelectedContact(in environment: AppEnvironment) {
@@ -113,6 +114,37 @@ public final class ContactListWindowState {
         } catch {
             presentRosterNotice("\(contact.jid): \(error.localizedDescription)", accountID: contact.accountID, environment: environment)
         }
+    }
+
+    func requestRoomRemoval(of room: Conversation) {
+        pendingRoomRemoval = room
+    }
+
+    /// Removes `room` from the list after the user chose whether to keep its history. Takes the room rather than
+    /// reading `pendingRoomRemoval`, which the dialog's dismissal clears before this runs.
+    func confirmRoomRemoval(_ room: Conversation, includeHistory: Bool, environment: AppEnvironment) async {
+        guard let accountID = room.accountID else { return }
+        await runRoomAction(on: room, accountID: accountID, environment: environment) {
+            try await environment.removeRoomFromList(room.jid, accountID: accountID, includeHistory: includeHistory)
+        }
+    }
+
+    /// Runs a room action, reporting its failure, or its failed bookmark update, in the notice banner.
+    func runRoomAction(
+        on room: Conversation, accountID: UUID, environment: AppEnvironment, _ action: @MainActor () async throws -> RoomActionOutcome
+    ) async {
+        do {
+            if let bookmarkError = try await action().bookmarkError {
+                presentRoomActionError(bookmarkError, room: room.jid.description, accountID: accountID, environment: environment)
+            }
+        } catch {
+            presentRoomActionError(error, room: room.jid.description, accountID: accountID, environment: environment)
+        }
+    }
+
+    /// Shows a room action's failure, or the failed bookmark update after it, in the notice banner.
+    func presentRoomActionError(_ error: any Error, room: String, accountID: UUID, environment: AppEnvironment) {
+        presentRosterNotice("\(room): \(error.localizedDescription)", accountID: accountID, environment: environment)
     }
 
     func presentRosterNotice(_ message: String, accountID: UUID, environment: AppEnvironment) {

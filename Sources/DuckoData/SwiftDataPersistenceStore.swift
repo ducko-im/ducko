@@ -356,7 +356,14 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
         for record in records {
             modelContext.delete(record)
         }
-        try modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            // Fetches include unsaved changes, so a failed delete left in the context would hide the record from a
+            // retry.
+            modelContext.rollback()
+            throw error
+        }
     }
 
     // MARK: - Account Cleanup

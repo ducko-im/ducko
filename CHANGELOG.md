@@ -10,13 +10,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Step through find matches in chats and Chat History with Edit ▸ Find Next (⌘G) and Find Previous (⇧⌘G), or with Return and Shift-Return in the find bar
 - Press Up Arrow in an empty message field to edit your last message, as long as no one has written since
+- Show in a room's row and tab whether you are in it, and why not after a kick, ban or refusal
+- Join a room you are not in from its menu, or with Rejoin in its tab
+- Remove a room from the Rooms list with Remove from List…, keeping or deleting its history
+- Add `/rejoin` and `/remove-room` to `ducko interactive`
+- Name who kicked, banned or removed an occupant in the CLI's room events and JSON `room_occupant_left` record
 
 ### Changed
 
 - Write `device_id` as a string in the CLI's JSON `omemo_recipients_partial` record, like every other OMEMO record, which breaks scripts that read it as a number
+- Turn off a bookmark's auto-join when you leave its room, and back on when you join it again
+- Keep one-shot CLI room commands from adding rooms to the app's Rooms list or changing the nickname the app rejoins a room with
+- Stop sending messages in a room you are not in, keeping your draft
 
 ### Fixed
 
+- Fail a room join at once with the room's reason when it refuses you, instead of after a timeout
+- Join an auto-join bookmark's room when the bookmark arrives during a connection drop
+- Keep text from contacts, rooms and servers on one line in the CLI's plain and colored output, so it can't pass for a line of its own
+- List a bookmark added with capital letters in its address once, and remove it with `ducko bookmarks remove` however its address is typed
 - Stop showing "Couldn't load older messages" in a chat opened while its account is offline or still connecting, and load its older history once the account connects
 - Keep contacts that share a name on different accounts in the same order instead of letting them swap places
 - Show why trusting, untrusting or verifying a device failed in Device Fingerprints

@@ -302,7 +302,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let kickReason = try await bob.waitForEvent(extracting: { event -> String? in
                     if case let .roomOccupantLeft(room, occupant, reason, _) = event,
                        room == roomJID, occupant.nickname == "bob",
-                       case let .kicked(extractedReason?) = reason {
+                       case let .kicked(_, extractedReason?) = reason {
                         return extractedReason
                     }
                     return nil
@@ -334,7 +334,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let banReason = try await bob.waitForEvent(extracting: { event -> String? in
                     if case let .roomOccupantLeft(room, occupant, reason, _) = event,
                        room == roomJID, occupant.nickname == "bob",
-                       case let .banned(extractedReason?) = reason {
+                       case let .banned(_, extractedReason?) = reason {
                         return extractedReason
                     }
                     return nil

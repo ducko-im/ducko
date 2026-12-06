@@ -10,12 +10,14 @@ struct CLIContext {
 @MainActor
 enum CLIBootstrap {
     /// `opensBrowser` opens a sign-in through the browser in the default browser. Its page is printed either way.
-    static func setUp(formatter: any CLIFormatter, isInteractive: Bool = false, opensBrowser: Bool = true) throws -> CLIContext {
+    static func setUp(
+        formatter: any CLIFormatter, isInteractive: Bool = false, reportsRoomJoinRefusals: Bool = false, opensBrowser: Bool = true
+    ) throws -> CLIContext {
         LoggingConfiguration.bootstrap()
         let container = try ModelContainerFactory.makeContainer()
         let store = SwiftDataPersistenceStore(modelContainer: container)
         let omemoStore = SwiftDataOMEMOStore(modelContainer: container)
-        let eventHandler = CLIEventHandler(formatter: formatter, isInteractive: isInteractive)
+        let eventHandler = CLIEventHandler(formatter: formatter, isInteractive: isInteractive, reportsRoomJoinRefusals: reportsRoomJoinRefusals)
 
         let transcripts = FileTranscriptStore.makeDefault()
         let browserAuthorizer = LoopbackBrowserAuthorizer(openURL: opensBrowser ? openInDefaultBrowser : nil) { url in
@@ -37,6 +39,8 @@ enum CLIBootstrap {
         )
         // A short-lived command that joined the account's rooms would show everyone in them a join and a leave.
         environment.bookmarksService.autoJoinEnabled = false
+        // Nor may it list a room in the app or change the nickname the app joins it again with.
+        environment.chatService.roomJoinsAreVisits = true
         // A failed connect ends the command instead of retrying, so a script does not hang.
         environment.accountService.retriesFailedConnects = false
         // Plaintext messages print from their events. An encrypted one prints once stored, which a duplicate never is.

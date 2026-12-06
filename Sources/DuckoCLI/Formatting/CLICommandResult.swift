@@ -24,6 +24,7 @@ enum CLICommandResult {
     case subscriptionApproved(jid: String)
     case subscriptionDenied(jid: String)
     case roomLeft(room: String)
+    case roomRemoved(room: String, historyDeleted: Bool)
     case roomDestroyed(room: String)
     case currentRoom(room: String)
     case voiceChanged(nickname: String, granted: Bool)
@@ -62,6 +63,7 @@ enum CLICommandResult {
         case let .subscriptionApproved(jid): "Approved subscription from \(jid)."
         case let .subscriptionDenied(jid): "Denied subscription from \(jid)."
         case let .roomLeft(room): "Left \(room)."
+        case let .roomRemoved(room, historyDeleted): historyDeleted ? "Removed \(room) and deleted its history." : "Removed \(room) from the list."
         case let .roomDestroyed(room): "Room \(room) destroyed."
         case let .currentRoom(room): "Current room: \(room)"
         case let .voiceChanged(nickname, granted): granted ? "Granted voice to \(nickname)." : "Revoked voice from \(nickname)."

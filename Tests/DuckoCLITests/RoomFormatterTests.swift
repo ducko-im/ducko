@@ -96,7 +96,7 @@ struct PlainRoomFormatterTests {
     @Test func `format event room occupant kicked with reason`() throws {
         let room = try #require(BareJID.parse("chat@conference.example.com"))
         let occupant = RoomOccupant(nickname: "charlie", affiliation: .member, role: .participant)
-        let output = try #require(formatter.formatEvent(.roomOccupantLeft(room: room, occupant: occupant, reason: .kicked(reason: "disruptive"), isSelf: false), accountID: UUID()))
+        let output = try #require(formatter.formatEvent(.roomOccupantLeft(room: room, occupant: occupant, reason: .kicked(actor: nil, reason: "disruptive"), isSelf: false), accountID: UUID()))
         #expect(output.contains("charlie"))
         #expect(output.contains("was kicked"))
         #expect(output.contains("disruptive"))
@@ -105,7 +105,7 @@ struct PlainRoomFormatterTests {
     @Test func `format event room occupant banned`() throws {
         let room = try #require(BareJID.parse("chat@conference.example.com"))
         let occupant = RoomOccupant(nickname: "spammer", affiliation: .none, role: .participant)
-        let output = try #require(formatter.formatEvent(.roomOccupantLeft(room: room, occupant: occupant, reason: .banned(reason: nil), isSelf: false), accountID: UUID()))
+        let output = try #require(formatter.formatEvent(.roomOccupantLeft(room: room, occupant: occupant, reason: .banned(actor: nil, reason: nil), isSelf: false), accountID: UUID()))
         #expect(output.contains("spammer"))
         #expect(output.contains("was banned"))
     }
@@ -337,7 +337,7 @@ struct JSONRoomFormatterTests {
     @Test func `format event room occupant kicked is valid JSON`() throws {
         let room = try #require(BareJID.parse("chat@conference.example.com"))
         let occupant = RoomOccupant(nickname: "troublemaker", affiliation: .none, role: .participant)
-        let output = try #require(formatter.formatEvent(.roomOccupantLeft(room: room, occupant: occupant, reason: .kicked(reason: "disruptive"), isSelf: false), accountID: UUID()))
+        let output = try #require(formatter.formatEvent(.roomOccupantLeft(room: room, occupant: occupant, reason: .kicked(actor: nil, reason: "disruptive"), isSelf: false), accountID: UUID()))
         expectSnakeCaseKeys(output)
         let data = try #require(output.data(using: .utf8))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])

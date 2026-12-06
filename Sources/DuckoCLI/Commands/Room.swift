@@ -1,5 +1,6 @@
 import ArgumentParser
 import DuckoCore
+import DuckoXMPP
 import Foundation
 
 extension DuckoCLI {
@@ -73,10 +74,7 @@ extension DuckoCLI {
                 try await connectHeldSession(env, account: selectedAccount, password: password)
 
                 let nick = nickname ?? defaultNickname(for: selectedAccount)
-                try await env.chatService.joinRoomAwaitingEcho(
-                    jidString: jid, nickname: nick,
-                    accountID: selectedAccount.id, timeout: .seconds(15), remember: false
-                )
+                try await joinRoomForCommand(jid, nickname: nick, accountID: selectedAccount.id, environment: env, formatter: formatter)
 
                 printToStandardError("Type 'send <message>' to send, 'quit' to leave.")
 
@@ -108,10 +106,7 @@ extension DuckoCLI {
 
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
                     let nick = nickname ?? defaultNickname(for: selectedAccount)
-                    try await env.chatService.joinRoomAwaitingEcho(
-                        jidString: jid, nickname: nick,
-                        accountID: selectedAccount.id, timeout: .seconds(15), remember: false
-                    )
+                    try await joinRoomForCommand(jid, nickname: nick, accountID: selectedAccount.id, environment: env, formatter: formatter)
 
                     await printRoomMembers(jidString: jid, accountID: selectedAccount.id, environment: env, formatter: formatter)
 
@@ -143,10 +138,7 @@ extension DuckoCLI {
 
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
                     let nick = nickname ?? defaultNickname(for: selectedAccount)
-                    try await env.chatService.joinRoomAwaitingEcho(
-                        jidString: jid, nickname: nick,
-                        accountID: selectedAccount.id, timeout: .seconds(15), remember: false
-                    )
+                    try await joinRoomForCommand(jid, nickname: nick, accountID: selectedAccount.id, environment: env, formatter: formatter)
 
                     try await env.chatService.sendGroupMessage(toJIDString: jid, body: body, accountID: selectedAccount.id)
 
@@ -154,6 +146,23 @@ extension DuckoCLI {
                 }
             }
         }
+    }
+}
+
+/// Joins `jid` for a one-shot command. The room's refusal prints as the command's own line, since the event handler runs
+/// on a task the command does not wait for, and the command then exits with a failure.
+@MainActor
+private func joinRoomForCommand(
+    _ jid: String, nickname: String, accountID: UUID, environment: AppEnvironment, formatter: any CLIFormatter
+) async throws {
+    do {
+        try await environment.chatService.joinRoomAwaitingEcho(jidString: jid, nickname: nickname, accountID: accountID, timeout: .seconds(15))
+    } catch let ChatService.ChatServiceError.roomJoinRefused(room, refusal) {
+        let error = XMPPStanzaError(errorType: .cancel, condition: refusal.condition, text: refusal.text)
+        if let line = formatter.formatEvent(.roomJoinRefused(room: room, nickname: refusal.attemptedNickname, error: error), accountID: accountID) {
+            print(line)
+        }
+        throw ExitCode.failure
     }
 }
 

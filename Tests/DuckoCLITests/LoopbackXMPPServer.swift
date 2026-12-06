@@ -20,7 +20,7 @@ struct NoReplies: LoopbackIQResponder {
 
 /// A plaintext XMPP server on a loopback port that offers `mechanisms`, signs in any credentials and binds
 /// `alice@example.com/fixture`. It confirms other sets, bounces other gets with `service-unavailable`, and lets
-/// `responder` answer first.
+/// `responder` answer first. A room join is confirmed with the occupant's own presence.
 actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
     private let queue = DispatchQueue(label: "ducko.loopback-xmpp")
     private var listener: NWListener?
@@ -114,6 +114,8 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
                 let from = element.attribute("to").map { " from='\($0)'" } ?? ""
                 send("<iq type='error' id='\(id)'\(from)><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>")
             }
+        } else if element.name == "presence", element.attribute("type") == nil, let occupant = element.attribute("to"), occupant.contains("/") {
+            send("<presence from='\(occupant)'><x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='none' role='participant'/><status code='110'/></x></presence>")
         }
     }
 
