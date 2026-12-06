@@ -471,14 +471,19 @@ public final class TranscriptViewerState {
         searchFieldFocusRequests += 1
     }
 
+    /// Whether Find Next and Find Previous have matches to step through.
+    public var canStepFind: Bool {
+        isFindBarVisible && !dayMatches.isEmpty
+    }
+
     /// Returns the load of the match's day when the match is on another day than the open one.
     @discardableResult
-    func findNext() -> Task<Void, Never>? {
+    public func findNext() -> Task<Void, Never>? {
         stepFind(forward: true)
     }
 
     @discardableResult
-    func findPrevious() -> Task<Void, Never>? {
+    public func findPrevious() -> Task<Void, Never>? {
         stepFind(forward: false)
     }
 

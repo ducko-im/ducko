@@ -293,20 +293,74 @@ struct ChatWindowHistoryTests {
         #expect(list.takenRequests == [.newest, .newest])
     }
 
-    @Test func `stepping through search results reveals each in turn`() async throws {
+    @Test func `Find Next searches from the newest match toward older ones, and Find Previous steps back`() async throws {
         let fixture = try await ChatWindowFixture.make(loads: false)
         let matches = [Self.message(fixture, at: 0, body: "needle one"), Self.message(fixture, at: 1, body: "hay"), Self.message(fixture, at: 2, body: "needle two")]
         try await fixture.transcripts.appendMessages(matches)
         await fixture.windowState.load()
         let list = StandInTranscriptList(attachedTo: fixture.windowState.scroller)
-
         fixture.windowState.isSearching = true
-        fixture.windowState.searchText = "needle"
-        fixture.windowState.performSearch()
-        fixture.windowState.nextSearchResult()
-        fixture.windowState.previousSearchResult()
 
-        #expect(list.takenRequests == [.reveal(matches[2].id), .reveal(matches[0].id), .reveal(matches[2].id)])
+        fixture.windowState.searchText = "needle"
+        fixture.windowState.findNext()
+        fixture.windowState.findNext()
+        fixture.windowState.findPrevious()
+        // Changed text is searched for again rather than stepped through, which would have gone to the older match.
+        fixture.windowState.searchText = "two"
+        fixture.windowState.findNext()
+
+        #expect(list.takenRequests == [.reveal(matches[2].id), .reveal(matches[0].id), .reveal(matches[2].id), .reveal(matches[2].id)])
+    }
+
+    @Test func `Find Next and Find Previous have something to do only with matches or new text to search for`() async throws {
+        let fixture = try await ChatWindowFixture.make(loads: false)
+        try await fixture.transcripts.appendMessages([Self.message(fixture, at: 0, body: "needle")])
+        await fixture.windowState.load()
+        fixture.windowState.isSearching = true
+        #expect(!fixture.windowState.canStepFind)
+
+        fixture.windowState.searchText = "hay"
+        #expect(fixture.windowState.canStepFind)
+        fixture.windowState.findNext()
+        #expect(!fixture.windowState.canStepFind)
+
+        fixture.windowState.searchText = "needle"
+        fixture.windowState.findNext()
+        #expect(fixture.windowState.canStepFind)
+    }
+
+    @Test(arguments: [false, true])
+    func `Up Arrow edits the newest message only while it is the user's own`(repliedTo: Bool) async throws {
+        let fixture = try await ChatWindowFixture.make(loads: false)
+        var sent = Self.message(fixture, at: 0, body: "sent")
+        sent.isOutgoing = true
+        let reply = Self.message(fixture, at: 1, body: "received")
+        try await fixture.transcripts.appendMessages(repliedTo ? [sent, reply] : [sent])
+        await fixture.windowState.load()
+
+        let started = fixture.windowState.startEditingLastMessage()
+
+        #expect(started == !repliedTo)
+        #expect(fixture.windowState.editingMessage?.id == (repliedTo ? nil : sent.id))
+    }
+
+    @Test func `Up Arrow edits nothing while the composer holds a draft or an edit`() async throws {
+        let fixture = try await ChatWindowFixture.make(loads: false)
+        var first = Self.message(fixture, at: 0, body: "first")
+        first.isOutgoing = true
+        var second = Self.message(fixture, at: 1, body: "second")
+        second.isOutgoing = true
+        try await fixture.transcripts.appendMessages([first, second])
+        await fixture.windowState.load()
+
+        fixture.windowState.draftText = "draft"
+        #expect(!fixture.windowState.startEditingLastMessage())
+        #expect(fixture.windowState.editingMessage == nil)
+
+        fixture.windowState.draftText = ""
+        fixture.windowState.startEdit(of: first)
+        #expect(!fixture.windowState.startEditingLastMessage())
+        #expect(fixture.windowState.editingMessage?.id == first.id)
     }
 
     @Test func `search results follow the window when a refresh cuts or replaces it`() async throws {
@@ -324,8 +378,8 @@ struct ChatWindowHistoryTests {
         }
         fixture.windowState.isSearching = true
         fixture.windowState.searchText = "needle"
-        fixture.windowState.performSearch()
-        fixture.windowState.previousSearchResult()
+        fixture.windowState.findNext()
+        fixture.windowState.findNext()
         try #require(fixture.windowState.searchResults == [early.id, middle.id, late.id])
         try #require(list.takenRequests == [.reveal(late.id), .reveal(middle.id)])
 
@@ -359,7 +413,7 @@ struct ChatWindowHistoryTests {
 
         fixture.windowState.isSearching = true
         fixture.windowState.searchText = "quarterly"
-        fixture.windowState.performSearch()
+        fixture.windowState.findNext()
 
         #expect(fixture.windowState.searchResults == [file.id])
     }
@@ -371,7 +425,7 @@ struct ChatWindowHistoryTests {
         await fixture.windowState.load()
         fixture.windowState.isSearching = true
         fixture.windowState.searchText = "needle"
-        fixture.windowState.performSearch()
+        fixture.windowState.findNext()
 
         // Typed and not submitted, then a message arrives that only the typed text matches.
         fixture.windowState.searchText = "thread"
@@ -389,7 +443,7 @@ struct ChatWindowHistoryTests {
         await fixture.windowState.load()
         fixture.windowState.isSearching = true
         fixture.windowState.searchText = "needle"
-        fixture.windowState.performSearch()
+        fixture.windowState.findNext()
         try #require(fixture.windowState.searchResults == [needle.id])
 
         fixture.windowState.searchText = ""
@@ -407,7 +461,7 @@ struct ChatWindowHistoryTests {
         await fixture.windowState.load()
         fixture.windowState.toggleSearch()
         fixture.windowState.searchText = "needle"
-        fixture.windowState.performSearch()
+        fixture.windowState.findNext()
         try #require(fixture.windowState.searchResults.count == 1)
 
         fixture.windowState.toggleSearch()

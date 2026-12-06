@@ -294,6 +294,24 @@ ducko_as_require_front_window() {
 EOF
 }
 
+# Require the front window to be one with a find bar, the chat window or Chat History, and set the AppleScript
+# variables frontWin to it and sceneId to its scene id. Emit it inside `tell process`.
+ducko_as_require_find_window() {
+    cat << EOF
+            set frontWin to missing value
+            try
+                set frontWin to window 1
+            end try
+            if frontWin is missing value then return "ERROR: no DuckoUITest window"
+            set sceneId to ""
+            try
+                set sceneId to value of attribute "AXIdentifier" of frontWin
+            end try
+            if sceneId is not "chat" and sceneId is not "transcripts" then return "ERROR: the front window is neither the chat window nor Chat History"
+$(ducko_as_require_front_window "frontWin" "the front window")
+EOF
+}
+
 # Find a window by its scene id (such as `contacts` or `chat`), which is the window's own
 # AXIdentifier. One Apple event per window, so it suits a polling loop, unlike
 # ducko_as_find_window_by_id's walk of each window's contents.
@@ -451,13 +469,12 @@ ducko_as_fill_field_by_id() {
     ducko_as_fill_element "fillTarget" "$value_expr"
 }
 
-# Type a value into a text field element, replacing its contents, or clear it for an empty value. Stops when the
-# field does not take the keyboard focus within 2 seconds, which would send the keystrokes elsewhere. A field of a
-# sheet that has just opened can take it only after the sheet has settled.
-# Args: element_var value_expr
-ducko_as_fill_element() {
+# Give a text field element the keyboard focus, or stop when it does not take it within 2 seconds, which would send
+# the keystrokes that follow elsewhere. A field of a sheet that has just opened can take it only after the sheet has
+# settled.
+# Args: element_var
+ducko_as_focus_element() {
     local element_var="$1"
-    local value_expr="$2"
     cat << EOF
             set focused of ${element_var} to true
             set focusDeadline to (current date) + 2
@@ -467,6 +484,17 @@ ducko_as_fill_element() {
                 if (current date) > focusDeadline then return "ERROR: the field did not take the keyboard focus"
                 set focused of ${element_var} to true
             end repeat
+EOF
+}
+
+# Type a value into a text field element after giving it the focus (ducko_as_focus_element), replacing its contents,
+# or clear it for an empty value.
+# Args: element_var value_expr
+ducko_as_fill_element() {
+    local element_var="$1"
+    local value_expr="$2"
+    cat << EOF
+$(ducko_as_focus_element "$element_var")
             keystroke "a" using command down
             delay 0.1
             if ${value_expr} is "" then
@@ -608,6 +636,9 @@ EOF
 # back to walking the window subtree. A missing or greyed-out item keys Escape
 # while the app is still frontmost, so the open menu can't swallow later
 # scripts' input.
+# With the default on_success, `return`, the snippet ends the run handler with
+# "ok" right after the click, so no step written after it runs. Pass any other
+# value, such as `continue`, to go on after the click.
 # Args: menu_item_name source_var [window_var] [error_msg] [on_success]
 ducko_as_click_context_menu_item() {
     local menu_item_name="$1"

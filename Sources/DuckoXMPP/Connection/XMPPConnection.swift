@@ -30,10 +30,11 @@ actor XMPPConnection {
 
     // MARK: - Connecting
 
-    /// SRV-aware connect: resolves SRV records and tries in priority order.
+    /// SRV-aware connect: resolves SRV records and tries in priority order. When every record fails, throws the most
+    /// telling of their failures.
     func connect(domain: String) async throws {
         let records = await XMPPSRVLookup.resolve(domain: domain)
-        var lastError: (any Error)?
+        var failures: [any Error] = []
         for record in records {
             do {
                 if record.directTLS {
@@ -42,11 +43,33 @@ actor XMPPConnection {
                     try await connect(host: record.target, port: record.port)
                 }
                 return
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
-                lastError = error
+                failures.append(error)
             }
         }
-        throw lastError ?? XMPPClientError.connectionFailed("The domain does not offer an XMPP service")
+        throw Self.mostTellingFailure(of: failures) ?? XMPPClientError.connectionFailed("The domain does not offer an XMPP service")
+    }
+
+    /// The failure that says most about why the domain is unreachable, so a later record's failure does not hide an
+    /// earlier, more telling one. A TLS or certificate failure names a problem with the server, a failed connection one
+    /// with its address, and a timeout nothing in particular. The earliest of equals wins.
+    static func mostTellingFailure(of failures: [any Error]) -> (any Error)? {
+        failures.max { failureRank(of: $0) < failureRank(of: $1) }
+    }
+
+    private static func failureRank(of error: any Error) -> Int {
+        guard let error = error as? XMPPClientError else { return 0 }
+        switch error {
+        case .untrustedCertificate, .tlsNegotiationFailed:
+            return 2
+        case .connectionFailed:
+            return 1
+        case .notConnected, .alreadyConnected, .sendFailed, .tlsRequired, .authenticationFailed, .plainSignInRefused, .bindingFailed, .sessionFailed,
+             .unexpectedStreamState, .sessionSetupFailed, .timeout, .streamManagementBusy, .invalidDomain:
+            return 0
+        }
     }
 
     /// Direct connect to a specific host and port.

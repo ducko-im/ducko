@@ -62,16 +62,6 @@
         </proxy>
     </xmpp>
 
-    <!-- Openfire names its host, without a port, as the place to resume a stream (XEP-0198 'location'). A location
-         without a port means 5222, which is Prosody's in the fixture, so it is off. -->
-    <stream>
-        <management>
-            <location>
-                <enabled>false</enabled>
-            </location>
-        </management>
-    </stream>
-
     <plugin>
         <restapi>
             <enabled>true</enabled>

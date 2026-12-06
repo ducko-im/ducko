@@ -10,7 +10,8 @@ public struct SMResumeState: Sendable {
     public let outgoingCounter: UInt32
     public let outgoingQueue: [XMLElement]
     public let connectedJID: FullJID
-    public let location: String?
+    /// Where the server prefers the stream resumed, as it named it.
+    public var location: String?
     /// The stream features the server sent after sign-in to the session, which a resume brings back.
     public let serverFeatures: XMLElement?
 
@@ -30,6 +31,11 @@ public struct SMResumeState: Sendable {
         self.connectedJID = connectedJID
         self.location = location
         self.serverFeatures = serverFeatures
+    }
+
+    /// The host and optional port of `location`. Nil when there is none, or when it cannot be read.
+    public var locationEndpoint: (host: String, port: UInt16?)? {
+        location.flatMap(parseServerEndpoint)
     }
 }
 

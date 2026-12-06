@@ -3,9 +3,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct MessageInputView: View {
-    /// The numeric keypad's Enter key, which is a different key from Return.
-    private static let keypadEnter = KeyEquivalent("\u{3}")
-
     @Bindable var windowState: ChatWindowState
     /// Changes whenever the field is to take the keyboard.
     let focusRequest: Int
@@ -46,13 +43,17 @@ struct MessageInputView: View {
                 TextField("Message", text: $windowState.draftText, selection: $selection, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1 ... 5)
-                    .onKeyPress(keys: [.return, Self.keypadEnter], phases: .down) { keyPress in
+                    .onKeyPress(keys: [.return, .keypadEnter], phases: .down) { keyPress in
                         if keyPress.modifiers.isDisjoint(with: [.shift, .option]) {
                             sendMessage()
                         } else {
                             insertLineBreak()
                         }
                         return .handled
+                    }
+                    // Ignored unless it starts an edit, so the arrow still moves the cursor through a draft.
+                    .onKeyPress(.upArrow) {
+                        windowState.startEditingLastMessage() ? .handled : .ignored
                     }
                     .onChange(of: windowState.draftText) {
                         guard !windowState.draftText.isEmpty else { return }

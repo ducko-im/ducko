@@ -33,13 +33,13 @@ struct MessageContextMenu: View {
             }
         }
 
-        if message.isOutgoing, !message.isRetracted, message.stanzaID != nil {
-            if !message.bodyIsAttachmentLink {
-                Button("Edit") {
-                    windowState.startEdit(of: message)
-                }
+        if message.isEditable {
+            Button("Edit") {
+                windowState.startEdit(of: message)
             }
+        }
 
+        if message.isOutgoing, !message.isRetracted, message.stanzaID != nil {
             // A room message is retracted by the stanza-id the room assigns once it echoes the message.
             if !windowState.isGroupchat || message.serverID != nil {
                 Button("Retract") {

@@ -39,10 +39,9 @@ extension DuckoCLI {
                     return
                 }
 
-                let totalFiles = sources.reduce(0) { $0 + $1.fileCount }
-                print("\nDiscovered \(sources.count) account(s), \(totalFiles) log file(s):\n")
+                print("\nDiscovered \(AdiumServiceAccount.summary(of: sources)):\n")
                 for source in sources {
-                    print("  \(source.service).\(source.accountUID): \(source.contactDirectories.count) contact(s), \(source.fileCount) file(s)")
+                    print("  \(source.service).\(source.accountUID): \(source.contentSummary)")
                 }
                 print()
 
@@ -57,7 +56,7 @@ extension DuckoCLI {
                     let pct = progress.totalFiles > 0
                         ? Int(Double(progress.completedFiles) / Double(progress.totalFiles) * 100)
                         : 0
-                    print("  [\(pct)%] \(progress.completedFiles)/\(progress.totalFiles) files, \(progress.importedMessages) messages imported")
+                    print("  [\(pct)%] \(progress.completedFiles)/\(progress.totalFiles) files, \(progress.importedMessages.counted("message", "messages")) imported")
                 }
 
                 print("\nImport complete:")

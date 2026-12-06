@@ -16,7 +16,10 @@ extension OMEMOModule {
         return findKeyElement(header.element, jid: identity.connectedJID.bareJID, rid: identity.deviceID.value) != nil
     }
 
-    func decryptIncomingLegacyMessage(_ encrypted: XMLElement, from: JID, keyExchanges: KeyExchangePolicy = .accept) throws -> DecryptionResult {
+    /// `deliveredAs` is as for `decryptIncomingMessage`.
+    func decryptIncomingLegacyMessage(
+        _ encrypted: XMLElement, from: JID, keyExchanges: KeyExchangePolicy = .accept, deliveredAs: [UInt8] = []
+    ) throws -> DecryptionResult {
         let parsed = try parseLegacyEncryptedElement(encrypted)
         // Checked before decrypting, since a message from a device without a session fails to decrypt yet matters most.
         refreshDeviceListIfUnannounced(sender: from.bareJID, deviceID: parsed.sid, version: .legacy)
@@ -28,13 +31,20 @@ extension OMEMOModule {
         }
         if key.isPreKey, keyExchanges == .refuse { throw KeyExchangeRefusal() }
         let sessionKey = SessionKey(jid: from.bareJID, deviceID: parsed.sid, version: .legacy)
-        let transport = if key.isPreKey {
-            try decryptKexKey(key.data, sessionKey: sessionKey, isLive: keyExchanges == .accept)
-        } else {
-            try decryptExistingSessionKey(key.data, sessionKey: sessionKey)
+        let delivery = ReadDelivery(sessionKey: sessionKey, digest: Self.deliveryDigest(
+            deliveredAs: deliveredAs, isKex: key.isPreKey, key: key.data, payload: parsed.payload, iv: parsed.iv
+        ))
+        let transport = try readKey(of: delivery) {
+            if key.isPreKey {
+                try decryptKexKey(key.data, sessionKey: sessionKey, isLive: keyExchanges == .accept)
+            } else {
+                try decryptExistingSessionKey(key.data, sessionKey: sessionKey)
+            }
         }
         let body = try decryptLegacyPayload(of: parsed, keyMaterial: transport.keyMaterial)
-        return DecryptionResult(content: body.map { .legacyBody($0) }, senderDeviceID: parsed.sid, needsEmptyReply: transport.needsEmptyReply)
+        return DecryptionResult(
+            content: body.map { .legacyBody($0) }, senderDeviceID: parsed.sid, needsEmptyReply: transport.needsEmptyReply, delivery: delivery
+        )
     }
 
     /// Nil for a key-transport element, which only advances the session.

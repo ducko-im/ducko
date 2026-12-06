@@ -41,7 +41,7 @@ struct OMEMOLegacySessionTests {
 
             let record = try #require(session).serialized
             let restored = try OMEMOSession(serialized: record, associatedData: #require(session).associatedData)
-            #expect(record.starts(with: Array("OMEMO legacy session 1".utf8)))
+            #expect(record.starts(with: Array("OMEMO legacy session 2".utf8)))
             #expect(restored.format == .legacy)
             #expect(restored.serialized == record)
             session = restored

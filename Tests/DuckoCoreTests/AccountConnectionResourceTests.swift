@@ -45,6 +45,8 @@ struct AccountConnectionResourceTests {
         #expect(retry.resume?.streamManagement.resumptionId == "saved-session")
         #expect(retry.resume?.streamManagement.incomingCounter == 7)
         #expect(retry.resume?.streamManagement.outgoingCounter == 9)
+        // The retry fails at the stream's preferred location, so the same attempt connects again as usual.
+        _ = try await factory.nextRequest()
         await service.disconnect(accountID: id)
         await service.savePassword(accountID: id)
         #expect(credentials.loadPassword(for: bare.description) == nil)
@@ -52,6 +54,34 @@ struct AccountConnectionResourceTests {
         let fresh = try await factory.nextRequest()
         #expect(fresh.resume == nil)
         #expect(fresh.secret == .password("replacement"))
+        await service.disconnect(accountID: id)
+    }
+
+    @Test
+    func `a reconnect that fails at the stream's preferred location connects as usual in the same attempt`() async throws {
+        let bare = try #require(BareJID.parse("alice@example.com"))
+        let full = try #require(FullJID(bareJID: bare, resourcePart: "resume"))
+        let resume = SMResumeState(
+            resumptionId: "saved-session", incomingCounter: 7, outgoingCounter: 9, outgoingQueue: [], connectedJID: full, location: "resume.example.com"
+        )
+        let unreachable = MockTransport(connectError: AccountConnectionFactoryProbe.Failure.connect)
+        let atLocation = MockTransport()
+        await atLocation.failNextConnect(AccountConnectionFactoryProbe.Failure.connect, afterOpening: true)
+        let asUsual = MockTransport()
+        await asUsual.failNextConnect(AccountConnectionFactoryProbe.Failure.connect, afterOpening: true)
+        let factory = AccountConnectionFactoryProbe(transports: [unreachable, atLocation, asUsual], initialResume: resume)
+        let service = AccountService(store: MockPersistenceStore(), credentialStore: MockCredentialStore(), clientFactory: factory)
+        let id = try await service.createAccount(jidString: bare.description)
+        await #expect(throws: AccountConnectionFactoryProbe.Failure.self) { try await service.connect(accountID: id, password: "secret") }
+
+        await #expect(throws: AccountConnectionFactoryProbe.Failure.self) { try await service.connect(accountID: id, password: "secret") }
+
+        #expect(await atLocation.connectedHost == "resume.example.com")
+        #expect(await atLocation.connectedPort == 5222)
+        #expect(await asUsual.connectedHost == "example.com")
+        let requests = try await [factory.nextRequest(), factory.nextRequest(), factory.nextRequest()]
+        #expect(requests.map { $0.resume?.streamManagement.resumptionId } == [nil, "saved-session", "saved-session"])
+        #expect(requests[2].resume?.streamManagement.location == nil)
         await service.disconnect(accountID: id)
     }
 

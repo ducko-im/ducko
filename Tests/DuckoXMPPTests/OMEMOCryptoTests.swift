@@ -548,6 +548,27 @@ enum OMEMOCryptoTests {
             #expect(dec1 == msg1)
         }
 
+        /// The ratchet cannot tell a copy of a message from a forged one, so the receiver tells replays apart.
+        @Test func `a message decrypted before fails and leaves the session as it was`() throws {
+            var pair = try Self.createSessionPair()
+            let enc0 = try pair.aliceSession.encrypt(plaintext: Array("Message 0".utf8), associatedData: pair.ad)
+            let enc1 = try pair.aliceSession.encrypt(plaintext: Array("Message 1".utf8), associatedData: pair.ad)
+            _ = try pair.bobSession.decrypt(.omemo2(enc0), associatedData: pair.ad)
+            _ = try pair.bobSession.decrypt(.omemo2(enc1), associatedData: pair.ad)
+
+            let error = #expect(throws: OMEMOCryptoError.self) {
+                try pair.bobSession.decrypt(.omemo2(enc0), associatedData: pair.ad)
+            }
+
+            guard case .hmacVerificationFailed = error else {
+                Issue.record("Expected hmacVerificationFailed, got \(String(describing: error))")
+                return
+            }
+            let msg2 = Array("Message 2".utf8)
+            let enc2 = try pair.aliceSession.encrypt(plaintext: msg2, associatedData: pair.ad)
+            #expect(try pair.bobSession.decrypt(.omemo2(enc2), associatedData: pair.ad) == msg2)
+        }
+
         @Test func `skipped messages across ratchets`() throws {
             var pair = try Self.createSessionPair()
 

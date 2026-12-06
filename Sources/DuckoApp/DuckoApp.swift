@@ -281,6 +281,8 @@ struct DuckoApp: App {
                 .keyboardShortcut("f")
                 .disabled(focusedChatWindowState == nil && focusedTranscriptViewerState == nil && focusedContactListWindowState == nil)
 
+                FindStepCommands()
+
                 Button("Search All Conversations") {
                     focusedTranscriptViewerState?.focusSearchField()
                 }

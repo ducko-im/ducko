@@ -22,12 +22,17 @@ struct OMEMOSessionUpgradeTests {
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
     }
 
-    @Test func `a stored session record restores and serializes to the same bytes`() throws {
+    /// The record predates the read deliveries a session remembers, so it restores with none.
+    @Test func `a stored session record restores with no read deliveries and serializes in the current encoding`() throws {
         let fixture = try Self.fixture()
 
         let session = try OMEMOSession(serialized: Array(fixture.session), associatedData: Array(fixture.associatedData))
+        let record = session.serialized
 
-        #expect(session.serialized == Array(fixture.session))
+        #expect(Array(fixture.session).starts(with: Array("OMEMO 2 session 1".utf8)))
+        #expect(session.readDeliveries.isEmpty)
+        #expect(record.starts(with: Array("OMEMO 2 session 2".utf8)))
+        #expect(try OMEMOSession(serialized: record, associatedData: Array(fixture.associatedData)).serialized == record)
     }
 
     @Test func `a restored session decrypts the peer's skipped and next messages`() throws {

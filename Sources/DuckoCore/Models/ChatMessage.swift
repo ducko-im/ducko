@@ -110,6 +110,12 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         attachments.areLinked(by: body)
     }
 
+    /// Whether the user can correct this message: one they sent under a stanza id for the correction to name, not
+    /// retracted, with text of its own rather than a shared file's link.
+    public var isEditable: Bool {
+        isOutgoing && !isRetracted && stanzaID != nil && !bodyIsAttachmentLink
+    }
+
     /// Whether a search for `query` finds this message: in its text or in the name of a file attached to it, ignoring
     /// case and diacritics. A received file's message carries no body, so its name is reachable only through its
     /// attachment. A retracted message is never found.

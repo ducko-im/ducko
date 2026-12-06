@@ -79,7 +79,6 @@ struct TranscriptDetailView: View {
                     // A search typed into the toolbar field keeps the cursor there.
                     focusesOnAppear: !state.searchesAllConversations,
                     showsProgress: state.isScanning,
-                    onSubmit: { state.findNext() },
                     onPrevious: { state.findPrevious() },
                     onNext: { state.findNext() },
                     onDone: state.endFind

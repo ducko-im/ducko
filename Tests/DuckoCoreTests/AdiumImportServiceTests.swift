@@ -6,6 +6,31 @@ import Testing
 @testable import DuckoCore
 
 enum AdiumImportServiceTests {
+    struct Summaries {
+        private static func account(contacts: Int, files: Int) -> AdiumServiceAccount {
+            AdiumServiceAccount(
+                service: "Jabber", accountUID: "user@example.com", directoryURL: URL(fileURLWithPath: "/logs/Jabber.user@example.com"),
+                contactDirectories: (0 ..< contacts).map { URL(fileURLWithPath: "/logs/contact\($0)") }, fileCount: files
+            )
+        }
+
+        @Test
+        func `one of each reads in the singular`() {
+            let one = Self.account(contacts: 1, files: 1)
+
+            #expect(one.contentSummary == "1 contact, 1 file")
+            #expect(AdiumServiceAccount.summary(of: [one]) == "1 account, 1 log file")
+        }
+
+        @Test
+        func `other counts read in the plural`() {
+            let accounts = [Self.account(contacts: 0, files: 2), Self.account(contacts: 3, files: 0)]
+
+            #expect(accounts[0].contentSummary == "0 contacts, 2 files")
+            #expect(AdiumServiceAccount.summary(of: accounts) == "2 accounts, 2 log files")
+        }
+    }
+
     struct SyntheticJIDs {
         @Test
         func `Jabber accounts use identifier directly`() async {

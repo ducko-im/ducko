@@ -103,11 +103,28 @@ package struct OMEMOSession {
     /// legacy).
     let associatedData: [UInt8]
     private(set) var start: Start
+    /// Digests of the latest deliveries read through this session, oldest first, so a copy of one that arrives again,
+    /// whose message key is used up, is told apart from a message that cannot be decrypted.
+    private(set) var readDeliveries: [[UInt8]] = []
+
+    /// How many read deliveries a session remembers.
+    static let maxReadDeliveries = 1024
+    /// The length of a delivery's digest, a SHA-256 hash.
+    static let deliveryDigestLength = 32
 
     package init(ratchet: OMEMODoubleRatchetSession, associatedData: [UInt8], start: Start) {
         self.ratchet = ratchet
         self.associatedData = associatedData
         self.start = start
+    }
+
+    /// Remembers `digest` as a delivery read through this session, forgetting the oldest beyond `maxReadDeliveries`.
+    mutating func recordReadDelivery(_ digest: [UInt8]) {
+        guard !readDeliveries.contains(digest) else { return }
+        readDeliveries.append(digest)
+        if readDeliveries.count > Self.maxReadDeliveries {
+            readDeliveries.removeFirst(readDeliveries.count - Self.maxReadDeliveries)
+        }
     }
 
     /// The OMEMO version the session speaks, which its ratchet holds.
@@ -187,13 +204,16 @@ package struct OMEMOSession {
 
     // MARK: - Serialization
 
-    /// Opens every record and names its version, so a record in an earlier encoding fails to decode.
-    private static func formatTag(of format: OMEMOWireFormat) -> [UInt8] {
+    /// Opens every record and names its OMEMO version and its encoding. Encoding 1 has no read deliveries, so a session
+    /// stored in it loads with none.
+    private static func recordTag(of format: OMEMOWireFormat, encoding: Int) -> [UInt8] {
         switch format {
-        case .omemo2: Array("OMEMO 2 session 1".utf8)
-        case .legacy: Array("OMEMO legacy session 1".utf8)
+        case .omemo2: Array("OMEMO 2 session \(encoding)".utf8)
+        case .legacy: Array("OMEMO legacy session \(encoding)".utf8)
         }
     }
+
+    private static let currentEncoding = 2
 
     private enum StartKind: UInt8 {
         case sentUnconfirmed = 0
@@ -208,21 +228,28 @@ package struct OMEMOSession {
         case let .received(header): (.received, header)
         }
         var writer = OMEMORecordWriter()
-        writer.append(Self.formatTag(of: format))
+        writer.append(Self.recordTag(of: format, encoding: Self.currentEncoding))
         writer.append(kind.rawValue)
         writer.append(header.preKeyID)
         writer.append(header.signedPreKeyID)
         writer.append(header.identityKey)
         writer.append(header.ephemeralKey)
+        writer.append(UInt32(readDeliveries.count))
+        for digest in readDeliveries {
+            writer.append(digest)
+        }
         writer.append(ratchet.serialize())
         return writer.bytes
     }
 
     init(serialized bytes: [UInt8], associatedData: [UInt8]) throws {
-        guard let format = OMEMOWireFormat.allCases.first(where: { bytes.starts(with: Self.formatTag(of: $0)) }) else {
+        let tags = OMEMOWireFormat.allCases.flatMap { format in
+            [Self.currentEncoding, 1].map { (format: format, encoding: $0, tag: Self.recordTag(of: format, encoding: $0)) }
+        }
+        guard let (format, encoding, tag) = tags.first(where: { bytes.starts(with: $0.tag) }) else {
             throw OMEMOModuleError.invalidKeyData
         }
-        var reader = OMEMORecordReader(Array(bytes.dropFirst(Self.formatTag(of: format).count)))
+        var reader = OMEMORecordReader(Array(bytes.dropFirst(tag.count)))
         guard let kind = try StartKind(rawValue: reader.readByte()) else { throw OMEMOModuleError.invalidKeyData }
         let header = try OMEMOKeyExchangeHeader(
             preKeyID: reader.readUInt32(),
@@ -230,6 +257,11 @@ package struct OMEMOSession {
             identityKey: reader.read(OMEMOCrypto.keyLength),
             ephemeralKey: reader.read(OMEMOCrypto.keyLength)
         )
+        if encoding != 1 {
+            let count = try reader.readUInt32()
+            guard count <= Self.maxReadDeliveries else { throw OMEMOModuleError.invalidKeyData }
+            self.readDeliveries = try (0 ..< count).map { _ in try reader.read(Self.deliveryDigestLength) }
+        }
         self.ratchet = try OMEMODoubleRatchetSession(serialized: reader.readRest(), format: format)
         self.associatedData = associatedData
         self.start = switch kind {

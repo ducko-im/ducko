@@ -55,7 +55,7 @@ enum ContactListFilter {
     ) -> [Contact] {
         switch mode {
         case .alphabetical:
-            return contacts.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+            return contacts.sorted(by: isOrderedByName)
 
         case .byStatus:
             return contacts.sorted { a, b in
@@ -64,20 +64,33 @@ enum ContactListFilter {
                 if aPriority != bPriority {
                     return aPriority < bPriority
                 }
-                return a.displayName.localizedStandardCompare(b.displayName) == .orderedAscending
+                return isOrderedByName(a, b)
             }
 
         case .recentConversation:
             return contacts.sorted { a, b in
                 let aDate = context.lastMessageDate(a)
                 let bDate = context.lastMessageDate(b)
-                if let aDate, let bDate {
+                if aDate != bDate {
+                    guard let aDate else { return false }
+                    guard let bDate else { return true }
                     return aDate > bDate
                 }
-                if aDate != nil { return true }
-                if bDate != nil { return false }
-                return a.displayName.localizedStandardCompare(b.displayName) == .orderedAscending
+                return isOrderedByName(a, b)
             }
         }
+    }
+
+    /// Orders by name, then by account and address, so contacts that share a name keep one order whatever order they
+    /// arrive in.
+    private static func isOrderedByName(_ a: Contact, _ b: Contact) -> Bool {
+        let byName = a.displayName.localizedStandardCompare(b.displayName)
+        if byName != .orderedSame {
+            return byName == .orderedAscending
+        }
+        if a.accountID != b.accountID {
+            return a.accountID.uuidString < b.accountID.uuidString
+        }
+        return a.jid.description < b.jid.description
     }
 }

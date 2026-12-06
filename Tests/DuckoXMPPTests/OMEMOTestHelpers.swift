@@ -1,4 +1,5 @@
 import DuckoTestSupport
+import struct os.OSAllocatedUnfairLock
 @testable import DuckoXMPP
 
 /// The time the test helpers stamp on the envelopes they encrypt.
@@ -136,4 +137,91 @@ extension OMEMO2Fixtures.Device {
     func restoredPreKeys() throws -> [OMEMOPreKey] {
         try preKeys.map { try OMEMOPreKey(keyID: $0.id, rawRepresentation: Array($0.privateKey)) }
     }
+}
+
+/// Plays the server for a module driven without a client: records the IQs and events, and answers each IQ with
+/// `answer`.
+final class StubPEPPeer: Sendable {
+    private struct Recorded {
+        var iqs: [XMLElement] = []
+        var stanzas: [XMLElement] = []
+        var events: [XMPPEvent] = []
+    }
+
+    private let recorded = OSAllocatedUnfairLock(initialState: Recorded())
+    private let account: FullJID
+    private let refusesStanzas: Bool
+    private let answer: @Sendable (XMLElement) async throws -> XMLElement?
+
+    /// `account` is the JID the module is signed in as. With `refusesStanzas`, every stanza but an IQ fails to send.
+    init(
+        account: FullJID = FullJID.parse("user@example.com/res")!, refusesStanzas: Bool = false,
+        answer: @escaping @Sendable (XMLElement) async throws -> XMLElement? = { _ in nil }
+    ) {
+        self.account = account
+        self.refusesStanzas = refusesStanzas
+        self.answer = answer
+    }
+
+    var context: ModuleContext {
+        makeStubModuleContext(
+            sendStanza: { [recorded, refusesStanzas] stanza, onAccepted in
+                if refusesStanzas { throw XMPPClientError.sendFailed("The connection was closed") }
+                recorded.withLock { $0.stanzas.append(stanza.element) }
+                onAccepted?()
+            },
+            sendIQ: { [recorded, answer] iq, _ in
+                recorded.withLock { $0.iqs.append(iq.element) }
+                return try await answer(iq.element)
+            },
+            emitEvent: { [recorded] event in recorded.withLock { $0.events.append(event) } },
+            connectedJID: account
+        )
+    }
+
+    var iqs: [XMLElement] {
+        recorded.withLock { $0.iqs }
+    }
+
+    var stanzas: [XMLElement] {
+        recorded.withLock { $0.stanzas }
+    }
+
+    var bundlePublishes: [XMLElement] {
+        iqs.filter { $0.xmlString.contains("<publish") && $0.xmlString.contains(XMPPNamespaces.omemoBundles) }
+    }
+
+    var sessionEstablishedPreKeyIDs: [UInt32?] {
+        recorded.withLock { recorded in
+            recorded.events.compactMap { event in
+                if case let .omemoSessionEstablished(_, _, _, _, consumedPreKeyID) = event { consumedPreKeyID } else { nil }
+            }
+        }
+    }
+
+    var encryptedMessageIDs: [String?] {
+        recorded.withLock { recorded in
+            recorded.events.compactMap { event in
+                if case let .omemoEncryptedMessageReceived(message, _, _) = event { message.id } else { nil }
+            }
+        }
+    }
+
+    var undecryptableMessageIDs: [String] {
+        recorded.withLock { recorded in
+            recorded.events.compactMap { event in
+                if case let .omemoEncryptedMessageReceived(message, .undecryptable, _) = event { message.id } else { nil }
+            }
+        }
+    }
+}
+
+/// A module with `identity` installed, as an established session installs it, talking to `peer` and checking sessions
+/// against `trustGuard`.
+func makeInstalledModule(
+    identity: OMEMOModule.OMEMOIdentityData, peer: StubPEPPeer, trustGuard: OMEMOTrustGuard = OMEMOTrustGuard()
+) -> OMEMOModule {
+    let module = makeInstalledOMEMOModule(identity: identity, context: peer.context)
+    module.configureTrustGuard(trustGuard)
+    return module
 }

@@ -151,6 +151,22 @@ struct AccountServiceRegistrationTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `A rejected automatic submission that is not to be filled in again throws the rejection without a fresh form`() async throws {
+        let service = service
+        let registration = Task { @MainActor in
+            try await service.registerAccount(domain: "example.com", username: "juliet", password: "secret", reopensRefusedForm: false)
+        }
+        try await serveForm("<query xmlns='\(XMPPNamespaces.register)'><username/><password/></query>", on: transports[0])
+        try await reject(submission(on: transports[0]).id, on: transports[0])
+
+        let error = try await #require(throws: (any Error).self) { try await registration.value }
+
+        #expect(AccountService.isRegistrationRejected(error))
+        #expect(await transports[0].isConnected == false)
+        #expect(await destinations.registrationConnections == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `After a rejected proof of work every fresh form asks for the image, with its own challenge and the answer cleared`() async throws {
         func captcha(_ challengeID: String) -> String {
             CaptchaFormFixtures.query(CaptchaFormFixtures.ocr() + CaptchaFormFixtures.proofOfWork(CaptchaFormFixtures.solvableLabel), challengeID: challengeID)

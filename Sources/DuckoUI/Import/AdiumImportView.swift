@@ -73,8 +73,7 @@ public struct AdiumImportView: View {
 
     private func discoveryView(_ sources: [AdiumServiceAccount]) -> some View {
         VStack(spacing: 12) {
-            let totalFiles = sources.reduce(0) { $0 + $1.fileCount }
-            Text("Found \(sources.count) account(s), \(totalFiles) log file(s)")
+            Text("Found \(AdiumServiceAccount.summary(of: sources))")
                 .foregroundStyle(.secondary)
 
             List {
@@ -82,7 +81,7 @@ public struct AdiumImportView: View {
                     HStack {
                         Text("\(source.service).\(source.accountUID)")
                         Spacer()
-                        Text("\(source.contactDirectories.count) contacts, \(source.fileCount) files")
+                        Text(source.contentSummary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

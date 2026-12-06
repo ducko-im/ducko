@@ -46,17 +46,7 @@ on run argv
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         tell process "DuckoUITest"
-            set frontWin to missing value
-            try
-                set frontWin to window 1
-            end try
-            if frontWin is missing value then return "ERROR: no DuckoUITest window"
-            set sceneId to ""
-            try
-                set sceneId to value of attribute "AXIdentifier" of frontWin
-            end try
-            if sceneId is not "chat" and sceneId is not "transcripts" then return "ERROR: the front window is neither the chat window nor Chat History"
-            $(ducko_as_require_front_window "frontWin" "the front window")
+$(ducko_as_require_find_window)
 
             if query is "" then
                 -- Toggle find bar open/closed

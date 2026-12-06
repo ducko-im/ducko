@@ -25,6 +25,8 @@ extension OMEMOModule {
         let content: DecryptedContent?
         let senderDeviceID: UInt32
         let needsEmptyReply: Bool
+        /// Remembered once the message is shown, so a copy that arrives again is a replay.
+        let delivery: ReadDelivery
 
         var body: String? {
             switch content {
@@ -98,15 +100,19 @@ extension OMEMOModule {
         guard let sender = decryptingSender(of: message, ownJID: ownJID, arrival: arrival) else {
             return hasPayload ? .undecryptable(.senderHidden) : nil
         }
+        let recipient = envelopeRecipient(of: message, ownJID: ownJID)
+        let isThroughRoom = isSentThroughRoom(message, arrival: arrival)
         let result: DecryptionResult
         do {
-            result = switch version {
-            case .omemo2: try decryptIncomingMessage(encrypted, from: .bare(sender), keyExchanges: arrival.keyExchanges)
-            case .legacy: try decryptIncomingLegacyMessage(encrypted, from: .bare(sender), keyExchanges: arrival.keyExchanges)
-            }
+            let deliveredAs = Self.deliveryPlace(recipient: recipient, isThroughRoom: isThroughRoom)
+            result = try readEncrypted(encrypted, version: version, from: sender, keyExchanges: arrival.keyExchanges, deliveredAs: deliveredAs)
         } catch OMEMOModuleError.replayedKeyExchange {
             // XEP-0384: a copy of a message already read is ignored, so it shows no undecryptable row either.
             log.warning("OMEMO key exchange ignored: it repeats one already taken up")
+            return nil
+        } catch OMEMOCryptoError.replayedMessage {
+            // A copy of a message already read, such as a room's history replayed on rejoin, is ignored the same way.
+            log.debug("OMEMO message ignored: it repeats one already read")
             return nil
         } catch is KeyExchangeRefusal {
             return nil
@@ -117,32 +123,44 @@ extension OMEMOModule {
         if result.needsEmptyReply {
             sendEmptyMessage(to: SessionKey(jid: sender, deviceID: result.senderDeviceID, version: version))
         }
-        let envelope: SCEEnvelope
-        switch result.content {
-        case nil:
-            // A message that carries only key material has nothing to show, but it still moved the ratchet.
-            state.withLock { $0.context }?.emitEvent(.omemoSessionAdvanced(jid: sender, deviceID: result.senderDeviceID))
-            return nil
-        case let .legacyBody(body):
+        guard case let .envelope(envelope) = result.content else {
+            recordReadDelivery(result.delivery)
+            guard case let .legacyBody(body) = result.content else {
+                // A message that carries only key material has nothing to show, but it still moved the ratchet.
+                state.withLock { $0.context }?.emitEvent(.omemoSessionAdvanced(jid: sender, deviceID: result.senderDeviceID))
+                return nil
+            }
             return .decrypted(OMEMODecryptedMessage(
                 message: rebuiltLegacyMessage(message, body: body), sentTime: nil, senderJID: sender, senderDeviceID: result.senderDeviceID
             ))
-        case let .envelope(decrypted):
-            envelope = decrypted
         }
         // XEP-0384 requires the envelope of a message sent through a room, as a room message or a room's private
         // message, to name its recipient, so a server cannot pass it off as a 1:1 message or the other way round. An
         // affix that is there has to match.
-        guard envelope.to.map({ $0 == envelopeRecipient(of: message, ownJID: ownJID) }) ?? !isSentThroughRoom(message, arrival: arrival),
-              envelope.from.map({ $0 == sender }) ?? true
-        else {
+        guard envelope.to.map({ $0 == recipient }) ?? !isThroughRoom, envelope.from.map({ $0 == sender }) ?? true else {
             log.warning("OMEMO envelope names other parties than its stanza")
             return .undecryptable(.mismatchedEnvelope)
         }
+        recordReadDelivery(result.delivery)
         return .decrypted(OMEMODecryptedMessage(
             message: rebuiltMessage(message, content: envelope.content), sentTime: envelope.time, senderJID: sender,
             senderDeviceID: result.senderDeviceID
         ))
+    }
+
+    /// Reads `encrypted` from `sender` in `version`.
+    private func readEncrypted(
+        _ encrypted: XMLElement, version: OMEMOWireFormat, from sender: BareJID, keyExchanges: KeyExchangePolicy, deliveredAs: [UInt8]
+    ) throws -> DecryptionResult {
+        switch version {
+        case .omemo2: try decryptIncomingMessage(encrypted, from: .bare(sender), keyExchanges: keyExchanges, deliveredAs: deliveredAs)
+        case .legacy: try decryptIncomingLegacyMessage(encrypted, from: .bare(sender), keyExchanges: keyExchanges, deliveredAs: deliveredAs)
+        }
+    }
+
+    /// Where a message arrived, through a room or not and to `recipient`, as part of what identifies its delivery.
+    private static func deliveryPlace(recipient: BareJID?, isThroughRoom: Bool) -> [UInt8] {
+        Array("\(isThroughRoom ? "room" : "direct") \(recipient?.description ?? "")".utf8)
     }
 
     /// Why a message from `sender` that failed to decrypt shows a notice. Logs every failure but one not encrypted for
@@ -242,7 +260,11 @@ extension OMEMOModule {
     /// A key exchange the read's `KeyExchangePolicy` does not take up.
     struct KeyExchangeRefusal: Error {}
 
-    func decryptIncomingMessage(_ encrypted: XMLElement, from: JID, keyExchanges: KeyExchangePolicy = .accept) throws -> DecryptionResult {
+    /// `deliveredAs` describes where the message arrived, which tells a copy of a delivery read before apart from the
+    /// same message passed off somewhere else.
+    func decryptIncomingMessage(
+        _ encrypted: XMLElement, from: JID, keyExchanges: KeyExchangePolicy = .accept, deliveredAs: [UInt8] = []
+    ) throws -> DecryptionResult {
         let header = try parseHeader(encrypted)
         // Checked before decrypting, since a message from a device without a session fails to decrypt yet matters most.
         refreshDeviceListIfUnannounced(sender: from.bareJID, deviceID: header.sid, version: .omemo2)
@@ -261,13 +283,57 @@ extension OMEMOModule {
             throw OMEMOModuleError.invalidKeyData
         }
         let sessionKey = SessionKey(jid: from.bareJID, deviceID: header.sid, version: .omemo2)
-        let transport = if isKex {
-            try decryptKexKey(keyData, sessionKey: sessionKey, isLive: keyExchanges == .accept)
-        } else {
-            try decryptExistingSessionKey(keyData, sessionKey: sessionKey)
+        let delivery = ReadDelivery(sessionKey: sessionKey, digest: Self.deliveryDigest(
+            deliveredAs: deliveredAs, isKex: isKex, key: keyData, payload: encrypted.child(named: "payload")?.textContent.map { Array($0.utf8) }, iv: []
+        ))
+        let transport = try readKey(of: delivery) {
+            if isKex {
+                try decryptKexKey(keyData, sessionKey: sessionKey, isLive: keyExchanges == .accept)
+            } else {
+                try decryptExistingSessionKey(keyData, sessionKey: sessionKey)
+            }
         }
         let envelope = try decryptPayload(encrypted, keyMaterial: transport.keyMaterial)
-        return DecryptionResult(content: envelope.map { .envelope($0) }, senderDeviceID: header.sid, needsEmptyReply: transport.needsEmptyReply)
+        return DecryptionResult(
+            content: envelope.map { .envelope($0) }, senderDeviceID: header.sid, needsEmptyReply: transport.needsEmptyReply, delivery: delivery
+        )
+    }
+
+    // MARK: - Replays
+
+    /// A delivery read through the session `sessionKey` names, identified by `digest`.
+    struct ReadDelivery {
+        let sessionKey: SessionKey
+        let digest: [UInt8]
+    }
+
+    /// Identifies a delivery by where it arrived and what it carries for this device, leaving out its stanza id and
+    /// time, so a copy that arrives again under another id is the same delivery.
+    static func deliveryDigest(deliveredAs: [UInt8], isKex: Bool, key: [UInt8], payload: [UInt8]?, iv: [UInt8]) -> [UInt8] {
+        let payloadField = payload.map { [1] + $0 } ?? [0]
+        var writer = OMEMORecordWriter()
+        for field in [Array("OMEMO delivery".utf8), deliveredAs, [isKex ? 1 : 0], key, payloadField, iv] {
+            writer.append(UInt32(field.count))
+            writer.append(field)
+        }
+        return Array(SHA256.hash(data: writer.bytes))
+    }
+
+    /// Reads the key `delivery` carries with `read`. When its message key is gone, because the delivery was read
+    /// before, it throws `replayedMessage`. Any other failure, such as a message whose skipped key was evicted, stays a
+    /// failure, so a message that was never shown is not passed off as a copy.
+    func readKey(of delivery: ReadDelivery, with read: () throws -> KeyTransport) throws -> KeyTransport {
+        do {
+            return try read()
+        } catch let error as OMEMOCryptoError {
+            let wasRead = state.withLock { $0.sessions[delivery.sessionKey]?.readDeliveries.contains(delivery.digest) == true }
+            throw wasRead ? OMEMOCryptoError.replayedMessage : error
+        }
+    }
+
+    /// Remembers a delivery once its message is shown, or found to carry only key material.
+    private func recordReadDelivery(_ delivery: ReadDelivery) {
+        state.withLock { $0.sessions[delivery.sessionKey]?.recordReadDelivery(delivery.digest) }
     }
 
     /// Nil for a message without a payload, which only carries key material.

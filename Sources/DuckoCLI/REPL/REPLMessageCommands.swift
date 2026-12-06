@@ -98,7 +98,8 @@ func handleEditREPLCommand(_ arguments: String, context: REPLContext) async {
     let newBody = String(parts[1])
     do {
         let conversation = try await namedConversation(jidString, context: context)
-        guard let original = try await lastOutgoingMessage(in: conversation, context: context), let stanzaID = original.stanzaID else {
+        guard let original = try await recentMessages(in: conversation, context: context).last(where: \.isEditable),
+              let stanzaID = original.stanzaID else {
             print(context.formatter.formatEmptyResult(.recentMessage(.edit)))
             return
         }

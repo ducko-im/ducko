@@ -330,6 +330,27 @@ struct SRVRecordTests {
         #expect(records.isEmpty)
     }
 
+    struct FailureCase: Sendable, CustomTestStringConvertible {
+        let failures: [XMPPClientError]
+        let reported: Int
+
+        var testDescription: String {
+            "\(failures) reports #\(reported)"
+        }
+    }
+
+    @Test(arguments: [
+        FailureCase(failures: [.untrustedCertificate(.notTrusted), .connectionFailed("refused")], reported: 0),
+        FailureCase(failures: [.timeout, .tlsNegotiationFailed("handshake")], reported: 1),
+        FailureCase(failures: [.timeout, .connectionFailed("refused")], reported: 1),
+        FailureCase(failures: [.connectionFailed("first"), .connectionFailed("second")], reported: 0)
+    ])
+    func `Every record failing reports the most telling failure, the earliest of equals`(_ testCase: FailureCase) throws {
+        let reported = try #require(XMPPConnection.mostTellingFailure(of: testCase.failures))
+
+        #expect(String(describing: reported) == String(describing: testCase.failures[testCase.reported]))
+    }
+
     @Test
     func `A "." Direct TLS answer leaves the STARTTLS records`() {
         let notOffered = SRVRecord(priority: 0, weight: 0, port: 0, target: ".", directTLS: true)

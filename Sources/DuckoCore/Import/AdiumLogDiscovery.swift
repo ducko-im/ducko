@@ -6,6 +6,17 @@ public struct AdiumServiceAccount: Sendable {
     public let directoryURL: URL
     public let contactDirectories: [URL]
     public let fileCount: Int
+
+    /// What the account holds, as in "3 contacts, 12 files".
+    public var contentSummary: String {
+        "\(contactDirectories.count.counted("contact", "contacts")), \(fileCount.counted("file", "files"))"
+    }
+
+    /// What a discovery found across `sources`, as in "2 accounts, 40 log files".
+    public static func summary(of sources: [AdiumServiceAccount]) -> String {
+        let totalFiles = sources.reduce(0) { $0 + $1.fileCount }
+        return "\(sources.count.counted("account", "accounts")), \(totalFiles.counted("log file", "log files"))"
+    }
 }
 
 /// Scans an Adium logs directory and enumerates available service accounts and log files.

@@ -35,7 +35,7 @@ extension DuckoCLI {
             func run() throws {
                 let destURL = URL(fileURLWithPath: destination)
                 let copied = try LogExporter.export(to: destURL)
-                print("Exported \(copied.count) log file(s) to \(destURL.path)")
+                print("Exported \(copied.count.counted("log file", "log files")) to \(destURL.path)")
             }
         }
 

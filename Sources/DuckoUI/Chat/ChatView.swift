@@ -31,9 +31,10 @@ struct ChatView: View {
                     matchTotal: windowState.searchResults.count,
                     currentMatchNumber: windowState.currentSearchResultID.map { _ in windowState.currentSearchIndex + 1 },
                     focusRequest: searchFieldFocusRequest,
-                    onSubmit: windowState.performSearch,
-                    onPrevious: windowState.previousSearchResult,
-                    onNext: windowState.nextSearchResult,
+                    // A search starts at the newest match, at the bottom, and goes on to older ones.
+                    nextMatchIsAbove: true,
+                    onPrevious: windowState.findPrevious,
+                    onNext: windowState.findNext,
                     onDone: windowState.dismissSearch
                 )
 

@@ -652,9 +652,7 @@ public final class AccountService {
         let resuming = connectionResources[accountID]?.resumeState
         connectionResources[accountID]?.resumeState = nil
         do {
-            try await signInAttempt(account: account, attemptID: attemptID, secret: secret, resuming: resuming) { client in
-                try await connect(client, account: account, resumeState: resuming?.streamManagement)
-            }
+            try await signInResuming(account: account, attemptID: attemptID, secret: secret, resuming: resuming)
         } catch {
             onRosterSessionEnded?(accountID, attemptID)
             guard connectionResources[accountID]?.attemptID == attemptID else { throw error }
@@ -670,17 +668,6 @@ public final class AccountService {
             connectionResources[accountID]?.reconnectAttempts = 0
         }
         return attemptID
-    }
-
-    private func connect(_ client: XMPPClient, account: Account, resumeState: SMResumeState?) async throws {
-        if let location = resumeState?.location {
-            let parts = location.split(separator: ":")
-            let host = String(parts[0])
-            let port = parts.count > 1 ? UInt16(parts[1]) ?? 5222 : 5222
-            try await client.connect(host: host, port: port)
-        } else {
-            try await client.connect(to: account)
-        }
     }
 
     /// Makes `client` the account's session unless the task was cancelled or `attemptID` superseded meanwhile, and
@@ -701,7 +688,7 @@ public final class AccountService {
     }
 
     /// What the next client takes over from these session modules, or nil when their stream cannot be resumed.
-    private static func resumeContext(of resources: AccountConnectionResources?) -> StreamResumeContext? {
+    static func resumeContext(of resources: AccountConnectionResources?) -> StreamResumeContext? {
         guard let state = resources?.streamManagement?.resumeState else { return nil }
         return StreamResumeContext(
             streamManagement: state, rooms: resources?.muc?.resumeState, accountInfo: resources?.disco?.knownAccountInfo,

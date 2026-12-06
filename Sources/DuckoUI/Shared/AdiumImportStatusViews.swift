@@ -13,7 +13,7 @@ struct AdiumImportProgressView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Text("\(progress.importedMessages) messages imported")
+            Text("\(progress.importedMessages.counted("message", "messages")) imported")
                 .font(.caption)
         }
     }

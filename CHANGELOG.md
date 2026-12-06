@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Step through find matches in chats and Chat History with Edit ▸ Find Next (⌘G) and Find Previous (⇧⌘G), or with Return and Shift-Return in the find bar
+- Press Up Arrow in an empty message field to edit your last message, as long as no one has written since
+
 ### Changed
 
 - Write `device_id` as a string in the CLI's JSON `omemo_recipients_partial` record, like every other OMEMO record, which breaks scripts that read it as a number
@@ -13,6 +18,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Stop showing "Couldn't load older messages" in a chat opened while its account is offline or still connecting, and load its older history once the account connects
+- Keep contacts that share a name on different accounts in the same order instead of letting them swap places
+- Show why trusting, untrusting or verifying a device failed in Device Fingerprints
+- Say "1 file" rather than "1 file(s)" when importing Adium logs, exporting logs and reporting skipped OMEMO devices
+- Stop showing a copy of an encrypted message you already read, such as a room's history replayed on rejoin, as undecryptable
+- Report the most telling reason, such as a certificate problem, when none of a domain's server addresses can be reached
+- Reconnect through the account's usual server address when resuming at the address the server prefers fails, as with Openfire
+- Report the server's refusal when `ducko account register` runs without a terminal, instead of prompting again
+- Make `/edit` correct your last text message rather than the link of a file you shared after it
 
 ## [0.18.0] - 2026-12-05
 

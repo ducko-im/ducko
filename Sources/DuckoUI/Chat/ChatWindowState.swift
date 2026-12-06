@@ -471,6 +471,14 @@ public final class ChatWindowState {
         editingMessage = message
     }
 
+    /// From an empty composer with no edit in progress, starts editing the conversation's newest message when it is one
+    /// the user can edit, and returns whether it did. Does nothing when the newest message is someone else's.
+    func startEditingLastMessage() -> Bool {
+        guard draftText.isEmpty, editingMessage == nil, let message = messages.last, message.isEditable else { return false }
+        startEdit(of: message)
+        return true
+    }
+
     func cancelReplyOrEdit() {
         replyingTo = nil
         editingMessage = nil
@@ -631,7 +639,7 @@ public final class ChatWindowState {
 
     // MARK: - Search
 
-    func performSearch() {
+    private func performSearch() {
         searchResultsQuery = searchText
         guard !searchText.isEmpty else {
             searchResults = []
@@ -643,15 +651,31 @@ public final class ChatWindowState {
         revealCurrentSearchResult()
     }
 
-    func nextSearchResult() {
-        guard !searchResults.isEmpty else { return }
-        currentSearchIndex = (currentSearchIndex + 1) % searchResults.count
-        revealCurrentSearchResult()
+    /// Whether Find Next and Find Previous have something to do: matches to step through, or new text to search for.
+    public var canStepFind: Bool {
+        guard isSearching else { return false }
+        let textChanged = searchText != searchResultsQuery
+        return textChanged ? !searchText.isEmpty : !searchResults.isEmpty
     }
 
-    func previousSearchResult() {
+    /// Steps to the next older match, away from the newest one a search starts at. When the text changed since the
+    /// last search, searches instead.
+    public func findNext() {
+        stepSearch(by: -1)
+    }
+
+    /// Steps to the next newer match. When the text changed since the last search, searches instead.
+    public func findPrevious() {
+        stepSearch(by: 1)
+    }
+
+    private func stepSearch(by offset: Int) {
+        guard searchText == searchResultsQuery else {
+            performSearch()
+            return
+        }
         guard !searchResults.isEmpty else { return }
-        currentSearchIndex = (currentSearchIndex - 1 + searchResults.count) % searchResults.count
+        currentSearchIndex = (currentSearchIndex + offset + searchResults.count) % searchResults.count
         revealCurrentSearchResult()
     }
 

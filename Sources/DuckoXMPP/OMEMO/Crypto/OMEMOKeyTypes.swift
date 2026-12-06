@@ -12,6 +12,7 @@ enum OMEMOCryptoError: Error {
     case invalidPublicKey
     case sessionNotInitialized
     case tooManySkippedMessages
+    case replayedMessage
     case hmacVerificationFailed
     case wireFormatMismatch
 
@@ -24,6 +25,7 @@ enum OMEMOCryptoError: Error {
         case .invalidPublicKey: "Invalid public key"
         case .sessionNotInitialized: "The encryption session is not initialized"
         case .tooManySkippedMessages: "Too many skipped messages"
+        case .replayedMessage: "The message repeats one already read"
         case .hmacVerificationFailed: "Message authentication failed"
         case .wireFormatMismatch: "The message is in another OMEMO version than its session"
         }

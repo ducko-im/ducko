@@ -279,6 +279,40 @@ enum StreamManagementModuleTests {
     }
 
     struct Resumption {
+        struct LocationCase: Sendable {
+            let location: String
+            let host: String
+            let port: UInt16?
+        }
+
+        @Test(arguments: [
+            LocationCase(location: "resume.example.com:5223", host: "resume.example.com", port: 5223),
+            LocationCase(location: "resume.example.com", host: "resume.example.com", port: nil),
+            LocationCase(location: "[2001:db8::1]:9222", host: "2001:db8::1", port: 9222),
+            LocationCase(location: "[2001:db8::1]", host: "2001:db8::1", port: nil),
+            LocationCase(location: "2001:db8::1", host: "2001:db8::1", port: nil)
+        ])
+        func `a location names its host and port`(testCase: LocationCase) throws {
+            let state = try SMResumeState(
+                resumptionId: "r", incomingCounter: 0, outgoingCounter: 0, outgoingQueue: [],
+                connectedJID: #require(FullJID.parse("user@example.com/r")), location: testCase.location
+            )
+            let endpoint = try #require(state.locationEndpoint)
+
+            #expect(endpoint.host == testCase.host)
+            #expect(endpoint.port == testCase.port)
+        }
+
+        @Test(arguments: ["", "[2001:db8::1", "[2001:db8::1]9222", "host:", "host:0", "host:http", ":5222"])
+        func `a location that cannot be read names no endpoint`(location: String) throws {
+            let state = try SMResumeState(
+                resumptionId: "r", incomingCounter: 0, outgoingCounter: 0, outgoingQueue: [],
+                connectedJID: #require(FullJID.parse("user@example.com/r")), location: location
+            )
+
+            #expect(state.locationEndpoint == nil)
+        }
+
         @Test
         func `Resume success emits streamResumed and skips bind`() async throws {
             // Phase 1: Connect with SM enabled

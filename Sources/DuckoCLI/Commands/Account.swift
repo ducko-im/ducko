@@ -339,20 +339,23 @@ extension DuckoCLI {
                     try CLIBootstrap.setUp(formatter: formatter)
                 }
 
+                // Without a terminal, a refused form could not be filled in again, so the refusal ends the command.
+                let stdinIsTerminal = isatty(STDIN_FILENO) != 0
                 let outcome = try await context.environment.accountService.registerAccount(
                     domain: server,
                     username: username,
                     password: resolvedPassword,
                     email: email,
                     host: endpoint.host,
-                    port: endpoint.port ?? 5222
+                    port: endpoint.port ?? 5222,
+                    reopensRefusedForm: stdinIsTerminal
                 ) { accountID in
                     try await waitForSetUp(accountID: accountID, environment: context.environment)
                 }
                 let accountID = switch outcome {
                 case let .registered(accountID): accountID
                 case let .needsMoreFields(pending):
-                    try await finishRegistration(pending, stdinIsTerminal: isatty(STDIN_FILENO) != 0, formatter: formatter)
+                    try await finishRegistration(pending, stdinIsTerminal: stdinIsTerminal, formatter: formatter)
                 }
                 let jid = await MainActor.run {
                     context.environment.accountService.accounts.first { $0.id == accountID }?.jid.description

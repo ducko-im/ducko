@@ -5,11 +5,11 @@ import Testing
 @testable import DuckoUI
 
 struct ContactListFilterTests {
-    private static func contact(_ local: String, name: String? = nil) -> Contact {
+    private static func contact(_ local: String, name: String? = nil, accountID: UUID = UUID(), domain: String = "example.com") -> Contact {
         Contact(
             id: UUID(),
-            accountID: UUID(),
-            jid: BareJID(localPart: local, domainPart: "example.com")!,
+            accountID: accountID,
+            jid: BareJID(localPart: local, domainPart: domain)!,
             name: name,
             subscription: .both,
             groups: [],
@@ -157,5 +157,29 @@ struct ContactListFilterTests {
             dates: ["a": now.addingTimeInterval(-3600), "b": now]
         )
         #expect(result[0].contacts.map(\.displayName) == ["Bob", "Alice", "Carol", "Dave"])
+    }
+
+    /// `sharesLastMessageDate` gives all three the same last message time, which recent-conversation order ties on.
+    @Test(arguments: ContactListSortMode.allCases, [false, true])
+    func `same-named contacts keep one order whatever order they arrive in`(sortMode: ContactListSortMode, sharesLastMessageDate: Bool) throws {
+        let firstAccount = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        let secondAccount = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        let contacts = [
+            Self.contact("sam", name: "Sam", accountID: secondAccount),
+            Self.contact("sam", name: "Sam", accountID: firstAccount, domain: "example.org"),
+            Self.contact("sam", name: "Sam", accountID: firstAccount)
+        ]
+
+        let orders = [contacts, contacts.reversed()].map { arrival in
+            Self.run([Self.group(arrival)], sortMode: sortMode, dates: sharesLastMessageDate ? ["sam": Date(timeIntervalSince1970: 0)] : [:])[0]
+                .contacts.map { "\($0.accountID.uuidString) \($0.jid)" }
+        }
+
+        #expect(orders[0] == orders[1])
+        #expect(orders[0] == [
+            "\(firstAccount.uuidString) sam@example.com",
+            "\(firstAccount.uuidString) sam@example.org",
+            "\(secondAccount.uuidString) sam@example.com"
+        ])
     }
 }

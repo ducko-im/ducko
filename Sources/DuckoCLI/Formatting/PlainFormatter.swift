@@ -151,7 +151,7 @@ struct PlainFormatter: CLIFormatter {
             nil
         case let .omemoDeviceListReceived(jid, devices, version): "OMEMO devices for \(jid) (\(omemoVersionName(version))): \(devices.map(String.init).joined(separator: ", "))"
         case let .omemoSessionEstablished(jid, deviceID, version, _, _): "OMEMO session established with \(jid) device \(deviceID) (\(omemoVersionName(version)))"
-        case let .omemoRecipientsPartial(conversation, dropped): "OMEMO: skipped \(dropped.count) device(s) for \(conversation) — bundles missing"
+        case let .omemoRecipientsPartial(conversation, dropped): "OMEMO: skipped \(dropped.count.counted("device", "devices")) for \(conversation) — bundles missing"
         case let .omemoSetupChanged(status): omemoSetupLine(status)
         case .omemoEncryptedMessageReceived, .omemoSessionAdvanced: nil
         }

@@ -6,7 +6,8 @@ public extension AccountService {
     /// the connection the registration goes out on, and its proof of work answered. When it asks for nothing beyond
     /// the username, password and email, and each was typed, they are submitted and the account is created and signed
     /// in to. Otherwise the form comes back to be completed. When the server rejects that submission, a fresh form
-    /// comes back instead, carrying the refusal. The account is created allowing PLAIN, because the registration
+    /// comes back instead, carrying the refusal. A caller with no one to fill it in passes `reopensRefusedForm: false`
+    /// and gets the refusal thrown. The account is created allowing PLAIN, because the registration
     /// already gave this server the password over TLS, so PLAIN reveals nothing more. Its first verified SCRAM sign-in
     /// turns that off.
     func registerAccount(
@@ -16,6 +17,7 @@ public extension AccountService {
         email: String? = nil,
         host: String? = nil,
         port: UInt16 = 5222,
+        reopensRefusedForm: Bool = true,
         afterConnect: ((UUID) async throws -> Void)? = nil
     ) async throws -> RegistrationOutcome {
         let registration = RegistrationRequest(
@@ -26,7 +28,7 @@ public extension AccountService {
         do {
             return try await .registered(pending.submit(pending.form))
         } catch let error as XMPPRegistrationClient.RegistrationClientError {
-            guard case .registrationFailed = error else { throw error }
+            guard case .registrationFailed = error, reopensRefusedForm else { throw error }
             return try await .needsMoreFields(pending.reopen(after: pending.form, error: error))
         }
     }
