@@ -176,7 +176,6 @@ extension OMEMOModule {
         maxItems: String
     ) -> [DataFormField] {
         [
-            DataFormField.pubsubPublishOptionsHeader,
             DataFormField(variable: "pubsub#persist_items", values: ["true"]),
             DataFormField(variable: "pubsub#access_model", values: ["open"]),
             DataFormField(variable: "pubsub#max_items", values: [maxItems])

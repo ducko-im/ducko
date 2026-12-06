@@ -253,11 +253,6 @@ enum BookmarkTests {
         func `Publish options contain XEP-0223 and XEP-0402 fields`() {
             let options = Bookmark.publishOptions
 
-            let formType = options.first { $0.variable == "FORM_TYPE" }
-            #expect(formType != nil)
-            let formTypeValues = formType?.values
-            #expect(formTypeValues == ["http://jabber.org/protocol/pubsub#publish-options"])
-
             let persist = options.first { $0.variable == "pubsub#persist_items" }
             let persistValues = persist?.values
             #expect(persistValues == ["true"])

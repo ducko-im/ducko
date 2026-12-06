@@ -3,6 +3,11 @@ import struct os.OSAllocatedUnfairLock
 
 private let log = Logger(label: "im.ducko.xmpp.pep")
 
+/// A publish-options form's `FORM_TYPE` (XEP-0060 §7.1.5). Prosody and other servers silently drop the whole form without
+/// it, leaving the node with default access instead of the requested configuration.
+private let publishOptionsFormType = DataFormField(variable: "FORM_TYPE", type: "hidden", values: [XMPPNamespaces.pubsubPublishOptions])
+private let nodeConfigFormType = DataFormField(variable: "FORM_TYPE", type: "hidden", values: [XMPPNamespaces.pubsubNodeConfig])
+
 /// Implements XEP-0163 Personal Eventing Protocol — publish, retrieve,
 /// retract PEP items and dispatch incoming PEP notifications.
 public final class PEPModule: XMPPModule, Sendable {
@@ -44,21 +49,23 @@ public final class PEPModule: XMPPModule, Sendable {
 
     // MARK: - Public API
 
-    /// Publishes an item to a PEP node. When the node's configuration conflicts with `options`, reconfigures the node
-    /// to match them and publishes once more (XEP-0060 §8.2).
+    /// Publishes an item to a PEP node. `options` are the publish-options fields, without the `FORM_TYPE` the module
+    /// adds. When the node's configuration conflicts with them, reconfigures the node to match and publishes once more
+    /// (XEP-0060 §8.2).
     public func publishItem(
         node: String,
         itemID: String,
         payload: XMLElement,
         options: [DataFormField]? = nil
     ) async throws {
+        assert(options?.contains { $0.variable == "FORM_TYPE" } != true, "PEPModule adds the publish-options FORM_TYPE itself")
         guard let context = state.withLock({ $0.context }) else { return }
 
         do {
             _ = try await context.sendIQ(makePublishIQ(node: node, itemID: itemID, payload: payload, options: options, context: context))
         } catch let error as XMPPStanzaError {
             guard let options, error.isPublishOptionsConflict else { throw error }
-            try await configureNode(node: node, fields: options.filter { $0.variable != "FORM_TYPE" }, context: context)
+            try await configureNode(node: node, fields: options, context: context)
             log.info("Reconfigured PEP node \(node) to match its publish options")
             _ = try await context.sendIQ(makePublishIQ(node: node, itemID: itemID, payload: payload, options: options, context: context))
         }
@@ -132,7 +139,7 @@ public final class PEPModule: XMPPModule, Sendable {
 
         if let options {
             var publishOptions = XMLElement(name: "publish-options")
-            publishOptions.addChild(buildSubmitForm(options))
+            publishOptions.addChild(buildSubmitForm([publishOptionsFormType] + options))
             pubsub.addChild(publishOptions)
         }
 
@@ -147,8 +154,7 @@ public final class PEPModule: XMPPModule, Sendable {
         var pubsub = XMLElement(name: "pubsub", namespace: XMPPNamespaces.pubsubOwner)
 
         var configure = XMLElement(name: "configure", attributes: ["node": node])
-        let formType = DataFormField(variable: "FORM_TYPE", type: "hidden", values: [XMPPNamespaces.pubsubNodeConfig])
-        configure.addChild(buildSubmitForm([formType] + fields))
+        configure.addChild(buildSubmitForm([nodeConfigFormType] + fields))
         pubsub.addChild(configure)
         iq.element.addChild(pubsub)
 

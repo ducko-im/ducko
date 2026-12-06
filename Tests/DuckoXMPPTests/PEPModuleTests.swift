@@ -35,10 +35,7 @@ private let stanzasNamespace = "urn:ietf:params:xml:ns:xmpp-stanzas"
 private let preconditionNotMet = """
 <conflict xmlns='\(stanzasNamespace)'/><precondition-not-met xmlns='http://jabber.org/protocol/pubsub#errors'/>
 """
-private let reconfigureOptions = [
-    DataFormField.pubsubPublishOptionsHeader,
-    DataFormField(variable: "pubsub#access_model", values: ["whitelist"])
-]
+private let reconfigureOptions = [DataFormField(variable: "pubsub#access_model", values: ["whitelist"])]
 
 /// Answers each publish with the next of `publishErrors`, a result once they run out or for `nil`, and each
 /// configure with `configureError` or a result.
@@ -311,7 +308,7 @@ enum PEPModuleTests {
         }
 
         @Test
-        func `publishItem with options includes publish-options`() async throws {
+        func `publishItem sends its options as a publish-options form with its FORM_TYPE`() async throws {
             let mock = MockTransport()
             let pepModule = makePEPModule()
             let client = try await makeConnectedClient(mock: mock, pepModule: pepModule)
@@ -319,10 +316,7 @@ enum PEPModuleTests {
             await mock.clearSentBytes()
 
             let payload = XMLElement(name: "data", namespace: testNode)
-            let options = [
-                DataFormField(variable: "FORM_TYPE", type: "hidden", values: [XMPPNamespaces.pubsub + "#publish-options"]),
-                DataFormField(variable: "pubsub#access_model", values: ["open"])
-            ]
+            let options = [DataFormField(variable: "pubsub#access_model", values: ["open"])]
             let publishTask = Task {
                 try await pepModule.publishItem(node: testNode, itemID: "item-1", payload: payload, options: options)
             }
@@ -331,8 +325,9 @@ enum PEPModuleTests {
 
             let sentData = await mock.sentBytes
             let sentString = sentData.map { String(decoding: $0, as: UTF8.self) }.joined()
-            #expect(sentString.contains("publish-options"))
+            #expect(sentString.contains("<publish-options>"))
             #expect(sentString.contains("jabber:x:data"))
+            #expect(sentString.contains("<value>\(XMPPNamespaces.pubsubPublishOptions)</value>"))
 
             if let iqID = extractIQID(from: sentString) {
                 await mock.simulateReceive("<iq type='result' id='\(iqID)'/>")

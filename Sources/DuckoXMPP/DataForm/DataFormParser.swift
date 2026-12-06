@@ -43,17 +43,6 @@ public struct DataFormField: Sendable {
         self.options = options
         self.media = media
     }
-
-    /// XEP-0004 §3.2 FORM_TYPE header for a `pubsub#publish-options` submit form.
-    ///
-    /// Prosody and other servers silently drop the entire publish-options form
-    /// when this header is missing, leaving PEP nodes with default access
-    /// instead of the publisher's requested configuration.
-    public static let pubsubPublishOptionsHeader = DataFormField(
-        variable: "FORM_TYPE",
-        type: "hidden",
-        values: [XMPPNamespaces.pubsubPublishOptions]
-    )
 }
 
 /// One `<uri>` of a data form field's XEP-0221 media: where the media is, and its MIME type.
