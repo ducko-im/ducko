@@ -40,9 +40,22 @@ public func boundedOutcome(
     return nil
 }
 
-/// What `task` throws, waiting no longer than `boundedOutcome` does. Returns `nil` when it finishes without throwing or
+/// How `task` ended, or `nil` when it is still running at the deadline, in which case this cancels it. A regression that
+/// leaves the wait unmet then fails the test instead of hanging the run.
+public func boundedResult<Success: Sendable, Failure: Error>(
+    of task: Task<Success, Failure>,
+    timeout: Duration = .seconds(2)
+) async throws -> Result<Success, Failure>? {
+    guard try await boundedOutcome(timeout: timeout, of: { _ = await task.result }) != nil else {
+        task.cancel()
+        return nil
+    }
+    return await task.result
+}
+
+/// What `task` throws, waiting no longer than `boundedResult` does. Returns `nil` when it finishes without throwing or
 /// is still running at the deadline, so a task that should fail fast cannot hang the test.
 public func boundedFailure<Success: Sendable>(of task: Task<Success, any Error>) async throws -> (any Error)? {
-    guard case let .failure(error) = try await boundedOutcome(of: { _ = try await task.value }) else { return nil }
+    guard case let .failure(error)? = try await boundedResult(of: task) else { return nil }
     return error
 }

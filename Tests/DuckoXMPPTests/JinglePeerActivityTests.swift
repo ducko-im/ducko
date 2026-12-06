@@ -26,12 +26,6 @@ private func isIBBData(_ iq: XMLElement) -> Bool {
     iq.child(named: "data", namespace: XMPPNamespaces.ibb) != nil
 }
 
-/// What `task` returns, or `nil` when it throws or is still running after a few seconds.
-private func boundedValue<Success: Sendable>(of task: Task<Success, any Error>) async throws -> Success? {
-    guard case .success? = try await boundedOutcome(timeout: .seconds(5), of: { _ = try await task.value }) else { return nil }
-    return try await task.value
-}
-
 /// Accepts the peer's offer of `file` and switches it to IBB stream `ibb-sid`, as the peer's transport-replace would.
 private func startIBBReceive(_ harness: JingleInitiatorHarness, file: JingleFileDescription) async throws {
     try harness.receiveOffer(sid: "sid-1", file: file)
@@ -96,7 +90,8 @@ enum JinglePeerActivityTests {
             try await Task.sleep(for: .milliseconds(500))
             try await peer.send([1, 2, 3])
 
-            #expect(try await boundedValue(of: receive) == [1, 2, 3])
+            let received = try #require(await boundedResult(of: receive, timeout: .seconds(5)))
+            #expect(try received.get() == [1, 2, 3])
             #expect(harness.eventCount(matching: isGoneFailure) == 0)
             #expect(harness.eventCount(matching: JingleInitiatorHarness.isCompletion) == 1)
         }
@@ -117,7 +112,8 @@ enum JinglePeerActivityTests {
             #expect(harness.eventCount(matching: JingleInitiatorHarness.isFailure) == 0)
             try await peer.send([1, 2, 3])
             let module = harness.module
-            #expect(try await boundedValue(of: Task { try await module.receiveFileData(sid: "sid-1") }) == [1, 2, 3])
+            let received = try #require(await boundedResult(of: Task { try await module.receiveFileData(sid: "sid-1") }, timeout: .seconds(5)))
+            #expect(try received.get() == [1, 2, 3])
         }
 
         /// The receiver's acknowledgements are IQ results, which never reach the module, so they cannot count as activity.
@@ -215,7 +211,8 @@ enum JinglePeerActivityTests {
             }
             try harness.deliver(JingleInitiatorHarness.ibbClose(), id: "close")
 
-            #expect(try await boundedValue(of: receive) == (0 ..< size).map(UInt8.init))
+            let received = try #require(await boundedResult(of: receive, timeout: .seconds(5)))
+            #expect(try received.get() == (0 ..< size).map(UInt8.init))
             #expect(harness.eventCount(matching: JingleInitiatorHarness.isFailure) == 0)
         }
     }

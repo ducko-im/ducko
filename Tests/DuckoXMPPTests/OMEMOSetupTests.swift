@@ -178,7 +178,7 @@ extension OMEMOModuleTests {
             let legacyRead = try await awaitOutgoingIQ(on: mock, type: .get, namespace: XMPPNamespaces.pubsub) { $0.contains(XMPPNamespaces.omemoLegacyDeviceList) }
             await mock.simulateReceive("<iq type=\"result\" id=\"\(legacyRead.id)\"/>")
             _ = try await awaitOutgoingIQ(on: mock, type: .set, namespace: XMPPNamespaces.pubsub) { $0.contains(XMPPNamespaces.omemoDevices) }
-            try await connectTask.value
+            try #require(await boundedResult(of: connectTask)).get()
 
             var message = XMPPMessage(type: .chat, to: .bare(recipientJID))
             message.body = "hello"
@@ -215,7 +215,7 @@ extension OMEMOModuleTests {
             await mock.simulateReceive("<iq type=\"result\" id=\"\(read.id)\"/>")
             let publish = try await awaitOutgoingIQ(on: mock, type: .set, namespace: XMPPNamespaces.pubsub) { $0.contains(XMPPNamespaces.omemoDevices) }
             await mock.simulateReceive("<iq type=\"error\" id=\"\(publish.id)\">\(error)</iq>")
-            try await connectTask.value
+            try #require(await boundedResult(of: connectTask)).get()
 
             try await eventually { statuses.recorded.first == expected }
             let isRetried: @Sendable () async -> Bool = {
@@ -326,7 +326,7 @@ extension OMEMOModuleTests {
             try await eventually { harness.firstAttemptWaiters == 1 }
             await release.signal()
 
-            #expect(await waiter.value == [.complete])
+            #expect(try #require(await boundedResult(of: waiter)).get() == [.complete])
         }
 
         @Test func `Waiting for the first attempt after the connection ended returns at once`() async throws {
@@ -337,7 +337,7 @@ extension OMEMOModuleTests {
             try await harness.connect()
             await harness.module.handleDisconnect()
 
-            await harness.module.awaitSetupAttempt()
+            #expect(try await boundedOutcome { await harness.module.awaitSetupAttempt() } != nil)
             #expect(harness.statuses.isEmpty)
         }
 
@@ -345,7 +345,7 @@ extension OMEMOModuleTests {
             let harness = try SetupHarness(identity: makeTestOMEMOIdentity(deviceID: 4242, preKeyIDs: [1]).data)
             try await harness.connect(resumed: true)
 
-            await harness.module.awaitSetupAttempt()
+            #expect(try await boundedOutcome { await harness.module.awaitSetupAttempt() } != nil)
             #expect(harness.sent.isEmpty)
         }
 
@@ -357,7 +357,7 @@ extension OMEMOModuleTests {
             #expect(harness.sent.isEmpty)
 
             #expect(harness.module.retrySetup())
-            #expect(await waiter.value == [.complete])
+            #expect(try #require(await boundedResult(of: waiter)).get() == [.complete])
         }
 
         // MARK: - New Identity
@@ -395,7 +395,8 @@ extension OMEMOModuleTests {
             #expect(harness.sent.count == 2)
             await release.signal()
 
-            await #expect(throws: OMEMOModuleError.notSetUp) { try await send.value }
+            let sendOutcome = try #require(await boundedResult(of: send))
+            #expect(throws: OMEMOModuleError.notSetUp) { try sendOutcome.get() }
             try await eventually { harness.statuses == [.incomplete] }
             #expect(harness.publishes(to: XMPPNamespaces.omemoDevices).isEmpty)
             #expect(harness.module.ownIdentityData == nil)
@@ -456,11 +457,14 @@ extension OMEMOModuleTests {
 
             if retrySucceeds {
                 // Past the identity, the recipient's bundle is asked for, and the stub server has none.
-                await #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try await send.value }
-                #expect(try await reset.value.outcomes == [.omemo2: .noBundle])
+                let sendOutcome = try #require(await boundedResult(of: send))
+                #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try sendOutcome.get() }
+                #expect(try #require(await boundedResult(of: reset)).get().outcomes == [.omemo2: .noBundle])
             } else {
-                await #expect(throws: OMEMOModuleError.notSetUp) { try await send.value }
-                await #expect(throws: OMEMOModuleError.notSetUp) { try await reset.value }
+                let sendOutcome = try #require(await boundedResult(of: send))
+                #expect(throws: OMEMOModuleError.notSetUp) { try sendOutcome.get() }
+                let resetOutcome = try #require(await boundedResult(of: reset))
+                #expect(throws: OMEMOModuleError.notSetUp) { try resetOutcome.get() }
             }
         }
 
@@ -476,7 +480,8 @@ extension OMEMOModuleTests {
             try await harness.module.handleConnect()
 
             // Past the identity, the recipient's bundle is asked for, and the stub server has none.
-            await #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try await send.value }
+            let sendOutcome = try #require(await boundedResult(of: send))
+            #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try sendOutcome.get() }
         }
 
         /// A resumed session has no identity until the attempt the resume asks for installs one, so an encryption
@@ -492,7 +497,8 @@ extension OMEMOModuleTests {
             #expect(harness.module.retrySetup())
 
             // Past the identity, the recipient's bundle is asked for, and the stub server has none.
-            await #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try await send.value }
+            let sendOutcome = try #require(await boundedResult(of: send))
+            #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try sendOutcome.get() }
         }
 
         /// An encryption after Try Again on a new device waits for the attempt it started, which the test holds.
@@ -513,7 +519,8 @@ extension OMEMOModuleTests {
             try await eventually { harness.identityWaiters == 1 }
             await release.signal()
 
-            await #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try await send.value }
+            let sendOutcome = try #require(await boundedResult(of: send))
+            #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try sendOutcome.get() }
         }
 
         /// Starting the setup loop closes the gate under the caller's lock, before the attempt's task can run, so an
