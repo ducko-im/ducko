@@ -383,7 +383,7 @@ struct JSONFormatter: CLIFormatter {
             type: "omemo_recipients_partial",
             conversation: conversation.description,
             dropped: dropped.map {
-                OMEMORecipientsPartialJSON.DroppedDevice(jid: $0.jid.description, deviceID: $0.deviceID)
+                OMEMORecipientsPartialJSON.DroppedDevice(jid: $0.jid.description, deviceID: "\($0.deviceID)")
             },
             droppedCount: dropped.count,
             account: account
@@ -871,7 +871,7 @@ private struct OMEMORecipientsPartialJSON: Encodable {
         // periphery:ignore
         let jid: String
         // periphery:ignore
-        let deviceID: UInt32
+        let deviceID: String
 
         private enum CodingKeys: String, CodingKey {
             case jid

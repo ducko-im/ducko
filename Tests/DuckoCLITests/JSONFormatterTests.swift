@@ -546,7 +546,7 @@ struct JSONFormatterTests {
         let droppedArray = try #require(json["dropped"] as? [[String: Any]])
         #expect(droppedArray.count == 2)
         #expect(droppedArray[0]["jid"] as? String == "alice@example.com")
-        #expect(droppedArray[0]["device_id"] as? Int == 1234)
-        #expect(droppedArray[1]["device_id"] as? Int == 5678)
+        #expect(droppedArray[0]["device_id"] as? String == "1234")
+        #expect(droppedArray[1]["device_id"] as? String == "5678")
     }
 }

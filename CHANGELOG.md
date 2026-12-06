@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Write `device_id` as a string in the CLI's JSON `omemo_recipients_partial` record, like every other OMEMO record, which breaks scripts that read it as a number
+
 ## [0.18.0] - 2026-12-05
 
 ### Added
