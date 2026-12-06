@@ -45,7 +45,6 @@ struct ScriptValidationTests {
 
     /// Wrappers whose AppleScript defines no handlers, so they sit outside `handlerScriptCases`.
     @Test(arguments: [
-        ("ducko-account-status.sh", ["alice@example.com", "xa"], ["-", "alice@example.com", "Extended Away"], ["osascript"]),
         ("ducko-status-menu.sh", ["away"], ["-", "away", "Away"], ["osascript"]),
         ("ducko-status-menu.sh", ["toggle"], ["-", "toggle", ""], ["osascript"]),
         ("ducko-room-config-save.sh", ["room@example.com"], [], ["ducko-room-settings.sh", "osascript"])
@@ -150,27 +149,11 @@ struct ScriptValidationTests {
         #expect(result.stderr.contains("Usage:"))
     }
 
-    @Test func `ducko-history-search parses as valid bash`() throws {
-        let script = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-history-search.sh").path
-        let result = try ScriptRunner.bash(["-n", script])
-        #expect(result.exitCode == 0, "bash -n failed: \(result.stderr)")
-    }
-
     @Test func `ducko-history-search compiles and hands its query to the AppleScript as an argument`() throws {
         let captured = try ScriptRunner.capture("ducko-history-search.sh", arguments: [scriptSpecialArgument])
         #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
         #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
         #expect(captured.argumentsByCall.last == ["-", scriptSpecialArgument])
-    }
-
-    @Test func `ducko-import parses as valid bash`() throws {
-        // `ducko-import.sh` probes for a running app, so it has no hermetic
-        // argument-validation surface like login/register. A `bash -n` parse is
-        // its deterministic syntax backstop — the live `UIScriptTests` only
-        // asserts a nonzero exit, which a syntax error would also produce.
-        let script = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-import.sh").path
-        let result = try ScriptRunner.bash(["-n", script])
-        #expect(result.exitCode == 0, "bash -n failed: \(result.stderr)")
     }
 
     @Test func `ducko_as_handlers compiles as standalone AppleScript`() throws {
@@ -256,6 +239,14 @@ struct ScriptValidationTests {
             let permissions = try #require(FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int)
             #expect(permissions & 0o100 != 0, "\(script) lacks the user-executable bit")
         }
+    }
+
+    /// Most scripts run here only up to their location gate or an argument check, so a syntax error further down shows
+    /// only in this parse. `/bin/bash` 3.2, which the shebang selects, rejects some heredoc bodies a newer bash accepts.
+    @Test(arguments: try automationScripts() + ["ducko-helpers.sh"])
+    func `every script parses under /bin/bash`(_ script: String) throws {
+        let result = try ScriptRunner.bash(["-n", ScriptRunner.scriptsDirectory.appendingPathComponent(script).path])
+        #expect(result.exitCode == 0, "bash -n failed for \(script): \(result.stderr)")
     }
 
     @Test(arguments: try automationScripts())
@@ -632,7 +623,9 @@ private let scriptSpecialLine = "quote\" and ' dollar$ backtick` backslash\\ $(n
 
 private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-add-affiliation.sh", arguments: ["room@example.com", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-room-settings.sh", "ducko-room-settings-tab.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-add-bookmark.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], invocations: ["ducko-bookmarks.sh", "osascript"]),
+    HandlerScriptCase(script: "ducko-account-status.sh", arguments: [scriptSpecialArgument, "xa"], appleScriptArguments: ["-", scriptSpecialArgument, "Extended Away"]),
+    HandlerScriptCase(script: "ducko-add-bookmark.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, "off"], invocations: ["ducko-bookmarks.sh", "osascript"]),
+    HandlerScriptCase(script: "ducko-add-bookmark.sh", arguments: ["--autojoin", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "", "on"], invocations: ["ducko-bookmarks.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-add-contact.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-attach.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-avatar.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["ducko-profile.sh", "osascript", "swift"], environment: ["DUCKO_PID": "4242"]),

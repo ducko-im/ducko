@@ -478,6 +478,25 @@ ducko_as_fill_element() {
 EOF
 }
 
+# Set the AppleScript variable accountItem to the item of the open menu menu_expr that matches account_expr, as
+# accountMenuItem matches. An unknown or ambiguous account stops the script with an error naming place, such as
+# "picker", after closing the menu with Escape when close_menu is `close`.
+# Args: menu_expr account_expr place [close_menu]
+ducko_as_resolve_account_item() {
+    local menu_expr="$1"
+    local account_expr="$2"
+    local place="$3"
+    local close_menu="${4:-}"
+    echo "                set accountItem to my accountMenuItem(${menu_expr}, ${account_expr})"
+    echo "                if class of accountItem is text then"
+    [[ "$close_menu" == close ]] && echo "                    key code 53"
+    cat << EOF
+                    if accountItem = "none" then return "ERROR: account not in the ${place}: " & ${account_expr}
+                    return "ERROR: several accounts in the ${place} match " & ${account_expr} & "; pass a label only one account shows"
+                end if
+EOF
+}
+
 # Select an account in a sheet's account picker when account_expr (an AppleScript expression) is not empty. The
 # picker is present only when more than one account is enabled; with one account, pass "" and the sheet acts for it.
 # Rows match as in accountMenuItem. An unknown or ambiguous account closes the menu again and stops the script.
@@ -491,12 +510,7 @@ ducko_as_pick_account() {
 $(ducko_as_find_element_by_id "$id_expr" "$window_var" "account picker not found" "accountPicker")
                 click accountPicker
                 delay 0.3
-                set accountItem to my accountMenuItem(menu 1 of accountPicker, ${account_expr})
-                if class of accountItem is text then
-                    key code 53
-                    if accountItem = "none" then return "ERROR: account not in picker: " & ${account_expr}
-                    return "ERROR: several picker accounts match " & ${account_expr} & "; pass a label only one account shows"
-                end if
+$(ducko_as_resolve_account_item "menu 1 of accountPicker" "$account_expr" "picker" close)
                 click accountItem
                 delay 0.2
             end if

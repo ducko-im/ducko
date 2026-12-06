@@ -84,7 +84,7 @@ require_this_checkout() {
     local serving=$(guest "cat ${(qq)GUEST_EXCHANGE}/vm-checkout 2>/dev/null" || true)
     serving=${serving//$'\r'/}
     if [[ $serving != "$REPO" ]]; then
-        echo "the VM is serving ${serving:-another checkout}, probably for another session; wait for it or ask the user, and restart it from this checkout (vm.sh stop && vm.sh start) only once the user confirms it is free" >&2
+        echo "the VM is serving ${serving:-another checkout}, probably for another session; ask that session if you can message it, otherwise wait or ask the user, and restart it from this checkout (vm.sh stop && vm.sh start) only once that session or the user confirms it is free" >&2
         exit 1
     fi
 }

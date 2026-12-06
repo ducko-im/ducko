@@ -3,7 +3,8 @@
 # the other accounts alone. The submenus appear with 2+ enabled accounts and
 # need "Show Ducko in menu bar" on (the default).
 # Usage: ducko-account-status.sh ACCOUNT <available|away|xa|dnd|offline>
-#   ACCOUNT: the account's exact label in the menu (its display name, else its JID)
+#   ACCOUNT: the account's label in the menu (its display name, else its JID). It matches the item named ACCOUNT,
+#            else the one item containing it.
 #   offline disconnects just that account; any other status connects it if needed
 set -euo pipefail
 
@@ -20,7 +21,9 @@ usage() {
 
 LABEL=$(ducko_status_label "$2" 2> /dev/null) || usage
 
-RESULT=$(osascript - "$1" "$LABEL" << 'APPLESCRIPT'
+RESULT=$(osascript - "$1" "$LABEL" << APPLESCRIPT
+$(ducko_as_handlers)
+
 on run argv
     set accountLabel to item 1 of argv
     set statusLabel to item 2 of argv
@@ -34,14 +37,9 @@ on run argv
             on error
                 return "ERROR: Menu-bar extra not found (is Show Ducko in menu bar on?)"
             end try
-            try
-                set accountItem to (first menu item of extraMenu whose name is accountLabel)
-                click accountItem
-                delay 0.2
-            on error
-                key code 53
-                return "ERROR: Account submenu for " & accountLabel & " not found (needs 2+ enabled accounts)"
-            end try
+$(ducko_as_resolve_account_item extraMenu accountLabel "menu-bar menu" close)
+            click accountItem
+            delay 0.2
             try
                 -- Match by prefix because the active row carries a trailing checkmark in its title.
                 click (first menu item of menu 1 of accountItem whose name starts with statusLabel)

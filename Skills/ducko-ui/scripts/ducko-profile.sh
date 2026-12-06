@@ -33,11 +33,7 @@ on run argv
             set wantedAccount to ""
             if acct is not "" then
                 if not hasAccountMenu then return "ERROR: My Profile has no account submenu (only one account is enabled)"
-                set accountItem to my accountMenuItem(menu 1 of profileItem, acct)
-                if class of accountItem is text then
-                    if accountItem = "none" then return "ERROR: account not in the My Profile menu: " & acct
-                    return "ERROR: several My Profile accounts match " & acct & "; pass a label only one account shows"
-                end if
+$(ducko_as_resolve_account_item "menu 1 of profileItem" acct "My Profile menu")
                 set wantedAccount to name of accountItem
             end if
             if (my findInSheets(contactWin, "profile-edit-view")) is not missing value then

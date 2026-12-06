@@ -1,10 +1,12 @@
 #!/bin/bash
 # Add a bookmark via the Bookmarks sheet.
 # Opens the Bookmarks sheet first (via script composition), clicks "Add Bookmark",
-# fills in the room JID and optional nickname, then confirms.
+# fills in the room JID and optional nickname, sets auto-join, then confirms.
 # Succeeds once the Add Bookmark sheet has closed and the bookmark has a row in the Bookmarks sheet, and fails with
 # the sheet's error when it shows one.
-# Usage: ducko-add-bookmark.sh ROOM_JID [NICKNAME] [ACCOUNT]
+# Usage: ducko-add-bookmark.sh [--autojoin] ROOM_JID [NICKNAME] [ACCOUNT]
+#   --autojoin: leave the sheet's auto-join on, so the app joins the room on every connect and creates it when it
+#               does not exist. Without it the script turns auto-join off.
 #   ACCOUNT: optional account label to select in the account picker, which is shown only when more than one account
 #            is enabled. It matches the row named ACCOUNT, else the one row containing it.
 #   NICKNAME: pass "" to keep the chosen account's default.
@@ -14,19 +16,26 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/ducko-helpers.sh"
 ducko_require_vm_or_host_opt_in
 
-ROOM_JID="${1:?Usage: ducko-add-bookmark.sh ROOM_JID [NICKNAME] [ACCOUNT]}"
+AUTOJOIN=off
+if [[ "${1:-}" == --autojoin ]]; then
+    AUTOJOIN=on
+    shift
+fi
+ROOM_JID="${1:?Usage: ducko-add-bookmark.sh [--autojoin] ROOM_JID [NICKNAME] [ACCOUNT]}"
 NICKNAME="${2:-}"
 ACCOUNT="${3:-}"
 
 "$SCRIPT_DIR/ducko-bookmarks.sh" > /dev/null
 
-RESULT=$(osascript - "$ROOM_JID" "$NICKNAME" "$ACCOUNT" << APPLESCRIPT
+RESULT=$(osascript - "$ROOM_JID" "$NICKNAME" "$ACCOUNT" "$AUTOJOIN" << APPLESCRIPT
 $(ducko_as_handlers)
 
 on run argv
     set roomJid to item 1 of argv
     set nick to item 2 of argv
     set acct to item 3 of argv
+    set wantedAutojoin to 0
+    if item 4 of argv is "on" then set wantedAutojoin to 1
     tell application "System Events"
         set frontmost of process "DuckoUITest" to true
         delay 0.5
@@ -41,6 +50,13 @@ on run argv
 $(ducko_as_pick_account '"bookmark-account-picker"' contactWin acct)
             if nick is not "" then
                 $(ducko_as_fill_field_by_id '"bookmark-nickname-field"' 'contactWin' 'nick' 'bookmark-nickname-field not found')
+            end if
+            set autojoinToggle to my findInSheets(contactWin, "bookmark-autojoin-toggle")
+            if autojoinToggle is missing value then return "ERROR: bookmark-autojoin-toggle not found"
+            if (value of autojoinToggle) as integer is not wantedAutojoin then
+                click autojoinToggle
+                delay 0.2
+                if (value of autojoinToggle) as integer is not wantedAutojoin then return "ERROR: bookmark-autojoin-toggle did not change"
             end if
             -- Confirm has .defaultAction keyboard shortcut
             keystroke return
@@ -62,4 +78,4 @@ end run
 APPLESCRIPT
 )
 
-ducko_check_result "$RESULT" "Bookmark added for $ROOM_JID${ACCOUNT:+ on $ACCOUNT}"
+ducko_check_result "$RESULT" "Bookmark added for $ROOM_JID${ACCOUNT:+ on $ACCOUNT}, auto-join $AUTOJOIN"
