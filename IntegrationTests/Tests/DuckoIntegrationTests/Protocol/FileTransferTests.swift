@@ -7,7 +7,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
     struct FileTransferTests {
         // MARK: - Protocol Layer
 
-        @Test @MainActor func `Alice requests an HTTP upload slot and shares the URL with Bob`() async throws {
+        @Test(.enabled(if: TestCredentials.isHTTPUploadAvailable, TestCredentials.httpUploadUnavailable))
+        @MainActor func `Alice requests an HTTP upload slot and shares the URL with Bob`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
                     "alice": TestCredentials.alice,
@@ -24,40 +25,33 @@ extension DuckoIntegrationTests.ProtocolLayer {
                     FileManager.default.attributesOfItem(atPath: fixtureURL.path)[.size] as? Int64
                 )
 
-                // Absorb servers that lack XEP-0363; the discovery probe is
-                // intrinsically async so this is the minimal reliable skip. The VM
-                // fixture serves uploads, so there a failed upload fails the test.
-                try await withKnownIssue("Server lacks HTTP upload service", isIntermittent: true) {
-                    let slot = try await upload.requestSlot(
-                        filename: fixtureURL.lastPathComponent,
-                        size: fileSize,
-                        contentType: "text/plain"
-                    )
+                let slot = try await upload.requestSlot(
+                    filename: fixtureURL.lastPathComponent,
+                    size: fileSize,
+                    contentType: "text/plain"
+                )
 
-                    let putURL = try #require(URL(string: slot.putURL))
-                    var request = URLRequest(url: putURL)
-                    request.httpMethod = "PUT"
-                    request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-                    for (name, value) in slot.putHeaders {
-                        request.setValue(value, forHTTPHeaderField: name)
-                    }
-                    let fileData = try Data(contentsOf: fixtureURL)
-                    let (_, response) = try await URLSession.shared.upload(for: request, from: fileData)
-                    let httpResponse = try #require(response as? HTTPURLResponse)
-                    #expect((200 ... 299).contains(httpResponse.statusCode))
+                let putURL = try #require(URL(string: slot.putURL))
+                var request = URLRequest(url: putURL)
+                request.httpMethod = "PUT"
+                request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+                for (name, value) in slot.putHeaders {
+                    request.setValue(value, forHTTPHeaderField: name)
+                }
+                let fileData = try Data(contentsOf: fixtureURL)
+                let (_, response) = try await URLSession.shared.upload(for: request, from: fileData)
+                let httpResponse = try #require(response as? HTTPURLResponse)
+                #expect((200 ... 299).contains(httpResponse.statusCode))
 
-                    var oobX = DuckoXMPP.XMLElement(name: "x", namespace: XMPPNamespaces.oob)
-                    var urlElement = DuckoXMPP.XMLElement(name: "url")
-                    urlElement.addText(slot.getURL)
-                    oobX.addChild(urlElement)
-                    try await chat.sendMessage(to: .bare(bobJID), body: slot.getURL, additionalElements: [oobX])
+                var oobX = DuckoXMPP.XMLElement(name: "x", namespace: XMPPNamespaces.oob)
+                var urlElement = DuckoXMPP.XMLElement(name: "url")
+                urlElement.addText(slot.getURL)
+                oobX.addChild(urlElement)
+                try await chat.sendMessage(to: .bare(bobJID), body: slot.getURL, additionalElements: [oobX])
 
-                    _ = try await bob.waitForEvent { event in
-                        if case let .messageReceived(m) = event, m.body == slot.getURL { return true }
-                        return false
-                    }
-                } when: {
-                    !TestCredentials.isFixture
+                _ = try await bob.waitForEvent { event in
+                    if case let .messageReceived(m) = event, m.body == slot.getURL { return true }
+                    return false
                 }
             }
         }
@@ -105,7 +99,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
         // MARK: - Service Layer
 
-        @Test @MainActor func `Service sendFile via HTTP upload delivers the OOB URL`() async throws {
+        @Test(.enabled(if: TestCredentials.isHTTPUploadAvailable, TestCredentials.httpUploadUnavailable))
+        @MainActor func `Service sendFile via HTTP upload delivers the OOB URL`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
                     "alice": TestCredentials.alice,
@@ -119,25 +114,21 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let fixtureURL = try Self.makeFixtureFile(harness: harness)
                 let conversation = try await harness.environment.chatService.openConversation(for: bobJID, accountID: alice.accountID)
 
-                try await withKnownIssue("Server lacks HTTP upload service", isIntermittent: true) {
-                    let url = try await harness.environment.fileTransferService.sendFile(
-                        url: fixtureURL,
-                        in: conversation,
-                        accountID: alice.accountID,
-                        method: .httpUpload
-                    )
-                    #expect(!url.isEmpty)
+                let url = try await harness.environment.fileTransferService.sendFile(
+                    url: fixtureURL,
+                    in: conversation,
+                    accountID: alice.accountID,
+                    method: .httpUpload
+                )
+                #expect(!url.isEmpty)
 
-                    _ = try await bob.waitForEvent { event in
-                        if case let .messageReceived(m) = event,
-                           let oob = m.element.child(named: "x", namespace: XMPPNamespaces.oob),
-                           oob.child(named: "url")?.textContent == url {
-                            return true
-                        }
-                        return false
+                _ = try await bob.waitForEvent { event in
+                    if case let .messageReceived(m) = event,
+                       let oob = m.element.child(named: "x", namespace: XMPPNamespaces.oob),
+                       oob.child(named: "url")?.textContent == url {
+                        return true
                     }
-                } when: {
-                    !TestCredentials.isFixture
+                    return false
                 }
             }
         }

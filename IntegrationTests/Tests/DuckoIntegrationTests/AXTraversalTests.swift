@@ -26,6 +26,20 @@ struct AXTraversalTests {
     }
 
     @Test
+    func `a tree that loops back on itself visits each node once`() {
+        let tree = [0: [1], 1: [2], 2: [0, 3]]
+        var visits: [Int] = []
+        #expect(AXTraversal.first(in: 0, children: { tree[$0] }, matching: { node in
+            visits.append(node)
+            return node == 99
+        }) == nil)
+        #expect(visits == [0, 1, 2, 3])
+        var collected: [Int] = []
+        AXTraversal.postorder(in: 0, children: { tree[$0] }, visit: { collected.append($0) })
+        #expect(collected == [3, 2, 1, 0])
+    }
+
+    @Test
     func `deep trees use iterative lookup and collection without a depth cap`() {
         let depth = 20000
         let children: (Int) -> [Int]? = { $0 < depth ? [$0 + 1] : nil }

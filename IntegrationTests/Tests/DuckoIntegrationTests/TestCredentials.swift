@@ -98,8 +98,7 @@ enum TestCredentials {
         env("DUCKO_TEST_REGISTRATION") == "1"
     }
 
-    /// Whether the suites run against the VM test fixture, whose services are known to work, so a missing service
-    /// there fails the test instead of passing as a known issue.
+    /// Whether `vm.sh itest` runs the suites against the VM test fixture.
     static var isFixture: Bool {
         env("DUCKO_TEST_FIXTURE") == "1"
     }
@@ -114,6 +113,14 @@ enum TestCredentials {
     static var isMUCModerationAvailable: Bool {
         env("DUCKO_TEST_MUC_MODERATION") != "0"
     }
+
+    /// Whether the test server offers XEP-0363 HTTP file upload. Only `DUCKO_TEST_HTTP_UPLOAD=0` turns it off, so a
+    /// server set up without the key keeps the upload tests.
+    static var isHTTPUploadAvailable: Bool {
+        env("DUCKO_TEST_HTTP_UPLOAD") != "0"
+    }
+
+    static let httpUploadUnavailable: Comment = "DUCKO_TEST_HTTP_UPLOAD=0: the test server offers no XEP-0363 HTTP file upload"
 
     /// Whether the test server refuses a PEP publish to an existing node whose publish options name
     /// `pubsub#send_last_published_item`. The tests that hit it record the refusal as a known issue.

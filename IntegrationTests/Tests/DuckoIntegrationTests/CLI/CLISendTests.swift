@@ -46,7 +46,7 @@ extension DuckoIntegrationTests.CLILayer {
             }
         }
 
-        @Test
+        @Test(.enabled(if: TestCredentials.isHTTPUploadAvailable, TestCredentials.httpUploadUnavailable))
         @MainActor func `ducko send --file delivers a file to bob`() async throws {
             try await CLIProcess.withProcessPair { aliceCLI, bobCLI in
                 let alice = TestCredentials.alice
