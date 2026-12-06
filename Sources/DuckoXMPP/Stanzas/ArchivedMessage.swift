@@ -1,12 +1,10 @@
 /// A single MAM (XEP-0313) result containing a forwarded message.
 public struct ArchivedMessage: Sendable {
     public let messageID: String
-    public let serverID: String?
     public let forwarded: ForwardedMessage
 
-    public init(messageID: String, serverID: String?, forwarded: ForwardedMessage) {
+    public init(messageID: String, forwarded: ForwardedMessage) {
         self.messageID = messageID
-        self.serverID = serverID
         self.forwarded = forwarded
     }
 
@@ -22,15 +20,6 @@ public struct ArchivedMessage: Sendable {
             return nil
         }
 
-        // XEP-0359 stanza-id
-        let serverID = forwarded.message.element
-            .child(named: "stanza-id", namespace: XMPPNamespaces.stanzaID)?
-            .attribute("id")
-
-        return ArchivedMessage(
-            messageID: messageID,
-            serverID: serverID,
-            forwarded: forwarded
-        )
+        return ArchivedMessage(messageID: messageID, forwarded: forwarded)
     }
 }

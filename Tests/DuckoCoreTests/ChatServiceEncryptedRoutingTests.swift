@@ -179,7 +179,7 @@ struct ChatServiceEncryptedRoutingTests {
         case .carbon:
             await chatService.handleEvent(.messageCarbonReceived(ForwardedMessage(message: amendment, timestamp: nil)), accountID: accountID)
         case .archive:
-            let archived = ArchivedMessage(messageID: "a9", serverID: nil, forwarded: ForwardedMessage(message: amendment, timestamp: "2026-03-01T10:00:00Z"))
+            let archived = ArchivedMessage(messageID: "a9", forwarded: ForwardedMessage(message: amendment, timestamp: "2026-03-01T10:00:00Z"))
             let converted = try await chatService.convertAndDedup(
                 archived: [archived], conversation: chat, read: ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true),
                 accountJID: #require(BareJID.parse(testJIDString)), accountID: accountID
@@ -244,7 +244,7 @@ struct ChatServiceEncryptedRoutingTests {
 
         switch origin {
         case .archive:
-            let archived = ArchivedMessage(messageID: "a1", serverID: nil, forwarded: ForwardedMessage(message: stanza, timestamp: "2026-03-01T10:00:00Z"))
+            let archived = ArchivedMessage(messageID: "a1", forwarded: ForwardedMessage(message: stanza, timestamp: "2026-03-01T10:00:00Z"))
             _ = try await chatService.convertAndDedup(
                 archived: [archived], conversation: chat, read: ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true),
                 accountJID: #require(BareJID.parse(testJIDString)), accountID: accountID
@@ -310,7 +310,7 @@ struct ChatServiceEncryptedRoutingTests {
         case .room: await chatService.handleEvent(.roomMessageReceived(stanza), accountID: accountID)
         case .carbon: await chatService.handleEvent(.messageCarbonReceived(ForwardedMessage(message: stanza, timestamp: nil)), accountID: accountID)
         case .archive:
-            let archived = ArchivedMessage(messageID: "a4", serverID: nil, forwarded: ForwardedMessage(message: stanza, timestamp: "2026-03-01T10:00:00Z"))
+            let archived = ArchivedMessage(messageID: "a4", forwarded: ForwardedMessage(message: stanza, timestamp: "2026-03-01T10:00:00Z"))
             _ = try await chatService.convertAndDedup(
                 archived: [archived], conversation: chat, read: ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true),
                 accountJID: #require(BareJID.parse(testJIDString)), accountID: accountID
@@ -329,7 +329,7 @@ struct ChatServiceEncryptedRoutingTests {
         var oob = DuckoXMPP.XMLElement(name: "x", namespace: XMPPNamespaces.oob)
         oob.setChildText(named: "url", to: "https://example.com/injected.png")
         stanza.element.addChild(oob)
-        let archived = ArchivedMessage(messageID: "a3", serverID: nil, forwarded: ForwardedMessage(message: stanza, timestamp: "2026-03-01T10:00:00Z"))
+        let archived = ArchivedMessage(messageID: "a3", forwarded: ForwardedMessage(message: stanza, timestamp: "2026-03-01T10:00:00Z"))
 
         _ = try await chatService.convertAndDedup(
             archived: [archived], conversation: chat, read: ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true),
@@ -347,7 +347,7 @@ struct ChatServiceEncryptedRoutingTests {
         var stanza = try XMPPMessage(type: .chat, to: .bare(#require(BareJID.parse(testJIDString))), id: "k1")
         stanza.from = .bare(contact)
         stanza.element.addChild(DuckoXMPP.XMLElement(name: "encrypted", namespace: XMPPNamespaces.omemo))
-        let archived = ArchivedMessage(messageID: "a2", serverID: nil, forwarded: ForwardedMessage(message: stanza, timestamp: nil))
+        let archived = ArchivedMessage(messageID: "a2", forwarded: ForwardedMessage(message: stanza, timestamp: nil))
 
         let converted = try await chatService.convertAndDedup(
             archived: [archived], conversation: chat, read: ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true),
@@ -776,7 +776,7 @@ private struct LegacyChat {
         let forwarded = ForwardedMessage(message: stanza, timestamp: legacyStamp(filed).formatted(.iso8601))
         switch origin {
         case .archive:
-            let archived = ArchivedMessage(messageID: "a-\(id)", serverID: nil, forwarded: forwarded)
+            let archived = ArchivedMessage(messageID: "a-\(id)", forwarded: forwarded)
             var read = ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true)
             read.decrypted[archived.messageID] = await harness.omemoService.decryptArchivedMessage(
                 stanza, sender: nil, isRoomPrivateMessage: false, allowsKeyExchange: true, accountID: harness.accountID

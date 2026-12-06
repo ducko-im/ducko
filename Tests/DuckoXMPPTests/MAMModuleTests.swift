@@ -114,7 +114,7 @@ enum MAMModuleTests {
 
     struct ResultParsing {
         @Test
-        func `Parses result messages with timestamp and stanza-id`() async throws {
+        func `Parses result messages with timestamp`() async throws {
             let mock = MockTransport()
             let client = try await makeConnectedClient(mock: mock)
             let module = try #require(await client.module(ofType: MAMModule.self))
@@ -391,13 +391,11 @@ private func verifyFirstMessage(_ message: ArchivedMessage) {
     #expect(message.messageID == "msg-001")
     #expect(message.forwarded.message.body == "First message")
     #expect(message.forwarded.timestamp == "2026-02-28T10:00:00Z")
-    #expect(message.serverID == "server-id-1")
 }
 
 private func verifySecondMessage(_ message: ArchivedMessage) {
     #expect(message.messageID == "msg-002")
     #expect(message.forwarded.message.body == "Second message")
-    #expect(message.serverID == nil)
 }
 
 private func verifyFin(_ fin: MAMFin) {
