@@ -70,7 +70,7 @@ enum ChatServiceConnectedClientGateTests {
 
         @Test
         @MainActor
-        func `joinRoom with no accountService throws notConnected`() async throws {
+        func `joinRoom with no accountService throws notConnected`() async {
             let store = makeStore()
             let transcripts = makeTranscripts()
             let chatService = makeChatService(store: store, transcripts: transcripts)

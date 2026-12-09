@@ -127,7 +127,7 @@ enum ConnectOrderingTests {
             await mock2.simulateDisconnect()
         }
 
-        @Test func `does not hang after a failed connect`() async throws {
+        @Test func `does not hang after a failed connect`() async {
             let mock = MockTransport()
             let client = XMPPClient(
                 domain: "example.com",
@@ -151,7 +151,7 @@ enum ConnectOrderingTests {
             await client.awaitInitialPresenceSent()
         }
 
-        @Test func `does not hang after the transport connect fails`() async throws {
+        @Test func `does not hang after the transport connect fails`() async {
             // The establish-failure catch is a distinct settle path from the handshake-failure one above: the
             // transport's connect throws before any handshake runs, so the gate must be opened by the
             // `establish()` catch rather than by the handshake catch. Deleting that settle hangs this await.
@@ -170,7 +170,7 @@ enum ConnectOrderingTests {
             await client.awaitInitialPresenceSent()
         }
 
-        @Test func `a waiter parked before the failure is resolved by it`() async throws {
+        @Test func `a waiter parked before the failure is resolved by it`() async {
             let mock = MockTransport()
             let client = XMPPClient(
                 domain: "example.com",

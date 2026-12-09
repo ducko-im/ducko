@@ -503,7 +503,7 @@ enum XMPPClientTests { // swiftlint:disable:this type_body_length
         }
 
         @Test
-        func `A stanza sent during a stalled handshake is refused and never written`() async throws {
+        func `A stanza sent during a stalled handshake is refused and never written`() async {
             let mock = MockTransport()
             let client = XMPPClient(
                 domain: "example.com",

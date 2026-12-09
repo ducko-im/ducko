@@ -9,7 +9,7 @@ extension DuckoIntegrationTests.CLILayer {
         /// then alice (matching the helper's inlined teardown), and within
         /// each CLI cleanups run LIFO.
         @Test
-        func `withProcessPair runs cleanups on both CLIs and rethrows on body failure`() async throws {
+        func `withProcessPair runs cleanups on both CLIs and rethrows on body failure`() async {
             struct Sentinel: Error, Equatable {}
             let recorder = TeardownRecorder()
 

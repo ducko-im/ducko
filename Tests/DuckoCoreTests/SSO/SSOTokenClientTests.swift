@@ -53,7 +53,7 @@ struct SSOTokenClientTests {
     }
 
     @Test(arguments: ["mac", "", "DPoP"])
-    func `A token type other than bearer is refused`(tokenType: String) async throws {
+    func `A token type other than bearer is refused`(tokenType: String) async {
         let http = ScriptedSSOHTTPClient { _ in
             var body = SSOFixtures.tokenJSON()
             body["token_type"] = tokenType
@@ -76,7 +76,7 @@ struct SSOTokenClientTests {
     }
 
     @Test
-    func `A missing or empty access token is refused`() async throws {
+    func `A missing or empty access token is refused`() async {
         let http = ScriptedSSOHTTPClient { _ in (200, SSOFixtures.tokenJSON(access: "")) }
         await #expect(throws: SSOError.malformedResponse) { try await Self.client(http).refresh(SSOFixtures.grant()) }
     }
@@ -102,7 +102,7 @@ struct SSOTokenClientTests {
     }
 
     @Test
-    func `A grant without a refresh token cannot be refreshed and sends nothing`() async throws {
+    func `A grant without a refresh token cannot be refreshed and sends nothing`() async {
         let http = ScriptedSSOHTTPClient { _ in (200, SSOFixtures.tokenJSON()) }
         await #expect(throws: SSOError.grantInvalid) { try await Self.client(http).refresh(SSOFixtures.grant(refresh: nil)) }
         #expect(http.requests.isEmpty)
@@ -124,7 +124,7 @@ struct SSOTokenClientTests {
         FailureCase(status: 400, error: "invalid_request", expected: .malformedResponse),
         FailureCase(status: 503, error: "temporarily_unavailable", expected: .providerUnreachable)
     ])
-    func `Token endpoint failures map to their class`(failure: FailureCase) async throws {
+    func `Token endpoint failures map to their class`(failure: FailureCase) async {
         let http = ScriptedSSOHTTPClient { _ in (failure.status, ["error": failure.error]) }
         await #expect(throws: failure.expected) { try await Self.client(http).refresh(SSOFixtures.grant()) }
     }

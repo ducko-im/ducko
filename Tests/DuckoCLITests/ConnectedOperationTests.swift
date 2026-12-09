@@ -65,7 +65,7 @@ struct ConnectedOperationTests {
     }
 
     @Test(arguments: Stage.allCases)
-    func `cancelling a suspended stage awaits teardown`(stage: Stage) async throws {
+    func `cancelling a suspended stage awaits teardown`(stage: Stage) async {
         let (entered, continuation) = AsyncStream.makeStream(of: Void.self)
         var calls: [String] = []
         let task = Task {

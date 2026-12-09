@@ -464,7 +464,7 @@ extension OMEMOModuleTests {
 
         /// The bundle's key is checked before its session is installed, so a refused one is never stored or reported.
         @Test(arguments: [true, false])
-        func `A send to a device without a session installs nothing when the bundle's key is refused`(isUntrusted: Bool) async throws {
+        func `A send to a device without a session installs nothing when the bundle's key is refused`(isUntrusted: Bool) async {
             let recipient = recipient
             let trustGuard = OMEMOTrustGuard()
             trustGuard.mergeRow(

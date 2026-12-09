@@ -217,7 +217,7 @@ enum ChatServiceRetractionTests {
         /// Otherwise the retraction would go to this conversation's peer while its amendment is written in another one.
         @Test(arguments: ConversationKind.allCases)
         @MainActor
-        func `retractMessage rejects message from a different conversation`(kind: ConversationKind) async throws {
+        func `retractMessage rejects message from a different conversation`(kind: ConversationKind) async {
             let store = makeStore()
             let service = makeChatService(store: store, transcripts: makeTranscripts())
             let conversation = kind.conversation(accountID: testAccountID)

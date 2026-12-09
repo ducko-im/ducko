@@ -219,7 +219,7 @@ enum SASLAuthenticatorTests {
         /// Under XEP-0440 rule 5, the listed binding types alone would fail a password sign-in with
         /// `channelBindingMechanismMissing`, which would hide that the server wants a browser sign-in.
         @Test
-        func `A password secret on an OAUTHBEARER-only offer that lists binding types is told the server wants a browser sign-in`() throws {
+        func `A password secret on an OAUTHBEARER-only offer that lists binding types is told the server wants a browser sign-in`() {
             let bindingTypes = ["tls-exporter", "tls-server-end-point"]
             var control = SASLAuthenticator()
             #expect(throws: SASLAuthError.channelBindingMechanismMissing) {

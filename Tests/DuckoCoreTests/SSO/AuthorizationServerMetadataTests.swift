@@ -125,7 +125,7 @@ struct AuthorizationServerMetadataTests {
     }
 
     @Test
-    func `Fetching reads the discovery URL and checks the issuer it implies`() async throws {
+    func `Fetching reads the discovery URL and checks the issuer it implies`() async {
         let http = ScriptedSSOHTTPClient { _ in (200, Self.metadataJSON(issuer: "https://evil.example.com")) }
         await #expect(throws: SSOError.malformedResponse) {
             try await AuthorizationServerMetadata.fetch(from: SSOFixtures.discoveryURL, using: http)

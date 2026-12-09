@@ -141,14 +141,14 @@ struct SignInSecretSelectionTests {
     }
 
     @Test(arguments: SASLProfile.allCases)
-    func `A password secret on an offer of only OAUTHBEARER is told the server wants a browser sign-in`(profile: SASLProfile) throws {
+    func `A password secret on an offer of only OAUTHBEARER is told the server wants a browser sign-in`(profile: SASLProfile) {
         #expect(throws: SASLAuthError.browserSignInOnly) {
             try profile.selectedMechanism(on: stanza(offer(["OAUTHBEARER"])), secret: .password("pencil"), allowsPLAIN: true)
         }
     }
 
     @Test(arguments: SASLProfile.allCases)
-    func `PLAIN and OAUTHBEARER to an account that refuses PLAIN is a PLAIN refusal`(profile: SASLProfile) throws {
+    func `PLAIN and OAUTHBEARER to an account that refuses PLAIN is a PLAIN refusal`(profile: SASLProfile) {
         #expect(throws: SASLAuthError.plainRefused) {
             try profile.selectedMechanism(on: stanza(offer(["PLAIN", "OAUTHBEARER"])), secret: .password("pencil"))
         }

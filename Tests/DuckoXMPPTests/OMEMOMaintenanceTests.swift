@@ -80,7 +80,7 @@ struct OMEMOMaintenanceTests {
     private let devices = Array(UInt32(1) ... 66)
 
     @Test
-    func `publication failure releases guard without retracting or replacing history`() async throws {
+    func `publication failure releases guard without retracting or replacing history`() async {
         let records = MaintenanceRecords(failure: .publication)
         await #expect(throws: MaintenanceFailure.publication) {
             _ = try await maintenance(records: records).pruneStaleBundles(ownDeviceID: 1, ownDeviceList: devices)
@@ -91,7 +91,7 @@ struct OMEMOMaintenanceTests {
     }
 
     @Test
-    func `orphan failure propagates after publish and retraction while retaining history`() async throws {
+    func `orphan failure propagates after publish and retraction while retaining history`() async {
         let records = MaintenanceRecords(failure: .orphanPurge)
         await #expect(throws: MaintenanceFailure.orphanPurge) {
             _ = try await maintenance(records: records).pruneStaleBundles(ownDeviceID: 1, ownDeviceList: devices)

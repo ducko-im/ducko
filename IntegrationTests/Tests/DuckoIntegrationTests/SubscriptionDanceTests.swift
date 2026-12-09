@@ -15,7 +15,7 @@ enum SubscriptionDanceTests {
         /// roster mutation into a stuck dance that times out in
         /// `waitForRequest`.
         @Test
-        func `subscribe failure rethrows and skips the rest of the dance`() async throws {
+        func `subscribe failure rethrows and skips the rest of the dance`() async {
             let tracker = CallTracker()
 
             await #expect(throws: SentinelError.approveFailed) {
@@ -81,7 +81,7 @@ enum SubscriptionDanceTests {
         /// would turn real harness/event-stream failures (stream closure,
         /// router cancellation) into false-green "already subscribed" skips.
         @Test
-        func `non-timeout waitForRequest failure propagates and skips approve`() async throws {
+        func `non-timeout waitForRequest failure propagates and skips approve`() async {
             let tracker = CallTracker()
 
             await #expect(throws: TestHarnessError.streamClosed) {
@@ -103,7 +103,7 @@ enum SubscriptionDanceTests {
         }
 
         @Test
-        func `approve failure rethrows and skips awaitApproval`() async throws {
+        func `approve failure rethrows and skips awaitApproval`() async {
             let tracker = CallTracker()
 
             await #expect(throws: SentinelError.approveFailed) {
@@ -130,7 +130,7 @@ enum SubscriptionDanceTests {
         }
 
         @Test
-        func `awaitApproval timeout propagates instead of being silently swallowed`() async throws {
+        func `awaitApproval timeout propagates instead of being silently swallowed`() async {
             let tracker = CallTracker()
 
             await #expect(throws: TestHarnessError.timeout) {

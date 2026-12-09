@@ -124,7 +124,7 @@ struct SSOSignInServiceTests {
     }
 
     @Test
-    func `A probe that signs in means the server does not offer browser sign-in`() async throws {
+    func `A probe that signs in means the server does not offer browser sign-in`() async {
         let factory = ProbeFactory(replacingSecret: .password("secret")) { await simulateNoTLSConnect($0) }
         let http = providerHTTP(store: store, adminClientAtExchange: adminClientAtExchange)
         let browser = FakeBrowserAuthorizer()
@@ -134,7 +134,7 @@ struct SSOSignInServiceTests {
     }
 
     @Test
-    func `A probe refused without a challenge means the server does not offer browser sign-in`() async throws {
+    func `A probe refused without a challenge means the server does not offer browser sign-in`() async {
         for factory in [
             ProbeFactory { await refuseBearerProbe(on: $0, challenge: nil) },
             ProbeFactory { await refuseBearerProbe(on: $0, mechanism: "SCRAM-SHA-1") }
@@ -146,7 +146,7 @@ struct SSOSignInServiceTests {
     }
 
     @Test
-    func `A provider that does not let Ducko register asks for an administrator's client ID`() async throws {
+    func `A provider that does not let Ducko register asks for an administrator's client ID`() async {
         let http = providerHTTP(registration: false, store: store, adminClientAtExchange: adminClientAtExchange)
         let browser = FakeBrowserAuthorizer()
         await #expect(throws: SSOError.clientIDRequired(issuer: SSOFixtures.issuer)) {
@@ -157,7 +157,7 @@ struct SSOSignInServiceTests {
     }
 
     @Test(arguments: [401, 403])
-    func `A registration refused without a JSON body asks for an administrator's client ID`(status: Int) async throws {
+    func `A registration refused without a JSON body asks for an administrator's client ID`(status: Int) async {
         let http = providerHTTP(
             register: { (status, Data("<html><body>Forbidden</body></html>".utf8)) }, store: store, adminClientAtExchange: adminClientAtExchange
         )
@@ -170,7 +170,7 @@ struct SSOSignInServiceTests {
     }
 
     @Test
-    func `An administrator's client that cannot be read fails the sign-in instead of registering a client`() async throws {
+    func `An administrator's client that cannot be read fails the sign-in instead of registering a client`() async {
         let http = providerHTTP(store: store, adminClientAtExchange: adminClientAtExchange)
         let browser = FakeBrowserAuthorizer()
         store.failSecretReads(true)
@@ -206,7 +206,7 @@ struct SSOSignInServiceTests {
     }
 
     @Test
-    func `A callback on another issuer's path makes no token request`() async throws {
+    func `A callback on another issuer's path makes no token request`() async {
         let http = providerHTTP(store: store, adminClientAtExchange: adminClientAtExchange)
         let otherPath = SSORedirect.callbackPath(forIssuer: "https://other.example.com")
         let browser = FakeBrowserAuthorizer { _, _, state in

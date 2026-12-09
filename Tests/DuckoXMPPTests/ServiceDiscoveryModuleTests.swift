@@ -128,7 +128,7 @@ enum ServiceDiscoveryModuleTests {
 
     struct NotConnected {
         @Test
-        func `queryInfo on an unregistered module throws notConnected`() async throws {
+        func `queryInfo on an unregistered module throws notConnected`() async {
             let module = ServiceDiscoveryModule()
             let error = await #expect(throws: XMPPClientError.self) {
                 try await module.queryInfo(for: .bare(#require(BareJID.parse("server.example.com"))))
@@ -140,7 +140,7 @@ enum ServiceDiscoveryModuleTests {
         }
 
         @Test
-        func `queryItems on an unregistered module throws notConnected`() async throws {
+        func `queryItems on an unregistered module throws notConnected`() async {
             let module = ServiceDiscoveryModule()
             let error = await #expect(throws: XMPPClientError.self) {
                 try await module.queryItems(for: .bare(#require(BareJID.parse("example.com"))))

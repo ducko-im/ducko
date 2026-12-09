@@ -255,7 +255,7 @@ enum MUCModuleResumeTests {
 
     struct SendAcceptance {
         @Test
-        func `A join the client refuses for lack of a connection is not tracked`() async throws {
+        func `A join the client refuses for lack of a connection is not tracked`() async {
             let harness = ModuleHarness()
             harness.refuseSends()
 

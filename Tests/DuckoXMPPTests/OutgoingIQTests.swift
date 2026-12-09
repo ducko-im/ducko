@@ -44,7 +44,7 @@ struct OutgoingIQTests {
         await mock.disconnect()
     }
 
-    @Test func `no matching request times out`() async throws {
+    @Test func `no matching request times out`() async {
         let mock = MockTransport()
         let error = await #expect(throws: XMPPClientError.self) {
             try await awaitOutgoingIQ(on: mock, type: .get, namespace: Self.namespace, timeout: .milliseconds(20)) { _ in true }
@@ -55,7 +55,7 @@ struct OutgoingIQTests {
         }
     }
 
-    @Test func `cancelled wait finishes without an emitted request`() async throws {
+    @Test func `cancelled wait finishes without an emitted request`() async {
         let mock = MockTransport()
         let task = Task {
             try await awaitOutgoingIQ(on: mock, type: .get, namespace: Self.namespace) { _ in true }

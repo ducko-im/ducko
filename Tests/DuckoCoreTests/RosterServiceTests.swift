@@ -273,7 +273,7 @@ enum RosterServiceTests {
     struct StringBasedMethods {
         @Test
         @MainActor
-        func `addContact(jidString:) throws notConnected without account service`() async throws {
+        func `addContact(jidString:) throws notConnected without account service`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service
@@ -285,7 +285,7 @@ enum RosterServiceTests {
 
         @Test
         @MainActor
-        func `addContact(jidString:) throws invalidJID for empty string`() async throws {
+        func `addContact(jidString:) throws invalidJID for empty string`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service
@@ -297,7 +297,7 @@ enum RosterServiceTests {
 
         @Test
         @MainActor
-        func `removeContact(jidString:) throws notConnected without account service`() async throws {
+        func `removeContact(jidString:) throws notConnected without account service`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service
@@ -313,7 +313,7 @@ enum RosterServiceTests {
 
         @Test
         @MainActor
-        func `removeContact(jidString:) throws invalidJID for empty string`() async throws {
+        func `removeContact(jidString:) throws invalidJID for empty string`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service
@@ -326,7 +326,7 @@ enum RosterServiceTests {
 
         @Test
         @MainActor
-        func `approveSubscription(jidString:) throws notConnected without account service`() async throws {
+        func `approveSubscription(jidString:) throws notConnected without account service`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service
@@ -338,7 +338,7 @@ enum RosterServiceTests {
 
         @Test
         @MainActor
-        func `denySubscription(jidString:) throws notConnected without account service`() async throws {
+        func `denySubscription(jidString:) throws notConnected without account service`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service
@@ -350,7 +350,7 @@ enum RosterServiceTests {
 
         @Test
         @MainActor
-        func `requestSubscription(jidString:) throws notConnected without account service`() async throws {
+        func `requestSubscription(jidString:) throws notConnected without account service`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service
@@ -362,7 +362,7 @@ enum RosterServiceTests {
 
         @Test
         @MainActor
-        func `requestSubscription(jidString:) throws invalidJID for empty string`() async throws {
+        func `requestSubscription(jidString:) throws invalidJID for empty string`() async {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
             let service = fixture.service

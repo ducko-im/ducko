@@ -64,7 +64,7 @@ enum StaleElementRetryTests {
         /// (e.g. `"picker/segment[General]"`), not the outer wrapper's, so a
         /// stable child-miss reports the qualified shape.
         @Test
-        func `retry exhaustion rethrows the most recently caught inner identifier`() async throws {
+        func `retry exhaustion rethrows the most recently caught inner identifier`() async {
             let attempts = AttemptCounter()
 
             await #expect(throws: TestHarnessError.elementNotFound(identifier: "picker/segment[General]")) {
@@ -82,7 +82,7 @@ enum StaleElementRetryTests {
         /// wrapper-supplied `identifier`. Pins the only path that uses the
         /// outer identifier in the exhaustion message.
         @Test
-        func `zero attempts falls back to the wrapper identifier`() async throws {
+        func `zero attempts falls back to the wrapper identifier`() async {
             await #expect(throws: TestHarnessError.elementNotFound(identifier: "outer")) {
                 _ = try await retryOnStaleElement(identifier: "outer", maxAttempts: 0, backoff: .milliseconds(1)) { () async throws -> Int in
                     1
@@ -91,7 +91,7 @@ enum StaleElementRetryTests {
         }
 
         @Test
-        func `non-stale errors propagate without retry`() async throws {
+        func `non-stale errors propagate without retry`() async {
             let attempts = AttemptCounter()
 
             await #expect(throws: TestHarnessError.timeout) {

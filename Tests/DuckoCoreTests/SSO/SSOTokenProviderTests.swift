@@ -75,7 +75,7 @@ struct SSOTokenProviderTests {
     }
 
     @Test
-    func `A missing grant is invalid`() async throws {
+    func `A missing grant is invalid`() async {
         let http = ScriptedSSOHTTPClient { _ in (200, SSOFixtures.tokenJSON()) }
         await #expect(throws: SSOError.grantInvalid) { try await provider(http).validAccessToken(for: account) }
     }

@@ -209,7 +209,7 @@ enum ChatServiceMAMTests {
     struct FetchServerHistory {
         @Test
         @MainActor
-        func `Throws notConnected when no client available`() async throws {
+        func `Throws notConnected when no client available`() async {
             let store = makeStore()
             let transcripts = makeTranscripts()
             let service = makeChatService(store: store, transcripts: transcripts)
@@ -223,7 +223,7 @@ enum ChatServiceMAMTests {
 
         @Test
         @MainActor
-        func `String overload throws for invalid JID`() async throws {
+        func `String overload throws for invalid JID`() async {
             let store = makeStore()
             let transcripts = makeTranscripts()
             let service = makeChatService(store: store, transcripts: transcripts)

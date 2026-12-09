@@ -336,7 +336,7 @@ enum SASL2AuthenticatorTests {
         }
 
         @Test
-        func `A password secret on an OAUTHBEARER-only offer that lists binding types is told the server wants a browser sign-in`() throws {
+        func `A password secret on an OAUTHBEARER-only offer that lists binding types is told the server wants a browser sign-in`() {
             let bindingTypes = ["tls-exporter", "tls-server-end-point"]
             var control = SASL2Authenticator()
             #expect(throws: SASLAuthError.channelBindingMechanismMissing) {

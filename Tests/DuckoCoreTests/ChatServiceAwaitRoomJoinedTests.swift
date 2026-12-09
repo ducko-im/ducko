@@ -165,7 +165,7 @@ enum ChatServiceAwaitRoomJoinedTests {
     struct PublicErrorPath {
         @Test
         @MainActor
-        func `joinRoomAwaitingEcho cleans up notifier when joinRoom throws`() async throws {
+        func `joinRoomAwaitingEcho cleans up notifier when joinRoom throws`() async {
             let service = makeChatService(store: makeStore(), transcripts: makeTranscripts())
             // No `accountService` wired — `joinRoom` throws `.notConnected`
             // immediately, before any notifier-yield path can fire.

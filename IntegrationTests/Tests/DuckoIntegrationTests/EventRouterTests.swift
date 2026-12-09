@@ -410,7 +410,7 @@ enum EventRouterTests {
         }
 
         @Test
-        func `waitForEvent matching throws streamClosed on caller Task cancel`() async throws {
+        func `waitForEvent matching throws streamClosed on caller Task cancel`() async {
             let router = EventRouter()
             let accountID = UUID()
             let connected = ConnectedAccount(accountID: accountID, router: router)

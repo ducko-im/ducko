@@ -104,7 +104,7 @@ struct SSOHTTPClientRedirectTests {
     }
 
     @Test
-    func `The production client does not follow the redirect and reports a malformed response`() async throws {
+    func `The production client does not follow the redirect and reports a malformed response`() async {
         let host = "client-\(UUID().uuidString.lowercased()).example"
         let client = URLSessionSSOHTTPClient(configuration: Self.stubbedConfiguration())
         await #expect(throws: SSOError.malformedResponse) { try await client.send(Self.post(to: host)) }
