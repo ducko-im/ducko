@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Open web addresses and email addresses in message text with a click, and reach them as links with VoiceOver
+- Show quotes in rich messages with a bar beside them, nested quotes included
+
+### Changed
+
+- Scroll long lines in code blocks sideways instead of wrapping them
+
+### Fixed
+
+- Show the link preview for a message's first web address, even when an email address or another kind of link comes before it
+
 ## [0.19.0] - 2026-12-06
 
 ### Added

@@ -15,17 +15,16 @@ struct MessageBubbleView: View {
         message.type == "groupchat" && !message.isOutgoing
     }
 
-    private var hasCodeBlock: Bool {
-        message.styledBodySegments?.contains(where: \.isCodeBlock) == true
-    }
-
-    /// Whether the bubble is one accessibility element. Attachments, link previews and code blocks keep theirs apart,
-    /// since a combined element would hide their controls from assistive tech.
+    /// Whether the bubble is one accessibility element. Attachments, link previews, code blocks and links keep theirs
+    /// apart, since a combined element would hide their controls and links from assistive tech.
     private var combinesAccessibility: Bool {
-        message.attachments.isEmpty && row.linkPreview == nil && !hasCodeBlock
+        guard message.attachments.isEmpty, row.linkPreview == nil else { return false }
+        guard let shownBody = message.shownBody else { return true }
+        return !shownBody.containsCodeBlock && !shownBody.containsLink
     }
 
     var body: some View {
+        let combinesAccessibility = combinesAccessibility
         HStack(alignment: .bottom) {
             if message.isOutgoing {
                 Spacer(minLength: 60)

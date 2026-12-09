@@ -10,6 +10,15 @@ extension Text {
             self.init(string)
         }
     }
+
+    /// `text`, with every occurrence of `query` highlighted when a query is given.
+    init(_ text: AttributedString, highlighting query: String?) {
+        if let query {
+            self.init(highlightingMatches(of: query, in: text))
+        } else {
+            self.init(text)
+        }
+    }
 }
 
 /// Returns `text` with every occurrence of `query` highlighted, as a message search finds it, and with every other

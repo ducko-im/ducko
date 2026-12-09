@@ -45,4 +45,38 @@ struct MessageContentLayoutTests {
 
         #expect(height("wrap") == height(nil))
     }
+
+    /// A quote's bar takes whatever height its stack is offered, which would cut a long quote's text short.
+    @Test func `a quoted text is never shorter than the same text unquoted`() {
+        let text = String(repeating: "A quote long enough to wrap onto several lines. ", count: 4)
+        let height = { (htmlBody: String) in
+            let message = ChatMessage(
+                id: UUID(), conversationID: UUID(), fromJID: "bob@example.com", body: text, htmlBody: htmlBody,
+                timestamp: Date(timeIntervalSince1970: 1_700_000_000), isOutgoing: false, isDelivered: true, isEdited: false, type: "chat"
+            )
+            let content = MessageContentView(
+                message: message, isGroupchatIncoming: false, isMetadataVisible: true, actionSenderName: "",
+                loadsIncomingImagesOnSight: false, transferStatus: nil
+            )
+            return NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: 400, height: 2000)).height
+        }
+
+        #expect(height("<blockquote>\(text)</blockquote>") >= height("<b>\(text)</b>"))
+    }
+
+    @Test func `a short code block keeps its own width`() {
+        let width = NSHostingController(rootView: CodeBlockView(code: "x = 1", tint: .gray))
+            .sizeThatFits(in: CGSize(width: 400, height: 2000)).width
+
+        #expect(width < 400)
+    }
+
+    @Test func `a code line too long for the bubble stays on one line`() {
+        let height = { (code: String) in
+            NSHostingController(rootView: CodeBlockView(code: code, tint: .gray))
+                .sizeThatFits(in: CGSize(width: 300, height: 2000)).height
+        }
+
+        #expect(height(String(repeating: "let value = compute(input) ", count: 12)) == height("x = 1"))
+    }
 }

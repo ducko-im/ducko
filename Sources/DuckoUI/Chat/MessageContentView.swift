@@ -19,25 +19,8 @@ struct MessageContentView<Header: View, Footer: View>: View {
     @ViewBuilder let header: Header
     @ViewBuilder let footer: Footer
 
-    private var isActionMessage: Bool {
-        message.body.hasPrefix("/me ")
-    }
-
-    private var actionText: String {
-        String(message.body.dropFirst(4))
-    }
-
-    private var showsBody: Bool {
-        !message.body.isEmpty && !message.bodyIsAttachmentLink
-    }
-
     private var isImageOnlyMessage: Bool {
-        !showsBody && message.attachments.count == 1 && message.attachments[0].isImage
-    }
-
-    /// Derived from the text color so code stands apart on either bubble color.
-    private var codeTint: Color {
-        Palette.bubbleText(isOutgoing: message.isOutgoing).opacity(0.12)
+        message.shownBody == nil && message.attachments.count == 1 && message.attachments[0].isImage
     }
 
     var body: some View {
@@ -73,18 +56,23 @@ struct MessageContentView<Header: View, Footer: View>: View {
                             )
                         }
 
-                        if showsBody {
+                        if let shownBody = message.shownBody {
                             Group {
-                                if isActionMessage {
-                                    actionLine
+                                switch shownBody {
+                                case let .action(actionText):
+                                    actionLine(actionText)
                                         .italic()
-                                } else if let segments = message.styledBodySegments {
-                                    styledBody(segments)
-                                } else {
-                                    Text(message.body, highlighting: highlight)
+                                case let .styled(segments):
+                                    MessageBodySegmentsView(segments: segments, isOutgoing: message.isOutgoing, highlight: highlight)
+                                case let .plain(text):
+                                    Text(text, highlighting: highlight)
                                 }
                             }
                             .textSelection(.enabled)
+                            // Links take the bubble's text color, underlined, since a link color would vanish on a sent
+                            // message's bubble.
+                            .tint(Palette.bubbleText(isOutgoing: message.isOutgoing))
+                            .environment(\.openURL, MessageLinks.openAction)
                         }
 
                         footer
@@ -106,19 +94,9 @@ struct MessageContentView<Header: View, Footer: View>: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var actionLine: Text {
-        Text("* \(actionSenderName) \(actionText)", highlighting: highlight)
-    }
-
-    private func styledBody(_ segments: [MessageBodySegment]) -> some View {
-        ForEach(segments.enumerated(), id: \.offset) { _, segment in
-            switch segment {
-            case let .text(text):
-                Text(highlighted(tintingCode(in: text)))
-            case let .codeBlock(code):
-                CodeBlockView(code: code, tint: codeTint, highlight: highlight)
-            }
-        }
+    /// Only the action's own text is searched for links: a sender name that looks like an email address is no link.
+    private func actionLine(_ actionText: String) -> Text {
+        Text(AttributedString("* \(actionSenderName) ") + MessageLinks.linked(actionText), highlighting: highlight)
     }
 
     /// A bubble that stands in for a message with no text of its own to show.
@@ -127,18 +105,6 @@ struct MessageContentView<Header: View, Footer: View>: View {
             .italic()
             .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: message.isOutgoing))
             .modifier(BubbleChrome(isOutgoing: message.isOutgoing))
-    }
-
-    private func highlighted(_ text: AttributedString) -> AttributedString {
-        highlight.map { highlightingMatches(of: $0, in: text) } ?? text
-    }
-
-    private func tintingCode(in text: AttributedString) -> AttributedString {
-        var text = text
-        for range in MessageBodySegment.codeRanges(in: text) {
-            text[range].backgroundColor = codeTint
-        }
-        return text
     }
 }
 

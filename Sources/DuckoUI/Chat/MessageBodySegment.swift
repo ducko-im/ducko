@@ -6,38 +6,103 @@ extension ChatMessage {
     var styledBodySegments: [MessageBodySegment]? {
         htmlBody.flatMap(MessageBodySegment.segments(ofHTML:))
     }
+
+    /// The body as the bubble draws it, or nil when it draws none.
+    var shownBody: ShownMessageBody? {
+        guard !isRetracted, !isUndecryptable, !body.isEmpty, !bodyIsAttachmentLink else { return nil }
+        if body.hasPrefix("/me ") {
+            return .action(String(body.dropFirst(4)))
+        }
+        if let segments = styledBodySegments {
+            return .styled(segments)
+        }
+        return .plain(MessageLinks.linked(body))
+    }
 }
 
-/// Code blocks are drawn apart from the text around them.
-enum MessageBodySegment {
-    case text(AttributedString)
-    case codeBlock(String)
+enum ShownMessageBody {
+    /// A `/me` message's action, drawn after its sender's name.
+    case action(String)
+    case styled([MessageBodySegment])
+    case plain(AttributedString)
 
-    private final class Segments {
-        let value: [MessageBodySegment]
-
-        init(_ value: [MessageBodySegment]) {
-            self.value = value
+    var containsCodeBlock: Bool {
+        switch self {
+        case .action, .plain: false
+        case let .styled(segments): segments.contains(where: \.containsCodeBlock)
         }
     }
 
-    private nonisolated(unsafe) static let cache = NSCache<NSString, Segments>()
+    var containsLink: Bool {
+        switch self {
+        case let .action(text): MessageLinks.linked(text).containsLink
+        case let .styled(segments): segments.contains(where: \.containsLink)
+        case let .plain(text): text.containsLink
+        }
+    }
+}
 
-    var isCodeBlock: Bool {
+extension AttributedStringProtocol {
+    var containsLink: Bool {
+        runs.contains { $0.link != nil }
+    }
+}
+
+/// Code blocks and quotes are drawn apart from the text around them.
+enum MessageBodySegment {
+    case text(AttributedString)
+    case codeBlock(String)
+    case quote([MessageBodySegment])
+
+    private nonisolated(unsafe) static let memo = StringMemo<[MessageBodySegment]?>()
+
+    /// A message's quotes past this many stay text, so a body of thousands of quotes, nested or side by side, neither
+    /// exhausts the stack nor takes seconds to import.
+    static let maxQuotes = 32
+
+    var containsCodeBlock: Bool {
         switch self {
         case .text: false
         case .codeBlock: true
+        case let .quote(segments): segments.contains(where: \.containsCodeBlock)
+        }
+    }
+
+    var containsLink: Bool {
+        switch self {
+        case let .text(text): text.containsLink
+        case .codeBlock: false
+        case let .quote(segments): segments.contains(where: \.containsLink)
         }
     }
 
     static func segments(ofHTML html: String) -> [MessageBodySegment]? {
-        let key = html as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached.value
+        memo.value(for: html) { html in
+            var quotesLeft = maxQuotes
+            return segments(ofHTML: html, quotesLeft: &quotesLeft)
         }
-        guard let body = HTMLAttributedStringParser.parse(html) else { return nil }
-        let segments = segments(of: body)
-        cache.setObject(Segments(segments), forKey: key)
+    }
+
+    /// HTML import keeps a quote only as an indent, which `Text` does not draw, so quotes are split out of the HTML
+    /// before it is imported.
+    private static func segments(ofHTML html: String, quotesLeft: inout Int) -> [MessageBodySegment]? {
+        var segments: [MessageBodySegment] = []
+        let parts = BlockquoteSplitter.parts(of: html, splittingAtMost: quotesLeft)
+        quotesLeft -= parts.count(where: \.isQuote)
+        for part in parts {
+            switch part {
+            case let .html(fragment):
+                // Whitespace between quotes imports to nothing, at the cost of an import.
+                guard !fragment.allSatisfy(\.isWhitespace) else { continue }
+                guard let body = HTMLAttributedStringParser.parse(fragment) else { return nil }
+                segments += self.segments(of: MessageLinks.linking(body))
+            case let .quote(inner):
+                guard let quoted = self.segments(ofHTML: inner, quotesLeft: &quotesLeft) else { return nil }
+                if !quoted.isEmpty {
+                    segments.append(.quote(quoted))
+                }
+            }
+        }
         return segments
     }
 
