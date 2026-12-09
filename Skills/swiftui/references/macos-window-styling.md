@@ -24,7 +24,7 @@
 | `windowResizability(_:)` | macOS 13.0+ | No | Controls resize handle and green zoom button behavior |
 | `defaultSize(width:height:)` | macOS 13.0+ | No | Initial frame size when user creates a new window |
 | `defaultPosition(_:)` | macOS 13.0+ | No | Initial window position on screen |
-| `windowIdealPlacement(_:)` | macOS 15.0+ | No | Closure with display geometry for precise window positioning |
+| `windowIdealPlacement(_:)` | macOS 15.0+ | No | Placement a window takes when it zooms (initial placement is `defaultWindowPlacement(_:)`) |
 | `menuBarExtraStyle(_:)` | macOS 13.0+ | Yes | Sets MenuBarExtra to `.menu` or `.window` style |
 | `NavigationSplitView` | macOS 13.0+ | No | Columns always visible side-by-side on macOS; translucent sidebar |
 | `Inspector` | macOS 14.0+ | No | Trailing-edge sidebar panel; resizable by dragging |
@@ -153,7 +153,7 @@ WindowGroup {
 
 ### windowIdealPlacement (macOS 15.0+)
 
-For precise programmatic positioning, use a closure with display geometry:
+Sets the placement a window takes when it **zooms**; for where a window first opens, use `defaultWindowPlacement(_:)`, which takes the same closure shape:
 
 ```swift
 .windowIdealPlacement { content, context in
@@ -163,6 +163,12 @@ For precise programmatic positioning, use a closure with display geometry:
     return .init(width: size.width, height: size.height)       // WindowPlacement by size
 }
 ```
+
+### Placing a window beside another window
+
+- On macOS, a placement closure can't see the app's other windows: `WindowPlacementContext.windows` and `WindowProxy` are `@available(macOS, unavailable)` in the SDK interface.
+- `defaultWindowPlacement(_:)` (macOS 15+) and `WindowPlacement(x:y:width:height:)` are available. Read the other window's `NSWindow` frame on the main actor, finding it by `NSWindow.identifier`, which SwiftUI sets to a `Window` scene's id. Clamp to that window's screen `visibleFrame`.
+- Convert that AppKit frame (global coordinates, bottom-left origin) before returning it. Apple's `defaultWindowPlacement` example computes `y` as `displayBounds.maxY - size.height - 140` to sit 140 points above the bottom of `context.defaultDisplay.visibleRect`, which points to a top-left origin in that space. Confirm it in a running app before relying on it.
 
 ### Animating a window's frame (AppKit)
 
