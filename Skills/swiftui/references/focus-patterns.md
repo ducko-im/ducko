@@ -334,6 +334,11 @@ private func insertLineBreak() {
 
 The responder-chain route, `NSApp.sendAction` with `insertNewlineIgnoringFieldEditor(_:)` and a nil target, is unconfirmed. It returned `false` and inserted nothing while key events were posted to the process by PID: the app had been activated, yet `NSApp.keyWindow` was nil. It was not tried with a key window. Check it only with the app's window as the key window.
 
+### Probing key handling in-process (macOS)
+
+- A key event delivered with `NSApp.sendEvent` does not become `NSApp.currentEvent`. Reading `keyCode` from a `currentEvent` whose `type` is not `.keyDown` or `.keyUp` raises an exception, which AppKit logs as "Exception detected while handling key input". Check `type` first, or use the event `keyDown(with:)` receives.
+- A probe launched as a bare binary gets no key window, and `NSApp.target(forAction:to:from:)` returns nil, until it calls `setActivationPolicy(.regular)` and `NSApp.activate(ignoringOtherApps: true)`. That deprecated form is the one observed to work; plain `NSApp.activate()` is untested there.
+
 ### Text field focus from AppKit and dead keys (macOS)
 
 - Moving focus into a `TextField(selection:)` with `makeFirstResponder` and then delivering a dead key (such as ⌥E or ⌥N on a US layout) commits the accent as plain text. The field's next layout pass sets its selection, which commits the composition in progress. Call `window.contentView?.layoutSubtreeIfNeeded()` right after the responder change. A field without `selection:` composes normally.

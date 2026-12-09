@@ -293,10 +293,11 @@ Use `onCopyCommand` only as the Edit-menu trigger and write the pasteboard yours
 
 Seen on macOS 26 and 27 with a vertical-axis `TextField` carrying `.onPasteCommand(of: [.image, .fileURL])`. While the field has focus, its field editor (an `NSTextView`) is first responder and handles Paste and its menu validation itself. A copied file pastes as its path, and an image-only pasteboard leaves Edit ▸ Paste disabled. By responder-chain order the same should hold for a single-line field and for the modifier on an ancestor, but that is untested.
 
-Two untested routes to taking files or images pasted into a text field:
+Probed on macOS 27:
 
-- Subclass `NSTextView`, override `paste(_:)` and `validateMenuItem(_:)`, and return an instance as the field editor from the window delegate's `windowWillReturnFieldEditor(_:to:)`. SwiftUI owns the window, so forward every other delegate call to the delegate it installed.
-- Host an `NSTextView` through `NSViewRepresentable` (see AppKit Interop) instead of the `TextField`.
+- A custom field editor cannot be supplied. The `TextField`'s cell returns its own field editor from `-[NSCell fieldEditorForView:]`, and `NSCell.h` documents that a non-nil return skips `windowWillReturnFieldEditor(_:to:)` delegation.
+- `.pasteDestination(for:)` on the focused field never fires either.
+- Host an `NSTextView` subclass through `NSViewRepresentable` (see AppKit Interop) instead of the `TextField`. ⌘V, Edit ▸ Paste and the view's own context menu all reach its `paste(_:)` override, and `validateMenuItem(_:)` can enable Paste for an image-only pasteboard. Validate from `pasteboard.types` only: the general pasteboard asks the user on programmatic access outside a user-originated paste (`NSPasteboard.h`).
 
 ### `DragGesture` cancellation never calls `.onEnded`
 
@@ -354,6 +355,12 @@ struct SearchField: NSViewRepresentable {
 
 > **Warning:** Never set `frame`/`bounds` directly on the managed `NSView` — SwiftUI owns the layout.
 
+### An `NSTextView` created in code
+
+- Set `allowsUndo = true`; it is off by default. When two editors share a window, return a separate `UndoManager` for each from the delegate's `undoManager(for:)`, or ⌘Z in one undoes the other's typing.
+- On macOS 27 it accepts `NSFilenamesPboardType`, `public.url`, image, PDF and file-promise drags by default, even with `isRichText = false`, and inserts a dropped file's path. Drop the file types from `acceptableDragTypes` so an ancestor's drop target gets them, or keep them and handle the drop in `performDragOperation(_:)`.
+- Its delegate's `textView(_:doCommandBy:)` receives Return and keypad Enter as `insertNewline:`, Shift+Return also as `insertNewline:`, Option+Return as `insertNewlineIgnoringFieldEditor:`, ↑ as `moveUp:` and Esc as `cancelOperation:`. Tell Return from Shift+Return by the modifiers of the event `keyDown(with:)` receives.
+
 ### NSViewControllerRepresentable (macOS-only)
 
 Wraps an AppKit `NSViewController` for use in SwiftUI.
@@ -384,10 +391,13 @@ let hostingView = NSHostingView(rootView: MySwiftUIView())
 someNSView.addSubview(hostingView)
 ```
 
+- An `NSViewRepresentable` text view in a hosted table cell keeps first responder and its selection when the cell's `rootView` is replaced with a view of the same `.id`. An offscreen `NSHostingController` measures that row at the same height as the live cell.
+
 ### Context menus on NSHostingView rows in an NSTableView
 
 - `NSTableView` draws the rounded right-click highlight only when the table owns an `NSMenu`. A SwiftUI `.contextMenu` inside a hosted cell takes the right-click and defeats it. Give the table an `NSMenu` with an `NSMenuDelegate`, fill it in `menuNeedsUpdate(_:)` for `clickedRow`, and drop `.contextMenu` from the rows.
 - A table-owned menu does not answer VoiceOver's or AX's show-menu on the hosted row, because the SwiftUI element shadows the cell (an `accessibilityPerformShowMenu()` override on the cell is never reached). Add `.accessibilityAction(.showMenu)` to the row; it installs no pointer handler, so the native highlight stays. Pop the menu up deferred (`DispatchQueue.main.async { menu.popUp(…) }`), because `popUp` runs a modal loop that would block the accessibility call until the menu closes.
+- A cell `hitTest` that sends secondary clicks to the hosting view unless the hit view has selected text (`Sources/DuckoUI/Shared/HostingTableCellView.swift`) leaves an editable text view holding only a caret without its context menu. Let an editable text view keep the click.
 
 ---
 
