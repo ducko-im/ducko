@@ -128,7 +128,7 @@ To see the stanzas Openfire exchanges, turn its packet audit on: `vm gui 'curl -
 
 ## Interop clients
 
-Clients on the Mac reach the test servers by the VM's IP, which `vm status` shows, without the Mac trusting the fixture CA: each client accepts the fixture certificate in its own trust prompt. Use the accounts in `fixture/interop-accounts`, and rooms on `conference.interop.ducko.test`, which every reset leaves alone.
+Clients on the Mac reach the test servers by the VM's IP, which `vm status` shows, without the Mac trusting the fixture CA: each client accepts the fixture certificate in its own trust prompt. Use the accounts in `fixture/interop-accounts`, and rooms on `conference.interop.ducko.test`, which every reset leaves alone. Ducko has no such prompt, so a debug Ducko on the Mac, such as a `/preview` instance, cannot sign in to the test servers: point it at the `/demo-screenshots` stub instead.
 
 - **Conversations** in the Android emulator: add an interop account, and under its server settings set the hostname to the VM's IP and the port to 5222. Accept the certificate when Conversations asks.
 - **Profanity** on the Mac: `/connect <interop jid> server <vm ip>`, then `/tls allow` (or `always`) at its certificate prompt. Nothing is added to the Mac keychain.
