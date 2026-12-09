@@ -22,7 +22,9 @@ struct MessageLinksTests {
     func `A bare domain and an email address are links`() {
         let text = MessageLinks.linked("visit example.org or write to bob@example.com")
 
-        #expect(links(in: text) == ["example.org -> https://example.org", "bob@example.com -> mailto:bob@example.com"])
+        // The link detector gives a bare domain `http` on some macOS versions and `https` on others.
+        let found = links(in: text).map { $0.replacingOccurrences(of: "-> http://", with: "-> https://") }
+        #expect(found == ["example.org -> https://example.org", "bob@example.com -> mailto:bob@example.com"])
     }
 
     @Test(arguments: [
