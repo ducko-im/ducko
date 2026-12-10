@@ -238,6 +238,11 @@ information. When headline and body say the same thing in different words, colla
 "We're running late. Your delivery driver won't make it on time. They'll be there in 10
 minutes." → "Delivery delayed 10 minutes. Check the app for your driver's location."
 
+The same applies to an explanation line under a value or status label. Drop a line that only
+restates the label at more length: a status "Shared both ways" needs no "You see their
+status, and they see yours." Keep a line that adds something the label doesn't carry, such as
+a pending request, a consequence, or an available action.
+
 ### Be specific, not vague
 
 - Name the thing: "Can't open 'Quarterly Report.pdf'" not "Can't open this file."

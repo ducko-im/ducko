@@ -63,7 +63,7 @@ SwiftUI maps views to accessibility elements:
 
 `set value` updates the accessibility attribute directly but **does not trigger SwiftUI's `@State`/`@Binding` update**. Buttons that depend on form state (e.g., "Connect") will not enable.
 
-Use `keystroke` instead when the app uses SwiftUI data bindings. This requires the app to be frontmost and the field focused, so combine with activation and click in a single osascript block (see Multi-Step Interaction Sequences in the main skill).
+Use `keystroke` instead when the app uses SwiftUI data bindings. This requires the app to be frontmost and the field focused, so combine with activation and click in a single osascript block (see Multi-Step Interaction Sequences in the main skill). For characters the active keyboard layout cannot produce, post Unicode key events instead (see the main skill's `keystroke` gotcha).
 
 ### Adding accessibility identifiers
 

@@ -166,9 +166,9 @@ Sets the placement a window takes when it **zooms**; for where a window first op
 
 ### Placing a window beside another window
 
-- On macOS, a placement closure can't see the app's other windows: `WindowPlacementContext.windows` and `WindowProxy` are `@available(macOS, unavailable)` in the SDK interface.
-- `defaultWindowPlacement(_:)` (macOS 15+) and `WindowPlacement(x:y:width:height:)` are available. Read the other window's `NSWindow` frame on the main actor, finding it by `NSWindow.identifier`, which SwiftUI sets to a `Window` scene's id. Clamp to that window's screen `visibleFrame`.
-- Convert that AppKit frame (global coordinates, bottom-left origin) before returning it. Apple's `defaultWindowPlacement` example computes `y` as `displayBounds.maxY - size.height - 140` to sit 140 points above the bottom of `context.defaultDisplay.visibleRect`, which points to a top-left origin in that space. Confirm it in a running app before relying on it.
+- SwiftUI asks a scene's `defaultWindowPlacement(_:)` (macOS 15+) only when it creates the window. A closed `Window` is kept and comes back where it was, and a second `WindowGroup` window is cascaded off the first instead of being placed. On macOS it also can't see the app's other windows: `WindowPlacementContext.windows` and `WindowProxy` are `@available(macOS, unavailable)` in the SDK interface.
+- To place a window beside another every time it opens, set its `NSWindow` frame from AppKit each time it comes on screen. Put an `NSViewRepresentable` anchor in the window's content. In `viewDidMoveToWindow`, observe `NSWindow.didBecomeKeyNotification`, which fires before the first draw, and `didChangeOcclusionStateNotification` for a window opened without key status, as in an inactive app. Call `setFrame` on the first of these while the window is visible, and arm it again on `willCloseNotification`, so it runs once per opening.
+- Find the other window by `NSWindow.identifier`, which SwiftUI sets to a `Window` scene's id, and skip it unless `isVisible`, since a closed `Window` is kept. Clamp the frame to that window's screen `visibleFrame`, or to the placed window's own screen when the other is closed. Both frames are in AppKit's global, bottom-left-origin coordinates, so `setFrame` needs no conversion.
 
 ### Animating a window's frame (AppKit)
 

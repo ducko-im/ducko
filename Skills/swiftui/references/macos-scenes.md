@@ -204,9 +204,11 @@ struct VideoCall: App {
 
 Observed with the macOS 27 SDK, a window's `onDisappear` fires while the app terminates. State saved from it, such as "the window is closed", is then indistinguishable at the next launch from the user closing the window. Stop saving that state once `applicationShouldTerminate` commits to quitting.
 
-### Observers in a closable window
+### State and observers in a closable window
 
 An `onChange` in a view of a scene whose window the user can close (`Window`, `WindowGroup`, `Settings`) sees nothing while that window is closed. On reopening, even `onChange(of:initial: true)` reports only the current value, not the changes it missed. Don't maintain app-level shared state, such as an object injected into several scenes, from such an observer. Change it where the action happens, in every scene that can trigger it.
+
+Closing a `Window` hides it rather than destroying it, so its views keep their `@State` and a form shows the last input again on reopening. Reset such state in `onDisappear`. Give an async submit that can outlive the window a token per opening: change it in `onDisappear`, have the Task compare it before writing, and route a result that arrives after close elsewhere, such as a notice in another window, rather than into the hidden form. Observed with the macOS 27 SDK, state written in `onDisappear` stays readable from a Task still running after a `WindowGroup` window or a sheet closed.
 
 ---
 
