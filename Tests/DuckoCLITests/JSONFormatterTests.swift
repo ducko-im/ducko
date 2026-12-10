@@ -37,7 +37,7 @@ struct JSONFormatterTests {
         let accountID = UUID()
         let chat = try Conversation(
             id: message.conversationID, accountID: accountID, jid: #require(BareJID.parse("alice@example.com")), type: .chat,
-            isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+            isMuted: false, unreadCount: 0, createdAt: Date()
         )
         let data = try #require(formatter.formatEncryptedMessage(message, in: chat, accountID: accountID).data(using: .utf8))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
@@ -116,7 +116,7 @@ struct JSONFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .available)
+        let output = formatter.formatContactWithPresence(contact, presence: .available, conversation: nil)
         expectSnakeCaseKeys(output)
         let data = try #require(output.data(using: .utf8))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
@@ -139,7 +139,7 @@ struct JSONFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: nil)
+        let output = formatter.formatContactWithPresence(contact, presence: nil, conversation: nil)
         expectSnakeCaseKeys(output)
         let data = try #require(output.data(using: .utf8))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])

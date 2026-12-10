@@ -218,7 +218,6 @@ public actor AdiumImportService {
             jid: bareJID,
             type: chatType,
             displayName: context.contactUID,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             createdAt: Date()

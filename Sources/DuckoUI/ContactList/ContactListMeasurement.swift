@@ -11,13 +11,20 @@ private let maxMeasuredRows = 200
 /// Cheap fingerprint of everything the fitted-width measurement reads, so a
 /// reconcile whose width inputs are unchanged reuses the cached width instead
 /// of re-running the font measurement over the names. `.auto` carries the exact
-/// capped strings `measuredNames()` produces — so any rename or account-label
-/// change busts it; `.manual` carries the window content width the manual path
-/// returns. (`measuredNames()` itself still runs each reconcile to build the key;
-/// the memo only skips the per-name `NSString` sizing.)
+/// capped strings and mark widths `measuredNames()` produces, so any rename,
+/// account-label change or mark coming or going busts it. `.manual` carries the
+/// window content width the manual path returns. `measuredNames()` itself still
+/// runs each reconcile to build the key. The memo only skips the per-name
+/// `NSString` sizing.
 private enum WidthMeasurementKey: Equatable {
     case manual(width: CGFloat)
-    case auto(names: [String], avatarSize: CGFloat, maxWidth: CGFloat)
+    case auto(names: [MeasuredName], avatarSize: CGFloat, maxWidth: CGFloat)
+}
+
+/// One row's name as the fitted width measures it, with the width its marks add beside it.
+private struct MeasuredName: Equatable {
+    let text: String
+    let marksWidth: CGFloat
 }
 
 /// Whether a measured row shows its optional second (caption) line, the only
@@ -81,26 +88,26 @@ final class ContactListMeasurement {
         return width
     }
 
-    /// The capped contact/room names the fitted-width scan measures, in row
-    /// order: each contact's display name plus its account-disambiguation
-    /// label, each room's title; headers skipped. Capped so a pathological
-    /// roster can't drive unbounded measurement. Shared with the width memo
-    /// key so the cache invalidates on exactly the renames and account-label
-    /// changes that move the fitted width.
-    private func measuredNames(inputs: ContactListTableInputs) -> [String] {
+    /// The capped contact and room names the fitted-width scan measures, in row
+    /// order, headers skipped. A contact's name includes its account-disambiguation
+    /// label when it has one, a room's is its title, and each carries its marks' width.
+    /// Capped so a pathological roster can't drive unbounded measurement.
+    /// Shared with the width memo key so the cache invalidates on exactly the
+    /// renames, account-label and mark changes that move the fitted width.
+    private func measuredNames(inputs: ContactListTableInputs) -> [MeasuredName] {
         guard let environment = inputs.environment else { return [] }
-        var names: [String] = []
+        var names: [MeasuredName] = []
         for row in inputs.incomingRows where names.count < maxMeasuredNames {
-            let name: String? = switch row {
+            let measured: (name: String, marks: ConversationMarks)? = switch row {
             case .header:
                 nil
-            case let .contact(_, contact):
-                measuringName(for: contact, environment: environment)
-            case let .room(room):
-                room.displayTitle
+            case let .contact(_, contact, _):
+                (measuringName(for: contact, environment: environment), ConversationMarks(contact: contact, chatService: environment.chatService))
+            case let .room(_, room):
+                (room.displayTitle, ConversationMarks(conversation: room))
             }
-            guard let name else { continue }
-            names.append(String(name.prefix(maxMeasuredNameLength)))
+            guard let measured else { continue }
+            names.append(MeasuredName(text: String(measured.name.prefix(maxMeasuredNameLength)), marksWidth: measured.marks.width))
         }
         return names
     }
@@ -108,9 +115,9 @@ final class ContactListMeasurement {
     /// Fits the window width to the widest measured name, via the row font.
     /// `avatarSize` and `maxWidth` come from the memo key so the cached width
     /// and the key that gates it are computed from identical inputs.
-    private func fittedContentWidth(names: [String], avatarSize: CGFloat, maxWidth: CGFloat) -> CGFloat {
+    private func fittedContentWidth(names: [MeasuredName], avatarSize: CGFloat, maxWidth: CGFloat) -> CGFloat {
         let attributes: [NSAttributedString.Key: Any] = [.font: Self.nameFont]
-        let maxNameWidth = names.reduce(CGFloat(0)) { max($0, ($1 as NSString).size(withAttributes: attributes).width) }
+        let maxNameWidth = names.reduce(CGFloat(0)) { max($0, ($1.text as NSString).size(withAttributes: attributes).width + $1.marksWidth) }
         return ContactListSizing.fittedWidth(
             maxNameWidth: maxNameWidth,
             avatarSize: avatarSize,
@@ -168,9 +175,9 @@ final class ContactListMeasurement {
         switch row {
         case .header:
             return .header
-        case let .contact(_, contact):
+        case let .contact(_, contact, _):
             return .contact(hasSecondLine: contactHasSecondLine(contact, inputs: inputs))
-        case let .room(room):
+        case let .room(_, room):
             return .room(hasSecondLine: roomHasSecondLine(room, inputs: inputs))
         }
     }

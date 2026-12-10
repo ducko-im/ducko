@@ -227,4 +227,42 @@ struct ContactListSizingTests {
         #expect(counts.online == 2)
         #expect(counts.total == 2)
     }
+
+    struct ResizeRowWidthCase: Sendable {
+        let autoSizeHorizontal: Bool
+        let legacyScrollerWidth: CGFloat
+        let rowsHeight: CGFloat
+        let visibleListHeight: CGFloat
+        let expected: CGFloat
+    }
+
+    @Test(arguments: [
+        // A window the user sizes: rows take the cell's width.
+        ResizeRowWidthCase(autoSizeHorizontal: false, legacyScrollerWidth: 15, rowsHeight: 900, visibleListHeight: 400, expected: 0),
+        // Overlay scroller: the whole content width.
+        ResizeRowWidthCase(autoSizeHorizontal: true, legacyScrollerWidth: 0, rowsHeight: 900, visibleListHeight: 400, expected: 260),
+        // Legacy scroller hidden because the rows fit, also exactly.
+        ResizeRowWidthCase(autoSizeHorizontal: true, legacyScrollerWidth: 15, rowsHeight: 300, visibleListHeight: 400, expected: 260),
+        ResizeRowWidthCase(autoSizeHorizontal: true, legacyScrollerWidth: 15, rowsHeight: 400, visibleListHeight: 400, expected: 260),
+        // A roster taller than the screen cap: the list shows the cap, and the legacy scroller takes its width.
+        ResizeRowWidthCase(autoSizeHorizontal: true, legacyScrollerWidth: 15, rowsHeight: 900, visibleListHeight: 400, expected: 245),
+        ResizeRowWidthCase(autoSizeHorizontal: true, legacyScrollerWidth: 15, rowsHeight: 401, visibleListHeight: 400, expected: 245)
+    ])
+    func `rows lay out at the content width less a legacy scroller only while the rows overflow`(testCase: ResizeRowWidthCase) {
+        let width = ContactListSizing.resizeRowWidth(
+            contentWidth: 260, autoSizeHorizontal: testCase.autoSizeHorizontal, legacyScrollerWidth: testCase.legacyScrollerWidth,
+            rowsHeight: testCase.rowsHeight, visibleListHeight: testCase.visibleListHeight
+        )
+
+        #expect(width == testCase.expected)
+    }
+
+    @Test func `the visible list height is what the chrome and title bar leave of the window, as the target size adds them`() {
+        let target = ContactListSizing.targetContentSize(
+            autoSizeHorizontal: true, autoSizeVertical: true, contentWidth: 260, listHeight: 300, chromeHeight: 40, titlebarInset: 28,
+            floorWidth: 200, maxWidth: 280, currentContentSize: nil
+        )
+
+        #expect(ContactListSizing.visibleListHeight(contentHeight: target.height, chromeHeight: 40, titlebarInset: 28) == 300)
+    }
 }

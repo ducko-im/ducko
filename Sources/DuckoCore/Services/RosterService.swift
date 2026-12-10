@@ -110,8 +110,8 @@ public final class RosterService {
 
     /// The account's contacts as the store has them, photos included, whether or not the account is enabled. Unlike
     /// `loadContacts(for:)` it publishes nothing to the contact list.
-    public func storedContacts(for accountID: UUID) async -> [Contact] {
-        await (try? store.fetchContacts(for: accountID)) ?? []
+    public func storedContacts(for accountID: UUID) async throws -> [Contact] {
+        try await store.fetchContacts(for: accountID)
     }
 
     public func loadContacts(for accountID: UUID) async throws {
@@ -253,6 +253,14 @@ public final class RosterService {
         try await blockingModule(for: accountID).module.unblockContact(jid: jid)
     }
 
+    /// The addresses the account's block list names as a whole contact, not as one of their devices.
+    private func blockedBareJIDs(accountID: UUID) -> Set<BareJID> {
+        Set((blockListByAccount[accountID] ?? []).compactMap { jid in
+            if case let .bare(bareJID) = jid { return bareJID }
+            return nil
+        })
+    }
+
     private func blockingModule(for accountID: UUID) async throws -> (client: XMPPClient, module: BlockingModule) {
         guard let client = accountService?.connectedClient(for: accountID),
               let module = await client.module(ofType: BlockingModule.self) else { throw RosterServiceError.notConnected(accountID) }
@@ -300,9 +308,9 @@ public final class RosterService {
         blockListByAccount[accountID] = jids
         let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
         let contacts = await (try? store.fetchContacts(for: accountID)) ?? []
-        let blockedSet = Set(jids)
+        let blockedSet = blockedBareJIDs(accountID: accountID)
         for contact in contacts {
-            let shouldBeBlocked = blockedSet.contains(.bare(contact.jid))
+            let shouldBeBlocked = blockedSet.contains(contact.jid)
             if contact.isBlocked != shouldBeBlocked {
                 // Re-check before each write: the session may have ended during an earlier await.
                 guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
@@ -334,11 +342,15 @@ public final class RosterService {
 
     func beginSession(accountID: UUID, sessionID: UUID, client: XMPPClient) {
         purgeAccount(accountID)
-        synchronization[accountID] = RosterSynchronization(accountID: accountID, sessionID: sessionID, store: store, client: client, sleep: synchronizationSleep, now: synchronizationNow) { [weak self] contacts in
-            guard let self, synchronization[accountID]?.sessionID == sessionID else { return }
-            loadRevisions[accountID, default: 0] &+= 1
-            setGroups(ContactGroup.grouping(contacts), for: accountID)
-        }
+        synchronization[accountID] = RosterSynchronization(
+            accountID: accountID, sessionID: sessionID, store: store, client: client, sleep: synchronizationSleep, now: synchronizationNow,
+            blockedBareJIDs: { [weak self] in self?.blockedBareJIDs(accountID: accountID) ?? [] },
+            publish: { [weak self] contacts in
+                guard let self, synchronization[accountID]?.sessionID == sessionID else { return }
+                loadRevisions[accountID, default: 0] &+= 1
+                setGroups(ContactGroup.grouping(contacts), for: accountID)
+            }
+        )
     }
 
     func endSession(accountID: UUID, sessionID: UUID) {

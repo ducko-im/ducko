@@ -10,6 +10,7 @@ struct GroupHeaderRow: View {
     var total: Int = 0
     var showCount: Bool = true
     let isExpanded: Bool
+    var accessibilityIdentifier: String?
     let toggle: () -> Void
 
     var body: some View {
@@ -44,5 +45,6 @@ struct GroupHeaderRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(accessibilityIdentifier ?? "")
     }
 }

@@ -467,7 +467,7 @@ struct EncryptedSendHarness {
         try await omemoStore.saveTrust(OMEMOTrust(accountJID: testJIDString, peerJID: contact.description, deviceID: 200, fingerprint: "", trustLevel: .trusted))
         for (jid, type) in [(contact, Conversation.ConversationType.chat), (room, .groupchat)] {
             await store.addConversation(Conversation(
-                id: UUID(), accountID: accountID, jid: jid, type: type, isPinned: false, isMuted: false, unreadCount: 0,
+                id: UUID(), accountID: accountID, jid: jid, type: type, isMuted: false, unreadCount: 0,
                 roomNickname: type == .groupchat ? "me" : nil, encryptionEnabled: encryptionEnabled, createdAt: Date()
             ))
         }

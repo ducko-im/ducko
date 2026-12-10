@@ -14,7 +14,7 @@ private struct RoomWithOwnMessage {
     let store = MockPersistenceStore()
     let conversation = Conversation(
         id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat,
-        isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+        isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
     )
 
     var ownMessage: ChatMessage {

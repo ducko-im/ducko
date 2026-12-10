@@ -24,11 +24,11 @@ private struct RoomWithPrivateChat {
     init(accountID: UUID) async {
         self.room = Conversation(
             id: UUID(), accountID: accountID, jid: roomJID, type: .groupchat,
-            isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+            isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
         )
         self.privateChat = Conversation(
             id: UUID(), accountID: accountID, jid: roomJID, type: .chat, displayName: "bob",
-            isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: "bob", createdAt: Date()
+            isMuted: false, unreadCount: 0, occupantNickname: "bob", createdAt: Date()
         )
         self.roomMessage = ChatMessage(
             id: UUID(), conversationID: room.id, stanzaID: "bob-1", serverID: "t1", fromJID: "bob", roomSender: RoomSenderIdentity(bobAuthor), body: "In the room",
@@ -90,7 +90,7 @@ enum ChatServiceRoomAmendmentTests {
             let harness = try await ConnectedHarness.connect(store: store, chatService: service)
             let room = Conversation(
                 id: UUID(), accountID: harness.accountID, jid: roomJID, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+                isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
             )
             await store.addConversation(room)
             let own = ChatMessage(
@@ -120,7 +120,7 @@ enum ChatServiceRoomAmendmentTests {
             let harness = try await ConnectedHarness.connect(store: store, chatService: service)
             let room = Conversation(
                 id: UUID(), accountID: harness.accountID, jid: roomJID, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+                isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
             )
             await store.addConversation(room)
             let own = ChatMessage(
@@ -150,7 +150,7 @@ enum ChatServiceRoomAmendmentTests {
             let harness = try await ConnectedHarness.connect(store: store, chatService: service)
             let room = Conversation(
                 id: UUID(), accountID: harness.accountID, jid: roomJID, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+                isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
             )
             await store.addConversation(room)
             let own = ChatMessage(
@@ -215,7 +215,7 @@ enum ChatServiceRoomAmendmentTests {
             let fixture = await RoomWithPrivateChat(accountID: accountID)
             let carolsChat = Conversation(
                 id: UUID(), accountID: accountID, jid: roomJID, type: .chat, displayName: "carol",
-                isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: "carol", createdAt: Date()
+                isMuted: false, unreadCount: 0, occupantNickname: "carol", createdAt: Date()
             )
             let carolAuthor = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-carol")
             let carolsMessage = ChatMessage(

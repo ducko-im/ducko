@@ -29,13 +29,15 @@ extension DuckoCLI {
                         return
                     }
                     let groups = ContactGroup.grouping(contacts)
-                    let presences = await MainActor.run {
-                        Dictionary(uniqueKeysWithValues: contacts.compactMap { contact in
+                    try await env.chatService.loadConversations(for: selectedAccount.id)
+                    let (presences, conversations) = await MainActor.run {
+                        let presences = Dictionary(uniqueKeysWithValues: contacts.compactMap { contact in
                             env.presenceService.presence(for: contact.jid, accountID: selectedAccount.id).map { (contact.jid, $0) }
                         })
+                        return (presences, env.chatService.openConversations)
                     }
 
-                    printRoster(groups: groups, presences: presences, formatter: formatter)
+                    printRoster(groups: groups, presences: presences, conversations: conversations, formatter: formatter)
                 }
             }
         }

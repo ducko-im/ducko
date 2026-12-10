@@ -46,6 +46,7 @@ final class RosterSynchronization {
     private let store: any PersistenceStore
     private let client: XMPPClient
     private let publish: ([Contact]) -> Void
+    private let blockedBareJIDs: () -> Set<BareJID>
     private let now: @Sendable () -> ContinuousClock.Instant
     private let sleep: @Sendable (Duration) async throws -> Void
     private var phase: Phase = .awaitingBaseline
@@ -61,6 +62,7 @@ final class RosterSynchronization {
     init(accountID: UUID, sessionID: UUID, store: any PersistenceStore, client: XMPPClient,
          sleep: @Sendable @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          now: @Sendable @escaping () -> ContinuousClock.Instant = { .now },
+         blockedBareJIDs: @escaping () -> Set<BareJID>,
          publish: @escaping ([Contact]) -> Void) {
         self.accountID = accountID
         self.sessionID = sessionID
@@ -68,6 +70,7 @@ final class RosterSynchronization {
         self.client = client
         self.sleep = sleep
         self.now = now
+        self.blockedBareJIDs = blockedBareJIDs
         self.publish = publish
     }
 
@@ -235,9 +238,13 @@ final class RosterSynchronization {
                 let contacts: [Contact]
                 switch update.contents {
                 case let .snapshot(items):
-                    contacts = try await store.applyRosterMutation(RosterMutation(accountID: accountID, contents: .snapshot(items.map(RosterMutation.Item.init)), version: update.version))
+                    contacts = try await store.applyRosterMutation(RosterMutation(
+                        accountID: accountID, contents: .snapshot(items.map(RosterMutation.Item.init)), version: update.version, blockedBareJIDs: blockedBareJIDs()
+                    ))
                 case let .delta(item):
-                    contacts = try await store.applyRosterMutation(RosterMutation(accountID: accountID, contents: .delta(RosterMutation.Item(item)), version: update.version))
+                    contacts = try await store.applyRosterMutation(RosterMutation(
+                        accountID: accountID, contents: .delta(RosterMutation.Item(item)), version: update.version, blockedBareJIDs: blockedBareJIDs()
+                    ))
                 case .cachedBaseline:
                     contacts = try await store.fetchContacts(for: accountID)
                 case .initialQueryFailed: return

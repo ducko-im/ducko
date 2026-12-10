@@ -7,7 +7,7 @@ final class ConversationRecord {
     var jid: String
     var type: String
     var displayName: String?
-    var isPinned: Bool
+    var pinPosition: Int?
     var isMuted: Bool
     var lastMessageDate: Date?
     var lastMessagePreview: String?
@@ -33,7 +33,7 @@ final class ConversationRecord {
         jid: String,
         type: String = "chat",
         displayName: String? = nil,
-        isPinned: Bool = false,
+        pinPosition: Int? = nil,
         isMuted: Bool = false,
         lastMessageDate: Date? = nil,
         lastMessagePreview: String? = nil,
@@ -52,7 +52,7 @@ final class ConversationRecord {
         self.jid = jid
         self.type = type
         self.displayName = displayName
-        self.isPinned = isPinned
+        self.pinPosition = pinPosition
         self.isMuted = isMuted
         self.lastMessageDate = lastMessageDate
         self.lastMessagePreview = lastMessagePreview

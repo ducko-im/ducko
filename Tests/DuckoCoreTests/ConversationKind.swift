@@ -32,17 +32,17 @@ enum ConversationKind: CaseIterable, Sendable {
         switch self {
         case .contact:
             Conversation(
-                id: UUID(), accountID: accountID, jid: Self.contactJID, type: .chat, isPinned: false, isMuted: false, unreadCount: 0,
+                id: UUID(), accountID: accountID, jid: Self.contactJID, type: .chat, isMuted: false, unreadCount: 0,
                 encryptionEnabled: encryptionEnabled, createdAt: Date()
             )
         case .room:
             Conversation(
-                id: UUID(), accountID: accountID, jid: Self.roomJID, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+                id: UUID(), accountID: accountID, jid: Self.roomJID, type: .groupchat, isMuted: false, unreadCount: 0,
                 roomNickname: "me", encryptionEnabled: encryptionEnabled, createdAt: Date()
             )
         case .privateChat:
             Conversation(
-                id: UUID(), accountID: accountID, jid: Self.roomJID, type: .chat, displayName: "bob", isPinned: false, isMuted: false,
+                id: UUID(), accountID: accountID, jid: Self.roomJID, type: .chat, displayName: "bob", isMuted: false,
                 unreadCount: 0, encryptionEnabled: encryptionEnabled, occupantNickname: "bob", createdAt: Date()
             )
         }

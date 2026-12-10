@@ -42,6 +42,69 @@ struct RosterServiceBlockingTests {
     }
 
     @Test
+    func `An address blocked before it joins the roster reads as blocked straight away, also once offline`() async {
+        let store = MockPersistenceStore()
+        let fixture = RosterServiceFixture(store: store)
+        let accountID = UUID()
+        await fixture.deliver(.snapshot([]), accountID: accountID)
+        await fixture.service.handleEvent(.contactBlocked(.bare(bobJID)), accountID: accountID)
+
+        await fixture.deliver(.delta(RosterItem(jid: bobJID, subscription: .none)), accountID: accountID)
+
+        #expect(await store.rosterMutations.last?.blockedBareJIDs == [bobJID])
+        #expect(fixture.service.contact(jidString: bobJID.description, accountID: accountID)?.isBlocked == true)
+        #expect(await store.contacts.first { $0.jid == bobJID }?.isBlocked == true)
+        fixture.service.purgeAccount(accountID)
+        #expect(fixture.service.blockList(for: accountID).isEmpty)
+        #expect(await store.contacts.first { $0.jid == bobJID }?.isBlocked == true)
+    }
+
+    @Test(arguments: [(JID.bare(bobJID), false, true), (.bare(bobJID), true, true), (.full(bobLaptop), false, false), (.full(bobLaptop), true, false)])
+    func `Only a whole-contact block marks an address that joins the roster, by delta or by snapshot`(
+        entry: JID, viaSnapshot: Bool, expectedBlocked: Bool
+    ) async {
+        let store = MockPersistenceStore()
+        let fixture = RosterServiceFixture(store: store)
+        let accountID = UUID()
+        await fixture.deliver(.snapshot([]), accountID: accountID)
+        await fixture.service.handleEvent(.contactBlocked(entry), accountID: accountID)
+
+        let bob = RosterItem(jid: bobJID, subscription: .none)
+        await fixture.deliver(viaSnapshot ? .snapshot([bob]) : .delta(bob), accountID: accountID)
+
+        #expect(fixture.service.contact(jidString: bobJID.description, accountID: accountID)?.isBlocked == expectedBlocked)
+        #expect(await store.contacts.first { $0.jid == bobJID }?.isBlocked == expectedBlocked)
+    }
+
+    @Test
+    func `A block push for one contact leaves another stored as blocked when the roster changes`() async throws {
+        let store = MockPersistenceStore()
+        let fixture = RosterServiceFixture(store: store)
+        let accountID = UUID()
+        let aliceJID = try #require(BareJID.parse("alice@example.com"))
+        try await fixture.prepare(accountID: accountID)
+        try await store.upsertContact(Contact(id: UUID(), accountID: accountID, jid: bobJID, subscription: .both, groups: [], isBlocked: true, createdAt: Date()))
+        await fixture.deliver(.cachedBaseline, accountID: accountID)
+
+        await fixture.service.handleEvent(.contactBlocked(.bare(aliceJID)), accountID: accountID)
+        await fixture.deliver(.delta(RosterItem(jid: bobJID, name: "Bob", subscription: .both)), accountID: accountID)
+
+        #expect(fixture.service.contact(jidString: bobJID.description, accountID: accountID)?.isBlocked == true)
+    }
+
+    @Test(arguments: [false, true])
+    func `A roster merge blocks only a new contact the block list names`(storedAsBlocked: Bool) {
+        let item = RosterMutation.Item(RosterItem(jid: bobJID, subscription: .both))
+        let accountID = UUID()
+
+        #expect(item.merging(into: nil, accountID: accountID, blockedBareJIDs: [bobJID]).isBlocked)
+        #expect(!item.merging(into: nil, accountID: accountID, blockedBareJIDs: []).isBlocked)
+        let existing = Contact(id: UUID(), accountID: accountID, jid: bobJID, subscription: .both, groups: [], isBlocked: storedAsBlocked, createdAt: Date())
+        #expect(item.merging(into: existing, accountID: accountID, blockedBareJIDs: [bobJID]).isBlocked == storedAsBlocked)
+        #expect(item.merging(into: existing, accountID: accountID, blockedBareJIDs: []).isBlocked == storedAsBlocked)
+    }
+
+    @Test
     func `Purging an account drops its block list`() async {
         let fixture = RosterServiceFixture(store: MockPersistenceStore())
         let accountID = UUID()

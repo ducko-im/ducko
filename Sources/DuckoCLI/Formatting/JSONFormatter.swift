@@ -130,6 +130,8 @@ struct JSONFormatter: CLIFormatter {
             encode(["type": "recent_message_empty", "purpose": purpose.rawValue])
         case .moderatableMessage:
             encode(["type": "moderatable_message_empty"])
+        case let .pins(accountID):
+            encode(["type": "pins_empty", "account": accountID.uuidString])
         }
     }
 
@@ -171,12 +173,15 @@ struct JSONFormatter: CLIFormatter {
         ])
     }
 
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?) -> String {
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String {
         var dict: [String: String] = [
             "type": "contact",
             "jid": contact.jid.description,
             "subscription": contact.subscription.rawValue,
-            "presence": (presence ?? .offline).rawValue
+            "presence": (presence ?? .offline).rawValue,
+            "pinned": conversation?.isPinned == true ? "true" : "false",
+            "muted": conversation?.isMuted == true ? "true" : "false",
+            "blocked": contact.isBlocked ? "true" : "false"
         ]
         if let name = contact.name {
             dict["name"] = name
@@ -558,6 +563,17 @@ struct JSONFormatter: CLIFormatter {
         ]
         if let name = bookmark.name { dict["name"] = name }
         if let nick = bookmark.nickname { dict["nickname"] = nick }
+        return encode(dict)
+    }
+
+    func formatListedRoom(_ conversation: Conversation) -> String {
+        var dict: [String: String] = [
+            "type": "listed_room",
+            "jid": conversation.jid.description,
+            "pinned": conversation.isPinned ? "true" : "false",
+            "muted": conversation.isMuted ? "true" : "false"
+        ]
+        if let name = conversation.displayName { dict["name"] = name }
         return encode(dict)
     }
 

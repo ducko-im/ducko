@@ -65,7 +65,7 @@ public final class ContactListWindowState {
         switch row {
         case .header:
             return nil
-        case let .contact(_, rowContact):
+        case let .contact(_, rowContact, _):
             guard let contact = environment.rosterService.contact(jidString: rowContact.jid.description, accountID: rowContact.accountID) else {
                 return nil
             }
@@ -78,7 +78,7 @@ public final class ContactListWindowState {
                 chatKey: chatKey,
                 contact: contact
             )
-        case let .room(room):
+        case let .room(_, room):
             return ContactCommandTarget(
                 contactInfoRef: nil,
                 transcriptRef: ConversationRef(conversation: room),

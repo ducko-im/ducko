@@ -94,7 +94,6 @@ struct ChatContainerStateTests {
             accountID: account.id,
             jid: roomJID,
             type: .groupchat,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             createdAt: Date()

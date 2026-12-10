@@ -16,7 +16,8 @@ protocol CLIFormatter: Sendable {
     func formatRosterCommand(_ outcome: RosterCommandOutcome) -> String
     func formatAccount(_ account: Account) -> String
     func formatPresence(jid: BareJID, status: String, message: String?) -> String
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?) -> String
+    /// `conversation` is the contact's direct chat on the contact's account, when there is one.
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String
     func formatGroupHeader(_ group: ContactGroup) -> String
     func formatError(_ error: any Error) -> String
     func formatEvent(_ event: XMPPEvent, accountID: UUID) -> String?
@@ -35,6 +36,8 @@ protocol CLIFormatter: Sendable {
     func formatFileMessage(fileName: String, url: String, fileSize: Int64?) -> String
     func formatTransfer(_ transfer: FileTransferService.ActiveTransfer) -> String
     func formatBookmark(_ bookmark: RoomBookmark) -> String
+    /// A room the user keeps in the contact list.
+    func formatListedRoom(_ conversation: Conversation) -> String
     func formatBlockListEntry(_ entry: BlockListEntry) -> String
     func formatProfile(_ profile: ProfileInfo) -> String
     func formatTLSInfo(_ info: TLSInfo) -> String
@@ -68,6 +71,7 @@ enum CLIEmptyResult {
     case avatar(jid: String)
     case recentMessage(RecentMessagePurpose)
     case moderatableMessage
+    case pins(accountID: UUID)
 
     /// The command that looked for the message, which JSON reports as `purpose`.
     enum RecentMessagePurpose: String {
@@ -97,6 +101,7 @@ enum CLIEmptyResult {
         case .recentMessage(.edit): "No recent outgoing message to edit."
         case .recentMessage(.reply): "No recent incoming message to reply to."
         case .moderatableMessage: "No moderatable message found."
+        case .pins: "No pinned contacts or rooms."
         }
     }
 }
@@ -104,6 +109,11 @@ enum CLIEmptyResult {
 /// What the human-readable formatters print when a sign-in is refused because the server offered only PLAIN. A command
 /// whose own connect is refused follows it with a hint on standard error.
 let plainSignInRefusedLine = XMPPClientError.plainSignInRefusedDescription
+
+/// The markers the human-readable formatters print after a contact or a listed room, without their brackets.
+func conversationMarkers(isPinned: Bool, isMuted: Bool, isBlocked: Bool) -> [String] {
+    [isPinned ? "pinned" : nil, isMuted ? "muted" : nil, isBlocked ? "blocked" : nil].compactMap(\.self)
+}
 
 /// An account's sign-in settings as the human-readable formatters list them.
 func accountSecurityText(_ account: Account) -> String {

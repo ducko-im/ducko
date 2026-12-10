@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A conversation's leading indicator on a chat tab and a contact-list row: an unread count, else a typing bubble while
 /// the contact types, else the conversation's resting indicator. A count outranks the bubble, since a waiting message
-/// says more than the next one being written.
+/// says more than the next one being written. A muted chat shows no count.
 ///
 /// The slot is one fixed square whatever it shows, so a count or a typing bubble coming and going never moves the label
 /// beside it or resizes the row.
@@ -18,13 +18,18 @@ struct ConversationActivitySlot: View {
     }
 
     let unreadCount: Int
+    let isMuted: Bool
     let isTyping: Bool
     let resting: Resting
 
+    var shownUnreadCount: Int {
+        isMuted ? 0 : unreadCount
+    }
+
     /// What the slot says beyond presence, for VoiceOver and automation.
     var accessibilityDescription: String {
-        if unreadCount > 0 {
-            return unreadCount == 1 ? "1 unread message" : "\(unreadCount) unread messages"
+        if shownUnreadCount > 0 {
+            return shownUnreadCount == 1 ? "1 unread message" : "\(shownUnreadCount) unread messages"
         }
         return isTyping ? "Typing" : ""
     }
@@ -38,8 +43,8 @@ struct ConversationActivitySlot: View {
 
     @ViewBuilder
     private var indicator: some View {
-        if unreadCount > 0 {
-            Text(unreadCount > 9 ? "9+" : "\(unreadCount)")
+        if shownUnreadCount > 0 {
+            Text(shownUnreadCount > 9 ? "9+" : "\(shownUnreadCount)")
                 .font(.caption2.weight(.semibold))
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)

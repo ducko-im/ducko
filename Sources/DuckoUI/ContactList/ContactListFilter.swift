@@ -1,19 +1,26 @@
 import DuckoCore
 import Foundation
 
-/// Pure search → hide-offline → sort pipeline for the contact list, extracted
-/// from `ContactListView` so the ordering and filtering rules are unit-testable.
-/// Presence, unread messages and recency are injected as closures so the type stays in DuckoUI
+/// Pure search → pinned split → hide-offline → sort pipeline for the contact list.
+/// Presence, unread messages, recency and pins are injected as closures so the type stays in DuckoUI
 /// without naming `BareJID`, which DuckoCore does not re-export.
 enum ContactListFilter {
     /// Per-contact data the pipeline can't derive from a `Contact` alone:
     /// presence (for hide-offline and by-status), unread messages (which
-    /// hide-offline keeps) and conversation recency.
+    /// hide-offline keeps), conversation recency and the pin of the contact's chat.
     struct PresenceContext {
         let isOnline: (Contact) -> Bool
         let hasUnread: (Contact) -> Bool
         let statusPriority: (Contact) -> Int
         let lastMessageDate: (Contact) -> Date?
+        let pin: (Contact) -> PinSlot?
+    }
+
+    struct Result {
+        /// The pinned contacts search left, each once however many groups hold it, in no particular order.
+        let pinnedContacts: [(contact: Contact, slot: PinSlot)]
+        /// The groups without their pinned contacts.
+        let groups: [ContactGroup]
     }
 
     static func sortedAndFiltered(
@@ -22,7 +29,7 @@ enum ContactListFilter {
         hideOffline: Bool,
         sortMode: ContactListSortMode,
         context: PresenceContext
-    ) -> [ContactGroup] {
+    ) -> Result {
         let searched: [ContactGroup] = searchText.isEmpty ? groups : groups.compactMap { group in
             let filtered = group.contacts.filter { contact in
                 contact.displayName.localizedStandardContains(searchText)
@@ -32,20 +39,38 @@ enum ContactListFilter {
             return ContactGroup(id: group.id, name: group.name, contacts: filtered)
         }
 
+        // A pinned contact shows in the Pinned section alone, offline or not.
+        var pinnedContacts: [(contact: Contact, slot: PinSlot)] = []
+        var pinnedKeys: Set<ConversationKey> = []
+        let unpinned: [ContactGroup] = searched.compactMap { group in
+            var kept: [Contact] = []
+            for contact in group.contacts {
+                guard let slot = context.pin(contact) else {
+                    kept.append(contact)
+                    continue
+                }
+                if pinnedKeys.insert(ConversationKey(accountID: contact.accountID, jid: contact.jid.description)).inserted {
+                    pinnedContacts.append((contact, slot))
+                }
+            }
+            guard !kept.isEmpty else { return nil }
+            return ContactGroup(id: group.id, name: group.name, contacts: kept)
+        }
+
         // An offline contact with unread messages stays until the messages are read, so the list still shows who wrote.
-        let filtered: [ContactGroup] = hideOffline ? searched.compactMap { group in
+        let filtered: [ContactGroup] = hideOffline ? unpinned.compactMap { group in
             let shown = group.contacts.filter { context.isOnline($0) || context.hasUnread($0) }
             guard !shown.isEmpty else { return nil }
             return ContactGroup(id: group.id, name: group.name, contacts: shown)
-        } : searched
+        } : unpinned
 
-        return filtered.map { group in
+        return Result(pinnedContacts: pinnedContacts, groups: filtered.map { group in
             ContactGroup(
                 id: group.id,
                 name: group.name,
                 contacts: sort(group.contacts, by: sortMode, context: context)
             )
-        }
+        })
     }
 
     private static func sort(

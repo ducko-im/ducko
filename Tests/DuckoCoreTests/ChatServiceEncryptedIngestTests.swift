@@ -74,7 +74,7 @@ struct ChatServiceEncryptedIngestTests {
         await store.addAccount(account)
         let conversation = Conversation(
             id: UUID(), accountID: account.id, jid: peer, type: .chat,
-            isPinned: false, isMuted: false, unreadCount: 0, encryptionEnabled: false, createdAt: Date()
+            isMuted: false, unreadCount: 0, encryptionEnabled: false, createdAt: Date()
         )
         await store.addConversation(conversation)
         self.accountService = makeAccountService(store: store)
@@ -189,7 +189,7 @@ struct ChatServiceEncryptedIngestTests {
     @Test func `A room message sent from the user's other device is stored as sent`() async throws {
         let room = try #require(BareJID.parse("room@conference.example.com"))
         await store.addConversation(Conversation(
-            id: UUID(), accountID: accountID, jid: room, type: .groupchat, isPinned: false, isMuted: false,
+            id: UUID(), accountID: accountID, jid: room, type: .groupchat, isMuted: false,
             unreadCount: 0, roomNickname: "me", encryptionEnabled: true, createdAt: Date()
         ))
 

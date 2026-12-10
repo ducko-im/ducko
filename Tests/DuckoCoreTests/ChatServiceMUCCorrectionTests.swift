@@ -26,7 +26,7 @@ private func seedGroupchatMessage(store: MockPersistenceStore, transcripts: Mock
     let conversationID = UUID()
     await store.addConversation(Conversation(
         id: conversationID, accountID: testAccountID, jid: roomJID,
-        type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+        type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
     ))
     let message = ChatMessage(
         id: UUID(), conversationID: conversationID, stanzaID: "msg-original",
@@ -119,7 +119,7 @@ enum ChatServiceMUCCorrectionTests {
             }
             let conversationID = UUID()
             await store.addConversation(Conversation(
-                id: conversationID, accountID: accountID, jid: roomJID, type: .groupchat, isPinned: false, isMuted: false,
+                id: conversationID, accountID: accountID, jid: roomJID, type: .groupchat, isMuted: false,
                 unreadCount: 0, roomNickname: joined ? nil : "me", roomOccupantID: joined ? nil : "occupant-me", createdAt: Date()
             ))
             await transcripts.addMessage(ChatMessage(

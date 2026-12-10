@@ -8,6 +8,13 @@ public actor MockPersistenceStore: PersistenceStore {
     private var fetchChannelSearchLimitsError: Error?
     private var signInMethodWriteError: Error?
 
+    private var fetchContactsError: Error?
+
+    /// Makes `fetchContacts(for:)` throw `error` until it is set back to nil.
+    public func setFetchContactsError(_ error: Error?) {
+        fetchContactsError = error
+    }
+
     public func setFetchAccountsError(_ error: Error?) {
         fetchAccountsError = error
     }
@@ -237,6 +244,7 @@ public actor MockPersistenceStore: PersistenceStore {
     // MARK: - Contacts
 
     public func fetchContacts(for accountID: UUID) async throws -> [Contact] {
+        if let fetchContactsError { throw fetchContactsError }
         if let entered = fetchContactsGateEntered, let release = fetchContactsGateRelease {
             await entered.signal()
             await release.wait()
@@ -290,9 +298,9 @@ public actor MockPersistenceStore: PersistenceStore {
             if item.isRemoval {
                 if let index { contacts.remove(at: index) }
             } else if let index {
-                contacts[index] = item.merging(into: contacts[index], accountID: mutation.accountID)
+                contacts[index] = item.merging(into: contacts[index], accountID: mutation.accountID, blockedBareJIDs: mutation.blockedBareJIDs)
             } else {
-                contacts.append(item.merging(into: nil, accountID: mutation.accountID))
+                contacts.append(item.merging(into: nil, accountID: mutation.accountID, blockedBareJIDs: mutation.blockedBareJIDs))
             }
         }
         accounts[accountIndex].rosterVersion = mutation.version

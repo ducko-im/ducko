@@ -144,7 +144,7 @@ enum OMEMOServiceTests {
                 for jid in [peer, ownJID] {
                     let conversation = Conversation(
                         id: UUID(), accountID: account.id, jid: jid, type: .chat,
-                        isPinned: false, isMuted: false, unreadCount: 0, encryptionEnabled: false, createdAt: Date()
+                        isMuted: false, unreadCount: 0, encryptionEnabled: false, createdAt: Date()
                     )
                     await store.addConversation(conversation)
                     seeded.append(conversation)
@@ -258,7 +258,7 @@ enum OMEMOServiceTests {
             let fixture = try await Fixture.make()
             let room = try Conversation(
                 id: UUID(), accountID: fixture.accountID, jid: #require(BareJID(localPart: "room", domainPart: "conference.example.com")),
-                type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, encryptionEnabled: false, createdAt: Date()
+                type: .groupchat, isMuted: false, unreadCount: 0, encryptionEnabled: false, createdAt: Date()
             )
             await fixture.store.addConversation(room)
             try await fixture.chatService.loadConversations(for: fixture.accountID)
@@ -302,7 +302,7 @@ enum OMEMOServiceTests {
             #expect(fixture.conversation?.unreadCount == 3)
 
             try await fixture.store.updateConversation(fixture.seeded.id) { $0.unreadCount = 5 }
-            try await fixture.chatService.toggleMute(conversationID: fixture.seeded.id, accountID: fixture.accountID)
+            try await fixture.chatService.setMuted(true, conversationID: fixture.seeded.id, accountID: fixture.accountID)
             #expect(try #require(fixture.conversation).isMuted)
             #expect(fixture.conversation?.unreadCount == 5)
         }

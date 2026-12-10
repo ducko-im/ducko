@@ -67,7 +67,7 @@ enum ChatServiceMUCTests {
             let store = makeStore()
             let service = makeChatService(store: store, transcripts: makeTranscripts())
             await store.addConversation(Conversation(
-                id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isPinned: false, isMuted: false,
+                id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isMuted: false,
                 unreadCount: 0, roomNickname: "me", roomOccupantID: "occupant-old", createdAt: Date()
             ))
 
@@ -320,7 +320,7 @@ enum ChatServiceMUCTests {
             let store = makeStore()
             let service = makeChatService(store: store, transcripts: makeTranscripts())
             await store.addConversation(Conversation(
-                id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isPinned: false, isMuted: false,
+                id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isMuted: false,
                 unreadCount: 0, roomNickname: "earlier", createdAt: Date()
             ))
 
@@ -346,7 +346,7 @@ enum ChatServiceMUCTests {
             let store = makeStore()
             let service = makeChatService(store: store, transcripts: makeTranscripts())
             await store.addConversation(Conversation(
-                id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isPinned: false, isMuted: false,
+                id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isMuted: false,
                 unreadCount: 0, roomNickname: "me", createdAt: Date()
             ))
             try await service.loadConversations(for: testAccountID)
@@ -427,7 +427,7 @@ enum ChatServiceMUCTests {
             // The copy the message's handler holds, of a row that is gone from the store by now.
             let conversation = Conversation(
                 id: UUID(), accountID: testAccountID, jid: testRoomJID, type: type,
-                isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                isMuted: false, unreadCount: 0, createdAt: Date()
             )
             var notified = false
             service.onIncomingMessage = { _, _ in notified = true }

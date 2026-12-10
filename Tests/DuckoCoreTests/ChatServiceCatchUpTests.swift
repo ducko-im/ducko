@@ -36,7 +36,7 @@ private let omemoPayload = "<encrypted xmlns='urn:xmpp:omemo:2'><header sid='1'/
 
 private func chat(with jid: BareJID, accountID: UUID, nickname: String? = nil, type: Conversation.ConversationType = .chat) -> Conversation {
     Conversation(
-        id: UUID(), accountID: accountID, jid: jid, type: type, isPinned: false, isMuted: false, unreadCount: 0,
+        id: UUID(), accountID: accountID, jid: jid, type: type, isMuted: false, unreadCount: 0,
         occupantNickname: nickname, createdAt: Date()
     )
 }

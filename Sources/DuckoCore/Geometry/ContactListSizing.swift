@@ -67,6 +67,24 @@ public enum ContactListSizing {
 
     // swiftlint:enable function_parameter_count
 
+    /// The list's visible height at a window content height: what the chrome and the title-bar inset leave, the
+    /// inverse of `targetContentSize`'s height.
+    public static func visibleListHeight(contentHeight: CGFloat, chromeHeight: CGFloat, titlebarInset: CGFloat) -> CGFloat {
+        contentHeight - chromeHeight - titlebarInset
+    }
+
+    /// The least width the rows lay out at during an animated resize of a window that fits its width to them, so a
+    /// widening window reveals them instead of squeezing them. It is the content width, less a legacy vertical
+    /// scroller's width while the rows overflow the list's visible height. An overlay scroller takes no width.
+    /// `rowsHeight` is the rows' full height, not the list height capped at the screen, because the scroll view hides a
+    /// legacy scroller whose rows fit. Zero while the user sizes the window, whose rows then take the cell's width.
+    public static func resizeRowWidth(
+        contentWidth: CGFloat, autoSizeHorizontal: Bool, legacyScrollerWidth: CGFloat, rowsHeight: CGFloat, visibleListHeight: CGFloat
+    ) -> CGFloat {
+        guard autoSizeHorizontal else { return 0 }
+        return rowsHeight > visibleListHeight ? contentWidth - legacyScrollerWidth : contentWidth
+    }
+
     /// Online/total counts for a group header, taken from the unfiltered roster
     /// so the total stays stable regardless of the hide-offline or search
     /// filters applied for display. Falls back to `displayedContacts` when the

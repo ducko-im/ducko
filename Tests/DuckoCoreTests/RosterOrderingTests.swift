@@ -76,7 +76,8 @@ extension RosterOrderingTests {
             #expect(contact.name == "Replacement")
             #expect(contact.localAlias == nil)
             #expect(contact.lastSeen == nil)
-            #expect(!contact.isBlocked)
+            // The block list names the address, so the contact added again reads as blocked from it.
+            #expect(contact.isBlocked == field.hasPrefix("block"))
         }
         fixture.service.purgeAccount(accountID)
         for task in fixture.service.takePendingTasks() {

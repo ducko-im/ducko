@@ -93,7 +93,7 @@ struct ChatServiceDiscoveredFeaturesTests {
             : FixedFeatureSource(accountFeatures: features, roomFeatures: trusted)
         try await store.upsertConversation(Conversation(
             id: UUID(), accountID: accountID, jid: Self.room, type: .groupchat,
-            isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+            isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
         ))
         let contactJID = try #require(BareJID.parse("bob@example.com"))
         var message = XMPPMessage(type: arrival.isStampedByRoom ? .groupchat : .chat, to: .bare(accountJID), id: "m1")

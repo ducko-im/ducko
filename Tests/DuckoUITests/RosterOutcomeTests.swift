@@ -32,7 +32,7 @@ struct RosterOutcomeTests {
         let fixture = try await RosterUIFixture.connected()
         let room = try #require(BareJID.parse("room@conference.example.com"))
         let conversation = Conversation(
-            id: UUID(), accountID: fixture.accountID, jid: room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+            id: UUID(), accountID: fixture.accountID, jid: room, type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
         )
         let error = ChatService.ChatServiceError.roomBusy(room)
         let windowState = ContactListWindowState()
@@ -66,7 +66,7 @@ struct RosterOutcomeTests {
             requestRemoval: { windowState.requestRemoval(of: $0) }, requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in },
             target: NSView(), action: Selector(("unused:"))
         )
-        let menu = try #require(builder.menu(for: .contact(sectionName: "Ungrouped", contact: contact), environment: fixture.environment))
+        let menu = try #require(builder.menu(for: .contact(section: .group("Ungrouped"), contact: contact, conversationID: nil), pinnedMove: nil, environment: fixture.environment))
         let item = try #require(menu.items.first { $0.accessibilityIdentifier() == "contact-context-remove" })
         try #require(item.representedObject as? MenuCommand).run()
 

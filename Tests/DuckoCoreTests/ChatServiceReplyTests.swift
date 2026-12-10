@@ -187,7 +187,7 @@ extension ChatServiceReplyTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             await transcripts.addMessage(ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "r1", fromJID: contactJID.description, body: "> Hi\nok",

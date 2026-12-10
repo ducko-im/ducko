@@ -24,7 +24,7 @@ struct ContactListView: View {
     }
 
     private var roomConversations: [Conversation] {
-        environment.chatService.openConversations.filter { $0.type == .groupchat && $0.isListed }
+        environment.chatService.openConversations.filter(\.isListedRoom)
     }
 
     /// The room a just-completed create flow marked, so its settings sheet can
@@ -36,34 +36,22 @@ struct ContactListView: View {
         }
     }
 
-    /// True when at least one enabled account has reached `.connected`.
-    /// UI integration tests poll the matching AX sentinel (re-exposed on the
-    /// `contact-list` container) to gate on the live handshake completing —
-    /// `contact-row-*` can render from the cached roster before the new client
-    /// finishes binding, so it is not a safe connectivity gate by itself.
-    private var hasConnectedAccount: Bool {
-        environment.accountService.hasAnyConnectedAccount
-    }
-
     var body: some View {
-        // Resolve the filtered roster and open rooms once: the rows and the
-        // group counts both read them. Presence is read per contact
-        // (account-scoped) rather than from a merged map, so a same-JID peer on
-        // two accounts counts under the right account.
-        let groups = sortedAndFilteredGroups
-        let rooms = roomConversations
+        // Presence is read per contact (account-scoped) rather than from a merged
+        // map, so a same-JID peer on two accounts counts under the right account.
+        let presenceService = environment.presenceService
         let unfilteredGroups = environment.rosterService.groups
-        let rows = ContactListRowBuilder.rows(
-            groups: groups,
-            rooms: rooms,
-            isGroupExpanded: { preferences.isGroupExpanded($0) },
-            counts: { group in
-                ContactListSizing.onlineCounts(
-                    groupID: group.id,
-                    unfilteredRoster: unfilteredGroups,
-                    displayedContacts: group.contacts
-                ) { environment.presenceService.presence(for: $0.jid, accountID: $0.accountID) != nil }
-            }
+        let rows = ContactListRows.build(
+            ContactListRows.Inputs(
+                conversations: environment.chatService.openConversations,
+                groups: unfilteredGroups,
+                searchText: windowState.searchText,
+                hideOffline: preferences.hideOffline,
+                sortMode: preferences.sortMode,
+                isOnline: { presenceService.presence(for: $0.jid, accountID: $0.accountID) != nil },
+                statusPriority: { statusPriority(of: presenceService.presence(for: $0.jid, accountID: $0.accountID)) }
+            ),
+            isExpanded: { preferences.isExpanded($0) }
         )
 
         ContactListTableView(
@@ -74,7 +62,7 @@ struct ContactListView: View {
             autoSizeHorizontal: autoSizeHorizontal,
             maxWidthPreference: maxWidthPreference,
             isCompact: isCompact,
-            hasConnectedAccount: hasConnectedAccount,
+            connectivity: ContactListConnectivity(states: environment.accountService.connectionStates),
             presentSheet: { windowState.activeRowSheet = $0 },
             requestRemoval: { windowState.requestRemoval(of: $0) },
             requestRoomRemoval: { windowState.requestRoomRemoval(of: $0) },
@@ -107,36 +95,6 @@ struct ContactListView: View {
             windowState.activeRowSheet = .roomSettings(room)
             environment.chatService.clearNewlyCreatedRoom(room.jid.description, accountID: accountID)
         }
-    }
-
-    private var sortedAndFilteredGroups: [ContactGroup] {
-        // Key the last-message map by account+JID: two accounts' conversations with the same peer
-        // JID would otherwise collide and the "recent conversation" sort would read the wrong date.
-        var lastMessageDates: [ConversationKey: Date] = [:]
-        var unreadChats: Set<ConversationKey> = []
-        for conversation in environment.chatService.openConversations {
-            let key = ConversationKey(accountID: conversation.accountID, jid: conversation.jid.description)
-            if let date = conversation.lastMessageDate {
-                lastMessageDates[key] = date
-            }
-            if conversation.isDirectChat, conversation.unreadCount > 0 {
-                unreadChats.insert(key)
-            }
-        }
-        let presenceService = environment.presenceService
-
-        return ContactListFilter.sortedAndFiltered(
-            groups: environment.rosterService.groups,
-            searchText: windowState.searchText,
-            hideOffline: preferences.hideOffline,
-            sortMode: preferences.sortMode,
-            context: ContactListFilter.PresenceContext(
-                isOnline: { presenceService.presence(for: $0.jid, accountID: $0.accountID) != nil },
-                hasUnread: { unreadChats.contains(ConversationKey(accountID: $0.accountID, jid: $0.jid.description)) },
-                statusPriority: { statusPriority(of: presenceService.presence(for: $0.jid, accountID: $0.accountID)) },
-                lastMessageDate: { lastMessageDates[ConversationKey(accountID: $0.accountID, jid: $0.jid.description)] }
-            )
-        )
     }
 
     private func statusPriority(of status: PresenceService.PresenceStatus?) -> Int {

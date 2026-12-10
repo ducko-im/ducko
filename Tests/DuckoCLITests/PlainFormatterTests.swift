@@ -112,7 +112,7 @@ struct PlainFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .available)
+        let output = formatter.formatContactWithPresence(contact, presence: .available, conversation: nil)
         #expect(output.contains("[+]"))
         #expect(output.contains("Alice"))
         #expect(output.contains("alice@example.com"))
@@ -131,7 +131,7 @@ struct PlainFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .away)
+        let output = formatter.formatContactWithPresence(contact, presence: .away, conversation: nil)
         #expect(output.contains("[~]"))
     }
 
@@ -147,7 +147,7 @@ struct PlainFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .dnd)
+        let output = formatter.formatContactWithPresence(contact, presence: .dnd, conversation: nil)
         #expect(output.contains("[-]"))
     }
 
@@ -163,7 +163,7 @@ struct PlainFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: nil)
+        let output = formatter.formatContactWithPresence(contact, presence: nil, conversation: nil)
         #expect(output.contains("[ ]"))
     }
 
@@ -180,7 +180,7 @@ struct PlainFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .available)
+        let output = formatter.formatContactWithPresence(contact, presence: .available, conversation: nil)
         #expect(output.contains("Ally"))
         #expect(!output.hasPrefix("[+] Alice"))
     }

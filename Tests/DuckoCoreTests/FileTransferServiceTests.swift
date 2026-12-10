@@ -15,7 +15,6 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
             accountID: UUID(),
             jid: .parse("friend@example.com")!,
             type: type,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             createdAt: Date()

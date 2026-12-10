@@ -27,12 +27,13 @@ struct RoomRow: View {
     }
 
     private var activity: ConversationActivitySlot {
-        ConversationActivitySlot(unreadCount: conversation.unreadCount, isTyping: false, resting: .presence(display))
+        ConversationActivitySlot(unreadCount: conversation.unreadCount, isMuted: conversation.isMuted, isTyping: false, resting: .presence(display))
     }
 
     var body: some View {
         let activity = activity
         let membership = membership
+        let marks = ConversationMarks(conversation: conversation)
         let caption = RoomCaption.resolve(
             roomSubject: conversation.roomSubject, participantCount: participantCount, membership: membership, isCompact: isCompact
         )
@@ -42,9 +43,13 @@ struct RoomRow: View {
                 .padding(.horizontal, -ConversationActivitySlot.dotOverhang)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(conversation.displayTitle)
-                    .fontWeight(.medium)
-                    .singleLine()
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(conversation.displayTitle)
+                        .fontWeight(.medium)
+                        .singleLine()
+
+                    marks.fontWeight(.medium)
+                }
 
                 switch caption {
                 case let .subject(subject):
@@ -80,7 +85,7 @@ struct RoomRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue([stateText, activity.accessibilityDescription].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityValue(marks.accessibilityValue(after: stateText, then: activity.accessibilityDescription))
         .accessibilityIdentifier("room-row-\(conversation.jid)")
     }
 }

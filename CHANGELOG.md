@@ -10,14 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Open web addresses and email addresses in message text with a click, and reach them as links with VoiceOver
 - Show quotes in rich messages with a bar beside them, nested quotes included
+- Pin contacts and rooms to a Pinned section at the top of the contact list, in the order you drag them or set with Move Up and Move Down
+- Offer Pin and Mute for every contact, including one you have never chatted with
+- Show a slashed bell after a muted chat's name and a no-entry sign after a blocked contact's, in the contact list and the chat header
+- Mark pinned, muted and blocked contacts in `ducko roster list` and `/roster`, and add `/pin`, `/mute` and `/pins` to `ducko interactive`
 
 ### Changed
 
 - Scroll long lines in code blocks sideways instead of wrapping them
+- Leave a muted chat's unread messages out of its badge, the Dock badge and what keeps an offline contact visible under Hide Offline
 
 ### Fixed
 
 - Show the link preview for a message's first web address, even when an email address or another kind of link comes before it
+- Show a contact as blocked right away when you add an address you had already blocked
 
 ## [0.19.0] - 2026-12-06
 

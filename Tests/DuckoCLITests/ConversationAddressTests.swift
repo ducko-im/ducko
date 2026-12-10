@@ -12,7 +12,7 @@ struct ConversationAddressTests {
 
     private func makeConversation(_ jid: BareJID, type: Conversation.ConversationType, occupantNickname: String? = nil, accountID: UUID? = nil) -> Conversation {
         Conversation(
-            id: UUID(), accountID: accountID ?? self.accountID, jid: jid, type: type, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: accountID ?? self.accountID, jid: jid, type: type, isMuted: false, unreadCount: 0,
             occupantNickname: occupantNickname, createdAt: Date()
         )
     }

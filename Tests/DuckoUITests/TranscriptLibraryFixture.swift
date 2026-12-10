@@ -121,7 +121,7 @@ struct TranscriptLibraryFixture {
     static func conversation(_ jid: String, accountID: UUID? = nil, importSourceJID: String? = nil) throws -> Conversation {
         try Conversation(
             id: UUID(), accountID: accountID, importSourceJID: importSourceJID, jid: #require(BareJID.parse(jid)), type: .chat,
-            isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+            isMuted: false, unreadCount: 0, createdAt: Date()
         )
     }
 

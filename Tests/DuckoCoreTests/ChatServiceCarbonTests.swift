@@ -452,7 +452,7 @@ extension ChatServiceCarbonTests {
         @MainActor
         private static func addRoom(to fx: CarbonFixture) async -> Conversation {
             let roomChat = Conversation(
-                id: UUID(), accountID: fx.accountID, jid: room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+                id: UUID(), accountID: fx.accountID, jid: room, type: .groupchat, isMuted: false, unreadCount: 0,
                 roomNickname: "me", createdAt: Date()
             )
             await fx.store.addConversation(roomChat)
@@ -567,7 +567,7 @@ extension ChatServiceCarbonTests {
             let fx = try await makeFixture()
             if unfiled.isFromRoom {
                 await fx.store.addConversation(Conversation(
-                    id: UUID(), accountID: fx.accountID, jid: Self.room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+                    id: UUID(), accountID: fx.accountID, jid: Self.room, type: .groupchat, isMuted: false, unreadCount: 0,
                     roomNickname: "me", createdAt: Date()
                 ))
             }

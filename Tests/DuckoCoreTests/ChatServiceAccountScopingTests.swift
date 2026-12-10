@@ -18,7 +18,6 @@ private func makeConversation(
         accountID: accountID,
         jid: jid,
         type: type,
-        isPinned: false,
         isMuted: false,
         lastMessageDate: lastMessageDate,
         unreadCount: unreadCount,
@@ -108,11 +107,11 @@ enum ChatServiceAccountScopingTests {
             let createdAt = Date(timeIntervalSince1970: 1_000_000)
             let convA = try Conversation(
                 id: UUID(), accountID: accountA, jid: #require(BareJID.parse("a@example.com")),
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: createdAt
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: createdAt
             )
             let convB = try Conversation(
                 id: UUID(), accountID: accountB, jid: #require(BareJID.parse("b@example.com")),
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: createdAt
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: createdAt
             )
             await store.addConversation(convA)
             await store.addConversation(convB)

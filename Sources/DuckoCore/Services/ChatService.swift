@@ -12,7 +12,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// Per-account conversation cache. `openConversations` is the rebuilt union of every slot,
     /// so a fetch/refresh on one account never drops another account's conversations. Stays the
     /// source of truth behind the published union — mutate slots and call `rebuildOpenConversations()`.
-    private var conversationsByAccount: [UUID: [Conversation]] = [:]
+    private(set) var conversationsByAccount: [UUID: [Conversation]] = [:]
     public private(set) var activeConversationID: UUID?
     public private(set) var messages: [ChatMessage] = []
     /// Incoming typing state keyed by account, then peer — the same peer JID on two accounts
@@ -199,7 +199,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     /// Replaces one account's cached conversations and republishes the union. The single place
     /// a wholesale per-account fetch result lands so cross-account derived reads stay current.
-    private func setConversations(_ conversations: [Conversation], for accountID: UUID) {
+    func setConversations(_ conversations: [Conversation], for accountID: UUID) {
         conversationsByAccount[accountID] = conversations
         rebuildOpenConversations()
     }
@@ -402,6 +402,17 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         }
     }
 
+    /// Changes a stored conversation and publishes the result. `mutate` runs on the row as it is stored, so a change
+    /// made here never writes back fields that a message arriving at the same moment has just updated.
+    func mutateConversation(
+        _ conversationID: UUID,
+        accountID: UUID,
+        _ mutate: @Sendable (inout Conversation) -> Void
+    ) async throws {
+        try await store.updateConversation(conversationID, mutate)
+        try await setConversations(store.fetchConversations(for: accountID), for: accountID)
+    }
+
     /// Switches a 1:1 chat's encryption on because the contact sent an encrypted message, so the reply is not sent in
     /// the clear. Leaves a note in the timeline saying so, and does nothing once the user has switched it off or while
     /// the contact's request for unencrypted messages is held.
@@ -456,9 +467,17 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// Unread messages in the account's 1:1 chat with `jidString`. A private chat with a room occupant is its own
     /// conversation and does not count.
     public func unreadCount(jidString: String, accountID: UUID?) -> Int {
-        guard let accountID, let jid = BareJID.parse(jidString) else { return 0 }
-        let chat = openConversations.first { $0.jid == jid && $0.accountID == accountID && $0.isDirectChat }
-        return chat?.unreadCount ?? 0
+        directChat(jidString: jidString, accountID: accountID)?.unreadCount ?? 0
+    }
+
+    /// Whether the account's 1:1 chat with `jidString` is muted. A contact the user never chatted with is not.
+    public func isMuted(jidString: String, accountID: UUID?) -> Bool {
+        directChat(jidString: jidString, accountID: accountID)?.isMuted ?? false
+    }
+
+    private func directChat(jidString: String, accountID: UUID?) -> Conversation? {
+        guard let accountID, let jid = BareJID.parse(jidString) else { return nil }
+        return openConversations.directChat(with: jid, accountID: accountID)
     }
 
     // MARK: - Markers
@@ -816,27 +835,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     public func clearNewlyCreatedRoom(_ jidString: String, accountID: UUID) {
         roomService.clearNewlyCreatedRoom(jidString, accountID: accountID)
-    }
-
-    // MARK: - Pin/Mute
-
-    public func togglePin(conversationID: UUID, accountID: UUID) async throws {
-        try await mutateConversation(conversationID, accountID: accountID) { $0.isPinned.toggle() }
-    }
-
-    public func toggleMute(conversationID: UUID, accountID: UUID) async throws {
-        try await mutateConversation(conversationID, accountID: accountID) { $0.isMuted.toggle() }
-    }
-
-    /// Changes a stored conversation and publishes the result. `mutate` runs on the row as it is stored, so a change
-    /// made here never writes back fields that a message arriving at the same moment has just updated.
-    private func mutateConversation(
-        _ conversationID: UUID,
-        accountID: UUID,
-        _ mutate: @Sendable (inout Conversation) -> Void
-    ) async throws {
-        try await store.updateConversation(conversationID, mutate)
-        try await setConversations(store.fetchConversations(for: accountID), for: accountID)
     }
 
     public enum ChatServiceError: Error, LocalizedError {
@@ -1251,7 +1249,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             jid: roomJID,
             type: .chat,
             displayName: nickname,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             occupantNickname: nickname,
@@ -1339,7 +1336,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         }
 
         guard !isReplayed else { return }
-        onIncomingMessage?(message, conversation)
+        // Read again, so a mute that completed while the message was stored keeps it quiet.
+        onIncomingMessage?(message, current(conversation))
     }
 
     /// Publishes the account's conversations as the store has them. A failed fetch leaves what is published as it is.
@@ -2292,13 +2290,25 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         if let existing = conversations.first(where: { $0.jid == jid && $0.occupantNickname == nil }) {
             return existing
         }
+        return try await createDirectConversation(for: jid, accountID: accountID)
+    }
 
+    /// The account's chat with the contact `jid` alone, created when there is none. A room or a room's private chat
+    /// at the same address is never it.
+    func findOrCreateDirectConversation(for jid: BareJID, accountID: UUID) async throws -> Conversation {
+        let conversations = try await store.fetchConversations(for: accountID)
+        if let existing = conversations.directChat(with: jid, accountID: accountID) {
+            return existing
+        }
+        return try await createDirectConversation(for: jid, accountID: accountID)
+    }
+
+    private func createDirectConversation(for jid: BareJID, accountID: UUID) async throws -> Conversation {
         let conversation = Conversation(
             id: UUID(),
             accountID: accountID,
             jid: jid,
             type: .chat,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             encryptionEnabled: OMEMOPreferences.shared.encryptByDefault,
@@ -2348,7 +2358,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             accountID: accountID,
             jid: room,
             type: .groupchat,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             roomNickname: nickname,

@@ -25,7 +25,7 @@ private func makeChatService(store: MockPersistenceStore, transcripts: MockTrans
 private func seedChat(_ rows: [ChatMessage], in conversationID: UUID, store: MockPersistenceStore, transcripts: MockTranscriptStore) async {
     await store.addConversation(Conversation(
         id: conversationID, accountID: testAccountID, jid: contactJID,
-        type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+        type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
     ))
     for row in rows {
         await transcripts.addMessage(row)
@@ -90,7 +90,7 @@ enum ChatServiceReceiptsTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let message = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "outgoing-1",
@@ -199,7 +199,7 @@ enum ChatServiceReceiptsTests {
                 let conversationID = UUID()
                 await store.addConversation(Conversation(
                     id: conversationID, accountID: testAccountID, jid: contactJID,
-                    type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                    type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
                 ))
                 let day: TimeInterval = 24 * 60 * 60
                 // The contact's client restarted between the two days and reused the id.
@@ -231,11 +231,11 @@ enum ChatServiceReceiptsTests {
             let privateChatID = UUID()
             await store.addConversation(Conversation(
                 id: UUID(), accountID: testAccountID, jid: roomJID,
-                type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             await store.addConversation(Conversation(
                 id: privateChatID, accountID: testAccountID, jid: roomJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: "carol", createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, occupantNickname: "carol", createdAt: Date()
             ))
             let sent = row("ducko-5", in: privateChatID, at: 0)
             await transcripts.addMessage(sent)
@@ -265,7 +265,7 @@ enum ChatServiceReceiptsTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let message = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "outgoing-2",
@@ -456,7 +456,7 @@ enum ChatServiceReceiptsTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: roomJID,
-                type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             await transcripts.addMessage(ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "room-1",
@@ -487,7 +487,7 @@ enum ChatServiceReceiptsTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 2, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 2, createdAt: Date()
             ))
             await transcripts.addMessage(row("received-1", in: conversationID, at: 0, isOutgoing: false))
             let entered = AsyncSemaphore()

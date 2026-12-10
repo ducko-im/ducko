@@ -33,7 +33,7 @@ struct ChatServiceEncryptedFilterTests {
         let account = try Account(id: UUID(), jid: #require(BareJID.parse(testJIDString)), isEnabled: true, connectOnLaunch: false, createdAt: Date())
         await store.addAccount(account)
         self.chat = Conversation(
-            id: UUID(), accountID: account.id, jid: contact, type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+            id: UUID(), accountID: account.id, jid: contact, type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
         )
         await store.addConversation(chat)
         self.accountService = makeAccountService(store: store)

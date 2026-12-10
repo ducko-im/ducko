@@ -273,7 +273,7 @@ public final class TranscriptViewerState {
     private func storedContacts() async -> [UUID: [String: Contact]] {
         var stored: [UUID: [String: Contact]] = [:]
         for account in accounts {
-            for contact in await environment.rosterService.storedContacts(for: account.id) {
+            for contact in await (try? environment.rosterService.storedContacts(for: account.id)) ?? [] {
                 stored[account.id, default: [:]][contact.jid.description] = contact
             }
         }

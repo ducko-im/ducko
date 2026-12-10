@@ -10,7 +10,7 @@ struct IncomingAttentionTests {
     ) -> Conversation {
         Conversation(
             id: UUID(), accountID: UUID(), jid: BareJID(localPart: "friend", domainPart: "example.com")!, type: type,
-            isPinned: false, isMuted: isMuted, unreadCount: 0, occupantNickname: occupantNickname, createdAt: Date()
+            isMuted: isMuted, unreadCount: 0, occupantNickname: occupantNickname, createdAt: Date()
         )
     }
 

@@ -8,6 +8,8 @@ final class ContactListPreferences {
         static let sortMode = "contactListSortMode"
         static let hideOffline = "contactListHideOffline"
         static let collapsedGroups = "contactListCollapsedGroups"
+        static let pinnedCollapsed = "contactListPinnedCollapsed"
+        static let roomsCollapsed = "contactListRoomsCollapsed"
     }
 
     private static let defaults = PreferencesDefaults.store
@@ -20,8 +22,17 @@ final class ContactListPreferences {
         didSet { hideOfflineStorage = hideOffline }
     }
 
+    /// The roster groups the user collapsed, by name.
     var collapsedGroups: Set<String> {
         didSet { saveCollapsedGroups() }
+    }
+
+    var isPinnedCollapsed: Bool {
+        didSet { pinnedCollapsedStorage = isPinnedCollapsed }
+    }
+
+    var isRoomsCollapsed: Bool {
+        didSet { roomsCollapsedStorage = isRoomsCollapsed }
     }
 
     @ObservationIgnored
@@ -33,21 +44,40 @@ final class ContactListPreferences {
     @ObservationIgnored
     @AppStorage(Keys.collapsedGroups, store: ContactListPreferences.defaults) private var collapsedGroupsStorage = "[]"
 
+    @ObservationIgnored
+    @AppStorage(Keys.pinnedCollapsed, store: ContactListPreferences.defaults) private var pinnedCollapsedStorage = false
+
+    @ObservationIgnored
+    @AppStorage(Keys.roomsCollapsed, store: ContactListPreferences.defaults) private var roomsCollapsedStorage = false
+
     init() {
         self.sortMode = ContactListSortMode(rawValue: ContactListPreferences.defaults.string(forKey: Keys.sortMode) ?? "") ?? .alphabetical
         self.hideOffline = ContactListPreferences.defaults.bool(forKey: Keys.hideOffline)
         self.collapsedGroups = Self.loadCollapsedGroups()
+        self.isPinnedCollapsed = ContactListPreferences.defaults.bool(forKey: Keys.pinnedCollapsed)
+        self.isRoomsCollapsed = ContactListPreferences.defaults.bool(forKey: Keys.roomsCollapsed)
     }
 
-    func isGroupExpanded(_ name: String) -> Bool {
-        !collapsedGroups.contains(name)
+    func isExpanded(_ section: ContactListSection) -> Bool {
+        switch section {
+        case let .group(name): !collapsedGroups.contains(name)
+        case .pinned: !isPinnedCollapsed
+        case .rooms: !isRoomsCollapsed
+        }
     }
 
-    func toggleGroupExpanded(_ name: String) {
-        if collapsedGroups.contains(name) {
-            collapsedGroups.remove(name)
-        } else {
-            collapsedGroups.insert(name)
+    func toggleExpanded(_ section: ContactListSection) {
+        switch section {
+        case let .group(name):
+            if collapsedGroups.contains(name) {
+                collapsedGroups.remove(name)
+            } else {
+                collapsedGroups.insert(name)
+            }
+        case .pinned:
+            isPinnedCollapsed.toggle()
+        case .rooms:
+            isRoomsCollapsed.toggle()
         }
     }
 

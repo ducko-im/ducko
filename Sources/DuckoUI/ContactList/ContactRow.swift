@@ -10,10 +10,15 @@ struct ContactRow: View {
         ContactPresenceDisplay.resolve(for: contact, accountID: contact.accountID, presenceService: environment.presenceService)
     }
 
-    private var activity: ConversationActivitySlot {
+    private var marks: ConversationMarks {
+        ConversationMarks(contact: contact, chatService: environment.chatService)
+    }
+
+    private func activity(isMuted: Bool) -> ConversationActivitySlot {
         let jid = contact.jid.description
         return ConversationActivitySlot(
             unreadCount: environment.chatService.unreadCount(jidString: jid, accountID: contact.accountID),
+            isMuted: isMuted,
             isTyping: environment.chatService.isPartnerTyping(jidString: jid, accountID: contact.accountID),
             resting: .presence(display)
         )
@@ -38,7 +43,8 @@ struct ContactRow: View {
     }
 
     var body: some View {
-        let activity = activity
+        let marks = marks
+        let activity = activity(isMuted: marks.isMuted)
         HStack(spacing: 8) {
             // Laid out as wide as the dot, so the dot and name line up with the "me" header's bare dot.
             activity
@@ -53,6 +59,8 @@ struct ContactRow: View {
                     if let accountLabel {
                         AccountLabelText(label: accountLabel)
                     }
+
+                    marks.fontWeight(.medium)
                 }
 
                 switch caption {
@@ -85,7 +93,7 @@ struct ContactRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue(activity.accessibilityDescription)
+        .accessibilityValue(marks.accessibilityValue(then: activity.accessibilityDescription))
         .accessibilityIdentifier("contact-row-\(accessibilityKey)")
     }
 }

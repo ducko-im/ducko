@@ -79,9 +79,7 @@ struct ChatHeaderView: View {
 
     private var roomIdentity: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(conversation.displayTitle)
-                .font(.headline)
-                .singleLine()
+            title(conversation.displayTitle, marks: ConversationMarks(conversation: conversation))
 
             if let membership = RoomCaption.membership(of: conversation, chatService: environment.chatService), membership != .joined {
                 Text(membership.displayText)
@@ -114,9 +112,10 @@ struct ChatHeaderView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(conversation.displayName ?? conversation.occupantNickname ?? conversation.jid.description)
-                    .font(.headline)
-                    .singleLine()
+                title(
+                    conversation.displayName ?? conversation.occupantNickname ?? conversation.jid.description,
+                    marks: ConversationMarks(conversation: conversation)
+                )
                 Text("Private message")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -147,9 +146,10 @@ struct ChatHeaderView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(knownContact?.displayName ?? conversation.displayName ?? conversation.jid.description)
-                    .font(.headline)
-                    .singleLine()
+                title(
+                    knownContact?.displayName ?? conversation.displayName ?? conversation.jid.description,
+                    marks: ConversationMarks(isBlocked: knownContact?.isBlocked == true, isMuted: conversation.isMuted)
+                )
 
                 HStack(spacing: 4) {
                     PresenceIndicator(display: display)
@@ -161,6 +161,20 @@ struct ChatHeaderView: View {
                 }
             }
         }
+    }
+
+    /// The headline with the chat's marks after it, as one element whose value says what the marks show.
+    private func title(_ text: String, marks: ConversationMarks) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(text)
+                .font(.headline)
+                .singleLine()
+
+            marks.font(.headline)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(marks.accessibilityValue())
+        .accessibilityIdentifier("chat-header-title")
     }
 
     // MARK: - Trailing Buttons

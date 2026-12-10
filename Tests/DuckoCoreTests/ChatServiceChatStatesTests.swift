@@ -228,7 +228,7 @@ enum ChatServiceChatStatesTests {
             let chat = try await ConnectedChat.make()
             await chat.store.addConversation(Conversation(
                 id: UUID(), accountID: chat.accountID, jid: roomJID, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             try await chat.chatService.loadConversations(for: chat.accountID)
 

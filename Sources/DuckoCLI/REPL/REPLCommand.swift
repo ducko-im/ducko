@@ -51,6 +51,9 @@ struct REPLCommand {
         case avatar = "/avatar"
         case connectionInfo = "/connection-info"
         case encrypt = "/encrypt"
+        case pin = "/pin"
+        case mute = "/mute"
+        case pins = "/pins"
         case omemoDevices = "/omemo-devices"
         case omemoVerify = "/omemo-verify"
         case omemoReset = "/omemo-reset"
@@ -109,6 +112,9 @@ struct REPLCommand {
             case .avatar: ["  /avatar [jid]            View avatar info (own or contact's)"]
             case .connectionInfo: ["  /connection-info         Show TLS connection info"]
             case .encrypt: ["  /encrypt <jid> on|off    Toggle OMEMO encryption for a conversation"]
+            case .pin: ["  /pin <jid> on|off|up|down  Pin or unpin a contact or room, or move a pin one place"]
+            case .mute: ["  /mute <jid> on|off       Mute or unmute a contact or room"]
+            case .pins: ["  /pins                    List pinned contacts and rooms in order"]
             case .omemoDevices: ["  /omemo-devices <jid>     List a contact's or your own OMEMO devices"]
             case .omemoVerify: ["  /omemo-verify <jid> <id> <fingerprint>  Mark a device verified after comparing its fingerprint"]
             case .omemoReset: ["  /omemo-reset <jid> [id]  Reset OMEMO sessions with a contact's or your other devices"]
@@ -121,8 +127,8 @@ struct REPLCommand {
 
         fileprivate func accepts(hasArguments: Bool) -> Bool {
             switch self {
-            case .send, .add, .remove, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .block, .unblock, .directedPresence, .savefile, .encrypt, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
-            case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .omemoSetup, .help, .quit: !hasArguments
+            case .send, .add, .remove, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .block, .unblock, .directedPresence, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
+            case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
             case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .rooms, .avatar: true
             }
         }

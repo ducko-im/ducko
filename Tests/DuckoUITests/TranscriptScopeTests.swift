@@ -18,7 +18,6 @@ struct TranscriptScopeTests {
             accountID: accountID,
             jid: #require(BareJID.parse(jid)),
             type: type,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             occupantNickname: occupantNickname,

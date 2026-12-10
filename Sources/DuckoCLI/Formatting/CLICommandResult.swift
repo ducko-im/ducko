@@ -19,6 +19,9 @@ enum CLICommandResult {
     /// A preference read, or set when `changed`.
     case preference(name: String, key: String, enabled: Bool, changed: Bool)
     case encryption(jid: String, enabled: Bool)
+    case pinned(jid: String, pinned: Bool)
+    case muted(jid: String, muted: Bool)
+    case pinMoved(jid: String, direction: PinMoveDirection)
     case omemoSetupRetried(accountID: UUID)
     case directedPresenceSent(jid: String)
     case subscriptionApproved(jid: String)
@@ -40,6 +43,11 @@ enum CLICommandResult {
     case bookmarkRemoved(jid: String)
     case accountRegistered(jid: String)
 
+    /// Which way `/pin` moved a pinned contact or room, which JSON reports as `direction`.
+    enum PinMoveDirection: String {
+        case up, down
+    }
+
     var message: String {
         switch self {
         case .unregisterCancelled: "Cancelled."
@@ -58,6 +66,9 @@ enum CLICommandResult {
         case let .preference(name, _, enabled, changed):
             changed ? "\(name) \(enabled ? "enabled" : "disabled")." : "\(name): \(enabled ? "on" : "off")"
         case let .encryption(jid, enabled): "Encryption \(enabled ? "enabled" : "disabled") for \(jid)."
+        case let .pinned(jid, pinned): "\(pinned ? "Pinned" : "Unpinned") \(jid)."
+        case let .muted(jid, muted): "\(muted ? "Muted" : "Unmuted") \(jid)."
+        case let .pinMoved(jid, direction): "Moved \(jid) \(direction.rawValue)."
         case .omemoSetupRetried: "Retrying OMEMO setup."
         case let .directedPresenceSent(jid): "Sent directed presence to \(jid)."
         case let .subscriptionApproved(jid): "Approved subscription from \(jid)."

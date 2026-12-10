@@ -168,7 +168,7 @@ private struct RoomHarness {
         let accountID = try await accountService.createAccount(jidString: testJIDString, requireTLS: false)
         let (_, connection) = try await driveMockConnect(accountService, accountID: accountID, transport: transport)
         await store.addConversation(Conversation(
-            id: UUID(), accountID: accountID, jid: room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: accountID, jid: room, type: .groupchat, isMuted: false, unreadCount: 0,
             roomNickname: "me", encryptionEnabled: true, createdAt: Date()
         ))
         try await chatService.loadConversations(for: accountID)

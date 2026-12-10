@@ -4,8 +4,15 @@ import Foundation
 
 func handleRosterCommand(context: REPLContext) async {
     let environment = context.environment
-    let (groups, presences) = await MainActor.run {
-        (environment.rosterService.groups, environment.presenceService.contactPresences)
+    do {
+        // Nothing loads the account's conversations when the session starts, and the markers come from them.
+        try await environment.chatService.loadConversations(for: context.accountID)
+    } catch {
+        print(context.formatter.formatError(error))
+        return
+    }
+    let (groups, presences, conversations) = await MainActor.run {
+        (environment.rosterService.groups, environment.presenceService.contactPresences, environment.chatService.openConversations)
     }
 
     guard !groups.isEmpty else {
@@ -13,7 +20,7 @@ func handleRosterCommand(context: REPLContext) async {
         return
     }
 
-    printRoster(groups: groups, presences: presences, formatter: context.formatter)
+    printRoster(groups: groups, presences: presences, conversations: conversations, formatter: context.formatter)
 }
 
 func handleAddCommand(_ arguments: String, context: REPLContext) async {

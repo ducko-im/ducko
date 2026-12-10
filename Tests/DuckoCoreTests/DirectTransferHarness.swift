@@ -65,7 +65,7 @@ struct DirectTransferHarness {
         let (_, connectTask) = try await driveMockConnect(accountService, accountID: account.id, transport: transport)
         let conversation = try Conversation(
             id: UUID(), accountID: account.id, jid: #require(BareJID.parse("bob@example.com")), type: .chat,
-            isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+            isMuted: false, unreadCount: 0, createdAt: Date()
         )
         return DirectTransferHarness(
             service: service, chatService: chatService, store: store, transcripts: transcripts, transport: transport,

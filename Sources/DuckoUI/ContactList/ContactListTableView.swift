@@ -26,7 +26,7 @@ struct ContactListTableInputs {
     var autoSizeHorizontal = true
     var maxWidthPreference = ContactListSizingDefaults.defaultMaxWidth
     var isCompact = false
-    var hasConnectedAccount = false
+    var connectivity = ContactListConnectivity.offline
 }
 
 /// AppKit contact list: a view-based `NSTableView` whose cells host the
@@ -46,7 +46,7 @@ struct ContactListTableView: NSViewRepresentable {
     let autoSizeHorizontal: Bool
     let maxWidthPreference: Double
     let isCompact: Bool
-    let hasConnectedAccount: Bool
+    let connectivity: ContactListConnectivity
     let presentSheet: (ContactListRowSheet) -> Void
     let requestRemoval: (Contact) -> Void
     let requestRoomRemoval: (Conversation) -> Void
@@ -80,7 +80,7 @@ struct ContactListTableView: NSViewRepresentable {
             autoSizeHorizontal: autoSizeHorizontal,
             maxWidthPreference: maxWidthPreference,
             isCompact: isCompact,
-            hasConnectedAccount: hasConnectedAccount
+            connectivity: connectivity
         )
         coordinator.reconcile()
     }
@@ -97,6 +97,12 @@ struct ContactListTableView: NSViewRepresentable {
         private var lastReportedRowID: String?
         private var lastAppliedKey: ContactListResize.LayoutKey?
         private var pendingInitialApply = true
+        /// The least width the rows lay out at. It is `ContactListSizing.resizeRowWidth` while an animated resize is in
+        /// flight and zero otherwise, so at rest the rows take the cell's width, and a later change to that width, such
+        /// as a scroller appearing, needs no update here.
+        private var layoutWidth: CGFloat = 0
+        /// Counts animated resizes, so only the latest one's completion lets the rows take the cell's width again.
+        private var resizeGeneration = 0
         private let measurement = ContactListMeasurement()
         private let resizeGate = ContactListResizeGate()
         private var didInstallGate = false
@@ -113,6 +119,8 @@ struct ContactListTableView: NSViewRepresentable {
         private weak var tableView: ContactListTableControl?
 
         private static let cellIdentifier = NSUserInterfaceItemIdentifier("contact-cell")
+        /// What a drag of a pinned row carries: the id of the conversation that holds the pin.
+        private static let pinnedRowType = NSPasteboard.PasteboardType("im.ducko.contact-list.pinned-row")
 
         // MARK: - View construction
 
@@ -140,6 +148,9 @@ struct ContactListTableView: NSViewRepresentable {
             let contextMenu = NSMenu()
             contextMenu.delegate = self
             table.menu = contextMenu
+            // Pinned rows reorder by dragging them within the Pinned section.
+            table.registerForDraggedTypes([Self.pinnedRowType])
+            table.setDraggingSourceOperationMask(.move, forLocal: true)
 
             let scrollView = NSScrollView()
             scrollView.documentView = table
@@ -158,13 +169,13 @@ struct ContactListTableView: NSViewRepresentable {
                 scrollView.topAnchor.constraint(equalTo: container.topAnchor),
                 scrollView.bottomAnchor.constraint(equalTo: container.bottomAnchor)
             ])
-            // Re-expose the connectivity gate the integration harness polls:
-            // `contact-list` identifier + `connected`/`connecting` value on a
-            // container element whose descendants are the table's rows.
+            // The `contact-list` element the integration harness polls: its value
+            // is the `ContactListConnectivity` gate, and its descendants are the
+            // table's rows.
             container.setAccessibilityElement(true)
             container.setAccessibilityRole(.group)
             container.setAccessibilityIdentifier("contact-list")
-            container.setAccessibilityValue(inputs.hasConnectedAccount ? "connected" : "connecting")
+            container.setAccessibilityValue(inputs.connectivity.rawValue)
 
             self.container = container
             self.scrollView = scrollView
@@ -179,7 +190,7 @@ struct ContactListTableView: NSViewRepresentable {
                   let tableView, let scrollView else { return }
             defer { reportSelection() }
 
-            container?.setAccessibilityValue(inputs.hasConnectedAccount ? "connected" : "connecting")
+            container?.setAccessibilityValue(inputs.connectivity.rawValue)
 
             // Window policy (the resize-gate axis locks) must track the auto-size
             // prefs on every pass, before the layout-key bail below: a pure
@@ -204,6 +215,17 @@ struct ContactListTableView: NSViewRepresentable {
 
             let window = tableView.window
             let targetContentSize = targetContentSize(window: window, contentWidth: contentWidth, listHeight: listHeight)
+            let resizeLayoutWidth = ContactListSizing.resizeRowWidth(
+                contentWidth: contentWidth,
+                autoSizeHorizontal: inputs.autoSizeHorizontal,
+                legacyScrollerWidth: legacyScrollerWidth(of: scrollView),
+                rowsHeight: newHeights.reduce(0, +),
+                visibleListHeight: inputs.autoSizeVertical
+                    ? maxListHeight
+                    : ContactListSizing.visibleListHeight(
+                        contentHeight: targetContentSize.height, chromeHeight: inputs.chromeHeight, titlebarInset: titlebarInset(window)
+                    )
+            )
             let scale = window?.backingScaleFactor ?? scrollView.window?.backingScaleFactor ?? 2
             let key = ContactListResize.LayoutKey(
                 rowIDs: inputs.incomingRows.map(\.id),
@@ -223,7 +245,10 @@ struct ContactListTableView: NSViewRepresentable {
                 return
             }
 
-            applyLayout(newHeights: newHeights, targetContentSize: targetContentSize, key: key, window: window, tableView: tableView)
+            applyLayout(
+                newHeights: newHeights, targetContentSize: targetContentSize, resizeLayoutWidth: resizeLayoutWidth, key: key,
+                tableView: tableView
+            )
         }
 
         /// Measures the AppKit terms — the title-bar inset and the window's
@@ -256,15 +281,17 @@ struct ContactListTableView: NSViewRepresentable {
         private func applyLayout(
             newHeights: [CGFloat],
             targetContentSize: CGSize,
+            resizeLayoutWidth: CGFloat,
             key: ContactListResize.LayoutKey,
-            window: NSWindow?,
             tableView: ContactListTableControl
         ) {
+            let oldRows = rows
             let oldIDs = rows.map(\.id)
             let newIDs = inputs.incomingRows.map(\.id)
             let heightsChanged = newHeights != rowHeights
 
-            guard let window else {
+            guard let window = tableView.window else {
+                layoutWidth = 0
                 rows = inputs.incomingRows
                 rowHeights = newHeights
                 tableView.reloadData()
@@ -279,6 +306,7 @@ struct ContactListTableView: NSViewRepresentable {
             pendingInitialApply = false
 
             guard animate else {
+                layoutWidth = 0
                 rows = inputs.incomingRows
                 rowHeights = newHeights
                 tableView.reloadData()
@@ -286,11 +314,14 @@ struct ContactListTableView: NSViewRepresentable {
                 return
             }
 
-            // Co-animate the row insert/remove and the window frame in one
+            // Co-animate the row changes and the window frame in one
             // transaction (same duration), so the child rows slide up into the
             // group header on collapse and down out of it on expand, in lockstep
             // with the window edge. `allowProgrammaticResize` lets the gate's
             // `windowWillResize` pass this through while still vetoing user drags.
+            layoutWidth = resizeLayoutWidth
+            resizeGeneration &+= 1
+            let generation = resizeGeneration
             refreshPersistingCells(newRows: inputs.incomingRows)
             rows = inputs.incomingRows
             rowHeights = newHeights
@@ -299,7 +330,7 @@ struct ContactListTableView: NSViewRepresentable {
                 context.duration = targetFrame.map { window.animationResizeTime($0) } ?? 0.2
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 if oldIDs != newIDs {
-                    applyRowDiff(old: oldIDs, new: newIDs)
+                    applyRowChanges(ContactListRowChanges(old: oldRows, new: rows))
                 } else if heightsChanged {
                     tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0 ..< rows.count))
                 }
@@ -307,8 +338,15 @@ struct ContactListTableView: NSViewRepresentable {
                     window.animator().setFrame(targetFrame, display: true)
                 }
             } completionHandler: { [weak self] in
-                MainActor.assumeIsolated { self?.resizeGate.allowProgrammaticResize = false }
+                MainActor.assumeIsolated { self?.finishResize(generation) }
             }
+        }
+
+        private func finishResize(_ generation: Int) {
+            resizeGate.allowProgrammaticResize = false
+            guard generation == resizeGeneration, layoutWidth != 0 else { return }
+            layoutWidth = 0
+            refreshPersistingCells(newRows: rows)
         }
 
         /// `setFrame` with the resize gate temporarily allowing it (the gate
@@ -339,16 +377,26 @@ struct ContactListTableView: NSViewRepresentable {
             didInstallGate = true
         }
 
-        private func applyRowDiff(old: [String], new: [String]) {
+        private func applyRowChanges(_ changes: ContactListRowChanges) {
             guard let tableView else { return }
-            let (removals, insertions) = new.difference(from: old).rowChanges
             // Slide vertically so children move into/out of the group header
             // (collapse slides up, expand slides down), the standard disclosure
             // motion — in lockstep with the window edge via the shared context.
+            // A row that only changes place, such as a contact being pinned,
+            // travels there instead.
             tableView.beginUpdates()
-            if !removals.isEmpty { tableView.removeRows(at: removals, withAnimation: .slideUp) }
-            if !insertions.isEmpty { tableView.insertRows(at: insertions, withAnimation: .slideDown) }
+            if !changes.removals.isEmpty { tableView.removeRows(at: changes.removals, withAnimation: .slideUp) }
+            for move in changes.moves {
+                tableView.moveRow(at: move.from, to: move.to)
+            }
+            if !changes.insertions.isEmpty { tableView.insertRows(at: changes.insertions, withAnimation: .slideDown) }
             tableView.endUpdates()
+            // A moved cell still holds the row it had in its old section, whose identity its menu action names.
+            for index in changes.changedSections {
+                guard let cell = tableView.view(atColumn: 0, row: index, makeIfNecessary: false) as? ContactListCellView,
+                      let content = cellContent(for: rows[index]) else { continue }
+                cell.update(content: content)
+            }
         }
 
         /// Re-host cells whose backing row kept its identity but changed content
@@ -384,6 +432,13 @@ struct ContactListTableView: NSViewRepresentable {
             (NSScreen.main?.visibleFrame.height ?? 800) - 160
         }
 
+        /// The width an enabled vertical scroller takes from the rows when it shows: a legacy one's, as an overlay
+        /// scroller takes none.
+        private func legacyScrollerWidth(of scrollView: NSScrollView) -> CGFloat {
+            guard scrollView.hasVerticalScroller, scrollView.scrollerStyle == .legacy else { return 0 }
+            return NSScroller.scrollerWidth(for: scrollView.verticalScroller?.controlSize ?? .regular, scrollerStyle: .legacy)
+        }
+
         private func manualContentWidth() -> CGFloat {
             if let window = tableView?.window {
                 return window.contentRect(forFrameRect: window.frame).width
@@ -399,8 +454,9 @@ struct ContactListTableView: NSViewRepresentable {
                 row: row,
                 environment: environment,
                 isCompact: inputs.isCompact,
+                layoutWidth: layoutWidth,
                 openChat: inputs.openChat,
-                toggle: { [weak self] sectionKey in self?.inputs.preferences?.toggleGroupExpanded(sectionKey) },
+                toggle: { [weak self] section in self?.inputs.preferences?.toggleExpanded(section) },
                 showMenu: { [weak self] in self?.showAccessibilityMenu(forRowID: row.id) }
             )
         }
@@ -481,7 +537,7 @@ struct ContactListTableView: NSViewRepresentable {
                 presentSheet: inputs.presentSheet, requestRemoval: inputs.requestRemoval, requestRoomRemoval: inputs.requestRoomRemoval,
                 runRoomAction: inputs.runRoomAction, target: self, action: #selector(performMenuItem(_:))
             )
-            .menu(for: rows[index], environment: environment)
+            .menu(for: rows[index], pinnedMove: PinnedMove.make(rows: rows, index: index), environment: environment)
         }
 
         @objc private func performMenuItem(_ sender: NSMenuItem) {
@@ -492,6 +548,31 @@ struct ContactListTableView: NSViewRepresentable {
 
         func numberOfRows(in tableView: NSTableView) -> Int {
             rows.count
+        }
+
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+            guard rows.indices.contains(row), let conversationID = rows[row].pinnedConversationID else { return nil }
+            let item = NSPasteboardItem()
+            item.setString(conversationID.uuidString, forType: Self.pinnedRowType)
+            return item
+        }
+
+        func tableView(
+            _ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
+            proposedDropOperation dropOperation: NSTableView.DropOperation
+        ) -> NSDragOperation {
+            guard dropOperation == .above, info.draggingSource as? NSTableView === tableView, PinnedOrder.slot(forDropRow: row, in: rows) != nil else { return [] }
+            return .move
+        }
+
+        func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+            guard let slot = PinnedOrder.slot(forDropRow: row, in: rows),
+                  let idString = info.draggingPasteboard.string(forType: Self.pinnedRowType),
+                  let conversationID = UUID(uuidString: idString),
+                  let chatService = inputs.environment?.chatService else { return false }
+            let order = PinnedOrder.moving(conversationID, to: slot, in: rows.compactMap(\.pinnedConversationID))
+            Task { try? await chatService.reorderPinned(visibleOrder: order) }
+            return true
         }
 
         // MARK: - NSTableViewDelegate
@@ -625,8 +706,11 @@ struct ContactListCellContent: View {
     let row: ContactListRow
     let environment: AppEnvironment
     let isCompact: Bool
+    /// While the window grows, the row lays out at the width it grows to, and the growing edge reveals it. Otherwise
+    /// each width the window passes would truncate a name that the final width fits.
+    var layoutWidth: CGFloat = 0
     let openChat: OpenChatAction
-    let toggle: (String) -> Void
+    let toggle: (ContactListSection) -> Void
     let showMenu: () -> Void
     var measuresHeightOnly = false
 
@@ -634,6 +718,10 @@ struct ContactListCellContent: View {
         rowView
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
+            .frame(minWidth: layoutWidth, alignment: .leading)
+            // The hosting view centers a root wider than itself, so the root keeps the cell's width and the wider row
+            // runs past its trailing edge.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .environment(environment)
             .environment(\.openChat, openChat)
             .environment(\.measuresHeightOnly, measuresHeightOnly)
@@ -648,19 +736,20 @@ struct ContactListCellContent: View {
                 online: header.online,
                 total: header.total,
                 showCount: header.showCount,
-                isExpanded: header.isExpanded
+                isExpanded: header.isExpanded,
+                accessibilityIdentifier: header.section == .pinned ? "contact-list-pinned-header" : nil
             ) {
-                toggle(header.sectionKey)
+                toggle(header.section)
             }
             .padding(.vertical, 4)
-        case let .contact(_, contact):
+        case let .contact(_, contact, _):
             ContactRow(contact: contact, isCompact: isCompact)
                 // AX-only show-menu (not `.contextMenu`, which would claim the
                 // mouse path and suppress the table's native emphasis). Bridges
                 // VoiceOver's show-menu on the row to the table-owned menu.
                 .accessibilityAction(.showMenu, showMenu)
                 .padding(.vertical, 2)
-        case let .room(room):
+        case let .room(_, room):
             RoomRow(conversation: room, isCompact: isCompact)
                 .accessibilityAction(.showMenu, showMenu)
                 .padding(.vertical, 2)

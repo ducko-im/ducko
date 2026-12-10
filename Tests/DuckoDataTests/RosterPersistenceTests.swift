@@ -85,4 +85,19 @@ struct RosterPersistenceTests {
         #expect(contacts.first?.localAlias == nil)
         #expect(contacts.first?.avatarHash == nil)
     }
+
+    @Test
+    func `a contact added for a blocked address is stored blocked`() async throws {
+        let store = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(inMemory: true))
+        let account = try Account(id: UUID(), jid: #require(BareJID.parse("alice@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+        try await store.saveAccount(account)
+        let jid = try #require(BareJID.parse("bob@example.com"))
+
+        let returned = try await store.applyRosterMutation(RosterMutation(
+            accountID: account.id, contents: .delta(.init(RosterItem(jid: jid, subscription: .none))), version: nil, blockedBareJIDs: [jid]
+        ))
+
+        #expect(returned.first { $0.jid == jid }?.isBlocked == true)
+        #expect(try await store.fetchContacts(for: account.id).first { $0.jid == jid }?.isBlocked == true)
+    }
 }

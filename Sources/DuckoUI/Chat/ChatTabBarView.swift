@@ -238,6 +238,7 @@ private struct ChatTabChip: View {
     private var activity: ConversationActivitySlot {
         ConversationActivitySlot(
             unreadCount: state?.unreadCount ?? 0,
+            isMuted: state?.liveConversation?.isMuted == true,
             isTyping: kind == .direct && environment.chatService.isPartnerTyping(jidString: key.jid, accountID: key.accountID),
             resting: resting
         )

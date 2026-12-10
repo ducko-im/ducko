@@ -266,7 +266,7 @@ enum ChatServiceTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let seeded = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "msg-1",

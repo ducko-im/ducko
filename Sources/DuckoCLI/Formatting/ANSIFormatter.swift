@@ -90,7 +90,7 @@ struct ANSIFormatter: CLIFormatter {
         "\(Color.bold)\(account.jid)\(Color.reset) \(Color.dim)(\(account.id)) \(accountSecurityText(account))\(Color.reset)"
     }
 
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?) -> String {
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String {
         let isOffline = presence == .offline || presence == nil
         let dot = isOffline ? "○" : "●"
         let color = switch presence {
@@ -104,7 +104,14 @@ struct ANSIFormatter: CLIFormatter {
             Color.dim
         }
         let displayName = contact.localAlias ?? contact.name ?? contact.jid.description
+        let markers = conversationMarkers(isPinned: conversation?.isPinned == true, isMuted: conversation?.isMuted == true, isBlocked: contact.isBlocked)
         return "\(color)\(dot)\(Color.reset) \(Color.bold)\(displayName)\(Color.reset) (\(contact.jid)) \(Color.dim)[\(contact.subscription.rawValue)]\(Color.reset)"
+            + markedSuffix(markers)
+    }
+
+    /// Each marker in brackets, dimmed like the subscription bracket.
+    private func markedSuffix(_ markers: [String]) -> String {
+        markers.map { " \(Color.dim)[\($0)]\(Color.reset)" }.joined()
     }
 
     func formatGroupHeader(_ group: ContactGroup) -> String {
@@ -229,6 +236,11 @@ struct ANSIFormatter: CLIFormatter {
             line += " \(Color.dim)nick: \(nick)\(Color.reset)"
         }
         return line
+    }
+
+    func formatListedRoom(_ conversation: Conversation) -> String {
+        let markers = conversationMarkers(isPinned: conversation.isPinned, isMuted: conversation.isMuted, isBlocked: false)
+        return "\(Color.bold)\(conversation.displayTitle.collapsedToOneLine ?? conversation.jid.description)\(Color.reset) (\(conversation.jid))" + markedSuffix(markers)
     }
 
     func formatBlockListEntry(_ entry: BlockListEntry) -> String {

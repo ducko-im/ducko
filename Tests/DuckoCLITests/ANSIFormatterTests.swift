@@ -119,7 +119,7 @@ struct ANSIFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .available)
+        let output = formatter.formatContactWithPresence(contact, presence: .available, conversation: nil)
         #expect(output.contains("\u{001B}[32m")) // green
         #expect(output.contains("●"))
     }
@@ -136,7 +136,7 @@ struct ANSIFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .away)
+        let output = formatter.formatContactWithPresence(contact, presence: .away, conversation: nil)
         #expect(output.contains("\u{001B}[33m")) // yellow
     }
 
@@ -152,7 +152,7 @@ struct ANSIFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .dnd)
+        let output = formatter.formatContactWithPresence(contact, presence: .dnd, conversation: nil)
         #expect(output.contains("\u{001B}[31m")) // red
     }
 
@@ -168,7 +168,7 @@ struct ANSIFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: nil)
+        let output = formatter.formatContactWithPresence(contact, presence: nil, conversation: nil)
         #expect(output.contains("\u{001B}[2m")) // dim
         #expect(output.contains("○"))
     }

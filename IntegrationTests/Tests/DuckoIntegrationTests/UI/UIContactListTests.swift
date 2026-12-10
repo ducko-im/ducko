@@ -73,9 +73,40 @@ extension DuckoIntegrationTests.UILayer {
                 try await app.waitForElement(identifier: "contact-row-\(bob.jid)")
                 try await app.rightClick(identifier: "contact-row-\(bob.jid)")
                 try await app.waitForElement(
-                    identifier: "send-directed-presence-menu-item",
+                    identifier: "contact-context-get-info",
                     timeout: TestTimeout.uiElement
                 )
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `pinned contacts lead the list in the order the user gives them`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let bob = TestCredentials.bob
+                let carol = TestCredentials.carol
+                let bobRow = "contact-row-\(bob.jid)"
+                let carolRow = "contact-row-\(carol.jid)"
+                let prefixes = ["contact-list-pinned-header", "contact-row-"]
+                try await app.waitForContactRow(bob)
+                try await app.waitForElement(identifier: carolRow)
+
+                // Neither contact has been chatted with, so pinning creates their chats.
+                for row in [bobRow, carolRow] {
+                    try await app.rightClick(identifier: row)
+                    try await app.contextMenuItem(title: "Pin")
+                }
+                try await app.waitForOrderedIdentifiers(["contact-list-pinned-header", bobRow, carolRow], matchingPrefixes: prefixes)
+
+                try await app.rightClick(identifier: carolRow)
+                try await app.contextMenuItem(title: "Move Up")
+                try await app.waitForOrderedIdentifiers(["contact-list-pinned-header", carolRow, bobRow], matchingPrefixes: prefixes)
+
+                try await app.rightClick(identifier: bobRow)
+                try await app.contextMenuItem(title: "Mute")
+                try await app.waitForValue("Muted", identifier: bobRow)
             }
         }
     }

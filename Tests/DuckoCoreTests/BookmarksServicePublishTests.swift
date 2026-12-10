@@ -180,7 +180,7 @@ struct BookmarksServicePublishTests {
         let harness = try await makePublishHarness(ownInfo: pepIdentity, retractAnswer: refused ? .error : .none)
         let room = try #require(BareJID.parse(roomJIDString))
         await harness.store.addConversation(Conversation(
-            id: UUID(), accountID: harness.accountID, jid: room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: harness.accountID, jid: room, type: .groupchat, isMuted: false, unreadCount: 0,
             roomNickname: "alice", rejoinsOnConnect: true, createdAt: Date()
         ))
         let service = harness.service

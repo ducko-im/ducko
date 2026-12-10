@@ -65,8 +65,9 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 
 | Identifier | Element | Window |
 |---|---|---|
-| `contact-list` | Contact list view | Contacts |
-| `contact-row-{jid}` | Individual contact row (account-qualified as `contact-row-{jid}\|{account-jid}` when the JID is on more than one account). Its leading slot shows an unread count (capped at 9+), else a typing bubble while the contact types, else the presence dot. Its accessibility value reads "N unread message(s)" or "Typing", and is empty otherwise. Its label, in the description attribute (the title is unsupported), contains its name and caption, so read it title-then-description, as `AppAccessor.label(identifier:)` does, not from the value. With Hide Offline Contacts on, an offline contact with unread messages keeps its row. | Contacts |
+| `contact-list` | Contact list view. Its accessibility value reads "connected" while any account is connected, "connecting" while none is and one is connecting, and "offline" otherwise. Gate on it rather than on a contact row, which renders from the cached roster before the account connects | Contacts |
+| `contact-list-pinned-header` | Header of the Pinned section, above every group. It shows only while a contact or listed room is pinned, and collapses and expands its section like a group header, remembering that state across relaunches | Contacts |
+| `contact-row-{jid}` | Individual contact row (account-qualified as `contact-row-{jid}\|{account-jid}` when the JID is on more than one account). Its leading slot shows an unread count (capped at 9+), else a typing bubble while the contact types, else the presence dot. A muted chat shows no count. After the name, a no-entry sign marks a blocked contact and a slashed bell a muted chat. Its accessibility value reads "Blocked", "Muted", then "N unread message(s)" or "Typing", joined by ", ", and is empty otherwise. A muted chat's value leaves out the unread part. Its label, in the description attribute (the title is unsupported), contains its name and caption, so read it title-then-description, as `AppAccessor.label(identifier:)` does, not from the value. With Hide Offline Contacts on, an offline contact with unread messages keeps its row, unless the chat is muted. A pinned contact shows once, in the Pinned section, and keeps its row while offline, even with Hide Offline Contacts on. | Contacts |
 | `status-picker` | Presence status pull-down in the "me" header, listing status rows with colored dots, saved statuses, and Custom…. With 2+ enabled accounts, the status and saved-status rows sit under an "All Accounts" heading, followed by one submenu per account under "Each Account". SwiftUI exposes no identifiers on those submenus or their rows, so address both by title (the account's display name, else its JID). Its value is the header account's message, or its status when no message is set, followed by counts of the accounts showing another status (e.g. `Available · 1 Offline`) | Contacts |
 | `custom-status-message-field` | Message field in the Custom Status sheet (status pull-down or Status menu "Custom…" / "Custom Away…") | Contacts |
 | `identity-switcher` | Identity (account) switcher menu on the "me" header name, shown with 2+ enabled accounts | Contacts |
@@ -110,7 +111,7 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 | `contact-menu-history` | Contact ▸ History (⌘L) for the selected Contacts row or the active chat | Menu bar |
 | `contact-menu-send-file` | Contact ▸ Send File… (⌘⇧F): opens the chat's file picker (from Contacts, opens the chat first) | Menu bar |
 | `contact-menu-remove` | Contact ▸ Remove Contact… (⌘⌫) for the selected contact, with confirmation | Menu bar |
-| `room-row-{jid}` | Room row in Rooms section. Its leading slot shows the unread count (capped at 9+), else a green dot when joined or a gray ring when not. While the account is connected and you are not in the room, its caption names the state in place of the subject: "Joining…", "Not joined", "Removed", "Banned" or "Removed from the members" (each followed by " by {nick}" and ": {reason}" when the room named them), or "Refused: {reason}". Its accessibility value reads that state, then "N unread message(s)", and is empty otherwise. A compact row has no caption, so its state shows only in this value. Its label contains its name and, when shown, its caption, read the same way as a contact row's. While the account is offline, the caption shows the subject or participant count and no state. | Contacts |
+| `room-row-{jid}` | Room row in the Rooms section, or in the Pinned section while pinned. Its leading slot shows the unread count (capped at 9+), else a green dot when joined or a gray ring when not. While the account is connected and you are not in the room, its caption names the state in place of the subject: "Joining…", "Not joined", "Removed", "Banned" or "Removed from the members" (each followed by " by {nick}" and ": {reason}" when the room named them), or "Refused: {reason}". After the title, a slashed bell marks a muted room, which shows no unread count. Its accessibility value reads that state, then "Muted", then "N unread message(s)", and is empty otherwise. A compact row has no caption, so its state shows only in this value. Its label contains its name and, when shown, its caption, read the same way as a contact row's. While the account is offline, the caption shows the subject or participant count and no state. | Contacts |
 | `room-invite-banner` | Pending room invitation banner | Contacts |
 | `room-jid-field` | Room JID field in Join Room dialog | Contacts |
 | `room-join-account-picker` | Account picker in Join Room dialog (shown only when more than one account is enabled). Switching accounts rediscovers the room service and refills a nickname the dialog filled in | Contacts |
@@ -299,7 +300,8 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 | `room-membership-banner` | Banner under a room's subject while the account is connected and you are not in the room, saying why. When only a room admin can let you back in (banned, removed from the members, or refused as members-only), it says so and has no button. A join in flight shows only in the header. Sending is blocked while you are not in the room, a join in flight included: the Send button is disabled, Return sends nothing, and the draft stays | Chat |
 | `room-rejoin-button` | "Rejoin" in `room-membership-banner` joins under the stored nickname. After the room refused the nickname or asked for a password, it reads "Rejoin…" and opens the Join Room sheet, fixed to the room and account, with the attempted nickname filled in. Disabled until the account's bookmarks have loaded | Chat |
 | `chat-tab-bar` | Bottom conversation tab bar | Chat |
-| `chat-tab-{jid}` | Individual conversation tab chip (account-qualified as `chat-tab-{jid}\|{account-jid}` when the same JID is open under more than one account). Its leading slot shows an unread count (capped at 9+), else a typing bubble while the contact types, else the presence dot or the room or private-chat icon. Its accessibility value reads "N unread message(s)" or "Typing", and is empty otherwise. | Chat |
+| `chat-tab-{jid}` | Individual conversation tab chip (account-qualified as `chat-tab-{jid}\|{account-jid}` when the same JID is open under more than one account). Its leading slot shows an unread count (capped at 9+), else a typing bubble while the contact types, else the presence dot or the room or private-chat icon. A muted chat shows no unread count. Its accessibility value reads "N unread message(s)" or "Typing", and is empty otherwise. | Chat |
+| `chat-header-title` | The chat header's name, followed by a no-entry sign for a blocked contact and a slashed bell for a muted chat. Its accessibility value reads "Blocked", "Muted", both joined by ", ", or nothing | Chat |
 | `chat-tab-close-{jid}` | Close button on a conversation tab (revealed on hover, replacing the leading slot; account-qualified to match the chip) | Chat |
 | `chat-tab-overflow` | Dropdown for tabs that don't fit the bar width | Chat |
 | `chat-empty-state` | Placeholder (with New Chat button) shown when no tab is open | Chat |
@@ -318,6 +320,10 @@ A row whose window is "Menu bar" or "Contacts (menu bar)" names a menu-bar item.
 | `browser-sign-in-start` | "Sign In with Browser…" in the same alert, opening the web authentication prompt. Find it by its label | Contacts |
 | `contact-info-roster-notice` | Persistent removal notice, with a “Dismiss notice” button and Escape shortcut | Contact Info |
 | `contact-context-remove` | "Remove Contact…" context-menu item (asks for confirmation) | Contacts |
+| `contact-context-pin`, `room-context-pin` | "Pin" or "Unpin" context-menu item | Contacts |
+| `contact-context-mute`, `room-context-mute` | "Mute" or "Unmute" context-menu item | Contacts |
+| `contact-context-move-up`, `room-context-move-up` | "Move Up" context-menu item of a pinned row, absent from the first one | Contacts |
+| `contact-context-move-down`, `room-context-move-down` | "Move Down" context-menu item of a pinned row, absent from the last one | Contacts |
 
 The `account-actions-menu` items, in menu order: Connection Info… (only when the account has TLS info), Server Info…, Blocked Contacts…, Change Password…, Check Registration…, Unregister Account…. Never press Unregister Account… in a test run, because accepting its confirmation unregisters the account from the server. A script opens one with the generated `ducko_as_click_account_action "<item>"` snippet, which selects the first account row first.
 
@@ -330,19 +336,21 @@ Right-click a contact row in the contact list:
 - **Start Chat** — open a chat tab with the contact
 - **Get Info** — open the Contact Info window (identity, subscription, vCard, Block/Remove)
 - **History** — open the Chat History window on this contact
-- **Pin / Unpin** — pin or unpin the contact to the top of the list
-- **Mute / Unmute** — mute or unmute notifications
+- **Pin / Unpin** — move the contact into the Pinned section at its bottom, or back to its groups. Offered for every contact; pinning or muting one never chatted with creates the chat
+- **Mute / Unmute** — silence the chat: no notification, Dock bounce or unread badge, and the slashed bell after the name
+- **Move Up / Move Down** — on a pinned row, swap it with its neighbor in the Pinned section; hidden on the first and last row
 - **Rename** — set a local alias for the contact
 - **Block / Unblock** — block or unblock the contact's bare address; entries for one of its devices stay, and the Blocked Contacts sheet manages those
 - **Remove Contact…** — remove from roster after a confirmation
 
 ### Room Row
 
-Right-click a room row in the Rooms section:
+Right-click a room row in the Rooms or Pinned section:
 
 - **Open Chat** — open the room chat window
-- **Pin / Unpin** — pin or unpin the room to the top of the list
-- **Mute / Unmute** — mute or unmute notifications
+- **Pin / Unpin** — move the room into the Pinned section at its bottom, or back to Rooms
+- **Mute / Unmute** — silence the room: no notification, Dock bounce or unread badge, and the slashed bell after the name
+- **Move Up / Move Down** — on a pinned row, as for a contact
 - **Invite User** — invite a JID to the room
 - **Room Settings** — open room config sheet (owner only)
 - **Leave Room** — leave the room, stop it rejoining on connect, and turn its bookmark's auto-join off. The row stays and reads "Not joined"
@@ -350,6 +358,8 @@ Right-click a room row in the Rooms section:
 - **Remove from List…** — leave the room as Leave Room does and hide its row. The dialog asks Keep History (the transcript viewer still opens it) or Delete History
 
 Leave Room, Join and Remove from List… are hidden while the account is offline, while the room is being joined, and until the account's bookmarks have loaded.
+
+The Pinned section keeps the user's order under every sort mode. Drag a pinned row within it to reorder; a drop outside it is refused. Its order survives a relaunch. A pinned room left but kept listed stays in Pinned; one removed from the list has no row and returns to its place when listed again.
 
 ### Participant Sidebar
 
@@ -406,6 +416,7 @@ Right-click an account row in Preferences ▸ Accounts:
 | `ducko-remove-bookmark.sh` | Remove a bookmark from the Bookmarks sheet. Succeeds once the bookmark's row is gone, which happens after the server confirms the removal, and fails when the sheet closes first. A room bookmarked on several accounts needs ACCOUNT_JID to pick the row, and for any other room passing it fails | `ROOM_JID [ACCOUNT_JID]` |
 | `ducko-leave-room.sh` | Leave a room via context menu | `ROOM_JID` |
 | `ducko-rejoin-room.sh` | Join a listed room you are not in via its context menu's Join | `ROOM_JID` |
+| `ducko-row-menu.sh` | Open a contact or room row's context menu and pick Pin/Unpin, Mute/Unmute, Move Up or Move Down. `ID` is the row's JID, or `{jid}\|{account-jid}` for a contact on more than one account. A contact shown in two groups uses its first row; a room listed for more than one account stops without opening a menu | `contact\|room ID pin\|unpin\|mute\|unmute\|move-up\|move-down` |
 | `ducko-remove-room.sh` | Remove a room from the list via its context menu, keeping or deleting its history in the dialog. Stops before confirming when the room is listed for more than one account | `ROOM_JID keep\|delete` |
 | `ducko-room-banner-rejoin.sh` | Press Rejoin in the active room tab's `room-membership-banner`. Prints whether the Join Room sheet opened (for a refused nickname or a needed password), with the nickname it filled in and whether the room field is fixed | none |
 | `ducko-retract.sh` | Retract a message via context menu. A room message offers Retract only once the room has echoed it, and only in a room whose disco#info lists `urn:xmpp:sid:0` | `[TEXT]` (optional, matches message containing TEXT; default: last message) |

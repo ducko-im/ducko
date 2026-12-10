@@ -144,7 +144,7 @@ enum AdiumImportServiceTests {
             // Already there, so the metadata update is the import's only conversation write.
             let conversation = try Conversation(
                 id: UUID(), importSourceJID: "saibot@exnet.me", jid: #require(BareJID.parse("buddy@exnet.me")), type: .chat,
-                isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                isMuted: false, unreadCount: 0, createdAt: Date()
             )
             await store.addConversation(conversation)
             let live = Date(timeIntervalSince1970: 2_000_000_000)

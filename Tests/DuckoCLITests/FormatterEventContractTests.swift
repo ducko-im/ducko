@@ -179,6 +179,52 @@ struct FormatterEventContractTests {
         #expect(json["name"] == "Team\nerror: forged line")
     }
 
+    @Test(arguments: [false, true])
+    func `a contact's pinned, muted and blocked markers show in every format`(isMarked: Bool) throws {
+        let accountID = UUID()
+        let contact = Contact(id: UUID(), accountID: accountID, jid: peer, subscription: .both, groups: [], isBlocked: isMarked, createdAt: Date())
+        let chat = Conversation(
+            id: UUID(), accountID: accountID, jid: peer, type: .chat, pinPosition: isMarked ? 0 : nil, isMuted: isMarked, unreadCount: 0, createdAt: Date()
+        )
+        let markers = isMarked ? " [pinned] [muted] [blocked]" : ""
+        let dimMarkers = isMarked ? ["pinned", "muted", "blocked"].map { " \u{001B}[2m[\($0)]\u{001B}[0m" }.joined() : ""
+
+        #expect(PlainFormatter().formatContactWithPresence(contact, presence: nil, conversation: chat) == "[ ] alice@example.com (alice@example.com) [both]\(markers)")
+        #expect(ANSIFormatter().formatContactWithPresence(contact, presence: nil, conversation: chat).hasSuffix("[both]\u{001B}[0m\(dimMarkers)"))
+        let json = try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatContactWithPresence(contact, presence: nil, conversation: chat).utf8))
+        let flag = isMarked ? "true" : "false"
+        #expect(json["pinned"] == flag)
+        #expect(json["muted"] == flag)
+        #expect(json["blocked"] == flag)
+    }
+
+    @Test func `a listed room shows its name, address and markers in every format`() throws {
+        let room = try Conversation(
+            id: UUID(), accountID: UUID(), jid: #require(BareJID.parse("room@conference.example.com")), type: .groupchat,
+            displayName: "Team", pinPosition: 0, isMuted: true, unreadCount: 0, createdAt: Date()
+        )
+
+        #expect(PlainFormatter().formatListedRoom(room) == "Team (room@conference.example.com) [pinned] [muted]")
+        #expect(ANSIFormatter().formatListedRoom(room) == "\u{001B}[1mTeam\u{001B}[0m (room@conference.example.com) \u{001B}[2m[pinned]\u{001B}[0m \u{001B}[2m[muted]\u{001B}[0m")
+        let json = try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatListedRoom(room).utf8))
+        #expect(json == ["type": "listed_room", "jid": "room@conference.example.com", "name": "Team", "pinned": "true", "muted": "true"])
+    }
+
+    @Test func `pin and mute results reuse the listing's keys in JSON`() throws {
+        let results: [(CLICommandResult, [String: String])] = [
+            (.pinned(jid: "a@example.com", pinned: true), ["action": "set_pinned", "jid": "a@example.com", "pinned": "true", "message": "Pinned a@example.com."]),
+            (.pinned(jid: "a@example.com", pinned: false), ["action": "set_pinned", "jid": "a@example.com", "pinned": "false", "message": "Unpinned a@example.com."]),
+            (.muted(jid: "a@example.com", muted: true), ["action": "set_muted", "jid": "a@example.com", "muted": "true", "message": "Muted a@example.com."]),
+            (.pinMoved(jid: "a@example.com", direction: .down), ["action": "move_pin", "jid": "a@example.com", "direction": "down", "message": "Moved a@example.com down."])
+        ]
+        for (result, fields) in results {
+            #expect(PlainFormatter().formatCommandResult(result) == fields["message"])
+            #expect(ANSIFormatter().formatCommandResult(result) == fields["message"])
+            let json = try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatCommandResult(result).utf8))
+            #expect(json == fields.merging(["type": "command_result"]) { $1 })
+        }
+    }
+
     @Test func `a device list and a session name their OMEMO version in every format`() throws {
         let account = accountID.uuidString
         let reset = "\u{001B}[0m"
@@ -350,7 +396,7 @@ struct FormatterEventContractTests {
         )
         let conversation = Conversation(
             id: message.conversationID, accountID: accountID, jid: isRoom ? room : peer, type: kind == .room ? .groupchat : .chat,
-            isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: kind == .privateRoom ? "bob" : nil, createdAt: Date()
+            isMuted: false, unreadCount: 0, occupantNickname: kind == .privateRoom ? "bob" : nil, createdAt: Date()
         )
         var json = ["direction": "incoming", "body": message.body, "encrypted": "true", "account": accountID.uuidString]
         switch kind {

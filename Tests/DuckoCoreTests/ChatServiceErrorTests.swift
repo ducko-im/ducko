@@ -26,7 +26,7 @@ enum ChatServiceErrorTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let message = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "msg-err-1",
@@ -57,7 +57,7 @@ enum ChatServiceErrorTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let start = Date(timeIntervalSince1970: 1_700_000_000)
             let rows = [true, false].enumerated().map { offset, isOutgoing in

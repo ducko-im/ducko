@@ -88,7 +88,7 @@ struct ChatServiceDelayTests {
     @Test(arguments: [false, true])
     func `a room's delay outside its join history neither dates the message nor keeps it quiet`(isEncrypted: Bool) async throws {
         try await store.upsertConversation(Conversation(
-            id: UUID(), accountID: accountID, jid: Self.room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: accountID, jid: Self.room, type: .groupchat, isMuted: false, unreadCount: 0,
             roomNickname: "me", createdAt: Date()
         ))
         let receivedAfter = Date()

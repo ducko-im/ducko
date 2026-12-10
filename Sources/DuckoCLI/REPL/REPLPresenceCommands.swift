@@ -28,8 +28,14 @@ func handleStatusCommand(_ arguments: String, context: REPLContext) async {
 
 func handleWhoCommand(context: REPLContext) async {
     let environment = context.environment
-    let (groups, presences) = await MainActor.run {
-        (environment.rosterService.groups, environment.presenceService.contactPresences)
+    do {
+        try await environment.chatService.loadConversations(for: context.accountID)
+    } catch {
+        print(context.formatter.formatError(error))
+        return
+    }
+    let (groups, presences, conversations) = await MainActor.run {
+        (environment.rosterService.groups, environment.presenceService.contactPresences, environment.chatService.openConversations)
     }
 
     var seen = Set<String>()
@@ -47,7 +53,8 @@ func handleWhoCommand(context: REPLContext) async {
     }
 
     for (contact, presence) in onlineContacts {
-        print(context.formatter.formatContactWithPresence(contact, presence: presence))
+        let conversation = conversations.directChat(with: contact.jid, accountID: contact.accountID)
+        print(context.formatter.formatContactWithPresence(contact, presence: presence, conversation: conversation))
     }
 }
 

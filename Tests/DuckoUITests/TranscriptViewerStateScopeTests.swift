@@ -34,7 +34,6 @@ struct TranscriptViewerStateScopeTests {
             accountID: accountID,
             jid: #require(BareJID.parse(jid)),
             type: .chat,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             createdAt: Date()
@@ -479,7 +478,7 @@ extension TranscriptViewerStateScopeTests {
         await library.seed()
         let zoe = try Conversation(
             id: UUID(), accountID: library.work.id, jid: #require(BareJID.parse("z@example.com")), type: .chat,
-            displayName: "Zoë", isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+            displayName: "Zoë", isMuted: false, unreadCount: 0, createdAt: Date()
         )
         await library.store.mock.addConversation(zoe)
         await library.state.load()

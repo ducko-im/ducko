@@ -75,7 +75,7 @@ struct PlainFormatter: CLIFormatter {
         "\(account.jid) (\(account.id)) \(accountSecurityText(account))"
     }
 
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?) -> String {
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String {
         let indicator = switch presence {
         case .available:
             "[+]"
@@ -87,7 +87,12 @@ struct PlainFormatter: CLIFormatter {
             "[ ]"
         }
         let displayName = contact.localAlias ?? contact.name ?? contact.jid.description
-        return "\(indicator) \(displayName) (\(contact.jid)) [\(contact.subscription.rawValue)]"
+        let markers = conversationMarkers(isPinned: conversation?.isPinned == true, isMuted: conversation?.isMuted == true, isBlocked: contact.isBlocked)
+        return "\(indicator) \(displayName) (\(contact.jid)) [\(contact.subscription.rawValue)]" + markedSuffix(markers)
+    }
+
+    private func markedSuffix(_ markers: [String]) -> String {
+        markers.map { " [\($0)]" }.joined()
     }
 
     func formatGroupHeader(_ group: ContactGroup) -> String {
@@ -331,6 +336,11 @@ struct PlainFormatter: CLIFormatter {
             line += " nick: \(nick)"
         }
         return line
+    }
+
+    func formatListedRoom(_ conversation: Conversation) -> String {
+        let markers = conversationMarkers(isPinned: conversation.isPinned, isMuted: conversation.isMuted, isBlocked: false)
+        return "\(conversation.displayTitle.collapsedToOneLine ?? conversation.jid.description) (\(conversation.jid))" + markedSuffix(markers)
     }
 
     func formatBlockListEntry(_ entry: BlockListEntry) -> String {

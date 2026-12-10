@@ -10,7 +10,15 @@ struct ConversationActivitySlotTests {
         (2, true, "2 unread messages")
     ])
     func `accessibility description names unread messages before typing`(unreadCount: Int, isTyping: Bool, expected: String) {
-        let slot = ConversationActivitySlot(unreadCount: unreadCount, isTyping: isTyping, resting: .presence(.offline))
+        let slot = ConversationActivitySlot(unreadCount: unreadCount, isMuted: false, isTyping: isTyping, resting: .presence(.offline))
+        #expect(slot.shownUnreadCount == unreadCount)
+        #expect(slot.accessibilityDescription == expected)
+    }
+
+    @Test(arguments: [(false, ""), (true, "Typing")])
+    func `a muted chat shows no unread count`(isTyping: Bool, expected: String) {
+        let slot = ConversationActivitySlot(unreadCount: 3, isMuted: true, isTyping: isTyping, resting: .presence(.offline))
+        #expect(slot.shownUnreadCount == 0)
         #expect(slot.accessibilityDescription == expected)
     }
 }

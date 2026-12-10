@@ -12,7 +12,7 @@ extension ConversationRecord {
             jid: bareJID,
             type: Conversation.ConversationType(rawValue: type) ?? .chat,
             displayName: displayName,
-            isPinned: isPinned,
+            pinPosition: pinPosition,
             isMuted: isMuted,
             lastMessageDate: lastMessageDate,
             lastMessagePreview: lastMessagePreview,
@@ -38,7 +38,7 @@ extension ConversationRecord {
         type = conversation.type.rawValue
         importSourceJID = conversation.importSourceJID
         displayName = conversation.displayName
-        isPinned = conversation.isPinned
+        pinPosition = conversation.pinPosition
         isMuted = conversation.isMuted
         lastMessageDate = conversation.lastMessageDate
         lastMessagePreview = conversation.lastMessagePreview

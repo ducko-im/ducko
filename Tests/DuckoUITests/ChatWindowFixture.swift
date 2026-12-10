@@ -44,7 +44,6 @@ struct ChatWindowFixture {
             accountID: account.id,
             jid: address.bareJID,
             type: type,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             occupantNickname: occupantNickname,

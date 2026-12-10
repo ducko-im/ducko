@@ -207,9 +207,9 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
                 if item.isRemoval {
                     if let existing, !existing.isDeleted { modelContext.delete(existing) }
                 } else if let existing {
-                    existing.update(from: item.merging(into: existing.toDomain(), accountID: accountID))
+                    existing.update(from: item.merging(into: existing.toDomain(), accountID: accountID, blockedBareJIDs: mutation.blockedBareJIDs))
                 } else {
-                    let contact = item.merging(into: nil, accountID: accountID)
+                    let contact = item.merging(into: nil, accountID: accountID, blockedBareJIDs: mutation.blockedBareJIDs)
                     let record = ContactRecord(id: contact.id, jid: contact.jid.description, subscription: contact.subscription.rawValue, account: account, createdAt: contact.createdAt)
                     record.update(from: contact)
                     modelContext.insert(record)

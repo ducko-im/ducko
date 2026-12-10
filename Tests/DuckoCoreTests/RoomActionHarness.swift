@@ -110,7 +110,7 @@ final class ActionHarness {
 
     func addRoom(_ room: BareJID, rejoinsOnConnect: Bool, nickname: String = "alice") async {
         await store.addConversation(Conversation(
-            id: UUID(), accountID: accountID, jid: room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: accountID, jid: room, type: .groupchat, isMuted: false, unreadCount: 0,
             roomNickname: nickname, rejoinsOnConnect: rejoinsOnConnect, createdAt: Date()
         ))
     }

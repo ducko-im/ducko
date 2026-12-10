@@ -60,7 +60,7 @@ private struct JoinedRoom {
         let accountID = try await connectTask.value
         let room = Conversation(
             id: UUID(), accountID: accountID, jid: roomJID, type: .groupchat,
-            isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+            isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
         )
         try await store.upsertConversation(room)
         let muc = try #require(await accountService.client(for: accountID)?.module(ofType: MUCModule.self))
@@ -358,7 +358,7 @@ enum ChatServiceRoomAuthorTests {
             let accountID = UUID()
             let room = Conversation(
                 id: UUID(), accountID: accountID, jid: roomJID, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+                isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
             )
             await store.addConversation(room)
             await transcripts.addMessage(ChatMessage(

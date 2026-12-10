@@ -32,6 +32,24 @@ struct ContactListFilterTests {
         priority: [String: Int] = [:],
         dates: [String: Date] = [:]
     ) -> [ContactGroup] {
+        filter(
+            groups, searchText: searchText, hideOffline: hideOffline, sortMode: sortMode,
+            online: online, unread: unread, priority: priority, dates: dates
+        ).groups
+    }
+
+    /// `pins` gives the pin of each contact by local part.
+    private static func filter(
+        _ groups: [ContactGroup],
+        searchText: String = "",
+        hideOffline: Bool = false,
+        sortMode: ContactListSortMode = .alphabetical,
+        online: Set<String> = [],
+        unread: Set<String> = [],
+        priority: [String: Int] = [:],
+        dates: [String: Date] = [:],
+        pins: [String: PinSlot] = [:]
+    ) -> ContactListFilter.Result {
         ContactListFilter.sortedAndFiltered(
             groups: groups,
             searchText: searchText,
@@ -41,9 +59,14 @@ struct ContactListFilterTests {
                 isOnline: { online.contains($0.jid.localPart ?? "") },
                 hasUnread: { unread.contains($0.jid.localPart ?? "") },
                 statusPriority: { priority[$0.jid.localPart ?? ""] ?? 4 },
-                lastMessageDate: { dates[$0.jid.localPart ?? ""] }
+                lastMessageDate: { dates[$0.jid.localPart ?? ""] },
+                pin: { pins[$0.jid.localPart ?? ""] }
             )
         )
+    }
+
+    private static func pin(_ position: Int, id: UUID = UUID()) -> PinSlot {
+        PinSlot(position: position, conversationID: id)
     }
 
     // MARK: - Search
@@ -181,5 +204,81 @@ struct ContactListFilterTests {
             "\(firstAccount.uuidString) sam@example.org",
             "\(secondAccount.uuidString) sam@example.com"
         ])
+    }
+
+    // MARK: - Pinned
+
+    @Test func `a pinned contact leaves its groups and shows once, and a group it empties is dropped`() {
+        let alice = Self.contact("alice")
+        let groups = [
+            Self.group([alice, Self.contact("bob")], id: "g1", name: "G1"),
+            Self.group([alice], id: "g2", name: "G2")
+        ]
+
+        let result = Self.filter(groups, pins: ["alice": Self.pin(0)])
+
+        #expect(result.pinnedContacts.map(\.contact.id) == [alice.id])
+        #expect(result.groups.map(\.id) == ["g1"])
+        #expect(result.groups[0].contacts.map(\.jid.localPart) == ["bob"])
+    }
+
+    @Test func `an offline pinned contact stays with hideOffline on`() {
+        let result = Self.filter([Self.group([Self.contact("alice"), Self.contact("bob")])], hideOffline: true, pins: ["alice": Self.pin(0)])
+
+        #expect(result.pinnedContacts.map(\.contact.jid.localPart) == ["alice"])
+        #expect(result.groups.isEmpty)
+    }
+
+    @Test func `search removes a pinned contact it does not match`() {
+        let result = Self.filter(
+            [Self.group([Self.contact("alice", name: "Alice"), Self.contact("bob", name: "Bob")])],
+            searchText: "bo",
+            pins: ["alice": Self.pin(0), "bob": Self.pin(1)]
+        )
+
+        #expect(result.pinnedContacts.map(\.contact.jid.localPart) == ["bob"])
+    }
+
+    @Test(arguments: ContactListSortMode.allCases)
+    func `pinned contacts keep the pin order whatever the sort mode`(sortMode: ContactListSortMode) {
+        let pins = ["zoe": Self.pin(0), "abe": Self.pin(1), "mara": Self.pin(2)]
+        let result = Self.filter(
+            [Self.group([Self.contact("abe", name: "Abe"), Self.contact("mara", name: "Mara"), Self.contact("zoe", name: "Zoe")])],
+            sortMode: sortMode,
+            priority: ["abe": 0, "mara": 1, "zoe": 4],
+            dates: ["mara": Date()],
+            pins: pins
+        )
+
+        let ordered = ContactListPinning.ordered(contacts: result.pinnedContacts, rooms: [])
+        let names = ordered.map { item -> String in
+            if case let .contact(contact, _) = item { return contact.displayName }
+            return "room"
+        }
+        #expect(names == ["Zoe", "Abe", "Mara"])
+    }
+
+    @Test func `pinned contacts and rooms merge by position, then by conversation id`() throws {
+        let lowID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        let highID = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        let room = try Conversation(
+            id: lowID, accountID: UUID(), jid: #require(BareJID.parse("lobby@conference.example.com")), type: .groupchat,
+            pinPosition: 1, isMuted: false, unreadCount: 0, createdAt: Date()
+        )
+        let first = Self.contact("first")
+        let tied = Self.contact("tied")
+
+        let ordered = ContactListPinning.ordered(
+            contacts: [(tied, PinSlot(position: 1, conversationID: highID)), (first, Self.pin(0))],
+            rooms: [room]
+        )
+
+        let ids = ordered.map { item -> UUID in
+            switch item {
+            case let .contact(contact, _): contact.id
+            case let .room(room): room.id
+            }
+        }
+        #expect(ids == [first.id, room.id, tied.id])
     }
 }

@@ -100,7 +100,7 @@ struct AccountIndicatorTests {
     ) throws -> Conversation {
         try Conversation(
             id: UUID(), accountID: accountID, jid: #require(BareJID.parse(jid)), type: type,
-            isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: occupantNickname, createdAt: Date()
+            isMuted: false, unreadCount: 0, occupantNickname: occupantNickname, createdAt: Date()
         )
     }
 

@@ -54,7 +54,7 @@ func makeFilterHarness(
 func seedPlaintextRoom(_ harness: FilterHarness) async throws -> Conversation {
     let conversation = Conversation(
         id: UUID(), accountID: harness.accountID, jid: roomJID, type: .groupchat,
-        isPinned: false, isMuted: false, unreadCount: 0,
+        isMuted: false, unreadCount: 0,
         roomNickname: "alice", encryptionEnabled: false, createdAt: Date()
     )
     try await harness.store.upsertConversation(conversation)
@@ -65,7 +65,7 @@ func seedPlaintextRoom(_ harness: FilterHarness) async throws -> Conversation {
 func seedPlaintextChat(_ harness: FilterHarness) async throws -> Conversation {
     let conversation = Conversation(
         id: UUID(), accountID: harness.accountID, jid: contactJID, type: .chat,
-        isPinned: false, isMuted: false, unreadCount: 0,
+        isMuted: false, unreadCount: 0,
         encryptionEnabled: false, createdAt: Date()
     )
     try await harness.store.upsertConversation(conversation)

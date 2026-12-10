@@ -37,7 +37,7 @@ enum ChatServiceRetractionTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let message = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "msg-to-retract",
@@ -136,7 +136,7 @@ enum ChatServiceRetractionTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: roomJID,
-                type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let message = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "local-id",

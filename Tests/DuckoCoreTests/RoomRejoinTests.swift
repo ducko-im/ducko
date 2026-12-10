@@ -25,7 +25,7 @@ private func isJoinPresence(_ stanza: String) -> Bool {
 private func makeRoom(_ jid: BareJID, accountID: UUID, rejoinsOnConnect: Bool) -> Conversation {
     Conversation(
         id: UUID(), accountID: accountID, jid: jid, type: .groupchat,
-        isPinned: false, isMuted: false, unreadCount: 0,
+        isMuted: false, unreadCount: 0,
         roomNickname: "alice", rejoinsOnConnect: rejoinsOnConnect, createdAt: Date()
     )
 }

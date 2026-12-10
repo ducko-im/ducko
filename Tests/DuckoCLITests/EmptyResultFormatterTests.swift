@@ -10,6 +10,7 @@ struct EmptyResultFormatterTests {
         (.roster(accountID: accountID), ["type": "roster_empty", "account": accountID.uuidString]),
         (.bookmarks(accountID: accountID), ["type": "bookmarks_empty", "account": accountID.uuidString]),
         (.blockList(accountID: accountID), ["type": "block_list_empty", "account": accountID.uuidString]),
+        (.pins(accountID: accountID), ["type": "pins_empty", "account": accountID.uuidString]),
         (.rooms, ["type": "rooms_empty"]),
         (.roomParticipants(room: "chat@conference.example.com"), ["type": "room_participants_empty", "room": "chat@conference.example.com"]),
         (.channels, ["type": "searched_channels_empty"]),
@@ -38,6 +39,7 @@ struct EmptyResultFormatterTests {
     @Test(arguments: [
         (CLIEmptyResult.omemoDevices(jid: "bob@example.com", accountID: accountID), "No known OMEMO devices for bob@example.com."),
         (.onlineContacts, "No contacts online."),
+        (.pins(accountID: accountID), "No pinned contacts or rooms."),
         (.transfers, "No active transfers."),
         (.affiliations(.member, room: "chat@conference.example.com"), "No members."),
         (.affiliations(.outcast, room: "chat@conference.example.com"), "No outcasts."),

@@ -28,6 +28,9 @@ extension JSONFormatter {
         case let .preference(_, key, enabled, changed):
             ["action": changed ? "set_preference" : "get_preference", "key": key, "enabled": enabled ? "true" : "false"]
         case let .encryption(jid, enabled): ["action": "set_encryption", "jid": jid, "enabled": enabled ? "true" : "false"]
+        case let .pinned(jid, pinned): ["action": "set_pinned", "jid": jid, "pinned": pinned ? "true" : "false"]
+        case let .muted(jid, muted): ["action": "set_muted", "jid": jid, "muted": muted ? "true" : "false"]
+        case let .pinMoved(jid, direction): ["action": "move_pin", "jid": jid, "direction": direction.rawValue]
         case let .omemoSetupRetried(accountID): ["action": "retry_omemo_setup", "account": accountID.uuidString]
         case let .directedPresenceSent(jid): ["action": "send_presence", "jid": jid]
         case let .subscriptionApproved(jid): ["action": "approve_subscription", "jid": jid]

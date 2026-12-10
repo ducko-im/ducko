@@ -26,11 +26,11 @@ struct ChatServiceEncryptedRoutingTests {
         let account = try Account(id: UUID(), jid: #require(BareJID.parse(testJIDString)), isEnabled: true, connectOnLaunch: false, createdAt: Date())
         await store.addAccount(account)
         self.chat = Conversation(
-            id: UUID(), accountID: account.id, jid: contact, type: .chat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: account.id, jid: contact, type: .chat, isMuted: false, unreadCount: 0,
             encryptionEnabled: false, createdAt: Date()
         )
         self.roomChat = Conversation(
-            id: UUID(), accountID: account.id, jid: room, type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: account.id, jid: room, type: .groupchat, isMuted: false, unreadCount: 0,
             roomNickname: "me", encryptionEnabled: true, createdAt: Date()
         )
         await store.addConversation(chat)
@@ -639,7 +639,7 @@ struct ChatServiceEncryptedRoutingTests {
     @Test func `once its room is gone, an encrypted private message still lands in a private chat`() async throws {
         try await store.deleteConversation(roomChat.id)
         await store.addConversation(Conversation(
-            id: UUID(), accountID: accountID, jid: room, type: .chat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: accountID, jid: room, type: .chat, isMuted: false, unreadCount: 0,
             occupantNickname: "bob", createdAt: Date()
         ))
         let stanza = encryptedStanza(from: "\(room)/carol", to: "\(testJIDString)/laptop", id: "p2")

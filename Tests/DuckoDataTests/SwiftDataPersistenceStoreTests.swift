@@ -64,7 +64,6 @@ struct SwiftDataPersistenceStoreTests {
             accountID: accountID,
             jid: BareJID.parse(jid)!,
             type: type,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             createdAt: Date()
@@ -518,7 +517,7 @@ struct SwiftDataPersistenceStoreTests {
             if imported { conversation.accountID = nil }
             conversation.importSourceJID = "archive@example.com"
             conversation.displayName = "Room"
-            conversation.isPinned = true
+            conversation.pinPosition = 7
             conversation.isMuted = true
             conversation.lastMessageDate = createdAt
             conversation.lastMessagePreview = "Preview"
@@ -559,6 +558,7 @@ struct SwiftDataPersistenceStoreTests {
             conversation.accountID = nil
             conversation.importSourceJID = nil
             conversation.displayName = nil
+            conversation.pinPosition = nil
             conversation.lastMessageDate = nil
             conversation.lastMessagePreview = nil
             conversation.roomSubject = nil
@@ -577,6 +577,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(cleared.accountID == nil)
             #expect(cleared.importSourceJID == nil)
             #expect(cleared.displayName == nil)
+            #expect(cleared.pinPosition == nil)
             #expect(cleared.lastMessageDate == nil)
             #expect(cleared.lastMessagePreview == nil)
             #expect(cleared.roomSubject == nil)
@@ -599,7 +600,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(inserted.accountID == conversation.accountID)
             #expect(inserted.importSourceJID == conversation.importSourceJID)
             #expect(inserted.displayName == conversation.displayName)
-            #expect(inserted.isPinned == true)
+            #expect(inserted.pinPosition == 7)
             #expect(inserted.isMuted == true)
             #expect(inserted.lastMessageDate == conversation.createdAt)
             #expect(inserted.lastMessagePreview == "Preview")

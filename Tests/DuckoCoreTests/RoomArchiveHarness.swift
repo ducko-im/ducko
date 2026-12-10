@@ -73,7 +73,7 @@ struct ArchiveHarness {
         let accountID = try await connectTask.value
         let room = Conversation(
             id: UUID(), accountID: accountID, jid: roomJID, type: .groupchat,
-            isPinned: false, isMuted: false, unreadCount: 0, roomNickname: "alice", roomOccupantID: ownOccupantID, createdAt: Date()
+            isMuted: false, unreadCount: 0, roomNickname: "alice", roomOccupantID: ownOccupantID, createdAt: Date()
         )
         try await store.upsertConversation(room)
         return ArchiveHarness(

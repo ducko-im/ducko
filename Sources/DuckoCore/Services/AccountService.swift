@@ -567,7 +567,7 @@ public final class AccountService {
         connectionResources[accountID]?.disco
     }
 
-    /// True when at least one account is `.connected`. Drives `WelcomeView`'s contacts-window transition and `ContactListView`'s `accessibilityValue` sentinel.
+    /// True when at least one account is `.connected`. Drives `WelcomeView`'s contacts-window transition.
     public var hasAnyConnectedAccount: Bool {
         connectionStates.values.contains {
             if case .connected = $0 { return true }

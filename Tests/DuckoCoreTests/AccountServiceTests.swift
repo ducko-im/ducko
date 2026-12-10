@@ -27,7 +27,6 @@ private func makeConversation(accountID: UUID? = nil, jid: BareJID, importSource
         importSourceJID: importSourceJID,
         jid: jid,
         type: .chat,
-        isPinned: false,
         isMuted: false,
         unreadCount: 0,
         createdAt: Date()

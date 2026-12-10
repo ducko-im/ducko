@@ -69,7 +69,7 @@ private func makeMAMHarness(
 
     let conversation = Conversation(
         id: UUID(), accountID: accountID, jid: type == .groupchat ? roomJID : contactJID, type: type,
-        isPinned: false, isMuted: false, unreadCount: 0,
+        isMuted: false, unreadCount: 0,
         roomNickname: type == .groupchat ? "alice" : nil, createdAt: Date()
     )
     try await store.upsertConversation(conversation)
@@ -248,7 +248,6 @@ enum ChatServiceMAMTests {
                 accountID: testAccountID,
                 jid: roomJID,
                 type: .groupchat,
-                isPinned: false,
                 isMuted: false,
                 unreadCount: 0,
                 roomNickname: "mynick",

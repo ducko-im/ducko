@@ -27,7 +27,7 @@ struct ChatServiceEncryptedFileTests {
         let account = try Account(id: UUID(), jid: #require(BareJID.parse(testJIDString)), isEnabled: true, connectOnLaunch: false, createdAt: Date())
         await store.addAccount(account)
         self.chat = Conversation(
-            id: UUID(), accountID: account.id, jid: contact, type: .chat, isPinned: false, isMuted: false, unreadCount: 0,
+            id: UUID(), accountID: account.id, jid: contact, type: .chat, isMuted: false, unreadCount: 0,
             encryptionEnabled: true, createdAt: Date()
         )
         await store.addConversation(chat)

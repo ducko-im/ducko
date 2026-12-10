@@ -32,7 +32,7 @@ struct ChatWindowStateTests {
         let windowState = ChatWindowState(jidString: jidString, accountID: accountID, environment: environment)
         windowState.conversation = try Conversation(
             id: UUID(), accountID: accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: conversation.type,
-            isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: conversation.occupant, createdAt: Date()
+            isMuted: false, unreadCount: 0, occupantNickname: conversation.occupant, createdAt: Date()
         )
 
         let target = try #require(windowState.commandTarget)
@@ -72,7 +72,7 @@ struct ChatWindowStateTests {
         let windowState = ChatWindowState(jidString: "room@conference.example.com/nick", accountID: accountID, environment: environment)
         windowState.conversation = try Conversation(
             id: UUID(), accountID: accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: .chat,
-            isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: "nick", createdAt: Date()
+            isMuted: false, unreadCount: 0, occupantNickname: "nick", createdAt: Date()
         )
 
         // Asking would fail: the address is no bare JID, and no client is connected.
@@ -178,7 +178,7 @@ struct ChatWindowStateTests {
         let windowState = ChatWindowState(jidString: "room@conference.example.com/nick", accountID: fixture.accountID, environment: fixture.environment)
         windowState.conversation = try Conversation(
             id: UUID(), accountID: fixture.accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: .chat,
-            isPinned: false, isMuted: false, unreadCount: 0, occupantNickname: "nick", createdAt: Date()
+            isMuted: false, unreadCount: 0, occupantNickname: "nick", createdAt: Date()
         )
 
         await windowState.userIsTyping()
@@ -561,7 +561,6 @@ struct ChatWindowStateTests {
             accountID: account.id,
             jid: roomJID,
             type: .groupchat,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             createdAt: Date()
@@ -598,7 +597,6 @@ struct ChatWindowStateTests {
             jid: roomJID,
             type: .groupchat,
             displayName: "Old Room Name",
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             createdAt: Date()
@@ -635,7 +633,6 @@ struct ChatWindowStateTests {
             accountID: account.id,
             jid: roomJID,
             type: .groupchat,
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             roomNickname: "me",
@@ -697,7 +694,6 @@ struct ChatWindowStateTests {
             jid: roomJID,
             type: .groupchat,
             displayName: "Room Name",
-            isPinned: false,
             isMuted: false,
             unreadCount: 0,
             roomSubject: "Daily standup",

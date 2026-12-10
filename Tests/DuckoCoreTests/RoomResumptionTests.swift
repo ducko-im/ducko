@@ -901,7 +901,7 @@ private final class RoomResumptionFixture {
         if let remembered {
             await store.addConversation(Conversation(
                 id: UUID(), accountID: accountID, jid: remembered, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0,
+                isMuted: false, unreadCount: 0,
                 roomNickname: "alice", rejoinsOnConnect: true, createdAt: Date()
             ))
         }

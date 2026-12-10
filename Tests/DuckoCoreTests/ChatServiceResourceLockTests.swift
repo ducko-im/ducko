@@ -305,7 +305,7 @@ enum ChatServiceResourceLockTests {
             // Seed a joined-room (groupchat) conversation so the groupchat guard in learnResourceLock fires.
             await harness.store.addConversation(Conversation(
                 id: UUID(), accountID: harness.accountID, jid: roomJID,
-                type: .groupchat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             try await harness.chatService.loadConversations(for: harness.accountID)
 

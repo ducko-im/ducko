@@ -34,7 +34,7 @@ private func seedContactConversation(
     let conversationID = UUID()
     await store.addConversation(Conversation(
         id: conversationID, accountID: testAccountID, jid: contactJID,
-        type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+        type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
     ))
     await transcripts.addMessage(ChatMessage(
         id: UUID(), conversationID: conversationID, stanzaID: "msg-original",
@@ -131,7 +131,7 @@ enum ChatServiceCorrectionTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let message = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "msg-original",
@@ -164,7 +164,7 @@ enum ChatServiceCorrectionTests {
             let conversationID = UUID()
             await store.addConversation(Conversation(
                 id: conversationID, accountID: testAccountID, jid: contactJID,
-                type: .chat, isPinned: false, isMuted: false, unreadCount: 0, createdAt: Date()
+                type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
             ))
             let own = ChatMessage(
                 id: UUID(), conversationID: conversationID, stanzaID: "shared-id",

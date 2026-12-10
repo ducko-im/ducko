@@ -8,7 +8,8 @@ public struct Conversation: Sendable, Identifiable {
     public var jid: BareJID
     public var type: ConversationType
     public var displayName: String?
-    public var isPinned: Bool
+    /// Where the conversation sits among the pinned ones, lowest first, or nil when it is not pinned.
+    public var pinPosition: Int?
     public var isMuted: Bool
     public var lastMessageDate: Date?
     public var lastMessagePreview: String?
@@ -42,7 +43,7 @@ public struct Conversation: Sendable, Identifiable {
         jid: BareJID,
         type: ConversationType,
         displayName: String? = nil,
-        isPinned: Bool,
+        pinPosition: Int? = nil,
         isMuted: Bool,
         lastMessageDate: Date? = nil,
         lastMessagePreview: String? = nil,
@@ -65,7 +66,7 @@ public struct Conversation: Sendable, Identifiable {
         self.jid = jid
         self.type = type
         self.displayName = displayName
-        self.isPinned = isPinned
+        self.pinPosition = pinPosition
         self.isMuted = isMuted
         self.lastMessageDate = lastMessageDate
         self.lastMessagePreview = lastMessagePreview
@@ -83,9 +84,27 @@ public struct Conversation: Sendable, Identifiable {
         self.createdAt = createdAt
     }
 
+    public var isPinned: Bool {
+        pinPosition != nil
+    }
+
+    public var pinSlot: PinSlot? {
+        pinPosition.map { PinSlot(position: $0, conversationID: id) }
+    }
+
     /// A chat with one contact: not a room, and not a private chat with a room's occupant.
     public var isDirectChat: Bool {
         type == .chat && occupantNickname == nil
+    }
+
+    /// A room with a row in the contact list.
+    public var isListedRoom: Bool {
+        type == .groupchat && isListed
+    }
+
+    /// The unread messages a badge counts: none while the chat is muted.
+    public var badgedUnreadCount: Int {
+        isMuted ? 0 : unreadCount
     }
 
     /// The contact's request for unencrypted messages while it waits for the user's answer: encryption is on and the
@@ -117,5 +136,17 @@ public struct Conversation: Sendable, Identifiable {
         }
         lastMessageDate = message.timestamp
         lastMessagePreview = String(message.previewText.prefix(100))
+    }
+}
+
+public extension [Conversation] {
+    /// The unread messages the Dock badge counts: those of chats listed in the app, none from a muted one.
+    var badgedUnreadTotal: Int {
+        filter(\.isListed).reduce(0) { $0 + $1.badgedUnreadCount }
+    }
+
+    /// The account's chat with `jid` alone. A room or a room's private chat at the same address is never it.
+    func directChat(with jid: BareJID, accountID: UUID) -> Conversation? {
+        first { $0.isDirectChat && $0.jid == jid && $0.accountID == accountID }
     }
 }

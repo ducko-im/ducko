@@ -704,6 +704,23 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
+    /// The contact list's identifiers that start with one of `prefixes`, top to bottom.
+    func orderedIdentifiers(matchingPrefixes prefixes: [String]) async throws -> [String] {
+        try await retryOnStaleElement(identifier: "contact-list") {
+            let container = try self.axDriver.resolveElement(identifier: "contact-list")
+            var identifiers: [String] = []
+            self.axDriver.collectIdentifiers(in: container, matchingPrefix: "", into: &identifiers)
+            return identifiers.filter { identifier in prefixes.contains { identifier.hasPrefix($0) } }
+        }
+    }
+
+    /// Polls until `orderedIdentifiers(matchingPrefixes:)` reads `expected`, or the timeout elapses.
+    func waitForOrderedIdentifiers(_ expected: [String], matchingPrefixes prefixes: [String], timeout: Duration = TestTimeout.uiElement) async throws {
+        try await pollUntil(timeout: timeout) {
+            try await self.orderedIdentifiers(matchingPrefixes: prefixes) == expected
+        }
+    }
+
     /// Walks `identifier`'s subtree for an element of `role` whose value or
     /// title contains `substring`. Returns `true` on first match.
     func containsDescendant(

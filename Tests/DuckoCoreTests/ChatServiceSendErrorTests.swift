@@ -124,7 +124,7 @@ enum ChatServiceSendErrorTests {
         private func seedPlaintextRoom(_ store: MockPersistenceStore, accountID: UUID) async throws -> Conversation {
             let conversation = Conversation(
                 id: UUID(), accountID: accountID, jid: roomJID, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0,
+                isMuted: false, unreadCount: 0,
                 roomNickname: "alice", encryptionEnabled: false, createdAt: Date()
             )
             try await store.upsertConversation(conversation)
@@ -235,7 +235,7 @@ enum ChatServiceSendErrorTests {
             // Encryption enabled but no OMEMO service → `prepareGroupMessage` throws before any persist.
             let conversation = Conversation(
                 id: UUID(), accountID: accountID, jid: roomJID, type: .groupchat,
-                isPinned: false, isMuted: false, unreadCount: 0,
+                isMuted: false, unreadCount: 0,
                 roomNickname: "alice", encryptionEnabled: true, createdAt: Date()
             )
             try await store.upsertConversation(conversation)
