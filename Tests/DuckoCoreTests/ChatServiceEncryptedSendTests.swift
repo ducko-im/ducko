@@ -123,6 +123,9 @@ struct ChatServiceEncryptedSendTests {
             isEncrypted: true
         )
         await harness.transcripts.addMessage(original)
+        if inRoom {
+            await harness.chatService.confirmJoin(of: room, accountID: harness.accountID)
+        }
 
         try await harness.chatService.sendCorrection(of: original, newBody: "fixed", in: chat, accountID: harness.accountID)
 

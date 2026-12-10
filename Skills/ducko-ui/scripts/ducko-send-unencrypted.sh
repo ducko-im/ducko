@@ -1,7 +1,8 @@
 #!/bin/bash
 # Press "Send Unencrypted" in the active chat, which switches encryption off and sends the message a contact's
 # request for unencrypted messages blocked. The button shows in the banner above the message field only while
-# such a request blocks the last send, and not when the blocked send was an edit or files.
+# such a request blocks the last send, and not when the blocked send was files. A blocked edit shows its reason under
+# its bubble instead.
 # Usage: ducko-send-unencrypted.sh
 set -euo pipefail
 

@@ -2,26 +2,30 @@ import AppKit
 import SwiftUI
 
 /// Puts the chat window's keyboard where `ChatKeyboardPolicy` says when the user comes back to the window, when
-/// another tab is picked, and once a sheet, a quiet opening or a search has ended. `requestMessageField` and
-/// `requestSearchField` ask the selected tab's message field or find bar field to take the keyboard. A key typed while
-/// nothing that takes text has the keyboard goes to `messageField`.
+/// another tab is picked, and once a sheet, a quiet opening or a search has ended. A change of `composerFocusRequest`
+/// gives the selected tab's message field the keyboard, as when the user closes an edit of a sent message.
+/// `requestSearchField` asks the selected tab's find bar field to take the keyboard. A key typed while nothing that
+/// takes text has the keyboard goes to `messageField`.
 struct ChatKeyboardKeeper: NSViewRepresentable {
     let selectedKey: ConversationKey?
     let isOpeningQuietly: Bool
     /// Whether the selected tab's find bar is shown.
     let isSearching: Bool
+    /// Changes whenever the selected tab asks for its message field to take the keyboard back.
+    let composerFocusRequest: Int
     let messageField: MessageFieldReference
-    let requestMessageField: () -> Void
     let requestSearchField: () -> Void
 
     func makeNSView(context _: Context) -> ChatKeyboardKeeperView {
-        ChatKeyboardKeeperView(selectedKey: selectedKey, isOpeningQuietly: isOpeningQuietly, isSearching: isSearching, messageField: messageField)
+        ChatKeyboardKeeperView(
+            selectedKey: selectedKey, isOpeningQuietly: isOpeningQuietly, isSearching: isSearching, composerFocusRequest: composerFocusRequest,
+            messageField: messageField
+        )
     }
 
     func updateNSView(_ view: ChatKeyboardKeeperView, context _: Context) {
-        view.requestMessageField = requestMessageField
         view.requestSearchField = requestSearchField
-        view.update(selectedKey: selectedKey, isOpeningQuietly: isOpeningQuietly, isSearching: isSearching)
+        view.update(selectedKey: selectedKey, isOpeningQuietly: isOpeningQuietly, isSearching: isSearching, composerFocusRequest: composerFocusRequest)
     }
 }
 
@@ -29,12 +33,12 @@ struct ChatKeyboardKeeper: NSViewRepresentable {
 
 /// Finds the window it is in and follows that window gaining and losing the keyboard, and the keys typed in it.
 final class ChatKeyboardKeeperView: NSView {
-    var requestMessageField: () -> Void = {}
     var requestSearchField: () -> Void = {}
     private let messageField: MessageFieldReference
     private var selectedKey: ConversationKey?
     private var isOpeningQuietly: Bool
     private var isSearching: Bool
+    private var composerFocusRequest: Int
     /// Set when the window opens, another tab is picked or the find bar closes, until a field of the shown tab is asked
     /// to take the keyboard, or something else the user types in keeps it.
     private var isFieldDue = false
@@ -43,10 +47,11 @@ final class ChatKeyboardKeeperView: NSView {
     private var observers: [NSObjectProtocol] = []
     private var keyMonitor: Any?
 
-    init(selectedKey: ConversationKey?, isOpeningQuietly: Bool, isSearching: Bool, messageField: MessageFieldReference) {
+    init(selectedKey: ConversationKey?, isOpeningQuietly: Bool, isSearching: Bool, composerFocusRequest: Int, messageField: MessageFieldReference) {
         self.selectedKey = selectedKey
         self.isOpeningQuietly = isOpeningQuietly
         self.isSearching = isSearching
+        self.composerFocusRequest = composerFocusRequest
         self.messageField = messageField
         super.init(frame: .zero)
     }
@@ -60,14 +65,20 @@ final class ChatKeyboardKeeperView: NSView {
         stopObserving()
     }
 
-    func update(selectedKey: ConversationKey?, isOpeningQuietly: Bool, isSearching: Bool) {
+    func update(selectedKey: ConversationKey?, isOpeningQuietly: Bool, isSearching: Bool, composerFocusRequest: Int) {
         let pickedTab = selectedKey != self.selectedKey
         let quietOpeningEnded = self.isOpeningQuietly && !isOpeningQuietly
         // The find bar's field took the keyboard, and goes with the bar.
         let searchEnded = !pickedTab && self.isSearching && !isSearching
+        // A newly picked tab's count is its own, not a request.
+        let composerRequested = !pickedTab && self.composerFocusRequest != composerFocusRequest
         self.selectedKey = selectedKey
         self.isOpeningQuietly = isOpeningQuietly
         self.isSearching = isSearching
+        self.composerFocusRequest = composerFocusRequest
+        if composerRequested {
+            focusMessageField()
+        }
         if pickedTab {
             // What had the keyboard belongs to the tab that was left, whose views the new tab reuses.
             savedFocus = nil
@@ -128,16 +139,20 @@ final class ChatKeyboardKeeperView: NSView {
         }
     }
 
+    /// The cursor stays where the text view has it: at the end of a tab's draft once the tab is shown, and where it
+    /// was before the keyboard went to an edited message.
     private func focusMessageField() {
         isFieldDue = false
-        requestMessageField()
+        guard let window, let textView = messageField.textView else { return }
+        window.makeFirstResponder(textView)
     }
 
+    /// An edited message's text counts as the message field, so a tab picked while it is typed in gives the keyboard
+    /// to the new tab's message field.
     private func keyboardHolder(in window: NSWindow) -> ChatKeyboardPolicy.Holder {
         guard Self.isKeyboardHeld(in: window), let responder = window.firstResponder else { return .window }
         guard ChatTypingPolicy.takesText(responder) else { return .view }
-        let isMessageField = messageField.field.map { responder === $0.currentEditor() || responder === $0 } ?? false
-        return isMessageField ? .view : .otherTextInput
+        return responder is ComposerTextView ? .view : .otherTextInput
     }
 
     /// Hands the message field the keyboard when `event` types text that nothing in the window would take, so the
@@ -152,14 +167,12 @@ final class ChatKeyboardKeeperView: NSView {
                   responderTakesText: ChatTypingPolicy.takesText(window.firstResponder),
                   spaceActivatesControls: NSApp.isFullKeyboardAccessEnabled
               ),
-              let field = messageField.field, window.makeFirstResponder(field), let editor = field.currentEditor() else {
+              let textView = messageField.textView, window.makeFirstResponder(textView) else {
             return event
         }
-        // Taking the keyboard selects the whole draft, which the key would replace.
-        editor.selectedRange = NSRange(location: editor.string.utf16.count, length: 0)
-        // The field catches up with taking the keyboard in the window's next layout pass, where it sets its
-        // selection again. Left until after the key, that would put a dead key's accent in on its own instead of
-        // joining the next key, so the pass runs before the key reaches the field.
+        textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
+        // A layout pass left until after the key can set the selection again, which would put a dead key's accent in
+        // on its own instead of joining the next key, so the pass runs before the key reaches the field.
         window.contentView?.layoutSubtreeIfNeeded()
         return event
     }

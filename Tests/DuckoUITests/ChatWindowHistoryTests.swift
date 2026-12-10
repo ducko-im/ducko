@@ -280,11 +280,12 @@ struct ChatWindowHistoryTests {
         let list = Self.scrolledUpList(fixture)
 
         fixture.windowState.startEdit(of: messages[2])
-        await fixture.windowState.sendMessage("corrected")
+        fixture.windowState.editText = "corrected"
+        await fixture.windowState.saveEdit()
         #expect(list.takenRequests.isEmpty)
 
         // Nothing is connected, so the correction failed and kept the edit open for another try.
-        fixture.windowState.cancelReplyOrEdit()
+        fixture.windowState.cancelEdit()
         await fixture.windowState.sendMessage("new")
         #expect(list.takenRequests == [.newest])
 
@@ -344,7 +345,7 @@ struct ChatWindowHistoryTests {
         #expect(fixture.windowState.editingMessage?.id == (repliedTo ? nil : sent.id))
     }
 
-    @Test func `Up Arrow edits nothing while the composer holds a draft or an edit`() async throws {
+    @Test func `Up Arrow edits nothing while the composer holds a draft or an edit is shown`() async throws {
         let fixture = try await ChatWindowFixture.make(loads: false)
         var first = Self.message(fixture, at: 0, body: "first")
         first.isOutgoing = true
@@ -361,6 +362,59 @@ struct ChatWindowHistoryTests {
         fixture.windowState.startEdit(of: first)
         #expect(!fixture.windowState.startEditingLastMessage())
         #expect(fixture.windowState.editingMessage?.id == first.id)
+    }
+
+    @Test func `Up Arrow brings the newest message into view, and an edit started from its menu scrolls nowhere`() async throws {
+        let fixture = try await ChatWindowFixture.make(loads: false)
+        var sent = Self.message(fixture, at: 0, body: "sent")
+        sent.isOutgoing = true
+        try await fixture.transcripts.appendMessages([sent])
+        await fixture.windowState.load()
+        let list = Self.scrolledUpList(fixture)
+
+        fixture.windowState.startEdit(of: sent)
+        #expect(list.takenRequests.isEmpty)
+        fixture.windowState.cancelEdit()
+        #expect(fixture.windowState.startEditingLastMessage())
+
+        #expect(list.takenRequests == [.revealWhenShown(sent.id)])
+    }
+
+    @Test func `an edit whose message left the window stays open, and Up Arrow may start another`() async throws {
+        let (fixture, _) = try await Self.loaded(5)
+        let gone = Self.message(fixture, at: -100, body: "older")
+        var newest = Self.message(fixture, at: 500, body: "newest")
+        newest.isOutgoing = true
+        await fixture.transcripts.addMessage(newest)
+        fixture.windowState.startEdit(of: gone)
+        fixture.windowState.editText = "Half typed"
+
+        await fixture.windowState.refreshMessages()
+
+        #expect(fixture.windowState.editingMessage?.id == gone.id)
+        #expect(fixture.windowState.editText == "Half typed")
+        #expect(!fixture.windowState.pendsEditFocus)
+        #expect(!fixture.windowState.showsEditedMessage)
+        #expect(fixture.windowState.startEditingLastMessage())
+        #expect(fixture.windowState.editingMessage?.id == newest.id)
+    }
+
+    @Test func `an edit closes without taking the keyboard once the window shows its message retracted`() async throws {
+        let fixture = try await ChatWindowFixture.make(loads: false)
+        var sent = Self.message(fixture, at: 0, body: "sent")
+        sent.isOutgoing = true
+        try await fixture.transcripts.appendMessages([sent])
+        await fixture.windowState.load()
+        fixture.windowState.startEdit(of: sent)
+        let focusRequest = fixture.windowState.composerFocusRequest
+
+        try await fixture.transcripts.appendAmendment(
+            TranscriptAmendment(action: .retract, targetMessageID: sent.id), conversationID: fixture.conversationID
+        )
+        await fixture.windowState.refreshMessages()
+
+        #expect(fixture.windowState.editingMessage == nil)
+        #expect(fixture.windowState.composerFocusRequest == focusRequest)
     }
 
     @Test func `search results follow the window when a refresh cuts or replaces it`() async throws {

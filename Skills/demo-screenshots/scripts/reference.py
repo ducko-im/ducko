@@ -793,7 +793,7 @@ class Run:
         if spec["input"]:
             checks.append(("message-field holds the input", lambda: self.quiet(pid, "value", "message-field") == spec["input"], 5))
         if spec["editing"]:
-            checks.append(("reply-compose-bar shown", lambda: self.quiet(pid, "exists", "reply-compose-bar") == "true", 5))
+            checks.append(("message-edit-field shown", lambda: self.quiet(pid, "exists", "message-edit-field") == "true", 5))
         if spec["selectedContact"]:
             row = "contact-row-%s" % contact_jid(content, spec["selectedContact"])
             checks.append(("%s selected" % row, lambda: self.quiet(pid, "selected", row) == "true", 5))

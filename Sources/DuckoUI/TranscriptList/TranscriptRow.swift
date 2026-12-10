@@ -19,6 +19,9 @@ struct TranscriptRow: Identifiable, Equatable {
         let loadsIncomingImagesOnSight: Bool
         /// Set on a row a search found.
         let searchMatch: SearchMatch?
+        /// The text being typed into the message's bubble while the user edits it, and nil otherwise. The row grows
+        /// with it.
+        let editText: String?
     }
 
     struct SearchMatch: Equatable {

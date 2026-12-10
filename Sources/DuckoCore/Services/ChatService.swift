@@ -67,6 +67,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     var encryptionSwitchesInFlight: Set<UUID> = []
     /// Conversations whose contact's request for unencrypted messages is being recorded right now.
     var plaintextRequestsInFlight: Set<UUID> = []
+    /// The messages whose corrections are being sent right now.
+    var correctionsInFlight: Set<UUID> = []
     /// The message each conversation's last displayed marker named, so looking at an unchanged chat again does not
     /// send the contact the same marker again.
     private var lastDisplayedMarkerSent: [UUID: UUID] = [:]
@@ -636,9 +638,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? [])
         )
         // The room may have put the user out while the message was prepared, or while its file uploaded.
-        guard roomService.membership(forRoomJIDString: room.description, accountID: accountID) == .joined else {
-            throw ChatServiceError.notInRoom(room)
-        }
+        try requireJoined(room, accountID: accountID)
 
         let message = ChatMessage(
             id: UUID(),
@@ -852,6 +852,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case conversationNotInAccount
         /// The message replied to, corrected or retracted is not in the conversation it is sent in.
         case messageNotInConversation
+        /// The message to correct has been retracted since.
+        case messageRetracted
+        /// An earlier correction of the message is still being sent.
+        case correctionInFlight
         case timeout
         /// The archive cannot be read until its features, and in a room the user's own occupant id, are known.
         case archiveNotReady
@@ -896,6 +900,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             case .notRoom: "Only a room's messages can be removed by a moderator"
             case .conversationNotInAccount: "This chat does not belong to the account"
             case .messageNotInConversation: "The message is not in this chat"
+            case .messageRetracted: "The message has been retracted"
+            case .correctionInFlight: "An earlier edit of this message is still being sent"
             case .timeout: "The room did not confirm the join in time"
             case .archiveNotReady: "The archive isn't ready to read yet. Try again shortly."
             case .unstableArchive: "The server's archive is still settling. Try again shortly."
@@ -1423,7 +1429,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// fallback when only legacy OMEMO devices receive it), and the elements to attach. Built before persist so an
     /// encryption failure throws with nothing persisted (mirrors how 1:1 resolves `trustedDeviceIDsForSend` first). An
     /// encrypted message is marked inside its envelope.
-    private struct PreparedGroupMessage {
+    struct PreparedGroupMessage {
         let isEncrypted: Bool
         let body: String?
         let additionalElements: [DuckoXMPP.XMLElement]
@@ -1434,7 +1440,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// non-anonymous, its member lists or one member's device list cannot be read, or no member but the user has a
     /// trusted device. The message is encrypted to the trusted devices of the members that have any, and members
     /// without one receive nothing.
-    private func prepareGroupMessage(
+    func prepareGroupMessage(
         room: BareJID, body: String,
         conversation: Conversation, additionalElements: [DuckoXMPP.XMLElement]
     ) async throws -> PreparedGroupMessage {
@@ -1501,7 +1507,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     /// Sends a prepared group payload. The only step that touches the transport — kept separate so callers
     /// can persist the optimistic message before this runs and roll it back when it throws.
-    private func sendPreparedGroupMessage(
+    func sendPreparedGroupMessage(
         _ prepared: PreparedGroupMessage, room: BareJID, stanzaID: String, mucModule: MUCModule
     ) async throws {
         try await mucModule.sendMessage(
@@ -1510,19 +1516,24 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         )
     }
 
-    /// Prepares and sends a group message in one step, returning whether it was encrypted. Used by the
-    /// correction/retraction flows, which persist their amendment after a successful send (success-path
-    /// amendment, not persist-before-send rollback).
+    /// Prepares and sends a group message in one step, for a caller that stores its amendment only once the send went
+    /// through.
     func encryptAndSendGroupMessage(
         room: BareJID, body: String, stanzaID: String,
         conversation: Conversation, mucModule: MUCModule,
         additionalElements: [DuckoXMPP.XMLElement] = []
-    ) async throws -> Bool {
+    ) async throws {
         let prepared = try await prepareGroupMessage(
             room: room, body: body, conversation: conversation, additionalElements: additionalElements
         )
         try await sendPreparedGroupMessage(prepared, room: room, stanzaID: stanzaID, mucModule: mucModule)
-        return prepared.isEncrypted
+    }
+
+    /// Throws `notInRoom` unless the user is joined to `room`.
+    func requireJoined(_ room: BareJID, accountID: UUID) throws {
+        guard roomService.membership(forRoomJIDString: room.description, accountID: accountID) == .joined else {
+            throw ChatServiceError.notInRoom(room)
+        }
     }
 
     /// Bumps the revision (so the open chat view refreshes) and reloads `messages` only when `conversationID` matches the active one.

@@ -11,12 +11,6 @@ struct ReplyComposeBar: View {
                 label: replyLabel(for: replyingTo),
                 preview: replyingTo.previewText
             )
-        } else if let editing = windowState.editingMessage {
-            composeRow(
-                icon: "pencil",
-                label: "Editing message",
-                preview: editing.previewText
-            )
         }
     }
 
@@ -48,7 +42,7 @@ struct ReplyComposeBar: View {
             Spacer()
 
             Button {
-                windowState.cancelReplyOrEdit()
+                windowState.cancelReply()
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)

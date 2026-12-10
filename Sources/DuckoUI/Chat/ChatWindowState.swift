@@ -95,20 +95,37 @@ public final class ChatWindowState {
     // MARK: - Reply/Edit State
 
     var replyingTo: ChatMessage?
+    /// The sent message whose bubble is being edited.
     var editingMessage: ChatMessage?
+    /// The text in the edited message's bubble. Changing it clears the reason the last save failed.
+    var editText = "" {
+        didSet {
+            if editText != oldValue {
+                editError = nil
+            }
+        }
+    }
+
+    /// The text the open edit counts as unchanged: the message's own, or the text last saved while the edit stayed open.
+    var editBaseline = ""
+    /// Set when an edit starts, until its bubble has taken the keyboard.
+    var pendsEditFocus = false
+    /// Why the last save of the open edit failed, shown under its bubble.
+    var editError: String?
+    /// Changes whenever the composer is to take the keyboard back, as after an edit is closed.
+    var composerFocusRequest = 0
 
     // MARK: - Send Error
 
     /// Last send-side error message surfaced to the composer; cleared via `clearSendError()` or transparently on next successful send.
     var lastSendError: String?
-    /// Body the user typed when the send threw, so `MessageInputView` can
-    /// restore the composer text after a failed send. The composer clears
-    /// `text` optimistically; this lets us put it back.
+    /// The body of the send that failed last. Send Unencrypted sends it when a request for unencrypted messages blocked
+    /// it.
     var lastFailedSendBody: String?
     /// The contact's request for unencrypted messages that blocked the last send, shown instead of `lastSendError`.
     var plaintextRequest: (requester: String, reason: String?)?
-    /// Whether the blocked send can go out unencrypted. A correction of an encrypted message stays encrypted with
-    /// encryption off, so a blocked edit cannot.
+    /// Whether the blocked send can go out unencrypted. Send Unencrypted resends only text, so a blocked send of files
+    /// cannot.
     var offersSendUnencrypted = false
     /// What the blocked send replied to, so Send Unencrypted sends it as that reply even after the composer moved on.
     @ObservationIgnored private var blockedSendReplyTarget: ChatMessage?
@@ -264,7 +281,7 @@ public final class ChatWindowState {
     /// opened tab carries a real account); the `?? accounts.first?.id` fallbacks below are
     /// defensive only — there is no nil-account tab through which a live send could misroute.
     let accountID: UUID?
-    private let environment: AppEnvironment
+    let environment: AppEnvironment
 
     init(jidString: String, accountID: UUID?, environment: AppEnvironment) {
         self.jidString = jidString
@@ -368,35 +385,30 @@ public final class ChatWindowState {
 
         messages = window
         notes = windowNotes
+        reconcileEdit()
         refreshSearchResults()
         prefetchLinkPreviews()
     }
 
+    /// Sends `body` as a new message, or as a reply to `replyingTo`. The composer has emptied the draft already, and
+    /// what the user types while the message is sent stays in it. A body that fails to send goes back ahead of that.
     func sendMessage(_ body: String) async {
         guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation else { return }
-        // Read before the send waits, so a reply or edit started meanwhile is not taken for this send's.
-        let editing = editingMessage
+        // Read before the send waits, so a reply started meanwhile is not taken for this send's.
         let replyTarget = replyingTo
-        // A new message is read where it lands. A correction stays where its message is.
-        if editing == nil {
-            scroller.scrollToNewest()
-        }
+        scroller.scrollToNewest()
 
         do {
-            if let editing {
-                try await environment.chatService.sendCorrection(of: editing, newBody: body, in: conversation, accountID: accountID)
-            } else {
-                try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
-            }
+            try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
             clearSendError()
-            draftText = ""
-            cancelReplyOrEdit()
+            replyingTo = nil
         } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
             lastSendError = nil
             lastFailedSendBody = body
             plaintextRequest = (requester, reason)
-            offersSendUnencrypted = editing == nil
+            offersSendUnencrypted = true
             blockedSendReplyTarget = replyTarget
+            restoreDraft(body)
         } catch ChatService.ChatServiceError.notInRoom {
             // The room put the user out while the message was prepared.
             keepUnsentRoomMessage(body)
@@ -407,17 +419,17 @@ public final class ChatWindowState {
                 keepUnsentRoomMessage(body)
                 return
             }
-            // A failed send leaves no message in the chat, so the composer keeps the reply or edit and restores the body.
+            // A failed send leaves no message in the chat, so the composer keeps the reply and restores the body.
             lastSendError = error.localizedDescription
             lastFailedSendBody = body
+            restoreDraft(body)
             log.warning("Send failed")
             log.debug("The send failed with: \(error)")
         }
     }
 
     /// Answers the request that blocked the last send by switching encryption off, then sends the blocked body once, as
-    /// the new message or reply it was. It never goes out as a correction, since Send Unencrypted is offered only for a
-    /// blocked new message. An edit or another reply the composer started since stays in the composer.
+    /// the new message or reply it was. Another reply the composer started since stays in the composer.
     func confirmPlaintextAndSend() async {
         guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation, let body = lastFailedSendBody else { return }
         let replyTarget = blockedSendReplyTarget
@@ -445,26 +457,25 @@ public final class ChatWindowState {
             log.debug("The send failed with: \(error)")
             return
         }
-        // The composer gives up only what it still holds of the blocked send. An open edit holds its own message's text.
-        guard editingMessage == nil else { return }
+        // The composer gives up only what it still holds of the blocked send, ahead of anything typed since.
         if draftText == body {
             draftText = ""
+        } else if draftText.hasPrefix(body + "\n") {
+            draftText.removeFirst(body.count + 1)
         }
         if replyingTo?.id == replyTarget?.id {
             replyingTo = nil
         }
     }
 
-    /// Puts an unsent body back as the draft, unless another draft was started meanwhile.
+    /// Puts an unsent body back in the composer, ahead of any draft started meanwhile, so neither is lost.
     private func restoreDraft(_ body: String) {
-        if draftText.isEmpty {
-            draftText = body
-        }
+        guard !body.isEmpty else { return }
+        draftText = draftText.isEmpty ? body : body + "\n" + draftText
     }
 
     /// Keeps a body the room refused because it put the user out. The membership banner says why, so any earlier send
-    /// error and its failed body are cleared. The body goes back as the draft unless another draft was started
-    /// meanwhile.
+    /// error and its failed body are cleared. The body goes back in the composer, ahead of any draft started meanwhile.
     func keepUnsentRoomMessage(_ body: String) {
         clearSendError()
         restoreDraft(body)
@@ -519,31 +530,6 @@ public final class ChatWindowState {
         } else {
             await environment.chatService.userIsTyping(inJIDString: jidString, accountID: accountID)
         }
-    }
-
-    // MARK: - Reply/Edit
-
-    func startReply(to message: ChatMessage) {
-        editingMessage = nil
-        replyingTo = message
-    }
-
-    func startEdit(of message: ChatMessage) {
-        replyingTo = nil
-        editingMessage = message
-    }
-
-    /// From an empty composer with no edit in progress, starts editing the conversation's newest message when it is one
-    /// the user can edit, and returns whether it did. Does nothing when the newest message is someone else's.
-    func startEditingLastMessage() -> Bool {
-        guard draftText.isEmpty, editingMessage == nil, let message = messages.last, message.isEditable else { return false }
-        startEdit(of: message)
-        return true
-    }
-
-    func cancelReplyOrEdit() {
-        replyingTo = nil
-        editingMessage = nil
     }
 
     // MARK: - Retraction

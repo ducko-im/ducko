@@ -38,7 +38,7 @@ extension ChatService {
 
         let retractElement = DuckoXMPP.XMLElement(name: "retract", namespace: XMPPNamespaces.messageRetract, attributes: ["id": serverID])
         let fallbackElement = FallbackIndication(for: XMPPNamespaces.messageRetract).element
-        _ = try await encryptAndSendGroupMessage(
+        try await encryptAndSendGroupMessage(
             room: conversation.jid, body: retractionFallbackBody, stanzaID: client.generateID(),
             conversation: conversation, mucModule: mucModule,
             additionalElements: [retractElement, fallbackElement]

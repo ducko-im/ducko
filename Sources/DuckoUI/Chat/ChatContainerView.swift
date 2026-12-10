@@ -5,8 +5,6 @@ public struct ChatContainerView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(ChatContainerState.self) private var container
     @Environment(\.appearsActive) private var appearsActive
-    /// Counts the requests for the selected tab's message field to take the keyboard.
-    @State private var messageFieldFocusRequest = 0
     /// Counts the requests for the selected tab's find bar field to take the keyboard.
     @State private var searchFieldFocusRequest = 0
     @State private var messageField = MessageFieldReference()
@@ -38,7 +36,6 @@ public struct ChatContainerView: View {
             if let state = container.selectedState {
                 ChatView(
                     windowState: state,
-                    messageFieldFocusRequest: messageFieldFocusRequest,
                     searchFieldFocusRequest: searchFieldFocusRequest,
                     messageField: messageField
                 )
@@ -57,8 +54,8 @@ public struct ChatContainerView: View {
                 selectedKey: container.selectedKey,
                 isOpeningQuietly: container.isOpeningQuietly,
                 isSearching: container.selectedState?.isSearching ?? false,
+                composerFocusRequest: container.selectedState?.composerFocusRequest ?? 0,
                 messageField: messageField,
-                requestMessageField: { messageFieldFocusRequest += 1 },
                 requestSearchField: { searchFieldFocusRequest += 1 }
             )
         }

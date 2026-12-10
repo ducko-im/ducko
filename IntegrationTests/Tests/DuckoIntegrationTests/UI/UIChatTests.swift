@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import DuckoXMPP
@@ -12,10 +13,7 @@ extension DuckoIntegrationTests.UILayer {
         ))
         @MainActor func `double-clicking a contact opens the chat window`() async throws {
             try await UISeededApp.withSeededApp { app in
-                let bob = TestCredentials.bob
-                try await app.waitForContactRow(bob)
-                try await app.doubleClick(identifier: "contact-row-\(bob.jid)")
-                try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.uiElement)
+                try await Self.openChat(app: app)
             }
         }
 
@@ -25,10 +23,7 @@ extension DuckoIntegrationTests.UILayer {
         ))
         @MainActor func `sending a message renders it in the message list`() async throws {
             try await UISeededApp.withSeededApp { app in
-                let bob = TestCredentials.bob
-                try await app.waitForContactRow(bob)
-                try await app.doubleClick(identifier: "contact-row-\(bob.jid)")
-                try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.uiElement)
+                try await Self.openChat(app: app)
 
                 let body = "UI test \(UUID().uuidString)"
                 try await app.type(body, intoIdentifier: "message-field")
@@ -51,9 +46,7 @@ extension DuckoIntegrationTests.UILayer {
             let bobProfile = "inttest-ui-bob-\(UUID().uuidString.prefix(8))"
             try await UISeededApp.withSeededApp { app in
                 let bob = TestCredentials.bob
-                try await app.waitForContactRow(bob)
-                try await app.doubleClick(identifier: "contact-row-\(bob.jid)")
-                try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.uiElement)
+                try await Self.openChat(app: app)
 
                 try await CLIProcess.withProcess(profile: bobProfile) { bobCLI in
                     let bobREPL = try await REPLSession.start(cli: bobCLI, credentials: bob)
@@ -184,9 +177,7 @@ extension DuckoIntegrationTests.UILayer {
                 let bob = TestCredentials.bob
                 let alice = TestCredentials.alice
 
-                try await app.waitForContactRow(bob)
-                try await app.doubleClick(identifier: "contact-row-\(bob.jid)")
-                try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.uiElement)
+                try await Self.openChat(app: app)
 
                 let aliceJID = try #require(BareJID.parse(alice.jid))
                 let bobJID = try #require(BareJID.parse(bob.jid))
@@ -238,51 +229,166 @@ extension DuckoIntegrationTests.UILayer {
             }
         }
 
+        /// Sends `body` from the open chat's composer and returns the identifier of its bubble.
+        @MainActor private static func send(_ body: String, app: AppAccessor) async throws -> String {
+            try await app.type(body, intoIdentifier: "message-field")
+            try await app.pressReturn(intoIdentifier: "message-field")
+            try await app.waitForDescendant(role: kAXStaticTextRole as String, withSubstring: body, underIdentifier: "message-list")
+            return try #require(await app.lastIdentifier(matchingPrefix: "message-bubble-", underIdentifier: "message-list"))
+        }
+
+        /// Opens bob's chat and waits for its composer.
+        @MainActor private static func openChat(app: AppAccessor) async throws {
+            let bob = TestCredentials.bob
+            try await app.waitForContactRow(bob)
+            try await app.doubleClick(identifier: "contact-row-\(bob.jid)")
+            try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.uiElement)
+        }
+
+        /// Opens bob's chat and sends `body` in it, returning the identifier of its bubble.
+        @MainActor private static func openChatAndSend(_ body: String, app: AppAccessor) async throws -> String {
+            try await openChat(app: app)
+            return try await send(body, app: app)
+        }
+
+        /// Opens the bubble `identifier` for editing and waits until its editor has the keyboard.
+        @MainActor private static func startEditing(_ identifier: String, app: AppAccessor) async throws {
+            try await app.rightClick(identifier: identifier)
+            try await app.contextMenuItem(title: "Edit")
+            try await app.waitForKeyboardFocus(identifier: "message-edit-field")
+        }
+
         @Test(.enabled(
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
-        @MainActor func `correcting a sent message updates its body`() async throws {
+        @MainActor func `correcting a sent message in its bubble leaves the draft, its selection and the reply`() async throws {
             try await UISeededApp.withSeededApp { app in
-                let bob = TestCredentials.bob
-                try await app.waitForContactRow(bob)
-                try await app.doubleClick(identifier: "contact-row-\(bob.jid)")
-                try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.uiElement)
+                let first = "ui-edit-\(UUID().uuidString.prefix(8))"
+                let firstBubble = try await Self.openChatAndSend(first, app: app)
+                // A reply, so that the message edited carries a quote.
+                try await app.rightClick(identifier: firstBubble)
+                try await app.contextMenuItem(title: "Reply")
+                let reply = "ui-reply-\(UUID().uuidString.prefix(8))"
+                let replyBubble = try await Self.send(reply, app: app)
 
-                let body = "ui-edit-\(UUID().uuidString.prefix(8))"
-                try await app.type(body, intoIdentifier: "message-field")
-                try await app.pressReturn(intoIdentifier: "message-field")
+                let draft = "keep this draft"
+                try await app.type(draft, intoIdentifier: "message-field")
+                try await app.waitForValue(draft, identifier: "message-field")
+                try await app.rightClick(identifier: firstBubble)
+                try await app.contextMenuItem(title: "Reply")
+                try await app.waitForElement(identifier: "reply-compose-bar")
+                // Selects "this".
+                try await app.setSelectedRange(NSRange(location: 5, length: 4), identifier: "message-field")
 
-                try await app.waitForElement(identifier: "message-list", timeout: TestTimeout.uiElement)
-                try await app.waitForDescendant(
-                    role: kAXStaticTextRole as String,
-                    withSubstring: body,
-                    underIdentifier: "message-list"
-                )
+                // The editor takes the keyboard without a click, holding the reply's own text without its quote.
+                try await Self.startEditing(replyBubble, app: app)
+                try await app.waitForValue(reply, identifier: "message-edit-field")
+                try await app.typeIntoFocusedElement("!")
+                try await app.waitForValue("\(reply)!", identifier: "message-edit-field")
+                try await app.pressKey(CGKeyCode(kVK_ANSI_KeypadEnter), modifiers: [])
 
-                let bubbleIdentifier = try await app.lastIdentifier(
-                    matchingPrefix: "message-bubble-",
-                    underIdentifier: "message-list"
-                )
-                let resolved = try #require(bubbleIdentifier)
-                let messageID = String(resolved.dropFirst("message-bubble-".count))
+                try await app.waitForDescendant(role: kAXStaticTextRole as String, withSubstring: "\(reply)!", underIdentifier: replyBubble)
+                try await app.waitForDescendant(role: kAXStaticTextRole as String, withSubstring: first, underIdentifier: replyBubble)
+                let newest = try await app.lastIdentifier(matchingPrefix: "message-bubble-", underIdentifier: "message-list")
+                #expect(newest == replyBubble)
+                try await app.waitForValue(draft, identifier: "message-field")
+                try await app.waitForElement(identifier: "reply-compose-bar")
+                try await app.waitForKeyboardFocus(identifier: "message-field")
 
-                try await app.rightClick(identifier: "message-bubble-\(messageID)")
-                try await app.contextMenuItem(title: "Edit")
+                // The draft's selection is where it was before the edit.
+                try await app.typeIntoFocusedElement("that")
+                try await app.waitForValue("keep that draft", identifier: "message-field")
+            }
+        }
 
-                try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.uiElement)
-                // MessageInputView's `.onChange(of: editingMessage?.id)` pre-fills the composer;
-                // wait for it so a delayed dispatch can't clobber the typed replacement.
-                try await app.waitForValue(body, identifier: "message-field")
-                let editedBody = "\(body) (edited)"
-                try await app.clearAndType(editedBody, intoIdentifier: "message-field")
-                try await app.pressReturn(intoIdentifier: "message-field")
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `the edited bubble's Save button sends the correction`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let body = "ui-save-\(UUID().uuidString.prefix(8))"
+                let bubble = try await Self.openChatAndSend(body, app: app)
 
-                try await app.waitForDescendant(
-                    role: kAXStaticTextRole as String,
-                    withSubstring: editedBody,
-                    underIdentifier: "message-list"
-                )
+                try await Self.startEditing(bubble, app: app)
+                try await app.typeIntoFocusedElement("!")
+                try await app.waitForValue("\(body)!", identifier: "message-edit-field")
+                try await app.click(identifier: "message-edit-save")
+
+                try await app.waitForAbsence(identifier: "message-edit-field")
+                try await app.waitForDescendant(role: kAXStaticTextRole as String, withSubstring: "\(body)!", underIdentifier: bubble)
+                try await app.waitForKeyboardFocus(identifier: "message-field")
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `Esc closes an edit, keeping the sent text and the draft`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let body = "ui-cancel-\(UUID().uuidString.prefix(8))"
+                let bubble = try await Self.openChatAndSend(body, app: app)
+                let draft = "half written"
+                try await app.type(draft, intoIdentifier: "message-field")
+                try await app.waitForValue(draft, identifier: "message-field")
+
+                try await Self.startEditing(bubble, app: app)
+                try await app.typeIntoFocusedElement(" changed")
+                try await app.waitForValue("\(body) changed", identifier: "message-edit-field")
+                try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+
+                try await app.waitForAbsence(identifier: "message-edit-field")
+                let shown = try await app.value(identifier: bubble)
+                #expect(shown?.contains(body) == true)
+                #expect(shown?.contains("changed") == false)
+                let newest = try await app.lastIdentifier(matchingPrefix: "message-bubble-", underIdentifier: "message-list")
+                #expect(newest == bubble)
+                try await app.waitForValue(draft, identifier: "message-field")
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `Esc in the composer closes the reply and keeps the draft`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let bubble = try await Self.openChatAndSend("ui-reply-\(UUID().uuidString.prefix(8))", app: app)
+                try await app.rightClick(identifier: bubble)
+                try await app.contextMenuItem(title: "Reply")
+                try await app.waitForElement(identifier: "reply-compose-bar")
+                let draft = "not sent yet"
+                try await app.type(draft, intoIdentifier: "message-field")
+                try await app.waitForKeyboardFocus(identifier: "message-field")
+
+                try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+
+                try await app.waitForAbsence(identifier: "reply-compose-bar")
+                try await app.waitForValue(draft, identifier: "message-field")
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `pasting a copied image into the composer queues it as an attachment`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await Self.openChat(app: app)
+                let image = try #require(NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+                )?.representation(using: .png, properties: [:]))
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setData(image, forType: .png)
+                try await app.type("", intoIdentifier: "message-field")
+                try await app.waitForKeyboardFocus(identifier: "message-field")
+
+                try await app.pressKey(CGKeyCode(kVK_ANSI_V), modifiers: .maskCommand)
+
+                try await app.waitForElement(identifier: "pending-attachments")
             }
         }
     }

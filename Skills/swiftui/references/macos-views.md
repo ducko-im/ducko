@@ -361,6 +361,15 @@ struct SearchField: NSViewRepresentable {
 - On macOS 27 it accepts `NSFilenamesPboardType`, `public.url`, image, PDF and file-promise drags by default, even with `isRichText = false`, and inserts a dropped file's path. Drop the file types from `acceptableDragTypes` so an ancestor's drop target gets them, or keep them and handle the drop in `performDragOperation(_:)`.
 - Its delegate's `textView(_:doCommandBy:)` receives Return and keypad Enter as `insertNewline:`, Shift+Return also as `insertNewline:`, Option+Return as `insertNewlineIgnoringFieldEditor:`, ↑ as `moveUp:` and Esc as `cancelOperation:`. Tell Return from Shift+Return by the modifiers of the event `keyDown(with:)` receives.
 
+### An `NSTextView` bound to a SwiftUI binding
+
+SwiftUI passes a changed binding to `updateNSView` only on its next update pass, and the view may defer applying it further. A key already queued can therefore arrive while the view still holds the old text, for example right after a draft was cleared on send or a failed send was put back. The edit then lands in the stale text, and the delegate that writes edits back copies the result over the binding. Before every key, shortcut, paste or drop, apply any deferred change, then compare the view's text with the binding's current value and install it when they differ. Replacing the text also takes clearing the undo stack, whose entries index the old text. Set the flag the write-back delegate checks for the whole replacement.
+
+- Catch up in `keyDown(with:)`, `paste(_:)`, `performDragOperation(_:)`, and in `performKeyEquivalent(with:)` while the view is first responder. ⌘Z and ⇧⌘Z reach the key window's views through `performKeyEquivalent(with:)` before the Edit menu, so catching up there covers undo and redo. Without the first-responder check, every shortcut in the window would run the catch-up of every bound text view.
+- Don't catch up from `Notification.Name.NSUndoManagerWillUndoChange`: clearing the undo stack there raises `NSInternalInconsistencyException`.
+- Catch up even while an input method holds marked text. When the catch-up replaces the text, set the write-back flag before ending the composition with `unmarkText()` followed by `inputContext?.discardMarkedText()`. `unmarkText()` makes two character edits, which would otherwise write the composition back over the new text.
+- A Return or Esc whose composition the catch-up just ended has nothing left to do, so swallow it rather than sending or cancelling. In `keyDown(with:)`, read `hasMarkedText()` before the catch-up and again after it to tell.
+
 ### NSViewControllerRepresentable (macOS-only)
 
 Wraps an AppKit `NSViewController` for use in SwiftUI.

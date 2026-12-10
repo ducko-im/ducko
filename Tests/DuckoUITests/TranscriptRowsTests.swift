@@ -108,6 +108,25 @@ struct TranscriptRowsTests {
         #expect(changed(rows(messages, chat: found), rows(messages, chat: other)) == [1, 3])
     }
 
+    @Test func `only the edited message's row carries the edit's text, and History rows none`() {
+        let messages = (0 ..< 3).map { message(at: TimeInterval($0 * 10), isOutgoing: true) }
+        var chat = TranscriptRows.Details()
+        chat.editing = (messages[1].id, "Fixed")
+
+        let editTexts = rows(messages, chat: chat).map { row -> String? in
+            guard case let .message(message) = row.kind else { return nil }
+            return message.editText
+        }
+        let historyEditTexts = TranscriptRows.history(items: messages.map(TimelineItem.message), positions: [:], details: chat, transfers: [])
+            .map { row -> String? in
+                guard case let .message(message) = row.kind else { return nil }
+                return message.editText
+            }
+
+        #expect(editTexts == [nil, "Fixed", nil])
+        #expect(historyEditTexts == [nil, nil, nil])
+    }
+
     @Test func `the top slot stands above the messages while there is history left to load`() {
         let messages = (0 ..< 3).map { message(at: TimeInterval($0 * 10)) }
         var chat = TranscriptRows.Details()

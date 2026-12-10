@@ -135,14 +135,25 @@ extension MessageContentView where Header == EmptyView, Footer == EmptyView {
 }
 
 /// The padding and fill that make a bubble.
-private struct BubbleChrome: ViewModifier {
-    private static let padding: CGFloat = 12
-    let isOutgoing: Bool
+struct BubbleChrome: ViewModifier {
+    static let horizontalPadding: CGFloat = 12
+    static let verticalPadding = horizontalPadding * 0.67
+    static let cornerRadius: CGFloat = 12
+    let fill: Color
+    /// Taken out of the trailing padding, for content that keeps room of its own there.
+    var trailingInset: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, Self.padding)
-            .padding(.vertical, Self.padding * 0.67)
-            .background(Palette.bubble(isOutgoing: isOutgoing), in: .rect(cornerRadius: 12))
+            .padding(.leading, Self.horizontalPadding)
+            .padding(.trailing, Self.horizontalPadding - trailingInset)
+            .padding(.vertical, Self.verticalPadding)
+            .background(fill, in: .rect(cornerRadius: Self.cornerRadius))
+    }
+}
+
+extension BubbleChrome {
+    init(isOutgoing: Bool) {
+        self.init(fill: Palette.bubble(isOutgoing: isOutgoing))
     }
 }

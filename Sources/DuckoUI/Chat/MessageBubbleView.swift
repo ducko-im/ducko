@@ -2,7 +2,8 @@ import DuckoCore
 import SwiftUI
 
 struct MessageBubbleView: View {
-    /// Everything the bubble draws apart from the avatar. `windowState` is only for the avatar and the menu.
+    /// Everything that decides the bubble's height. `windowState` is for the avatar, the menu, an edited bubble's
+    /// state and the dimming of the other bubbles while one is edited, none of which changes it.
     let row: TranscriptRow.Message
     let isHovered: Bool
     let windowState: ChatWindowState
@@ -24,7 +25,9 @@ struct MessageBubbleView: View {
     }
 
     var body: some View {
-        let combinesAccessibility = combinesAccessibility
+        // An edited bubble holds an editor and its buttons, which assistive tech reaches one by one.
+        let isEditing = row.editText != nil
+        let combinesAccessibility = !isEditing && combinesAccessibility
         HStack(alignment: .bottom) {
             if message.isOutgoing {
                 Spacer(minLength: 60)
@@ -35,26 +38,30 @@ struct MessageBubbleView: View {
                     .frame(width: AvatarView.defaultSize, height: AvatarView.defaultSize)
             }
 
-            MessageContentView(
-                message: message,
-                isGroupchatIncoming: isGroupchatIncoming,
-                isMetadataVisible: row.position.isLastInGroup || isHovered,
-                actionSenderName: row.actionSenderName,
-                loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
-                transferStatus: row.transferStatus,
-                stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
-                highlight: row.searchMatch?.query,
-                header: {
-                    if let replyQuote = row.replyQuote {
-                        ReplyQuoteView(senderName: replyQuote.senderName, bodyPreview: replyQuote.previewText)
+            if isEditing {
+                MessageEditBubble(windowState: windowState)
+            } else {
+                MessageContentView(
+                    message: message,
+                    isGroupchatIncoming: isGroupchatIncoming,
+                    isMetadataVisible: row.position.isLastInGroup || isHovered,
+                    actionSenderName: row.actionSenderName,
+                    loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
+                    transferStatus: row.transferStatus,
+                    stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
+                    highlight: row.searchMatch?.query,
+                    header: {
+                        if let replyQuote = row.replyQuote {
+                            ReplyQuoteView(senderName: replyQuote.senderName, bodyPreview: replyQuote.previewText)
+                        }
+                    },
+                    footer: {
+                        if let linkPreview = row.linkPreview {
+                            LinkPreviewCard(preview: linkPreview)
+                        }
                     }
-                },
-                footer: {
-                    if let linkPreview = row.linkPreview {
-                        LinkPreviewCard(preview: linkPreview)
-                    }
-                }
-            )
+                )
+            }
 
             if !message.isOutgoing { Spacer(minLength: 60) }
         }
@@ -62,9 +69,13 @@ struct MessageBubbleView: View {
         // Selectable text is not static text to assistive tech, so the combined element says that it is.
         .accessibilityAddTraits(combinesAccessibility ? .isStaticText : [])
         .accessibilityIdentifier("message-bubble-\(message.id)")
+        // The editor's own menu, with Paste and spelling, takes the right-click of an edited bubble.
         .contextMenu {
-            MessageContextMenu(message: message, windowState: windowState)
+            if !isEditing {
+                MessageContextMenu(message: message, windowState: windowState)
+            }
         }
+        .opacity(windowState.showsEditedMessage && !isEditing ? 0.45 : 1)
     }
 }
 

@@ -338,11 +338,12 @@ After a rebuild of the copy from changed sources, or a change of `content.json`,
 
 ### R4: Check the Captures
 
-Copy `out` to the host (`zsh Skills/lume-vm/scripts/vm.sh pull /Users/lume/work/out <host folder>`) and read every PNG. Accessibility asserts your own status, the badges and typing on tabs and on contact and room rows, the tab overflow control, the input text, the editing bar, the selected row, collapsed groups, the empty chat, the key window, the first tab's last message, the last outgoing message's delivery mark and the Dock badge. Only the PNGs show the rest:
+Copy `out` to the host (`zsh Skills/lume-vm/scripts/vm.sh pull /Users/lume/work/out <host folder>`) and read every PNG. Accessibility asserts your own status, the badges and typing on tabs and on contact and room rows, the tab overflow control, the input text, the edited message's editor, the selected row, collapsed groups, the empty chat, the key window, the first tab's last message, the last outgoing message's delivery mark and the Dock badge. Only the PNGs show the rest:
 
 - hover effects: the status picker's fill, the traffic lights' glyphs, Marco's tab close button, the first grouped bubble's metadata
 - the accent selection in `contacts-selected-key`, `chat-text-selected-key` and `chat-text-selected-outgoing`, and the unemphasized one in `contacts-selected-inactive` and `chat-text-selected-inactive`
 - the "(edited 2 minutes ago)" label
+- in `chat-editing`, the edit bubble's accent outline and size, and the other messages dimmed around it
 - no hover effect in any state that names none
 
 Rerun anything in `skipped` with `--ids`.

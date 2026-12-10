@@ -188,7 +188,7 @@ struct ChatWindowStateTests {
     }
 
     /// A tab on `jidString` whose account is connected with a room module, and the server's side of the connection.
-    private static func connectedRoomTab(
+    static func connectedRoomTab(
         _ jidString: String, type: Conversation.ConversationType
     ) async throws -> (ChatWindowFixture, MockServerSession) {
         let transport = MockTransport()
@@ -202,9 +202,9 @@ struct ChatWindowStateTests {
     }
 
     /// The user's own message in the tab's conversation.
-    private static func ownMessage(in fixture: ChatWindowFixture) async -> ChatMessage {
+    static func ownMessage(_ body: String = "Mine", stanzaID: String = "m1", in fixture: ChatWindowFixture) async -> ChatMessage {
         let own = ChatMessage(
-            id: UUID(), conversationID: fixture.conversationID, stanzaID: "m1", fromJID: "bob", body: "Mine",
+            id: UUID(), conversationID: fixture.conversationID, stanzaID: stanzaID, fromJID: "bob", body: body,
             timestamp: Date(), isOutgoing: true, isDelivered: false, isEdited: false, type: "chat"
         )
         await fixture.transcripts.addMessage(own)
@@ -244,13 +244,14 @@ struct ChatWindowStateTests {
     @Test func `an edit in a private chat within a room goes to the occupant`() async throws {
         let (fixture, session) = try await Self.connectedRoomTab("room@conference.example.com/bob", type: .chat)
         await fixture.windowState.startEdit(of: Self.ownMessage(in: fixture))
+        fixture.windowState.editText = "Fixed"
 
-        await fixture.windowState.sendMessage("Fixed")
+        await fixture.windowState.saveEdit()
 
         let correction = try await session.next("<replace")
         #expect(correction.contains("to=\"room@conference.example.com/bob\"") && correction.contains("type=\"chat\""))
         #expect(correction.contains("<replace xmlns=\"urn:xmpp:message-correct:0\" id=\"m1\"/>"))
-        #expect(fixture.windowState.lastSendError == nil)
+        #expect(fixture.windowState.editError == nil)
     }
 
     @Test func `a retraction in a private chat within a room goes to the occupant`() async throws {
@@ -285,7 +286,7 @@ struct ChatWindowStateTests {
     }
 
     /// The room puts the user out while the message is on its way, and its send then fails.
-    @Test func `a send the room interrupts keeps the body as the draft and drops the earlier send error`() async throws {
+    @Test func `a send the room interrupts puts the body back ahead of what was typed meanwhile and drops the earlier send error`() async throws {
         let (fixture, session) = try await Self.joinedRoomTab()
         let windowState = fixture.windowState
         windowState.lastSendError = "Earlier failure"
@@ -294,6 +295,7 @@ struct ChatWindowStateTests {
 
         let send = Task { await windowState.sendMessage("Hello") }
         await session.transport.waitForBlockedSend()
+        windowState.draftText = "More"
         await session.transport.simulateReceive(
             "<presence from='room@conference.example.com/nick' type='unavailable'><x xmlns='http://jabber.org/protocol/muc#user'>"
                 + "<item affiliation='none' role='none'/><status code='110'/><status code='307'/></x></presence>"
@@ -302,7 +304,7 @@ struct ChatWindowStateTests {
         await session.transport.failBlockedSends(with: XMPPClientError.notConnected)
         await send.value
 
-        #expect(windowState.draftText == "Hello")
+        #expect(windowState.draftText == "Hello\nMore")
         #expect(windowState.lastSendError == nil)
         #expect(windowState.lastFailedSendBody == nil)
     }
@@ -364,7 +366,7 @@ struct ChatWindowStateTests {
     }
 
     /// A connected chat tab whose contact asked for unencrypted messages while the chat's encryption is on.
-    private static func tabBlockedByPlaintextRequest() async throws -> (ChatWindowFixture, MockServerSession) {
+    static func tabBlockedByPlaintextRequest() async throws -> (ChatWindowFixture, MockServerSession) {
         let transport = MockTransport()
         let fixture = try await ChatWindowFixture.make(clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatModule()]))
         let session = MockServerSession(transport: transport)
@@ -404,16 +406,19 @@ struct ChatWindowStateTests {
     }
 
     /// The correction of an encrypted message stays encrypted with encryption off, so it cannot be sent unencrypted.
-    @Test func `a blocked edit offers no Send Unencrypted and stays open`() async throws {
+    @Test func `a blocked edit says why under its bubble, offers no Send Unencrypted and stays open`() async throws {
         let (fixture, _) = try await Self.tabBlockedByPlaintextRequest()
         let own = await Self.ownMessage(in: fixture)
         fixture.windowState.startEdit(of: own)
+        fixture.windowState.editText = "Fixed"
 
-        await fixture.windowState.sendMessage("Fixed")
+        await fixture.windowState.saveEdit()
 
-        #expect(fixture.windowState.plaintextRequest != nil)
+        #expect(fixture.windowState.editError != nil)
+        #expect(fixture.windowState.plaintextRequest == nil)
         #expect(!fixture.windowState.offersSendUnencrypted)
         #expect(fixture.windowState.editingMessage?.id == own.id)
+        #expect(fixture.windowState.editText == "Fixed")
     }
 
     @Test func `pressing Send Unencrypted again before encryption is off sends the text once`() async throws {
@@ -449,7 +454,6 @@ struct ChatWindowStateTests {
 
         let sent = try await session.next("<body>Hello</body>")
         #expect(!sent.contains("<replace") && !sent.contains("<encrypted"))
-        // The edit stays open in the composer.
         #expect(windowState.editingMessage?.id == own.id)
     }
 
@@ -472,7 +476,7 @@ struct ChatWindowStateTests {
     }
 
     /// A message from the contact, sent with `stanzaID`, to reply to.
-    private static func contactMessage(_ stanzaID: String, in fixture: ChatWindowFixture) -> ChatMessage {
+    static func contactMessage(_ stanzaID: String, in fixture: ChatWindowFixture) -> ChatMessage {
         ChatMessage(
             id: UUID(), conversationID: fixture.conversationID, stanzaID: stanzaID, fromJID: jidString, body: "Lunch?",
             timestamp: Date(), isOutgoing: false, isDelivered: true, isEdited: false, type: "chat"
@@ -485,8 +489,7 @@ struct ChatWindowStateTests {
         windowState.startReply(to: Self.contactMessage("a", in: fixture))
         await windowState.sendMessage("Hello")
         try #require(windowState.offersSendUnencrypted)
-        // The composer puts the blocked text back, as MessageInputView does.
-        windowState.draftText = "Hello"
+        #expect(windowState.draftText == "Hello")
 
         await windowState.confirmPlaintextAndSend()
 
@@ -496,20 +499,71 @@ struct ChatWindowStateTests {
         #expect(windowState.replyingTo == nil)
     }
 
+    /// Sends `body` while the send is held at reading the conversation, and does `meanwhile` during it.
+    private static func send(_ body: String, in fixture: ChatWindowFixture, meanwhile: () -> Void) async {
+        let entered = AsyncSemaphore()
+        let release = AsyncSemaphore()
+        await fixture.store.installFetchConversationsGate(entered: entered, release: release)
+        let send = Task { await fixture.windowState.sendMessage(body) }
+        await entered.wait()
+        meanwhile()
+        await release.signal()
+        await send.value
+    }
+
+    @Test func `a blocked text goes back ahead of what was typed during the send, and Send Unencrypted leaves only that`() async throws {
+        let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
+        let windowState = fixture.windowState
+        await Self.send("Hello", in: fixture) { fixture.windowState.draftText = "More" }
+        try #require(windowState.offersSendUnencrypted)
+        #expect(windowState.draftText == "Hello\nMore")
+
+        await windowState.confirmPlaintextAndSend()
+
+        let sent = try await session.next("<body>Hello</body>")
+        #expect(!sent.contains("<encrypted"))
+        #expect(windowState.draftText == "More")
+    }
+
+    @Test func `Send Unencrypted leaves a draft the user changed since the blocked text came back`() async throws {
+        let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
+        let windowState = fixture.windowState
+        await windowState.sendMessage("Hello")
+        try #require(windowState.offersSendUnencrypted)
+        windowState.draftText = "Hello there"
+
+        await windowState.confirmPlaintextAndSend()
+
+        _ = try await session.next("<body>Hello</body>")
+        #expect(windowState.draftText == "Hello there")
+    }
+
+    @Test func `a text that fails to send goes back ahead of what was typed during the send`() async throws {
+        let fixture = try await ChatWindowFixture.make()
+        await Self.send("Hello", in: fixture) { fixture.windowState.draftText = "More" }
+
+        try #require(fixture.windowState.lastSendError != nil)
+        #expect(fixture.windowState.draftText == "Hello\nMore")
+    }
+
+    @Test func `a body the room refused goes back into an empty composer as it was, and an empty one changes nothing`() async throws {
+        let fixture = try await ChatWindowFixture.make()
+        let windowState = fixture.windowState
+
+        windowState.keepUnsentRoomMessage("Hello")
+        #expect(windowState.draftText == "Hello")
+        // A send of files only has no text to keep.
+        windowState.keepUnsentRoomMessage("")
+        #expect(windowState.draftText == "Hello")
+    }
+
     @Test func `Send Unencrypted replies to what the blocked send replied to, not to a reply chosen while it was sent`() async throws {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
         windowState.startReply(to: Self.contactMessage("a", in: fixture))
-        let entered = AsyncSemaphore()
-        let release = AsyncSemaphore()
-        await fixture.store.installFetchConversationsGate(entered: entered, release: release)
 
         // The send is held at reading the conversation, before the contact's request refuses it.
-        let send = Task { await windowState.sendMessage("Hello") }
-        await entered.wait()
-        windowState.startReply(to: Self.contactMessage("b", in: fixture))
-        await release.signal()
-        await send.value
+        await Self.send("Hello", in: fixture) { windowState.startReply(to: Self.contactMessage("b", in: fixture)) }
         try #require(windowState.offersSendUnencrypted)
         await windowState.confirmPlaintextAndSend()
 
@@ -517,19 +571,18 @@ struct ChatWindowStateTests {
         #expect(sent.contains("<reply xmlns=\"urn:xmpp:reply:0\" id=\"a\""))
     }
 
-    @Test func `Send Unencrypted leaves the composer text of an edit started since, even when it matches the sent text`() async throws {
+    @Test func `Send Unencrypted clears a draft that matches the sent text, and leaves an edit started since open`() async throws {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
         let own = await Self.ownMessage(in: fixture)
         await windowState.sendMessage("Hello")
         try #require(windowState.offersSendUnencrypted)
         windowState.startEdit(of: own)
-        windowState.draftText = "Hello"
 
         await windowState.confirmPlaintextAndSend()
 
         _ = try await session.next("<body>Hello</body>")
-        #expect(windowState.draftText == "Hello")
+        #expect(windowState.draftText.isEmpty)
         #expect(windowState.editingMessage?.id == own.id)
     }
 

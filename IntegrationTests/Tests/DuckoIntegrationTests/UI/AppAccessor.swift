@@ -686,6 +686,26 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         return false
     }
 
+    /// Polls `hasKeyboardFocus(identifier:)` until `identifier` has the
+    /// keyboard. Only reads, like `windowTitles()`.
+    func waitForKeyboardFocus(identifier: String, timeout: Duration = TestTimeout.uiElement) async throws {
+        try await pollUntil(timeout: timeout) { self.hasKeyboardFocus(identifier: identifier) }
+    }
+
+    /// Selects `range` of `identifier`'s text, counted in UTF-16 units, by
+    /// setting `kAXSelectedTextRange`, without moving the keyboard.
+    func setSelectedRange(_ range: NSRange, identifier: String) async throws {
+        try await retryOnStaleElement(identifier: identifier) {
+            let element = try self.axDriver.resolveElement(identifier: identifier)
+            var axRange = CFRange(location: range.location, length: range.length)
+            guard let value = AXValueCreate(.cfRange, &axRange) else { throw TestHarnessError.elementNotFound(identifier: identifier) }
+            let err = AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value)
+            if let error = Self.mapPerformError(err, identifier: identifier, action: kAXSelectedTextRangeAttribute) {
+                throw error
+            }
+        }
+    }
+
     /// Resolves `identifier` and reads `kAXValueAttribute` (falling back to
     /// `kAXTitleAttribute`). Retries via `retryOnStaleElement` so a SwiftUI
     /// re-render between `waitForElement` and the read does not surface as a

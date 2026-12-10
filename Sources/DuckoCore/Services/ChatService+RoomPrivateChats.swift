@@ -55,7 +55,7 @@ extension ChatService {
     ) async throws {
         guard !conversation.encryptionEnabled else { throw ChatServiceError.encryptionFailed(Self.privateChatsUnencrypted) }
         let chat = try await privateChat(conversation, accountID: accountID)
-        let correction = await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: chat.room)
+        let correction = try await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: chat.room)
 
         let replaceElement = DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": stanzaID])
         let chatState = attachedChatState(for: .occupant(chat.occupant), accountID: accountID)

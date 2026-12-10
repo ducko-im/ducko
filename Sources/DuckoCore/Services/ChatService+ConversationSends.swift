@@ -24,8 +24,11 @@ public extension ChatService {
     /// Sends the correction (XEP-0308) of the user's own `original` in `conversation` and stores it as the message's
     /// edit. `original` is never looked up by its stanza id, which is unique only per sender. The correction of an
     /// encrypted message is encrypted too, even once encryption is off in the conversation, and is not sent when it
-    /// cannot be.
+    /// cannot be. A second correction of `original` is refused while an earlier one is still being sent, so the two
+    /// never land out of order.
     func sendCorrection(of original: ChatMessage, newBody: String, in conversation: Conversation, accountID: UUID) async throws {
+        guard correctionsInFlight.insert(original.id).inserted else { throw ChatServiceError.correctionInFlight }
+        defer { correctionsInFlight.remove(original.id) }
         var conversation = try await storedConversation(conversation, accountID: accountID)
         let stanzaID = try ownStanzaID(of: original, in: conversation)
         conversation.encryptionEnabled = conversation.encryptionEnabled || original.isEncrypted
@@ -36,6 +39,11 @@ public extension ChatService {
         } else {
             try await sendCorrection(of: original, stanzaID: stanzaID, newBody: newBody, toContactIn: conversation, accountID: accountID)
         }
+    }
+
+    /// Whether a correction of `message` is being sent right now, which holds back another one until it is out.
+    func isCorrecting(_ message: ChatMessage) -> Bool {
+        correctionsInFlight.contains(message.id)
     }
 
     /// Retracts the user's own `original` (XEP-0424) in `conversation`. The retraction of an encrypted message is

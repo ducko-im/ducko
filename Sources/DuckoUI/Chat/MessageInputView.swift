@@ -4,13 +4,9 @@ import UniformTypeIdentifiers
 
 struct MessageInputView: View {
     @Bindable var windowState: ChatWindowState
-    /// Changes whenever the field is to take the keyboard.
-    let focusRequest: Int
     /// Lets the chat window find the field.
     let reference: MessageFieldReference
     @State private var isSending = false
-    @State private var selection: TextSelection?
-    @FocusState private var isInputFocused: Bool
 
     private var trimmedText: String {
         windowState.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -40,39 +36,23 @@ struct MessageInputView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("attachment-button")
 
-                TextField("Message", text: $windowState.draftText, selection: $selection, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1 ... 5)
-                    .onKeyPress(keys: [.return, .keypadEnter], phases: .down) { keyPress in
-                        if keyPress.modifiers.isDisjoint(with: [.shift, .option]) {
-                            sendMessage()
-                        } else {
-                            insertLineBreak()
-                        }
-                        return .handled
-                    }
-                    // Ignored unless it starts an edit, so the arrow still moves the cursor through a draft.
-                    .onKeyPress(.upArrow) {
-                        windowState.startEditingLastMessage() ? .handled : .ignored
-                    }
-                    .onChange(of: windowState.draftText) {
-                        guard !windowState.draftText.isEmpty else { return }
-                        Task { await windowState.userIsTyping() }
-                    }
-                    .onChange(of: windowState.editingMessage?.id) {
-                        if let editing = windowState.editingMessage {
-                            // A reply is edited without its quote, which the correction re-sends as it was.
-                            windowState.draftText = editing.hidingReplyFallback().body
-                            isInputFocused = true
-                        }
-                    }
-                    .onPasteCommand(of: [.image, .fileURL]) { providers in
-                        handlePaste(providers)
-                    }
-                    .focused($isInputFocused)
-                    .accessibilityIdentifier("message-field")
-                    .background { MessageFieldAnchor(reference: reference) }
-                    .onChange(of: focusRequest) { focusField() }
+                ComposerTextEditor(
+                    text: $windowState.draftText,
+                    owner: ObjectIdentifier(windowState),
+                    placeholder: "Message",
+                    maxLines: 5,
+                    acceptsAttachments: true,
+                    reference: reference,
+                    accessibilityIdentifier: "message-field",
+                    onSubmit: sendMessage,
+                    onCancel: windowState.cancelReply,
+                    onUpArrow: windowState.startEditingLastMessage,
+                    onAttachments: windowState.addPastedContent
+                )
+                .onChange(of: windowState.draftText) {
+                    guard !windowState.draftText.isEmpty else { return }
+                    Task { await windowState.userIsTyping() }
+                }
 
                 Button {
                     sendMessage()
@@ -95,28 +75,6 @@ struct MessageInputView: View {
         ) { result in
             handleFileImporterResult(result)
         }
-    }
-
-    /// Gives the field the keyboard with the cursor after the draft. Taking the keyboard selects the whole draft, which
-    /// the next key typed would replace, and that selection lands after this call.
-    private func focusField() {
-        isInputFocused = true
-        Task { selection = TextSelection(insertionPoint: windowState.draftText.endIndex) }
-    }
-
-    /// The field inserts no line break for these keys itself. Replaces the selection with one and leaves the cursor
-    /// after it. Without a single selected range, the line break goes at the end.
-    private func insertLineBreak() {
-        var text = windowState.draftText
-        var selected = text.endIndex ..< text.endIndex
-        if case let .selection(range) = selection?.indices {
-            selected = range.clamped(to: text.startIndex ..< text.endIndex)
-        }
-        // Counted in UTF-16, because a line break after a carriage return joins it into one character.
-        let cursorOffset = text.utf16.distance(from: text.startIndex, to: selected.lowerBound) + 1
-        text.replaceSubrange(selected, with: "\n")
-        windowState.draftText = text
-        selection = TextSelection(insertionPoint: String.Index(utf16Offset: cursorOffset, in: text))
     }
 
     private func sendMessage() {
@@ -143,9 +101,6 @@ struct MessageInputView: View {
             } else if !body.isEmpty {
                 await windowState.sendMessage(body)
             }
-            if windowState.lastSendError != nil || windowState.plaintextRequest != nil, let failedBody = windowState.lastFailedSendBody {
-                windowState.draftText = failedBody
-            }
             if windowState.lastSendError == nil {
                 windowState.lastSendError = attachmentError
             }
@@ -166,27 +121,6 @@ struct MessageInputView: View {
             guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
                   (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { continue }
             windowState.addAttachment(url: dest)
-        }
-    }
-
-    private func handlePaste(_ providers: [NSItemProvider]) {
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                windowState.loadFileURL(from: provider)
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                    guard let data else { return }
-                    let tempDir = FileManager.default.temporaryDirectory
-                    let fileName = "pasted-image-\(UUID().uuidString).png"
-                    let tempURL = tempDir.appendingPathComponent(fileName)
-                    do {
-                        try data.write(to: tempURL)
-                        Task { @MainActor in
-                            windowState.addAttachment(url: tempURL)
-                        }
-                    } catch {}
-                }
-            }
         }
     }
 }

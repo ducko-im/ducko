@@ -103,6 +103,7 @@ enum ChatServiceFilterTests {
         func `sendGroupCorrection runs the edited body through the pipeline, writing transformed body and htmlBody`() async throws {
             let harness = try await makeFilterHarness(modules: [MUCModule()], filters: [StylingFilter(), EmojiFilter()])
             let conversation = try await seedPlaintextRoom(harness)
+            await harness.chatService.confirmJoin(of: roomJID, accountID: harness.accountID, as: "alice")
             let original = ChatMessage(
                 id: UUID(), conversationID: conversation.id, stanzaID: "orig-1",
                 fromJID: roomJID.description, body: "old", timestamp: Date(),
@@ -153,6 +154,7 @@ enum ChatServiceFilterTests {
         func `the room's echo of our own correction is filtered, so its amendment keeps htmlBody`() async throws {
             let harness = try await makeFilterHarness(modules: [MUCModule()], filters: [StylingFilter(), EmojiFilter()])
             let conversation = try await seedPlaintextRoom(harness)
+            await harness.chatService.confirmJoin(of: roomJID, accountID: harness.accountID, as: "alice")
 
             let original = ChatMessage(
                 id: UUID(), conversationID: conversation.id, stanzaID: "orig-1",

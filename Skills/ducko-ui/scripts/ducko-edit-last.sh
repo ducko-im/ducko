@@ -1,7 +1,8 @@
 #!/bin/bash
-# Press Up Arrow in the active chat tab's empty composer and print the text it puts there. Up Arrow starts editing the
-# newest message when that is the user's own. Raises the chat window first, since the keystroke goes to whatever window
-# is key. Fails when the composer holds a draft, or when the newest message is someone else's or cannot be edited.
+# Press Up Arrow in the active chat tab's empty composer, which opens the newest message for editing in its bubble when
+# that message is the user's own, and print the text in its editor. Raises the chat window first, since
+# the keystroke goes to whatever window is key. Fails when the composer holds a draft, or when the newest message is
+# someone else's or cannot be edited.
 # Usage: ducko-edit-last.sh
 set -euo pipefail
 
@@ -23,21 +24,8 @@ on run argv
 $(ducko_as_focus_element messageField)
             key code 126
 
-            -- The field is looked up again on each pass, because the element found before the edit bar appeared
-            -- keeps reading the empty draft.
-            set deadline to (current date) + 3
-            repeat until (current date) > deadline
-                delay 0.3
-$(ducko_as_find_scene_window "chat" "chatWin")
-                if chatWin is not missing value then
-                    set messageField to my findByAttr(chatWin, "AXIdentifier", "message-field", 0, 30)
-                    if messageField is not missing value then
-                        set draft to value of messageField
-                        if draft is not missing value and draft is not "" then return "EDITING:" & draft
-                    end if
-                end if
-            end repeat
-            return "ERROR: Up Arrow started no edit"
+$(ducko_as_await_element '"message-edit-field"' 'chatWin' 'window' 3 'Up Arrow started no edit' 'editField' '"chat"')
+            return "EDITING:" & (value of editField)
         end tell
     end tell
 end run

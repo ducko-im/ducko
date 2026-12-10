@@ -37,7 +37,7 @@ extension ChatService {
 
         let attachesChatState = sendsChatStates(to: .contact(jid), accountID: accountID)
         let trustedDeviceIDs = try await trustedDeviceIDsForSend(jid: jid, accountID: accountID, conversation: conversation)
-        let correction = await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: jid)
+        let correction = try await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: jid)
 
         // Each path re-sends the original's other payloads along with the new body (XEP-0308 §4).
         if let trustedDeviceIDs {
@@ -68,22 +68,26 @@ extension ChatService {
         guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
         let room = conversation.jid
 
-        let correction = await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: room)
+        let correction = try await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: room)
 
         let replaceElement = DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": stanzaID])
-        _ = try await encryptAndSendGroupMessage(
-            room: room, body: correction.body, stanzaID: client.generateID(),
-            conversation: conversation, mucModule: mucModule,
+        let prepared = try await prepareGroupMessage(
+            room: room, body: correction.body, conversation: conversation,
             additionalElements: [replaceElement] + correction.attachmentElements + correction.replyElements
         )
+        // The room may have put the user out while the correction was prepared.
+        try requireJoined(room, accountID: accountID)
+        try await sendPreparedGroupMessage(prepared, room: room, stanzaID: client.generateID(), mucModule: mucModule)
         didSendContentMessage(to: .room(room), carryingChatState: false, accountID: accountID)
         try await record(correction, in: conversation.id)
     }
 
     /// The correction of `original` to `newBody`. The message is read back as stored, since a copy drawn in a chat can
-    /// have its reply quote hidden.
-    func ownCorrection(of original: ChatMessage, newBody: String, accountID: UUID, fallback: BareJID) async -> OwnCorrection {
-        let stored = await (try? transcripts.findMessage(id: original.id, conversationID: original.conversationID)) ?? original
+    /// have its reply quote hidden, or have been retracted since it was drawn. A message the store does not hold is
+    /// corrected as `original` has it.
+    func ownCorrection(of original: ChatMessage, newBody: String, accountID: UUID, fallback: BareJID) async throws -> OwnCorrection {
+        let stored = try await transcripts.findMessage(id: original.id, conversationID: original.conversationID) ?? original
+        guard !stored.isRetracted else { throw ChatServiceError.messageRetracted }
         let content = await filterBody(newBody, direction: .outgoing, accountID: accountID, fallback: fallback)
         return OwnCorrection(original: stored, reply: stored.messageReply, content: content)
     }

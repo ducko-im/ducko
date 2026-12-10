@@ -11,6 +11,7 @@ public actor MockTranscriptStore: TranscriptStore {
     private var fetchMessagesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchNotesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var deleteTranscriptsError: (any Error)?
+    private var findMessageByIDError: (any Error)?
 
     /// The file store keeps one file per GMT day.
     private static let dayCalendar: Calendar = {
@@ -36,6 +37,11 @@ public actor MockTranscriptStore: TranscriptStore {
     /// Makes every `deleteTranscripts(for:)` throw `error`, deleting nothing, until it is set back to nil.
     public func setDeleteTranscriptsError(_ error: (any Error)?) {
         deleteTranscriptsError = error
+    }
+
+    /// Makes every `findMessage(id:conversationID:)` throw `error` until it is set back to nil.
+    public func setFindMessageByIDError(_ error: (any Error)?) {
+        findMessageByIDError = error
     }
 
     public func addMessage(_ message: ChatMessage) {
@@ -126,6 +132,7 @@ public actor MockTranscriptStore: TranscriptStore {
     // MARK: - Lookup
 
     public func findMessage(id: UUID, conversationID: UUID) async throws -> ChatMessage? {
+        if let findMessageByIDError { throw findMessageByIDError }
         let match = messages.first { $0.id == id && $0.conversationID == conversationID }
         guard var message = match else { return nil }
         message = applyAmendments(to: [message]).first ?? message

@@ -3,7 +3,6 @@ import SwiftUI
 
 struct ChatView: View {
     let windowState: ChatWindowState
-    let messageFieldFocusRequest: Int
     let searchFieldFocusRequest: Int
     let messageField: MessageFieldReference
     @State private var roomJoinRetry: RoomJoinRetry?
@@ -54,7 +53,7 @@ struct ChatView: View {
 
                     Divider()
 
-                    MessageInputView(windowState: windowState, focusRequest: messageFieldFocusRequest, reference: messageField)
+                    MessageInputView(windowState: windowState, reference: messageField)
                 }
 
                 if windowState.isGroupchat, windowState.showParticipantSidebar {

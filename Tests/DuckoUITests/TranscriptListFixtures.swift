@@ -14,7 +14,8 @@ func makeTranscriptRow(id: UUID = UUID(), body: String = "A line of text") -> Tr
     )
     return TranscriptRow(id: id, kind: .message(TranscriptRow.Message(
         message: message, position: MessagePosition(isFirstInGroup: true, isLastInGroup: true), isGroupchat: false, startsDay: false,
-        replyQuote: nil, linkPreview: nil, transferStatus: nil, actionSenderName: "", loadsIncomingImagesOnSight: false, searchMatch: nil
+        replyQuote: nil, linkPreview: nil, transferStatus: nil, actionSenderName: "", loadsIncomingImagesOnSight: false, searchMatch: nil,
+        editText: nil
     )))
 }
 

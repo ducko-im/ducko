@@ -19,6 +19,8 @@ enum TranscriptRows {
         /// Whether there is history left to load, once the first load has finished.
         var showsTopSlot = false
         var isLoadingOlder = false
+        /// The message the user edits, and the text typed into its bubble.
+        var editing: (id: UUID, text: String)?
     }
 
     /// The top slot, one row per timeline item, then the files being received.
@@ -66,7 +68,8 @@ enum TranscriptRows {
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: chat.displayName),
                     actionSenderName: actionSenderName(of: message, chat: chat),
                     loadsIncomingImagesOnSight: loadsIncomingImagesOnSight,
-                    searchMatch: searchMatch(of: message, details: chat)
+                    searchMatch: searchMatch(of: message, details: chat),
+                    editText: chat.editing.flatMap { $0.id == message.id ? $0.text : nil }
                 ))))
             case let .note(note):
                 rows.append(TranscriptRow(id: note.id, kind: .note(note, contactName: chat.displayName, startsDay: isFirstOfDay)))
@@ -104,7 +107,8 @@ enum TranscriptRows {
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: details.displayName),
                     actionSenderName: actionSenderName(of: message, chat: details),
                     loadsIncomingImagesOnSight: false,
-                    searchMatch: searchMatch(of: message, details: details)
+                    searchMatch: searchMatch(of: message, details: details),
+                    editText: nil
                 )))
             case let .note(note):
                 TranscriptRow(id: note.id, kind: .note(note, contactName: details.displayName, startsDay: false))

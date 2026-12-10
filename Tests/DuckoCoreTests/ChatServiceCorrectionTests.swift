@@ -203,6 +203,9 @@ enum ChatServiceCorrectionTests {
             let harness = try await makeFilterHarness(modules: [ChatModule(), MUCModule()], filters: [])
             let conversation = kind.conversation(accountID: harness.accountID)
             try await harness.store.upsertConversation(conversation)
+            if kind == .room {
+                await harness.chatService.confirmJoin(of: ConversationKind.roomJID, accountID: harness.accountID)
+            }
             let link = "https://upload.example.com/photo.png"
             var original = kind.message(in: conversation, stanzaID: "own-1", body: "> Hi\nLook", isOutgoing: true)
             original.replyToID = "q1"
@@ -220,6 +223,45 @@ enum ChatServiceCorrectionTests {
             #expect(sent.contains("<reply xmlns=\"urn:xmpp:reply:0\" id=\"q1\" to=\"\(kind.recipient)\"/>"))
             #expect(sent.contains("<fallback xmlns=\"urn:xmpp:fallback:0\" for=\"urn:xmpp:reply:0\"><body end=\"5\" start=\"0\"/></fallback>"))
             #expect(sent.contains("<x xmlns=\"jabber:x:oob\"><url>\(link)</url></x>"))
+
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
+        /// Otherwise the second could land first, and the first would then stand as the message's text.
+        @Test(arguments: ConversationKind.allCases)
+        @MainActor
+        func `A second correction of a message is refused while the first is still being sent`(kind: ConversationKind) async throws {
+            let harness = try await makeFilterHarness(modules: [ChatModule(), MUCModule()], filters: [])
+            let conversation = kind.conversation(accountID: harness.accountID)
+            try await harness.store.upsertConversation(conversation)
+            if kind == .room {
+                await harness.chatService.confirmJoin(of: ConversationKind.roomJID, accountID: harness.accountID)
+            }
+            let original = kind.message(in: conversation, stanzaID: "own-1", body: "Typo", isOutgoing: true)
+            let other = kind.message(in: conversation, stanzaID: "own-2", body: "Other", isOutgoing: true)
+            await harness.transcripts.addMessage(original)
+            await harness.transcripts.addMessage(other)
+            // Only the first is held, so a second that got through would be sent rather than wait behind it.
+            await harness.transport.blockSends { $0.contains("<body>First</body>") }
+            let service = harness.chatService
+            let first = Task { try await service.sendCorrection(of: original, newBody: "First", in: conversation, accountID: harness.accountID) }
+            await harness.transport.waitForBlockedSend()
+            #expect(service.isCorrecting(original))
+
+            let error = await #expect(throws: ChatService.ChatServiceError.self) {
+                try await service.sendCorrection(of: original, newBody: "Second", in: conversation, accountID: harness.accountID)
+            }
+            let isInFlight = if case .correctionInFlight? = error { true } else { false }
+            #expect(isInFlight)
+            try await service.sendCorrection(of: other, newBody: "Other fixed", in: conversation, accountID: harness.accountID)
+            await harness.transport.releaseBlockedSends()
+            try await first.value
+
+            #expect(!service.isCorrecting(original))
+            try await service.sendCorrection(of: original, newBody: "Third", in: conversation, accountID: harness.accountID)
+            let sent = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter { $0.contains("<replace") }
+            #expect(sent.count == 3)
+            #expect(!sent.contains { $0.contains("<body>Second</body>") })
 
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
@@ -269,6 +311,54 @@ enum ChatServiceCorrectionTests {
             }
             let isNotInConversation = if case .messageNotInConversation? = error { true } else { false }
             #expect(isNotInConversation)
+        }
+
+        /// The chat can draw a message from before its retraction, and the retraction can arrive while it is edited.
+        @Test(arguments: ConversationKind.allCases)
+        @MainActor
+        func `sendCorrection refuses a message the store holds as retracted and sends nothing`(kind: ConversationKind) async throws {
+            let harness = try await makeFilterHarness(modules: [ChatModule(), MUCModule()], filters: [])
+            let conversation = kind.conversation(accountID: harness.accountID)
+            try await harness.store.upsertConversation(conversation)
+            let original = kind.message(in: conversation, stanzaID: "own-1", body: "Look", isOutgoing: true)
+            await harness.transcripts.addMessage(original)
+            try await harness.transcripts.appendAmendment(
+                TranscriptAmendment(action: .retract, targetMessageID: original.id), conversationID: conversation.id
+            )
+
+            let error = await #expect(throws: ChatService.ChatServiceError.self) {
+                try await harness.chatService.sendCorrection(of: original, newBody: "Edited", in: conversation, accountID: harness.accountID)
+            }
+
+            let isRetracted = if case .messageRetracted? = error { true } else { false }
+            #expect(isRetracted)
+            let sent = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(!sent.contains { $0.hasPrefix("<message") })
+            let edits = await harness.transcripts.amendments.filter { $0.amendment.action == .edit }
+            #expect(edits.isEmpty)
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
+        /// Falling back to the chat's copy would re-send a reply quote the chat hides, or correct a retracted message.
+        @Test(arguments: ConversationKind.allCases)
+        @MainActor
+        func `sendCorrection fails and sends nothing when the stored message cannot be read`(kind: ConversationKind) async throws {
+            let harness = try await makeFilterHarness(modules: [ChatModule(), MUCModule()], filters: [])
+            let conversation = kind.conversation(accountID: harness.accountID)
+            try await harness.store.upsertConversation(conversation)
+            let original = kind.message(in: conversation, stanzaID: "own-1", body: "Look", isOutgoing: true)
+            await harness.transcripts.addMessage(original)
+            await harness.transcripts.setFindMessageByIDError(CocoaError(.fileReadCorruptFile))
+
+            await #expect(throws: CocoaError.self) {
+                try await harness.chatService.sendCorrection(of: original, newBody: "Edited", in: conversation, accountID: harness.accountID)
+            }
+
+            let sent = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(!sent.contains { $0.hasPrefix("<message") })
+            let edits = await harness.transcripts.amendments.filter { $0.amendment.action == .edit }
+            #expect(edits.isEmpty)
+            await harness.accountService.disconnect(accountID: harness.accountID)
         }
     }
 }
