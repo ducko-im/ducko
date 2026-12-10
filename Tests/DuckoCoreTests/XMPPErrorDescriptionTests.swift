@@ -74,6 +74,11 @@ struct XMPPErrorDescriptionTests {
         #expect(error.localizedDescription == expected)
     }
 
+    @Test func `RosterError renders a readable message`() {
+        let error: any Error = RosterModule.RosterError.preApprovalNotSupported
+        #expect(error.localizedDescription == "The server does not support sharing your status before a contact asks")
+    }
+
     @Test func `MUCError renders a readable message`() {
         let error: any Error = MUCModule.MUCError.invalidNickname("@bad")
         #expect(error.localizedDescription == "Invalid nickname: @bad")

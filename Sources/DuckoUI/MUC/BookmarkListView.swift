@@ -2,45 +2,60 @@ import DuckoCore
 import SwiftUI
 
 struct BookmarkListView: View {
+    private enum Field: Hashable {
+        case list, addButton
+    }
+
     @Environment(AppEnvironment.self) private var environment
     @State private var isShowingAddSheet = false
+    @State private var selection: String?
+    @FocusState private var focusedField: Field?
 
     var body: some View {
         let accounts = environment.accountService.enabledAccounts
         let bookmarksService = environment.bookmarksService
+        let rowIDs = accounts.flatMap { account in
+            bookmarksService.bookmarks(accountID: account.id).map { AccountBookmark(accountID: account.id, bookmark: $0).id }
+        }
+        let isEmpty = rowIDs.isEmpty
         Group {
-            if accounts.allSatisfy({ bookmarksService.bookmarks(accountID: $0.id).isEmpty }) {
-                ContentUnavailableView("No Bookmarks", systemImage: "bookmark", description: Text("Add a room bookmark to auto-join on connect."))
+            if isEmpty {
+                ContentUnavailableView {
+                    Label("No Bookmarks", systemImage: "bookmark")
+                } description: {
+                    Text("Add a room bookmark to auto-join on connect.")
+                } actions: {
+                    // A toolbar button takes no keyboard focus, so the empty window offers its own.
+                    Button("Add Bookmark") {
+                        isShowingAddSheet = true
+                    }
+                    .focused($focusedField, equals: .addButton)
+                    .accessibilityIdentifier("bookmarks-empty-add-button")
+                }
             } else {
                 let sharedRooms = roomsBookmarkedOnSeveralAccounts(accounts)
-                List {
+                List(selection: $selection) {
                     ForEach(accounts) { account in
                         let bookmarks = bookmarksService.bookmarks(accountID: account.id)
-                        if !bookmarks.isEmpty {
+                        if accounts.count > 1, !bookmarks.isEmpty {
                             Section {
-                                ForEach(bookmarks.map { AccountBookmark(accountID: account.id, bookmark: $0) }) { item in
-                                    let bookmark = item.bookmark
-                                    BookmarkRow(bookmark: bookmark) {
-                                        removeBookmark(bookmark, accountID: account.id)
-                                    }
-                                    .containerAccessibilityIdentifier(AccountIndicator.qualified(
-                                        "bookmark-row-\(bookmark.jidString)",
-                                        accountID: account.id,
-                                        qualify: sharedRooms.contains(bookmark.jidString),
-                                        accountService: environment.accountService
-                                    ))
-                                }
+                                bookmarkRows(bookmarks, accountID: account.id, sharedRooms: sharedRooms)
                             } header: {
-                                if accounts.count > 1 {
-                                    Text(account.displayTitle)
-                                        .singleLine()
-                                }
+                                Text(account.displayTitle)
+                                    .singleLine()
                             }
+                        } else {
+                            // A section without a header still draws an empty header band above its rows.
+                            bookmarkRows(bookmarks, accountID: account.id, sharedRooms: sharedRooms)
                         }
                     }
                 }
+                .focused($focusedField, equals: .list)
             }
         }
+        // The window's content identifier sits here because one on the enclosing `NavigationStack` does not reach the
+        // accessibility tree.
+        .containerAccessibilityIdentifier("bookmarks-window")
         .navigationTitle("Bookmarks")
         .toolbar {
             ToolbarItem {
@@ -52,9 +67,37 @@ struct BookmarkListView: View {
                 .accessibilityIdentifier("add-bookmark-button")
             }
         }
+        .defaultFocus($focusedField, isEmpty ? .addButton : .list)
+        .takesKeyboardOnOpen { focusedField = isEmpty ? .addButton : .list }
+        // The button or the list that had the keyboard has just been replaced, which leaves the keyboard nowhere.
+        .onChange(of: isEmpty) { focusedField = isEmpty ? .addButton : .list }
+        .onChange(of: focusedField) { selectFirstRowIfNeeded(rowIDs) }
+        .onChange(of: rowIDs) { selectFirstRowIfNeeded(rowIDs) }
         .sheet(isPresented: $isShowingAddSheet) {
             AddBookmarkSheet()
         }
+    }
+
+    private func bookmarkRows(_ bookmarks: [RoomBookmark], accountID: UUID, sharedRooms: Set<String>) -> some View {
+        ForEach(bookmarks.map { AccountBookmark(accountID: accountID, bookmark: $0) }) { item in
+            let bookmark = item.bookmark
+            BookmarkRow(bookmark: bookmark) {
+                removeBookmark(bookmark, accountID: accountID)
+            }
+            .containerAccessibilityIdentifier(AccountIndicator.qualified(
+                "bookmark-row-\(bookmark.jidString)",
+                accountID: accountID,
+                qualify: sharedRooms.contains(bookmark.jidString),
+                accountService: environment.accountService
+            ))
+        }
+    }
+
+    /// A list shows that it has the keyboard only through its selection, so while it has the keyboard a row stays
+    /// selected.
+    private func selectFirstRowIfNeeded(_ rowIDs: [String]) {
+        guard focusedField == .list, !rowIDs.contains(where: { $0 == selection }) else { return }
+        selection = rowIDs.first
     }
 
     /// Rooms whose rows need an account-qualified identifier to stay individually addressable.
@@ -139,67 +182,39 @@ private struct AddBookmarkSheet: View {
     @State private var errorMessage: String?
     @State private var selectedAccountID: UUID?
     @State private var defaultNickname = DefaultNickname()
+    @FocusState private var isAddressFocused: Bool
 
     private var account: Account? {
         environment.accountService.enabledAccounts.first { $0.id == selectedAccountID }
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Add Bookmark")
-                .font(.headline)
-
-            TextField("Room JID (e.g. room@conference.example.com)", text: $roomJID)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 350)
+        TaskForm(
+            explanation: nil,
+            primaryTitle: "Add",
+            primaryIdentifier: "add-bookmark-confirm-button",
+            isPrimaryDisabled: roomJID.isEmpty || nickname.isEmpty || account == nil,
+            errorMessage: errorMessage,
+            errorIdentifier: "add-bookmark-error",
+            primaryAction: addBookmark
+        ) {
+            TextField("Address", text: $roomJID, prompt: Text(verbatim: "room@conference.example.com"))
+                .focused($isAddressFocused)
                 .accessibilityIdentifier("bookmark-jid-field")
 
             AccountPicker(selection: $selectedAccountID, accessibilityID: "bookmark-account-picker")
-                .frame(maxWidth: 350)
 
-            TextField("Name (optional)", text: $name)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 350)
+            TextField("Name", text: $name, prompt: Text("Optional"))
 
             TextField("Nickname", text: $nickname)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 350)
                 .accessibilityIdentifier("bookmark-nickname-field")
 
-            SecureField("Password (optional)", text: $password)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 350)
+            SecureField("Password", text: $password, prompt: Text("Only if the room has one"))
 
             Toggle("Auto-join on connect", isOn: $autojoin)
-                .frame(maxWidth: 350)
                 .accessibilityIdentifier("bookmark-autojoin-toggle")
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.callout)
-                    .accessibilityIdentifier("add-bookmark-error")
-            }
-
-            HStack {
-                Spacer()
-
-                Button("Cancel") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Button("Add") {
-                    addBookmark()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(roomJID.isEmpty || nickname.isEmpty || account == nil)
-                .accessibilityIdentifier("add-bookmark-confirm-button")
-            }
         }
-        .padding(20)
-        .frame(minWidth: 400)
+        .defaultFocus($isAddressFocused, true)
         .enabledAccountSelection($selectedAccountID)
         .onChange(of: nickname) { defaultNickname.noteChange(nickname) }
         .onChange(of: selectedAccountID) {

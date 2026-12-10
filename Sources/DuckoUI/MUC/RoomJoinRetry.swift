@@ -1,6 +1,6 @@
 import Foundation
 
-/// A join of one room on one account to try again in the Join Room dialog, where only the nickname and password can
+/// A join of one room on one account to try again in the Join Room form, where only the nickname and password can
 /// change.
 struct RoomJoinRetry: Identifiable {
     let roomJID: String

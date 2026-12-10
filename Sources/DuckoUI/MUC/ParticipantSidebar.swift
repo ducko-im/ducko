@@ -7,6 +7,9 @@ struct ParticipantSidebar: View {
     let roomJIDString: String
     let roomNickname: String?
     let accountID: UUID?
+    /// Called with the error of a nickname change that failed after its sheet was dismissed.
+    let onNicknameLateFailure: (any Error) -> Void
+    @State private var isChangingNickname = false
 
     private var groups: [RoomParticipantGroup] {
         guard let accountID else { return [] }
@@ -30,7 +33,9 @@ struct ParticipantSidebar: View {
                             myParticipant: me,
                             roomJIDString: roomJIDString,
                             accountID: accountID
-                        )
+                        ) {
+                            isChangingNickname = true
+                        }
                     }
                 }
             }
@@ -38,5 +43,10 @@ struct ParticipantSidebar: View {
         .listStyle(.sidebar)
         .frame(width: 200)
         .accessibilityIdentifier("participant-sidebar")
+        .sheet(isPresented: $isChangingNickname) {
+            ChangeNicknameSheet(
+                nickname: roomNickname ?? "", roomJIDString: roomJIDString, accountID: accountID, onLateFailure: onNicknameLateFailure
+            )
+        }
     }
 }

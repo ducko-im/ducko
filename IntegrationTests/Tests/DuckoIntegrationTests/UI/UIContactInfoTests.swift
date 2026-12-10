@@ -17,8 +17,8 @@ extension DuckoIntegrationTests.UILayer {
 
                 try await app.click(identifier: "contact-info-button")
                 try await app.waitForElement(identifier: "contact-info-window", timeout: TestTimeout.uiElement)
-                // The nickname field proves the Roster section rendered for the resolved contact.
-                try await app.waitForElement(identifier: "contact-info-nickname-field", timeout: TestTimeout.uiElement)
+                // The Status row proves the In Your Contacts section rendered for the resolved contact.
+                try await app.waitForElement(identifier: "contact-info-status", timeout: TestTimeout.uiElement)
             }
         }
 
@@ -66,6 +66,294 @@ extension DuckoIntegrationTests.UILayer {
                 try await app.click(identifier: "chat-tab-\(bob.jid)")
                 try await app.waitForValue(draft, identifier: "message-field")
             }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `Rename opens Contact Info in edit mode and Done saves the name`() async throws {
+            let contactJID = Self.unusedContactJID()
+            let newName = "Renamed \(UUID().uuidString.prefix(4))"
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+                // A second client of Alice's account adds the contact and later reads the saved name from the server.
+                try await CLIProcess.withProcess { cli in
+                    try await cli.seedAccount(TestCredentials.alice)
+                    await cli.addCleanup { _ = try? await cli.run(["roster", "remove", contactJID]) }
+                    let added = try await cli.run(["roster", "add", contactJID, "--name", "Before"])
+                    try #require(added.exitCode == 0)
+
+                    let row = "contact-row-\(contactJID)"
+                    try await app.waitForElement(identifier: row, timeout: TestTimeout.event)
+                    try await app.rightClick(identifier: row)
+                    try await app.contextMenuItem(title: "Rename…")
+                    try await app.waitForElement(identifier: "contact-info-name-field")
+                    #expect(try await app.value(identifier: "contact-info-name-field") == "Before")
+
+                    try await app.clearAndType(newName, intoIdentifier: "contact-info-name-field")
+                    try await app.click(identifier: "contact-info-edit")
+                    // Editing ends once the server confirms the save.
+                    try await app.waitForAbsence(identifier: "contact-info-name-field", timeout: TestTimeout.event)
+
+                    let record = try await Self.rosterRecord(of: contactJID, cli: cli)
+                    #expect(record?["name"] == newName)
+                }
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `with the chat window key, Bookmarks and Join Room open their windows, the View menu keeps its options and My Profile raises Contacts`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+
+                try await app.makeChatWindowKey()
+                try await app.pressKey(CGKeyCode(kVK_ANSI_B), modifiers: [.maskCommand, .maskShift])
+                try await app.waitForElement(identifier: "bookmarks-window")
+
+                try await app.makeChatWindowKey()
+                try await app.pressKey(CGKeyCode(kVK_ANSI_N), modifiers: [.maskCommand, .maskShift])
+                try await app.waitForElement(identifier: "join-room-window")
+                try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                try await app.waitForAbsence(identifier: "join-room-window")
+
+                try await app.makeChatWindowKey()
+                #expect(try await app.menuBarItemState(path: ["View", "Sort Contacts"]) == .enabled)
+                #expect(try await app.menuBarItemState(path: ["View", "Hide Offline Contacts"]) == .enabled)
+
+                try await app.clickMenuItem(title: "My Profile…")
+                try await app.waitForElement(identifier: "profile-edit-view")
+                try await app.click(identifier: "profile-cancel-button")
+                try await app.waitForAbsence(identifier: "profile-edit-view")
+                // With the sheet gone, the window it was on keeps the keyboard.
+                try await Self.waitForFocusedWindow("Contacts", in: app)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `choosing Add Contact twice leaves one Add Contact window`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+                try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
+                try await app.waitForElement(identifier: "add-contact-window")
+
+                try await app.raiseWindow(containing: "contact-list")
+                try await Self.waitForFocusedWindow("Contacts", in: app)
+                try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
+                // The second choice brings the open window forward.
+                try await Self.waitForFocusedWindow("Add Contact", in: app)
+                // A second window would take a moment to open.
+                try await Task.sleep(for: .seconds(1))
+                #expect(await app.windowTitles().filter { $0 == "Add Contact" }.count == 1)
+
+                try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                try await app.waitForAbsence(identifier: "add-contact-window")
+            }
+        }
+
+        /// SwiftUI shows a closed window again where it was, so the window places itself beside Contacts on every open.
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `Add Contact opens beside Contacts again after Contacts has moved`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+                try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
+                try await app.waitForElement(identifier: "add-contact-window")
+                try await Self.expectBesideContacts("add-contact-window", in: app)
+                // A draft left in the window when it closes must not come back with it.
+                try await app.clearAndType(Self.unusedContactJID(), intoIdentifier: "add-contact-jid-field")
+                try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                try await app.waitForAbsence(identifier: "add-contact-window")
+
+                // Far enough that the window shown again at its old place would be neither beside nor top-aligned.
+                let contacts = try #require(try await app.windowFrame(containing: "contact-list"))
+                let target = CGPoint(x: contacts.minX + 200, y: contacts.minY + 80)
+                try await app.moveWindow(containing: "contact-list", to: target)
+                let deadline = ContinuousClock.now.advanced(by: TestTimeout.uiElement)
+                var moved = try await app.windowFrame(containing: "contact-list")
+                while !Self.isNear(moved?.origin, target), ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(100))
+                    moved = try await app.windowFrame(containing: "contact-list")
+                }
+                try #require(Self.isNear(moved?.origin, target), "Contacts did not move to \(target), it is at \(String(describing: moved))")
+
+                try await app.raiseWindow(containing: "contact-list")
+                try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
+                try await app.waitForElement(identifier: "add-contact-window")
+                try await Self.expectBesideContacts("add-contact-window", in: app)
+                #expect(try await app.value(identifier: "add-contact-jid-field") ?? "" == "")
+
+                try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                try await app.waitForAbsence(identifier: "add-contact-window")
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `Get Info needs a selected row again after Contacts is closed and reopened`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let bob = TestCredentials.bob
+                let getInfo = ["Contact", "Get Info"]
+                try await app.waitForContactRow(bob)
+                try await app.selectRow(identifier: "contact-row-\(bob.jid)")
+                try await Self.waitForMenuBarItem(getInfo, toBe: .enabled, in: app)
+
+                try await app.raiseWindow(containing: "contact-list")
+                try await app.clickMenuItem(title: "Hide Contact List")
+                try await app.waitForAbsence(identifier: "contact-list")
+                try await app.clickMenuItem(title: "Show Contact List")
+                try await app.waitForElement(identifier: "contact-row-\(bob.jid)")
+                try await Self.waitForFocusedWindow("Contacts", in: app)
+                // Gives a selection carried over from the closed window time to reach the menu.
+                try await Task.sleep(for: .seconds(1))
+                #expect(try await app.menuBarItemState(path: getInfo) == .disabled)
+
+                try await app.selectRow(identifier: "contact-row-\(bob.jid)")
+                try await Self.waitForMenuBarItem(getInfo, toBe: .enabled, in: app)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted,
+            "Ducko.app missing or AX trust not granted"
+        ))
+        @MainActor func `with no account configured, Add Contact, Join Room and Bookmarks are disabled`() async throws {
+            let profile = "inttest-ui-\(UUID().uuidString.prefix(8))"
+            try await AppAccessor.withAppAccessor(profile: profile, target: .welcome) { app in
+                // New Chat needs no account, so finding it enabled shows the menu reads work.
+                try await Self.waitForMenuBarItem(["File", "New Chat"], toBe: .enabled, in: app)
+                #expect(try await app.menuBarItemState(path: ["Contact", "Add Contact…"]) == .disabled)
+                #expect(try await app.menuBarItemState(path: ["File", "Join Room…"]) == .disabled)
+                #expect(try await app.menuBarItemState(path: ["File", "Bookmarks…"]) == .disabled)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `with Contacts closed, creating a room from Join Room reopens Contacts with Room Settings`() async throws {
+            let roomJID = "inttest-ui-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.mucService)"
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+                try await app.raiseWindow(containing: "contact-list")
+                try await app.clickMenuItem(title: "Hide Contact List")
+                try await app.waitForAbsence(identifier: "contact-list")
+
+                try await app.clickMenuItem(title: "Join Room…")
+                try await app.waitForElement(identifier: "join-room-window")
+                try await app.type(roomJID, intoIdentifier: "room-jid-field")
+                try await app.type("alice", intoIdentifier: "room-nickname-field")
+                try await app.click(identifier: "join-room-button")
+                try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.connect)
+
+                try await app.waitForElement(identifier: "contact-list")
+                try await app.waitForElement(identifier: "room-settings-view")
+                // Saving the configuration unlocks the new room. The chat window may be key, so Contacts comes forward
+                // first, as for any sheet button press.
+                try await app.activateWindow(named: "Contacts")
+                try await app.clickSheetButton(label: "Save")
+                try await app.waitForSheetDismissed()
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `Add Contact with New Group creates the contact in that group`() async throws {
+            let contactJID = Self.unusedContactJID()
+            let group = "Group \(UUID().uuidString.prefix(6))"
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+                // A second client of Alice's account reads the contact's group from the server.
+                try await CLIProcess.withProcess { cli in
+                    try await cli.seedAccount(TestCredentials.alice)
+                    await cli.addCleanup { _ = try? await cli.run(["roster", "remove", contactJID]) }
+
+                    try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
+                    try await app.waitForElement(identifier: "add-contact-window")
+                    try await app.clearAndType(contactJID, intoIdentifier: "add-contact-jid-field")
+                    try await app.pickPopUpItem(title: "New Group…", identifier: "add-contact-group-picker")
+                    try await app.waitForElement(identifier: "add-contact-new-group-field")
+                    try await app.clearAndType(group, intoIdentifier: "add-contact-new-group-field")
+                    try await app.click(identifier: "add-contact-button")
+                    try await app.waitForAbsence(identifier: "add-contact-window", timeout: TestTimeout.event)
+
+                    let record = try await Self.rosterRecord(of: contactJID, cli: cli)
+                    #expect(record?["groups"] == group)
+                }
+            }
+        }
+
+        // MARK: - Helpers
+
+        /// An address on the test server that no account holds and no roster lists.
+        private static func unusedContactJID() -> String {
+            "inttest-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.testServerDomain)"
+        }
+
+        /// The roster entry for `jid`, as the account's client in `cli` reads it from the server.
+        @MainActor private static func rosterRecord(of jid: String, cli: CLIProcess) async throws -> [String: String]? {
+            let listed = try await cli.run(["roster", "list", "--output", "json"])
+            try #require(listed.exitCode == 0)
+            return try listed.jsonRecords().first { $0["type"] == "contact" && $0["jid"] == jid }
+        }
+
+        /// Waits until the window holding `identifier` sits top-aligned with Contacts, 12 points to its right or
+        /// left, as `BesideContactsPlacement` lays it out.
+        @MainActor private static func expectBesideContacts(_ identifier: String, in app: AppAccessor) async throws {
+            let gap: CGFloat = 12
+            let deadline = ContinuousClock.now.advanced(by: TestTimeout.uiElement)
+            var window: CGRect?
+            var contacts: CGRect?
+            repeat {
+                window = try await app.windowFrame(containing: identifier)
+                contacts = try await app.windowFrame(containing: "contact-list")
+                if let window, let contacts {
+                    let isTopAligned = abs(window.minY - contacts.minY) <= 1
+                    let isRight = abs(window.minX - (contacts.maxX + gap)) <= 1
+                    let isLeft = abs(window.maxX - (contacts.minX - gap)) <= 1
+                    if isTopAligned, isRight || isLeft { return }
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            } while ContinuousClock.now < deadline
+            Issue.record("\(identifier) is at \(String(describing: window)), not beside Contacts at \(String(describing: contacts))")
+        }
+
+        private static func isNear(_ point: CGPoint?, _ target: CGPoint) -> Bool {
+            guard let point else { return false }
+            return abs(point.x - target.x) <= 1 && abs(point.y - target.y) <= 1
+        }
+
+        @MainActor private static func waitForFocusedWindow(_ title: String, in app: AppAccessor) async throws {
+            let deadline = ContinuousClock.now.advanced(by: TestTimeout.uiElement)
+            while await app.focusedWindowTitle() != title, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let focused = await app.focusedWindowTitle()
+            try #require(focused == title)
+        }
+
+        @MainActor private static func waitForMenuBarItem(
+            _ path: [String], toBe state: AppAccessor.MenuBarItemState, in app: AppAccessor
+        ) async throws {
+            let deadline = ContinuousClock.now.advanced(by: TestTimeout.uiElement)
+            while try await app.menuBarItemState(path: path) != state, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let reached = try await app.menuBarItemState(path: path)
+            try #require(reached == state, "\(path.joined(separator: " ▸ "))")
         }
     }
 }

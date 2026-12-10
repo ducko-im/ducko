@@ -17,7 +17,8 @@ fi
 
 TOGGLE_ID="$1"
 
-RESULT=$(osascript - "$TOGGLE_ID" << 'APPLESCRIPT'
+RESULT=$(osascript - "$TOGGLE_ID" << APPLESCRIPT
+$(ducko_as_handlers)
 on run argv
     set toggleId to item 1 of argv
     tell application "System Events"
@@ -29,7 +30,7 @@ on run argv
                 set allElems to entire contents of win
                 repeat with elem in allElems
                     try
-                        if value of attribute "AXIdentifier" of elem is toggleId then
+                        if my isExactly(value of attribute "AXIdentifier" of elem, toggleId) then
                             click elem
                             return "ok"
                         end if

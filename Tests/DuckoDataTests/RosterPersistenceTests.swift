@@ -65,6 +65,48 @@ struct RosterPersistenceTests {
         #expect(try await store.fetchAccounts().first?.rosterVersion == nil)
     }
 
+    @Test
+    func `roster snapshot carries pre-approval into a new contact`() async throws {
+        let store = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(inMemory: true))
+        let account = try Account(id: UUID(), jid: #require(BareJID.parse("alice@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+        try await store.saveAccount(account)
+        let item = try RosterItem(jid: #require(BareJID.parse("bob@example.com")), subscription: .to, approved: true)
+
+        let contacts = try await store.applyRosterMutation(RosterMutation(accountID: account.id, contents: .snapshot([.init(item)]), version: "one"))
+
+        #expect(try #require(contacts.first).isPreApproved)
+    }
+
+    @Test
+    func `roster delta sets pre-approval and a delta without it clears it`() async throws {
+        let store = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(inMemory: true))
+        let account = try Account(id: UUID(), jid: #require(BareJID.parse("alice@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+        try await store.saveAccount(account)
+        let jid = try #require(BareJID.parse("bob@example.com"))
+        try await store.upsertContact(Contact(id: UUID(), accountID: account.id, jid: jid, subscription: .to, groups: [], isBlocked: false, createdAt: Date()))
+
+        let approved = try await store.applyRosterMutation(RosterMutation(accountID: account.id, contents: .delta(.init(RosterItem(jid: jid, subscription: .to, approved: true))), version: "one"))
+        let cleared = try await store.applyRosterMutation(RosterMutation(accountID: account.id, contents: .delta(.init(RosterItem(jid: jid, subscription: .both))), version: "two"))
+
+        #expect(try #require(approved.first).isPreApproved)
+        #expect(try !#require(cleared.first).isPreApproved)
+    }
+
+    @Test
+    func `pre-approval persists across reopening the store`() async throws {
+        try await withTemporaryDirectory { directory in
+            let store = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+            let account = try Account(id: UUID(), jid: #require(BareJID.parse("alice@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+            try await store.saveAccount(account)
+            let item = try RosterItem(jid: #require(BareJID.parse("bob@example.com")), subscription: .to, approved: true)
+            _ = try await store.applyRosterMutation(RosterMutation(accountID: account.id, contents: .snapshot([.init(item)]), version: "one"))
+
+            let reopened = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+
+            #expect(try #require(await reopened.fetchContacts(for: account.id).first).isPreApproved)
+        }
+    }
+
     @Test(arguments: [false, true])
     func `metadata update cannot recreate a deleted or replaced contact`(readd: Bool) async throws {
         let store = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(inMemory: true))

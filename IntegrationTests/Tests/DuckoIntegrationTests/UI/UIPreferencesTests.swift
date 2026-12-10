@@ -49,6 +49,24 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
+        @MainActor func `the Add Account sheet opens from the account list and Escape closes it`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForElement(identifier: "contact-list", timeout: TestTimeout.uiElement)
+                try await app.pressKey(CGKeyCode(kVK_ANSI_Comma), modifiers: .maskCommand)
+                try await app.waitForElement(identifier: "preferences-window", timeout: TestTimeout.uiElement)
+                try await app.clickTab(title: "Accounts", identifier: "preferences-window")
+
+                try await app.click(identifier: "account-add-button")
+                try await app.waitForElement(identifier: "sso-sign-in-button", timeout: TestTimeout.uiElement)
+                try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                try await app.waitForSheetDismissed()
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
         @MainActor func `an account moves up through its row's context menu`() async throws {
             let other = "ducko-order-\(UUID().uuidString.prefix(8).lowercased())@example.com"
             try await UISeededApp.withSeededApp(alsoSeeding: [other]) { app in

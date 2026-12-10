@@ -69,6 +69,14 @@ extension BlockingModule.BlockingError: LocalizedError {
     }
 }
 
+extension RosterModule.RosterError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .preApprovalNotSupported: "The server does not support sharing your status before a contact asks"
+        }
+    }
+}
+
 extension MUCModule.MUCError: LocalizedError {
     public var errorDescription: String? {
         switch self {

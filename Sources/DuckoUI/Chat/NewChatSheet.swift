@@ -8,48 +8,29 @@ struct NewChatSheet: View {
     @State private var jidString = ""
     @State private var selectedAccountID: UUID?
     @State private var errorMessage: String?
+    @FocusState private var isAddressFocused: Bool
 
     private var account: Account? {
         environment.accountService.enabledAccounts.first { $0.id == selectedAccountID }
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("New Chat")
-                .font(.headline)
-
-            TextField("JID (e.g. bob@example.com)", text: $jidString)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 300)
+        TaskForm(
+            explanation: nil,
+            primaryTitle: "Start Chat",
+            primaryIdentifier: "start-chat-button",
+            isPrimaryDisabled: jidString.isEmpty || account == nil,
+            errorMessage: errorMessage,
+            errorIdentifier: "new-chat-error",
+            primaryAction: startChat
+        ) {
+            TextField("Address", text: $jidString, prompt: Text(verbatim: "alice@example.com"))
+                .focused($isAddressFocused)
                 .accessibilityIdentifier("new-chat-jid-field")
 
             AccountPicker(selection: $selectedAccountID, accessibilityID: "new-chat-account-picker")
-                .frame(maxWidth: 300)
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.callout)
-                    .accessibilityIdentifier("new-chat-error")
-            }
-
-            HStack {
-                Button("Cancel") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Button("Start Chat") {
-                    startChat()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(jidString.isEmpty || account == nil)
-                .accessibilityIdentifier("start-chat-button")
-            }
         }
-        .padding(20)
-        .frame(minWidth: 350)
+        .defaultFocus($isAddressFocused, true)
         .enabledAccountSelection($selectedAccountID)
     }
 

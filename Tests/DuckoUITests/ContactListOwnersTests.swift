@@ -121,10 +121,14 @@ struct ContactListOwnersTests {
         #expect(height(true) == height(false))
     }
 
-    private func builder() -> ContactListMenuBuilder {
+    private func builder(
+        openChat: OpenChatAction = OpenChatAction { _, _ in }, presentSheet: @escaping (ContactListRowSheet) -> Void = { _ in },
+        requestBlock: @escaping (Contact) -> Void = { _ in }, unblock: @escaping (Contact) -> Void = { _ in }, target: AnyObject = NSView()
+    ) -> ContactListMenuBuilder {
         ContactListMenuBuilder(
-            openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in }, requestRemoval: { _ in },
-            requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, target: NSView(), action: Selector(("unused:"))
+            openChat: openChat, openWindow: nil, transcriptScope: nil, presentSheet: presentSheet, requestRemoval: { _ in },
+            requestBlock: requestBlock, unblock: unblock, requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, target: target,
+            action: Selector(("unused:"))
         )
     }
 
@@ -160,10 +164,9 @@ struct ContactListOwnersTests {
         let target = NSView()
         var opened: ConversationKey?
         var sheet: ContactListRowSheet?
-        let builder = ContactListMenuBuilder(
+        let builder = builder(
             openChat: OpenChatAction { jid, accountID in opened = ConversationKey(accountID: accountID, jid: jid) },
-            openWindow: nil, transcriptScope: nil, presentSheet: { sheet = $0 }, requestRemoval: { _ in }, requestRoomRemoval: { _ in },
-            runRoomAction: { _, _, _ in }, target: target, action: Selector(("unused:"))
+            presentSheet: { sheet = $0 }, target: target
         )
         let selectedRoom = room()
         var rows: [ContactListRow] = [.room(section: .rooms, room: selectedRoom), .room(section: .rooms, room: room(name: "Other"))]
@@ -171,27 +174,58 @@ struct ContactListOwnersTests {
         rows.reverse()
         try #require(menu.items.first?.representedObject as? MenuCommand).run()
         #expect(opened == ConversationKey(accountID: selectedRoom.accountID, jid: selectedRoom.jid.description))
-        try #require(menu.items.first { $0.title == "Invite User…" }?.representedObject as? MenuCommand).run()
-        if case let .invite(conversation) = sheet {
-            #expect(conversation.id == selectedRoom.id)
-        } else {
-            Issue.record("Expected an invitation for the selected room")
-        }
         let contact = try Contact(id: UUID(), accountID: UUID(), jid: #require(BareJID(localPart: "peer", domainPart: "example.com")), name: nil, subscription: .both, groups: [], isBlocked: false, createdAt: Date())
         let contactMenu = try #require(builder.menu(for: .contact(section: .group("Friends"), contact: contact, conversationID: nil), pinnedMove: nil, environment: environment))
+        try #require(contactMenu.items.first { $0.title == "Rename…" }?.representedObject as? MenuCommand).run()
+        if case let .rename(renamed) = sheet {
+            #expect(renamed.id == contact.id)
+        } else {
+            Issue.record("Expected a rename of the contact")
+        }
         #expect(contactMenu.items.first { $0.title == "Get Info" }?.accessibilityIdentifier() == "contact-context-get-info")
         #expect(contactMenu.items.first { $0.title == "History" }?.accessibilityIdentifier() == "contact-context-history")
+        #expect(!contactMenu.items.contains { $0.accessibilityIdentifier() == "send-directed-presence-menu-item" })
         #expect(contactMenu.items.allSatisfy { $0.isSeparatorItem || $0.target === target })
     }
 
     @Test
-    func `a room's menu offers no leave, join or removal while its account is offline`() throws {
-        let builder = ContactListMenuBuilder(
-            openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in }, requestRemoval: { _ in },
-            requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, target: NSView(), action: Selector(("unused:"))
-        )
+    func `the contact menu's Block… asks first and its Unblock acts at once`() throws {
+        var blockRequest: Contact?
+        var unblocked: Contact?
+        let builder = builder(requestBlock: { blockRequest = $0 }, unblock: { unblocked = $0 })
+        func contact(isBlocked: Bool) throws -> Contact {
+            try Contact(
+                id: UUID(), accountID: UUID(), jid: #require(BareJID.parse("peer@example.com")), name: "Peer", subscription: .both, groups: [],
+                isBlocked: isBlocked, createdAt: Date()
+            )
+        }
+        func menuItems(for contact: Contact) throws -> [NSMenuItem] {
+            try #require(builder.menu(for: .contact(section: .group("Friends"), contact: contact, conversationID: nil), pinnedMove: nil, environment: environment())).items
+        }
 
-        let menu = try #require(builder.menu(for: .room(section: .rooms, room: room()), pinnedMove: nil, environment: environment()))
+        let unblockedContact = try contact(isBlocked: false)
+        let blockItems = try menuItems(for: unblockedContact)
+        let block = try #require(blockItems.first { $0.accessibilityIdentifier() == "contact-context-block" })
+        #expect(block.title == "Block…")
+        #expect(!blockItems.contains { $0.title == "Unblock" })
+        try #require(block.representedObject as? MenuCommand).run()
+        #expect(blockRequest?.id == unblockedContact.id)
+        #expect(unblocked == nil)
+
+        blockRequest = nil
+        let blockedContact = try contact(isBlocked: true)
+        let unblockItems = try menuItems(for: blockedContact)
+        let unblock = try #require(unblockItems.first { $0.accessibilityIdentifier() == "contact-context-unblock" })
+        #expect(unblock.title == "Unblock")
+        #expect(!unblockItems.contains { $0.title.hasPrefix("Block") })
+        try #require(unblock.representedObject as? MenuCommand).run()
+        #expect(unblocked?.id == blockedContact.id)
+        #expect(blockRequest == nil)
+    }
+
+    @Test
+    func `a room's menu offers no leave, join or removal while its account is offline`() throws {
+        let menu = try #require(builder().menu(for: .room(section: .rooms, room: room()), pinnedMove: nil, environment: environment()))
 
         let identifiers = Set(menu.items.compactMap { $0.accessibilityIdentifier() })
         #expect(identifiers.isDisjoint(with: ["room-leave-menu-item", "room-join-menu-item", "room-remove-menu-item"]))
@@ -211,10 +245,7 @@ struct ContactListOwnersTests {
         let accountID = fixture.accountID
         try await eventually { environment.bookmarksService.isBookmarkListSettled(accountID: accountID) }
         let conversation = try #require(environment.chatService.openConversations.first { $0.id == fixture.conversationID })
-        let builder = ContactListMenuBuilder(
-            openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in }, requestRemoval: { _ in },
-            requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, target: NSView(), action: Selector(("unused:"))
-        )
+        let builder = builder()
         let membershipIdentifiers: Set = ["room-leave-menu-item", "room-join-menu-item", "room-remove-menu-item"]
         func offered() throws -> Set<String> {
             let menu = try #require(builder.menu(for: .room(section: .rooms, room: conversation), pinnedMove: nil, environment: environment))

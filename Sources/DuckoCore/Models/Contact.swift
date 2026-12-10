@@ -9,6 +9,7 @@ public struct Contact: Sendable, Identifiable {
     public var localAlias: String?
     public var subscription: Subscription
     public var ask: String?
+    public var isPreApproved: Bool
     public var groups: [String]
     public var avatarHash: String?
     public var avatarData: Data?
@@ -28,6 +29,12 @@ public struct Contact: Sendable, Identifiable {
         ask == "subscribe"
     }
 
+    /// Whether the roster item holds exactly this server name and these groups, in any order. The private alias is
+    /// not part of the roster item.
+    func holds(name: String?, groups: [String]) -> Bool {
+        self.name == name && Set(self.groups) == Set(groups)
+    }
+
     public init(
         id: UUID,
         accountID: UUID,
@@ -36,6 +43,7 @@ public struct Contact: Sendable, Identifiable {
         localAlias: String? = nil,
         subscription: Subscription,
         ask: String? = nil,
+        isPreApproved: Bool = false,
         groups: [String],
         avatarHash: String? = nil,
         avatarData: Data? = nil,
@@ -50,6 +58,7 @@ public struct Contact: Sendable, Identifiable {
         self.localAlias = localAlias
         self.subscription = subscription
         self.ask = ask
+        self.isPreApproved = isPreApproved
         self.groups = groups
         self.avatarHash = avatarHash
         self.avatarData = avatarData

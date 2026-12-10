@@ -3,8 +3,7 @@ import SwiftUI
 
 struct ContactListWindow: View {
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.openChat) private var openChat
-    @State private var state = ContactListWindowState()
+    @Environment(ContactListWindowState.self) private var state
     @State private var chromeHeight: CGFloat = 0
 
     @AppStorage(ContactListSizingDefaults.maxWidthKey, store: PreferencesDefaults.store)
@@ -35,7 +34,7 @@ struct ContactListWindow: View {
             // banner) the resize rides the coordinator's animation instead of
             // `.contentMinSize` snapping the window outside the transaction.
             VStack(spacing: 0) {
-                StatusBarView(windowState: state)
+                StatusBarView()
 
                 Divider()
 
@@ -95,22 +94,12 @@ struct ContactListWindow: View {
         .task {
             environment.presenceService.startIdleMonitoring()
         }
-        .sheet(isPresented: $state.isShowingAddContact) {
-            AddContactSheet { state.presentRosterNotice($0, accountID: $1, environment: environment) }
-        }
-        .sheet(isPresented: $state.isShowingJoinRoom) {
-            RoomJoinDialog { jidString, accountID, bookmarkError in
-                openChat(jidString, accountID: accountID)
-                if let bookmarkError, let accountID {
-                    state.presentRoomActionError(bookmarkError, room: jidString, accountID: accountID, environment: environment)
-                }
-            }
-        }
-        .sheet(isPresented: $state.isShowingBookmarks) {
-            NavigationStack {
-                BookmarkListView()
-            }
-            .frame(minWidth: 400, minHeight: 300)
+        // The state outlives the window, but closing it ends the selection, the search and the invite field. The table
+        // drops its selected row when it sees the selection cleared.
+        .onDisappear {
+            state.selectedRow = nil
+            state.endSearch()
+            state.isEditingInviteNickname = false
         }
         .sheet(item: $state.profileAccount) { account in
             ProfileEditView(account: account)
@@ -128,6 +117,16 @@ struct ContactListWindow: View {
                 Task { await state.confirmRemoval(contact, environment: environment) }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .blockConfirmation(
+            isPresented: Binding(
+                get: { state.pendingBlock != nil },
+                set: { if !$0 { state.pendingBlock = nil } }
+            ),
+            presenting: state.pendingBlock,
+            confirmIdentifier: "contact-context-block-confirm"
+        ) { contact in
+            Task { await state.setBlocked(true, contact: contact, environment: environment) }
         }
         .confirmationDialog(
             "Remove \(state.pendingRoomRemoval?.displayTitle ?? "") from the list?",

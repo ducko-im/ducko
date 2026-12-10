@@ -187,8 +187,8 @@ public final class ChatWindowState {
         resolvedAccountID.map { environment.bookmarksService.isBookmarkListSettled(accountID: $0) } ?? false
     }
 
-    /// Joins the room again under the stored nickname. The room's answer shows in the membership. A failure other than
-    /// the room's refusal, and a bookmark that could not be updated, show in the send error banner.
+    /// Joins the room again under the stored nickname. The room's answer shows in the membership, a failure where
+    /// `showRoomJoinFailure` puts it, and a bookmark that could not be updated in the send error banner.
     func rejoinRoom() async {
         guard let accountID = resolvedAccountID, let room = conversation?.jid else { return }
         do {
@@ -196,11 +196,16 @@ public final class ChatWindowState {
             if let bookmarkError = outcome.bookmarkError {
                 lastSendError = bookmarkError.localizedDescription
             }
-        } catch ChatService.ChatServiceError.roomJoinRefused {
-            // The membership banner shows the refusal.
         } catch {
-            lastSendError = error.localizedDescription
+            showRoomJoinFailure(error)
         }
+    }
+
+    /// Shows a failed join of this chat's room. The membership banner shows the room's refusal already, so only another
+    /// failure goes to the send error banner.
+    func showRoomJoinFailure(_ error: any Error) {
+        if case ChatService.ChatServiceError.roomJoinRefused = error { return }
+        lastSendError = error.localizedDescription
     }
 
     /// The files this chat's contact is sending right now, each of which gets a row at the end of the timeline until

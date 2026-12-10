@@ -5,8 +5,8 @@
 # Usage: ducko-status-menu.sh <available|away|xa|dnd|offline|toggle|custom>
 #   available..offline: pick that status (clears any status message)
 #   toggle:             the ⌘Y item — "Custom Away…" when Available (opens the
-#                       Custom Status sheet on Contacts), "Available" otherwise
-#   custom:             "Custom…", opening the Custom Status sheet on Contacts
+#                       Custom Status window), "Available" otherwise
+#   custom:             "Custom…", opening the Custom Status window
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

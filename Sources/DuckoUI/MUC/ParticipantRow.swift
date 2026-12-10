@@ -12,8 +12,8 @@ struct ParticipantRow: View {
     /// The room's account, threaded down from the owning chat tab so room actions and the PM
     /// open route to the right account rather than re-deriving `accounts.first`.
     let accountID: UUID?
-    @State private var isNickChangePresented = false
-    @State private var newNickname = ""
+    /// Opens the Change Nickname sheet, which the sidebar hosts: this row goes away when the rename takes effect.
+    let changeNickname: () -> Void
 
     private var isSelf: Bool {
         guard let me = myParticipant else { return false }
@@ -127,27 +127,9 @@ struct ParticipantRow: View {
             }
 
             if isSelf {
-                Button("Change Nickname…") {
-                    newNickname = participant.nickname
-                    isNickChangePresented = true
-                }
-                .accessibilityIdentifier("change-nickname-menu-item")
+                Button("Change Nickname…", action: changeNickname)
+                    .accessibilityIdentifier("change-nickname-menu-item")
             }
-        }
-        .alert("Change Nickname", isPresented: $isNickChangePresented) {
-            TextField("Nickname", text: $newNickname)
-                .accessibilityIdentifier("change-nickname-field")
-            Button("Change") {
-                Task {
-                    guard let accountID, !newNickname.isEmpty else { return }
-                    try? await environment.chatService.changeRoomNickname(
-                        jidString: roomJIDString,
-                        newNickname: newNickname,
-                        accountID: accountID
-                    )
-                }
-            }
-            Button("Cancel", role: .cancel) {}
         }
     }
 }

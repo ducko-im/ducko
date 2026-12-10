@@ -53,15 +53,15 @@ extension DuckoIntegrationTests.UILayer {
             try await UISeededApp.withSeededApp { app in
                 try await app.waitForElement(identifier: "status-picker", timeout: TestTimeout.uiElement)
 
-                // The status message is set via the pull-down's "Custom…" sheet.
+                // The status message is set in the Custom Status window that the pull-down's "Custom…" opens.
                 try await app.pressMenuItem(title: "Custom…", identifier: "status-picker")
                 try await app.waitForElement(
                     identifier: "custom-status-message-field",
                     timeout: TestTimeout.uiElement
                 )
                 try await app.type("Working", intoIdentifier: "custom-status-message-field")
-                try await app.clickSheetButton(label: "Set")
-                try await app.waitForSheetDismissed()
+                try await app.click(identifier: "custom-status-set-button")
+                try await app.waitForAbsence(identifier: "custom-status-window")
 
                 // The closed pull-down shows the custom message in place of the
                 // presence label.
@@ -74,19 +74,45 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
+        @MainActor func `the Status menu opens the Custom Status window while Contacts is closed`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForElement(identifier: "status-picker", timeout: TestTimeout.uiElement)
+                try await app.raiseWindow(containing: "contact-list")
+                try await app.clickMenuItem(title: "Hide Contact List")
+                try await app.waitForAbsence(identifier: "contact-list")
+
+                try await app.clickMenuItem(title: "Custom…")
+                try await app.waitForElement(identifier: "custom-status-window", timeout: TestTimeout.uiElement)
+                try await app.type("Working", intoIdentifier: "custom-status-message-field")
+                try await app.click(identifier: "custom-status-set-button")
+                try await app.waitForAbsence(identifier: "custom-status-window")
+                // Setting the status leaves Contacts closed.
+                let titles = await app.windowTitles()
+                #expect(!titles.contains("Contacts"))
+
+                try await app.clickMenuItem(title: "Show Contact List")
+                try await app.waitForElement(identifier: "status-picker", timeout: TestTimeout.uiElement)
+                #expect(try await app.value(identifier: "status-picker") == "Working")
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
         @MainActor func `selecting a base presence clears a custom status message`() async throws {
             try await UISeededApp.withSeededApp { app in
                 try await app.waitForElement(identifier: "status-picker", timeout: TestTimeout.uiElement)
 
-                // Set a custom message via the "Custom…" sheet.
+                // Set a custom message via the "Custom…" window.
                 try await app.pressMenuItem(title: "Custom…", identifier: "status-picker")
                 try await app.waitForElement(
                     identifier: "custom-status-message-field",
                     timeout: TestTimeout.uiElement
                 )
                 try await app.type("Working", intoIdentifier: "custom-status-message-field")
-                try await app.clickSheetButton(label: "Set")
-                try await app.waitForSheetDismissed()
+                try await app.click(identifier: "custom-status-set-button")
+                try await app.waitForAbsence(identifier: "custom-status-window")
                 try #require(try await app.value(identifier: "status-picker") == "Working")
 
                 // Picking a base presence clears the custom message, so the

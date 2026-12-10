@@ -74,6 +74,19 @@ final class RosterSynchronization {
         self.publish = publish
     }
 
+    /// Whether the published contacts are the server's latest: the baseline is in, no recovery runs, and no update
+    /// waits to be applied.
+    var isSettled: Bool {
+        guard case .ready = phase else { return false }
+        return queue.isEmpty && worker == nil
+    }
+
+    /// Whether synchronization gave up for this session, so the contacts stay unsynchronized until a reconnect.
+    var isDegraded: Bool {
+        guard case .degraded = phase else { return false }
+        return true
+    }
+
     @discardableResult
     func receive(_ update: RosterUpdate) -> Task<Void, Never>? {
         guard update.receipt > lastReceipt else { return nil }
@@ -134,11 +147,13 @@ final class RosterSynchronization {
         }
     }
 
-    func completeMutation(operation: RosterCommandOutcome.Operation, jid: BareJID, name: String?, groups: [String], module: RosterModule, acknowledgedAt: ContinuousClock.Instant = .now, within duration: Duration = .seconds(5)) async -> RosterCommandOutcome {
+    /// `expectedContactID` is the contact an update was made for.
+    func completeMutation(operation: RosterCommandOutcome.Operation, jid: BareJID, expectedContactID: UUID? = nil, name: String?, groups: [String], module: RosterModule, acknowledgedAt: ContinuousClock.Instant = .now, within duration: Duration = .seconds(5)) async -> RosterCommandOutcome {
         let deadline = acknowledgedAt + duration
         let remaining = now().duration(to: deadline)
+        let initialSubscription: RosterCommandOutcome.SubscriptionStatus = operation.requestsSubscription ? .incomplete : .notRequested
         guard remaining > .zero else {
-            return RosterCommandOutcome(operation: operation, accountID: accountID, jid: jid.description, localStatus: .incomplete, subscriptionStatus: operation == .add ? .incomplete : .notRequested)
+            return RosterCommandOutcome(operation: operation, accountID: accountID, jid: jid.description, localStatus: .incomplete, subscriptionStatus: initialSubscription)
         }
         let id = UUID()
         return await withTaskCancellationHandler {
@@ -148,7 +163,7 @@ final class RosterSynchronization {
                     self?.resolveCommand(id)
                 }
                 commands[id] = Command(continuation: continuation, operation: operation, jid: jid.description,
-                                       subscription: operation == .add ? .incomplete : .notRequested, deadlineTask: timer)
+                                       subscription: initialSubscription, deadlineTask: timer)
                 if Task.isCancelled {
                     resolveCommand(id)
                     return
@@ -161,7 +176,7 @@ final class RosterSynchronization {
                 }
                 commands[id]?.task = ownTask { [weak self] in
                     guard let self else { return }
-                    if operation == .add {
+                    if operation.requestsSubscription {
                         do {
                             try await module.subscribe(to: jid)
                             commands[id]?.subscription = .sent
@@ -171,11 +186,7 @@ final class RosterSynchronization {
                     do {
                         let contacts = try await synchronize(within: max(.zero, now().duration(to: deadline)))
                         guard commands[id] != nil else { return }
-                        let observed = contacts.first { $0.jid == jid }
-                        let matches: Bool = switch operation {
-                        case .remove: observed == nil
-                        case .add: observed != nil && (name == nil || observed?.name == name) && Set(observed?.groups ?? []) == Set(groups)
-                        }
+                        let matches = Self.readbackMatches(operation, observed: contacts.first { $0.jid == jid }, expectedContactID: expectedContactID, name: name, groups: groups)
                         resolveCommand(id, status: matches ? .synchronized : .different)
                     } catch {
                         resolveCommand(id)
@@ -184,6 +195,16 @@ final class RosterSynchronization {
             }
         } onCancel: {
             Task { @MainActor in self.resolveCommand(id) }
+        }
+    }
+
+    /// An add leaves the name to the server when it requested none. An update matches only the contact it was made
+    /// for, with exactly the requested name and groups.
+    private static func readbackMatches(_ operation: RosterCommandOutcome.Operation, observed: Contact?, expectedContactID: UUID?, name: String?, groups: [String]) -> Bool {
+        switch operation {
+        case .add: observed != nil && (name == nil || observed?.name == name) && Set(observed?.groups ?? []) == Set(groups)
+        case .update: observed.map { $0.id == expectedContactID && $0.holds(name: name, groups: groups) } ?? false
+        case .remove: observed == nil
         }
     }
 
@@ -345,5 +366,14 @@ final class RosterSynchronization {
         worker = nil
         recoveryTask = nil
         return tasks
+    }
+}
+
+private extension RosterCommandOutcome.Operation {
+    var requestsSubscription: Bool {
+        switch self {
+        case .add: true
+        case .update, .remove: false
+        }
     }
 }

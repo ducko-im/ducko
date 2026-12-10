@@ -65,4 +65,17 @@ struct RosterCommandOutputTests {
         #expect(object["subscription_status"] == "incomplete")
         #expect(object["result"] == "partial")
     }
+
+    @Test
+    func `an update prints its own text and operation`() throws {
+        let outcome = RosterCommandOutcome(operation: .update, accountID: UUID(), jid: "bob@example.com", localStatus: .synchronized, subscriptionStatus: .notRequested)
+        #expect(PlainFormatter().formatRosterCommand(outcome) == "Updated bob@example.com.")
+        #expect(ANSIFormatter().formatRosterCommand(outcome).contains("Updated bob@example.com."))
+        let output = JSONFormatter().formatRosterCommand(outcome)
+        expectSnakeCaseKeys(output)
+        let object = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: String])
+        #expect(object["operation"] == "update")
+        #expect(object["jid"] == "bob@example.com")
+        #expect(object["result"] == "complete")
+    }
 }

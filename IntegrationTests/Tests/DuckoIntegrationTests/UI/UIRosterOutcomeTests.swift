@@ -68,22 +68,90 @@ extension DuckoIntegrationTests.UILayer {
             }
         }
 
+        /// An add answered after its window closed reports through Contacts and leaves a reopened Add Contact alone.
+        /// The reopened window starts with empty fields and no add in progress. Once it has an add of its own, the old
+        /// answer neither closes it, nor shows it the old error, nor ends its add's progress. Only its own add's answer
+        /// does that.
+        @Test(arguments: [false, true])
+        @MainActor func `add answered after its window closed leaves the reopened window alone`(rejected: Bool) async throws {
+            let server = UIRosterLoopbackServer()
+            let port = try await server.start()
+            let profile = "inttest-ui-\(UUID().uuidString.prefix(8))"
+            do {
+                try await seed(profile: profile, port: port)
+                await server.holdMutations(2)
+                if rejected { await server.rejectMutation() }
+                try await AppAccessor.withAppAccessor(profile: profile) { app in
+                    try await app.waitForElement(identifier: "contact-row-bob@example.com")
+                    try await app.makeChatWindowKey()
+                    try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
+                    try await app.waitForElement(identifier: "add-contact-window")
+                    try await app.clearAndType("carol@example.com", intoIdentifier: "add-contact-jid-field")
+                    try await app.click(identifier: "add-contact-button")
+                    try await app.pollUntil(timeout: TestTimeout.uiElement) { await server.heldMutationCount == 1 }
+                    try await app.pollUntil(timeout: TestTimeout.uiElement) { try await app.isInProgress(identifier: "add-contact-button") }
+
+                    try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                    try await app.waitForAbsence(identifier: "add-contact-window")
+                    try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
+                    try await app.waitForElement(identifier: "add-contact-window")
+                    #expect(try await app.value(identifier: "add-contact-jid-field")?.isEmpty != false)
+                    #expect(try await app.value(identifier: "add-contact-name-field")?.isEmpty != false)
+                    try await app.clearAndType("dave@example.com", intoIdentifier: "add-contact-jid-field")
+                    try await app.pollUntil(timeout: TestTimeout.uiElement) { try await app.isEnabled(identifier: "add-contact-button") }
+
+                    try await app.click(identifier: "add-contact-button")
+                    try await app.pollUntil(timeout: TestTimeout.uiElement) { await server.heldMutationCount == 2 }
+                    try await app.pollUntil(timeout: TestTimeout.uiElement) { try await app.isInProgress(identifier: "add-contact-button") }
+
+                    // Contacts shows the first add's outcome either way, rejected or left unconfirmed by the server's
+                    // missing push. An add that ignored the opening would close the reopened window, show it the error,
+                    // or end the second add's progress right after.
+                    await server.releaseMutation()
+                    try await app.waitForElement(identifier: "roster-notice")
+                    try await Task.sleep(for: .seconds(1))
+                    try await app.waitForElement(identifier: "add-contact-window", timeout: .seconds(1))
+                    try await app.waitForAbsence(identifier: "add-contact-error", timeout: .seconds(1))
+                    #expect(try await app.value(identifier: "add-contact-jid-field") == "dave@example.com")
+                    #expect(try await app.isInProgress(identifier: "add-contact-button"))
+                    #expect(await server.heldMutationCount == 1)
+
+                    // The second add answers its own opening: a rejection keeps the window open with the error and
+                    // ends the add's progress, and an add left unconfirmed closes the window.
+                    await server.releaseMutation()
+                    if rejected {
+                        try await app.waitForElement(identifier: "add-contact-error")
+                        try await app.pollUntil(timeout: TestTimeout.uiElement) { try await app.isEnabled(identifier: "add-contact-button") }
+                    } else {
+                        try await app.waitForAbsence(identifier: "add-contact-window")
+                    }
+                }
+                await server.stop()
+            } catch {
+                await server.stop()
+                await CLIProcess.removeProfileDirectory(profile: profile)
+                throw error
+            }
+        }
+
         private func exercise(_ entry: String, app: AppAccessor) async throws {
             switch entry {
             case "add", "rejection", "script":
+                // Add Contact works from any window, so it starts from the chat window.
+                try await app.makeChatWindowKey()
                 try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
-                try await app.waitForElement(identifier: "add-contact-jid-field")
+                try await app.waitForElement(identifier: "add-contact-window")
                 try await app.clearAndType("carol@example.com", intoIdentifier: "add-contact-jid-field")
-                try await app.clickSheetButton(label: "Add Contact")
+                try await app.click(identifier: "add-contact-button")
                 if entry == "rejection" {
                     try await app.waitForElement(identifier: "add-contact-error")
                     #expect(try await app.value(identifier: "add-contact-error")?.isEmpty == false)
                     try await app.waitForElement(identifier: "add-contact-jid-field")
                     try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
-                    try await app.waitForSheetDismissed()
+                    try await app.waitForAbsence(identifier: "add-contact-window")
                     return
                 }
-                try await app.waitForSheetDismissed()
+                try await app.waitForAbsence(identifier: "add-contact-window")
             case "menu":
                 try await app.rightClick(identifier: "contact-row-bob@example.com")
                 try await app.contextMenuItem(title: "Remove Contact…")

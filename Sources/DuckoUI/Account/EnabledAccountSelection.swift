@@ -1,9 +1,9 @@
 import DuckoCore
 import SwiftUI
 
-/// Keeps a sheet's account selection on an enabled account: the first one until the user picks another, and the first
-/// one again when the picked account is disabled or removed while the sheet is open. `AccountPicker` shows nothing
-/// with a single account, so the sheet applies this rather than the picker. A selection `isFixed` to one account is
+/// Keeps a form's account selection on an enabled account: the first one until the user picks another, and the first
+/// one again when the picked account is disabled or removed while the form is open. `AccountPicker` shows nothing
+/// with a single account, so the form applies this rather than the picker. A selection `isFixed` to one account is
 /// left as it is, enabled or not.
 private struct EnabledAccountSelection: ViewModifier {
     @Environment(AppEnvironment.self) private var environment

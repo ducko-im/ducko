@@ -37,7 +37,7 @@ public struct RosterItem: Hashable, Sendable {
         let name = element.attribute("name")
         let subscription = element.attribute("subscription").flatMap(Subscription.init(rawValue:)) ?? .none
         let ask = element.attribute("ask") == "subscribe"
-        let approved = element.attribute("approved") == "true"
+        let approved = element.attribute("approved").map { ["true", "1"].contains($0) } ?? false
         let groups = element.children(named: "group").compactMap(\.textContent)
 
         return RosterItem(jid: jid, name: name, subscription: subscription, ask: ask, approved: approved, groups: groups)

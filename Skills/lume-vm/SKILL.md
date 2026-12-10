@@ -119,7 +119,7 @@ Every `vm.sh fixture reset --server openfire` (or `all`), and every Openfire pas
 
 A broken Openfire never affects Prosody or ejabberd. A plain `vm.sh itest` or `vm.sh fixture reset` leaves Openfire alone. `--server all` handles Prosody first, then reports a failed Openfire reset and exits non-zero.
 
-The Openfire passes run only the Protocol and CLI layers. `openfire.env` also skips the SSO and SASL upgrade suites, whose services only Prosody and ejabberd offer, and the two MUC moderation tests, since Openfire offers no XEP-0425. Two Openfire bugs show as known issues, and each such test fails once its bug stops showing:
+The Openfire passes run only the Protocol and CLI layers. `openfire.env` also skips the SSO and SASL upgrade suites, whose services only Prosody and ejabberd offer, and the two MUC moderation tests, since Openfire offers no XEP-0425. Openfire offers no subscription pre-approval either, so there the pre-approval tests check that sharing your status before a contact asks is refused. Two Openfire bugs show as known issues, and each such test fails once its bug stops showing:
 
 - Both bookmark tests in `BookmarksTests`: Openfire refuses a PEP publish to an existing node whose publish options name `pubsub#send_last_published_item`, a field its node configuration form lacks. Reported to Openfire's Jira as OF-____ (number pending).
 - The catch-up test in `MUCMAMTests`: the Monitoring plugin archives a room message under another id than the stanza-id on its live copy, so the catch-up stores it twice. Reported to the Monitoring plugin's GitHub issues as #____ (number pending).

@@ -76,6 +76,10 @@ extension DuckoIntegrationTests.UILayer {
                     identifier: "contact-context-get-info",
                     timeout: TestTimeout.uiElement
                 )
+                // The contact menu offers no directed presence. Contact Info's status sharing covers it.
+                await #expect(throws: TestHarnessError.self) {
+                    try await app.waitForElement(identifier: "send-directed-presence-menu-item", timeout: .zero)
+                }
             }
         }
 

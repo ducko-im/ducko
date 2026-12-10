@@ -35,6 +35,7 @@ extension JSONFormatter {
         case let .directedPresenceSent(jid): ["action": "send_presence", "jid": jid]
         case let .subscriptionApproved(jid): ["action": "approve_subscription", "jid": jid]
         case let .subscriptionDenied(jid): ["action": "deny_subscription", "jid": jid]
+        case let .statusShared(jid, result): ["action": "share_status", "jid": jid, "result": shareStatusValue(result)]
         case let .roomLeft(room): ["action": "leave_room", "room": room]
         case let .roomRemoved(room, historyDeleted): ["action": "remove_room", "room": room, "history_deleted": "\(historyDeleted)"]
         case let .roomDestroyed(room): ["action": "destroy_room", "room": room]
@@ -52,6 +53,15 @@ extension JSONFormatter {
         case let .bookmarkAdded(jid): ["action": "add_bookmark", "jid": jid]
         case let .bookmarkRemoved(jid): ["action": "remove_bookmark", "jid": jid]
         case let .accountRegistered(jid): ["action": "register_account", "jid": jid]
+        }
+    }
+
+    private func shareStatusValue(_ result: ShareStatusResult) -> String {
+        switch result {
+        case .approved: "approved"
+        case .preApprovalSent: "pre_approval_sent"
+        case .alreadyShared: "already_shared"
+        case .alreadyPreApproved: "already_pre_approved"
         }
     }
 

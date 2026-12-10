@@ -14,16 +14,16 @@ final class MockServerSession {
         self.transport = transport
     }
 
-    /// Connects the account and answers its handshake. `afterBind` answers what the account's modules ask for before
-    /// the connection counts as up.
+    /// Connects the account and answers its handshake, offering `postAuthFeatures` once it has signed in. `afterBind`
+    /// answers what the account's modules ask for before the connection counts as up.
     func connect(
-        _ environment: AppEnvironment, accountID: UUID,
+        _ environment: AppEnvironment, accountID: UUID, postAuthFeatures: String = testFeaturesBind,
         afterBind: (MockServerSession) async throws -> Void = { _ in }
     ) async throws {
         let connection = Task { try await environment.accountService.connect(accountID: accountID, password: "local-fixture") }
         try await exchange("<stream:stream", testServerStreamOpen + testFeaturesNoTLS)
         try await exchange("<auth", "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>")
-        try await exchange("<stream:stream", testServerStreamOpen + testFeaturesBind)
+        try await exchange("<stream:stream", testServerStreamOpen + postAuthFeatures)
         let bind = try await next("urn:ietf:params:xml:ns:xmpp-bind")
         await reply(to: bind, contents: "<bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>alice@example.com/fixture</jid></bind>")
         try await afterBind(self)

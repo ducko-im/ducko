@@ -521,9 +521,13 @@ final class RoomService {
         guard let roomJID = BareJID.parse(jidString) else {
             throw ChatServiceError.invalidJID(jidString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
-        try await mucModule.changeNickname(in: roomJID, to: newNickname)
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
+        do {
+            try await mucModule.changeNickname(in: roomJID, to: newNickname, refusalWait: .seconds(5))
+        } catch let stanzaError as XMPPStanzaError where stanzaError.condition == .conflict {
+            throw ChatServiceError.nicknameInUse(roomJID)
+        }
     }
 
     func getRoomConfig(jidString: String, accountID: UUID) async throws -> DataFormInfo {

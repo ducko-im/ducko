@@ -1,6 +1,5 @@
 import DuckoTestSupport
 import Foundation
-import struct os.OSAllocatedUnfairLock
 import Testing
 @testable import DuckoCore
 @testable import DuckoXMPP
@@ -150,20 +149,6 @@ enum AvatarPayloads {
 }
 
 // MARK: - PresenceModule Harness
-
-/// Vends a fresh transport per connect so a same-account reconnect lands on a new transport while the first
-/// stays alive to answer an in-flight IQ. `@Sendable` because the factory closure may run off the main actor.
-final class TransportVendor: Sendable {
-    private let transports: OSAllocatedUnfairLock<[MockTransport]>
-
-    init(_ list: [MockTransport]) {
-        self.transports = OSAllocatedUnfairLock(initialState: list)
-    }
-
-    func next() -> MockTransport {
-        transports.withLock { $0.isEmpty ? MockTransport() : $0.removeFirst() }
-    }
-}
 
 @MainActor
 struct PresenceModuleFixture {

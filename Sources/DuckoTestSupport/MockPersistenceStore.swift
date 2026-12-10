@@ -81,6 +81,7 @@ public actor MockPersistenceStore: PersistenceStore {
     private var contactWriteGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var rosterApplyGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var rosterApplyFailures = 0
+    private var contactUpdateFailures = 0
     public private(set) var rosterMutations: [RosterMutation] = []
 
     public enum RosterFailure: Error { case injected, missingAccount }
@@ -99,6 +100,11 @@ public actor MockPersistenceStore: PersistenceStore {
 
     public func failNextRosterApplications(_ count: Int = 1) {
         rosterApplyFailures = count
+    }
+
+    /// Makes the next `count` contact metadata updates throw `RosterFailure.injected`, as a failed local write would.
+    public func failNextContactUpdates(_ count: Int = 1) {
+        contactUpdateFailures = count
     }
 
     public init() {}
@@ -315,6 +321,10 @@ public actor MockPersistenceStore: PersistenceStore {
             await gate.release.wait()
         }
         try Task.checkCancellation()
+        if contactUpdateFailures > 0 {
+            contactUpdateFailures -= 1
+            throw RosterFailure.injected
+        }
         guard let index = contacts.firstIndex(where: { $0.id == id && $0.accountID == accountID }) else { return false }
         update.apply(to: &contacts[index])
         return true

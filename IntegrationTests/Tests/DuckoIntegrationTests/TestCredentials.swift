@@ -122,6 +122,13 @@ enum TestCredentials {
 
     static let httpUploadUnavailable: Comment = "DUCKO_TEST_HTTP_UPLOAD=0: the test server offers no XEP-0363 HTTP file upload"
 
+    /// Whether the test server offers subscription pre-approval (RFC 6121 §3.4). Only `DUCKO_TEST_PRE_APPROVAL=0` turns
+    /// it off, so a server set up without the key keeps the pre-approval tests. With it off, they check that sharing
+    /// your status before a contact asks is refused instead.
+    static var isPreApprovalAvailable: Bool {
+        env("DUCKO_TEST_PRE_APPROVAL") != "0"
+    }
+
     /// Whether the test server refuses a PEP publish to an existing node whose publish options name
     /// `pubsub#send_last_published_item`. The tests that hit it record the refusal as a known issue.
     static var isPEPRepublishPreconditionBroken: Bool {

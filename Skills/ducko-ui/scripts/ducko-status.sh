@@ -4,7 +4,7 @@
 #   STATUS: available|away|xa|dnd|offline
 #   MESSAGE: optional status message text
 #
-# MESSAGE is typed into the Custom Status sheet with keystrokes, which go to
+# MESSAGE is typed into the Custom Status window with keystrokes, which go to
 # the frontmost app, so the instance has to stay frontmost while it runs.
 # Succeeds once the header's status pull-down shows the message, trimmed as the app trims it, or the status when no
 # message is left. Offline always shows Offline, since a disconnected account shows no message.
@@ -70,8 +70,8 @@ on run argv
             if not clicked then return "ERROR: status menu item " & targetLabel & " not found"
             delay 0.3
 
-            -- Set a custom status message via the Custom… sheet from the pull-down,
-            -- which opens pre-set to the presence just selected above.
+            -- Set a custom status message via the Custom Status window that Custom… in the
+            -- pull-down opens, pre-set to the presence just selected above.
             if messageArg is not "__none__" then
                 $(ducko_as_find_element_by_id '"status-picker"' 'contactWin' 'status-picker not found' 'pickerBtn')
                 click pickerBtn
@@ -96,7 +96,8 @@ on run argv
                     if customClicked then exit repeat
                 end repeat
                 if not customClicked then return "ERROR: Custom… menu item not found"
-                $(ducko_as_await_element '"custom-status-message-field"' contactWin sheets 5 'custom-status-message-field not found' messageField)
+                $(ducko_as_await_scene_window "custom-status" 5 "the Custom Status window did not open" customWin)
+                $(ducko_as_await_element '"custom-status-message-field"' customWin window 5 'custom-status-message-field not found' messageField)
                 $(ducko_as_fill_element "messageField" "messageArg")
                 -- Set button carries .defaultAction.
                 keystroke return
@@ -107,9 +108,10 @@ on run argv
             set deadline to (current date) + 10
             repeat
                 delay 0.5
-                $(ducko_as_find_scene_window "contacts" "contactWin")
+$(ducko_as_find_scene_window "custom-status" "customWin")
+                set windowOpen to customWin is not missing value
+$(ducko_as_find_scene_window "contacts" "contactWin")
                 if contactWin is missing value then return "ERROR: Contacts window not found"
-                set sheetOpen to (my findInSheets(contactWin, "custom-status-message-field")) is not missing value
                 set shownLabel to ""
                 set picker to my findByAttr(contactWin, "AXIdentifier", "status-picker", 0, 30)
                 if picker is not missing value then
@@ -121,9 +123,9 @@ on run argv
                 considering case
                     set labelShown to (shownLabel is expectedLabel or shownLabel starts with (expectedLabel & " · "))
                 end considering
-                if not sheetOpen and labelShown then return "ok"
+                if not windowOpen and labelShown then return "ok"
                 if (current date) > deadline then
-                    if sheetOpen then return "ERROR: the Custom Status sheet stayed open"
+                    if windowOpen then return "ERROR: the Custom Status window stayed open"
                     return "ERROR: the status pull-down shows " & shownLabel & " instead of " & expectedLabel
                 end if
             end repeat

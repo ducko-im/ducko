@@ -15,18 +15,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show a slashed bell after a muted chat's name and a no-entry sign after a blocked contact's, in the contact list and the chat header
 - Mark pinned, muted and blocked contacts in `ducko roster list` and `/roster`, and add `/pin`, `/mute` and `/pins` to `ducko interactive`
 - Paste copied files and images into the message field to attach them
+- Share your status with a contact in one click from Contact Info, which accepts their request or, where the server supports it, lets them see it as soon as they ask
+- Say in plain words in Contact Info who sees whose status, and whether the contact's chat is muted
+- Edit a contact's name and group in Contact Info, where Rename… now leads, and save them to the server so your other devices show them too
+- Add `/share-status`, `/group` and `/rename` to `ducko interactive`
 
 ### Changed
 
 - Scroll long lines in code blocks sideways instead of wrapping them
 - Leave a muted chat's unread messages out of its badge, the Dock badge and what keeps an offline contact visible under Hide Offline
 - Edit a sent message right in its bubble, leaving the message field's draft and reply as they were
+- Open Add Contact, Join Room, Bookmarks, Invite to Room and Custom Status in windows of their own beside the Contacts window, from any window
+- Ask for confirmation before blocking a contact
+- Show Sort Contacts and Hide Offline Contacts in the View menu, and open My Profile, from any window
+
+### Removed
+
+- Remove Send Directed Presence from the contact menu, which Share My Status in Contact Info replaces
 
 ### Fixed
 
 - Show the link preview for a message's first web address, even when an email address or another kind of link comes before it
 - Show a contact as blocked right away when you add an address you had already blocked
 - Keep what you type while a message is sending, and put a message that fails to send back ahead of it
+- Show why a room refused a new nickname instead of dropping the error
+- Put keyboard focus in the first field when a form opens, including Change Nickname, which opened with Cancel focused
+- Show example addresses in form placeholders as plain text instead of links
 
 ## [0.19.0] - 2026-12-06
 

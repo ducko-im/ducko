@@ -41,9 +41,7 @@ $(ducko_as_resolve_account_item "menu 1 of profileItem" acct "My Profile menu")
                 -- The sheet names its account once the profile has loaded, which can take as long as the vCard request.
                 $(ducko_as_await_element '"profile-account-label"' contactWin sheets 30 'the open profile sheet names no account' accountLabel)
                 set openAccount to value of accountLabel
-                considering case
-                    if openAccount is wantedAccount then return "ok"
-                end considering
+                if my isExactly(openAccount, wantedAccount) then return "ok"
                 return "ERROR: the open profile sheet is for " & openAccount & "; close it first"
             end if
             if not (enabled of profileItem) then return "ERROR: My Profile menu item is disabled"

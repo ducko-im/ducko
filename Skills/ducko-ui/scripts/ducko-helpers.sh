@@ -20,13 +20,51 @@
 # cannot live inside a `tell process` block). Emit once per osascript block.
 ducko_as_handlers() {
     cat << 'EOF'
+-- The code points of textValue as a list, or missing value when it is not text.
+on codePoints(textValue)
+    try
+        if (class of textValue) is not text then return missing value
+    on error
+        return missing value
+    end try
+    if (length of textValue) is 0 then return {}
+    set pointIds to id of textValue
+    if (class of pointIds) is not list then set pointIds to {pointIds}
+    return pointIds
+end codePoints
+
+-- Whether textA is exactly textB, compared code point by code point. AppleScript compares text by its collation,
+-- which equates more than case even inside considering clauses, such as "ß" and "ss", hiragana and katakana, or
+-- fullwidth and ASCII letters, so an identifier compared that way can match one that carries another JID. A value
+-- that is not text matches nothing.
+on isExactly(textA, textB)
+    set pointsA to my codePoints(textA)
+    set pointsB to my codePoints(textB)
+    if pointsA is missing value or pointsB is missing value then return false
+    return pointsA is pointsB
+end isExactly
+
+-- Whether the code points of textA start with those of prefixText, as isExactly compares. Every text starts with an
+-- empty prefix, and a value that is not text starts with nothing.
+on startsExactly(textA, prefixText)
+    set pointsA to my codePoints(textA)
+    set prefixPoints to my codePoints(prefixText)
+    if pointsA is missing value or prefixPoints is missing value then return false
+    set prefixCount to count of prefixPoints
+    if prefixCount is 0 then return true
+    if (count of pointsA) < prefixCount then return false
+    return (items 1 thru prefixCount of pointsA) is prefixPoints
+end startsExactly
+
+-- Compares the attribute exactly (isExactly), so a lookup by an identifier that carries a JID finds only that JID's
+-- element.
 on findByAttr(el, attrName, attrValue, depth, maxDepth)
     tell application "System Events"
         if depth > maxDepth then return missing value
         try
             repeat with c in (UI elements of el)
                 try
-                    if (value of attribute attrName of c) is attrValue then return c
+                    if my isExactly(value of attribute attrName of c, attrValue) then return c
                 end try
                 set found to my findByAttr(c, attrName, attrValue, depth + 1, maxDepth)
                 if found is not missing value then return found
@@ -49,16 +87,20 @@ on findInSheets(win, identifierWanted)
     return missing value
 end findInSheets
 
--- A chat tab chip is a direct child of chat-tab-bar. Its id is "chat-tab-{jid}", account-qualified as
--- "chat-tab-{jid}|{account-jid}" when the JID is open under more than one account, so a bare JID matches the first.
+-- Whether elemId is the id of a chat tab chip for jid, compared exactly. The id is "chat-tab-{jid}", account-qualified
+-- as "chat-tab-{jid}|{account-jid}" when the JID is open under more than one account, so a bare JID matches both.
+on isChatTabId(elemId, jid)
+    set tabId to "chat-tab-" & jid
+    return my isExactly(elemId, tabId) or my startsExactly(elemId, tabId & "|")
+end isChatTabId
+
+-- The first chat tab chip for jid (isChatTabId). A chip is a direct child of chat-tab-bar.
 on findChatTab(tabBar, jid)
     tell application "System Events"
-        set tabId to "chat-tab-" & jid
         try
             repeat with c in (UI elements of tabBar)
                 try
-                    set elemId to value of attribute "AXIdentifier" of c
-                    if elemId is tabId or elemId starts with (tabId & "|") then return contents of c
+                    if my isChatTabId(value of attribute "AXIdentifier" of c, jid) then return contents of c
                 end try
             end repeat
         end try
@@ -107,16 +149,22 @@ on findButtonByLabel(el, labelWanted, depth, maxDepth)
     return missing value
 end findButtonByLabel
 
--- An element of the Preferences > Accounts row for accountJid, or of the first row when accountJid is "".
--- Rows carry the JID in their identifier, so a row showing a display name is found as well.
+-- Whether elemId is the id of the Preferences > Accounts row for accountJid, compared exactly, or of any account row
+-- when accountJid is "".
+on isAccountRowId(elemId, accountJid)
+    if my isExactly(accountJid, "") then return my startsExactly(elemId, "account-row-")
+    return my isExactly(elemId, "account-row-" & accountJid)
+end isAccountRowId
+
+-- An element of the Preferences > Accounts row for accountJid, or of the first row when accountJid is ""
+-- (isAccountRowId). Rows carry the JID in their identifier, so a row showing a display name is found as well.
 on findAccountRow(el, accountJid, depth, maxDepth)
     tell application "System Events"
         if depth > maxDepth then return missing value
         try
             repeat with c in (UI elements of el)
                 try
-                    set elemId to value of attribute "AXIdentifier" of c
-                    if elemId is ("account-row-" & accountJid) or (accountJid is "" and elemId starts with "account-row-") then return c
+                    if my isAccountRowId(value of attribute "AXIdentifier" of c, accountJid) then return c
                 end try
                 set found to my findAccountRow(c, accountJid, depth + 1, maxDepth)
                 if found is not missing value then return found
@@ -171,8 +219,8 @@ on collectByRole(el, roleWanted, depth, maxDepth)
     return acc
 end collectByRole
 
--- The identifiers under el that start with prefixWanted. An element that matches is not searched further, so the
--- children of a row cannot repeat the identifier of the row.
+-- The identifiers under el that start with prefixWanted, compared exactly (startsExactly). An element that matches is
+-- not searched further, so the children of a row cannot repeat the identifier of the row.
 on collectIdentifiers(el, prefixWanted, depth, maxDepth)
     set acc to {}
     tell application "System Events"
@@ -182,7 +230,7 @@ on collectIdentifiers(el, prefixWanted, depth, maxDepth)
                 set matched to false
                 try
                     set elemId to value of attribute "AXIdentifier" of c
-                    if elemId starts with prefixWanted then
+                    if my startsExactly(elemId, prefixWanted) then
                         set end of acc to elemId
                         set matched to true
                     end if
@@ -194,10 +242,10 @@ on collectIdentifiers(el, prefixWanted, depth, maxDepth)
     return acc
 end collectIdentifiers
 
--- The one item of menuElement named accountWanted (case-sensitive), else the one item whose name contains it. So "Work"
--- never picks "Work Archive" by its position in the menu. Returns the text "none" when no item matches, and
--- "ambiguous" when several do, as when two accounts share a display name. Callers tell those apart from an item by
--- its class.
+-- The one item of menuElement named exactly accountWanted (isExactly), else the one item whose name contains it, as
+-- AppleScript compares by default. So "Work" never picks "Work Archive" by its position in the menu. Returns the text
+-- "none" when no item matches, and "ambiguous" when several do, as when two accounts share a display name. Callers
+-- tell those apart from an item by its class.
 on accountMenuItem(menuElement, accountWanted)
     tell application "System Events"
         set exactMatches to {}
@@ -208,9 +256,7 @@ on accountMenuItem(menuElement, accountWanted)
                 set entryName to name of menuEntry
             end try
             if entryName is not missing value then
-                considering case
-                    if entryName is accountWanted then set end of exactMatches to contents of menuEntry
-                end considering
+                if my isExactly(entryName, accountWanted) then set end of exactMatches to contents of menuEntry
                 if entryName contains accountWanted then set end of candidates to contents of menuEntry
             end if
         end repeat
@@ -228,11 +274,11 @@ on idSuffix(prefixText, idText)
     return text ((length of prefixText) + 1) thru -1 of idString
 end idSuffix
 
--- How often textItem occurs in listItems.
+-- How often textItem occurs in listItems, compared exactly (isExactly).
 on countOf(textItem, listItems)
     set occurrences to 0
     repeat with listItem in listItems
-        if (contents of listItem) is textItem then set occurrences to occurrences + 1
+        if my isExactly(contents of listItem, textItem) then set occurrences to occurrences + 1
     end repeat
     return occurrences
 end countOf
@@ -247,7 +293,7 @@ on pickRoomRow(matchingRows, priorRows, isJid, pastDeadline)
     repeat with rowId in matchingRows
         set rowText to (contents of rowId) as text
         if (not isJid) and ((my countOf(rowText, matchingRows)) > (my countOf(rowText, priorRows))) then return rowText
-        if rowText is not in distinctRows then set end of distinctRows to rowText
+        if (my countOf(rowText, distinctRows)) is 0 then set end of distinctRows to rowText
     end repeat
     if not pastDeadline then return ""
     if (count of distinctRows) is 1 then return item 1 of distinctRows
@@ -257,30 +303,31 @@ end pickRoomRow
 EOF
 }
 
+# A handler that lowercases text, lowercasedText(textValue), as Swift's lowercased() does: each character by Unicode's
+# mapping, without regard to the locale or the characters around it. NSString's lowercaseString of a whole string
+# applies the final-sigma rule, turning "ΟΔΟΣ" into "οδος" where Swift gives "οδοσ", so the handler lowercases one
+# character at a time. It calls Foundation, so emit it at the very top of the osascript block, before
+# `$(ducko_as_handlers)`, since its `use` statements must start the script.
+ducko_as_lowercase_handler() {
+    cat << 'EOF'
+use AppleScript version "2.4"
+use framework "Foundation"
+use scripting additions
+
+on lowercasedText(textValue)
+    set lowered to ""
+    repeat with oneCharacter in (characters of textValue)
+        set lowered to lowered & (((current application's NSString's stringWithString:(contents of oneCharacter))'s lowercaseString()) as text)
+    end repeat
+    return lowered
+end lowercasedText
+EOF
+}
+
 # --- AppleScript snippet generators ---
 
 # The identifier SwiftUI gives the Settings window, whose title follows the selected tab.
 DUCKO_SETTINGS_SCENE="com_apple_SwiftUI_Settings_window"
-
-# Find a window containing an element with the given AXIdentifier.
-# Sets the AppleScript variable $var_name (default: targetWin).
-# It reads bare `windows`, so emit it inside `tell process`.
-# Args: identifier [error_msg] [var_name]
-ducko_as_find_window_by_id() {
-    local identifier="$1"
-    local error_msg="${2:-window not found}"
-    local var_name="${3:-targetWin}"
-    cat << EOF
-            set ${var_name} to missing value
-            repeat with candidateWin in windows
-                if (my findByAttr(candidateWin, "AXIdentifier", "${identifier}", 0, 30)) is not missing value then
-                    set ${var_name} to candidateWin
-                    exit repeat
-                end if
-            end repeat
-            if ${var_name} is missing value then return "ERROR: ${error_msg}"
-EOF
-}
 
 # Stop unless the app is frontmost and the window is its main window, since keystrokes, menu shortcuts and the Escape
 # that closes a context menu go to whatever window is key. Emit it inside `tell process`.
@@ -314,7 +361,7 @@ EOF
 
 # Find a window by its scene id (such as `contacts` or `chat`), which is the window's own
 # AXIdentifier. One Apple event per window, so it suits a polling loop, unlike
-# ducko_as_find_window_by_id's walk of each window's contents.
+# ducko_as_find_content_window's walk of each window's contents.
 # Sets the AppleScript variable $var_name (default: targetWin), or sets it to missing value when no window matches.
 # Emit it inside `tell process`.
 # Args: scene_id [var_name]
@@ -356,6 +403,63 @@ EOF
     cat << EOF
                 if ${var_name} is not missing value then exit repeat
                 if (current date) > windowDeadline then return "ERROR: ${error_msg}"
+                delay 0.3
+            end repeat
+EOF
+}
+
+# Find the window whose content carries an identifier that starts with prefix_expr, as a window opened for a value
+# does, such as Contact Info's contact-info-window-{jid}|{account-jid} or a room's invite-window-{room-jid}|{account-jid}.
+# account_expr is the rest of the identifier, or "" for any. Both are AppleScript expressions, such as variable names.
+# Both compare exactly (isExactly), so a JID that differs from another only in ways AppleScript ignores picks no other
+# window. The identifier sits near the top of its window, so the walk of each window stays shallow.
+# Sets the AppleScript variables $var_name to the window and $id_var to its identifier, both missing value when no
+# window matches, and contentIds to the distinct matching identifiers, more than one when windows for several accounts
+# match.
+# Emit it inside `tell process`.
+# Args: prefix_expr account_expr [var_name] [id_var]
+ducko_as_find_content_window() {
+    local prefix_expr="$1"
+    local account_expr="$2"
+    local var_name="${3:-targetWin}"
+    local id_var="${4:-targetWinId}"
+    cat << EOF
+                set ${var_name} to missing value
+                set ${id_var} to missing value
+                set contentIds to {}
+                repeat with candidateWin in windows
+                    repeat with foundId in (my collectIdentifiers(candidateWin, ${prefix_expr}, 0, 4))
+                        set foundText to (contents of foundId) as text
+                        if (my isExactly(${account_expr}, "") or my isExactly(foundText, ${prefix_expr} & ${account_expr})) and (my countOf(foundText, contentIds)) is 0 then
+                            set end of contentIds to foundText
+                            set ${var_name} to contents of candidateWin
+                            set ${id_var} to foundText
+                        end if
+                    end repeat
+                end repeat
+EOF
+}
+
+# Wait up to timeout seconds for the one window that ducko_as_find_content_window finds, and stop with ambiguous_msg
+# when it finds several. Emit it inside `tell process`.
+# Args: prefix_expr account_expr timeout error_msg ambiguous_msg [var_name] [id_var]
+ducko_as_await_content_window() {
+    local prefix_expr="$1"
+    local account_expr="$2"
+    local timeout="$3"
+    local error_msg="$4"
+    local ambiguous_msg="$5"
+    local var_name="${6:-targetWin}"
+    local id_var="${7:-targetWinId}"
+    cat << EOF
+            set contentDeadline to (current date) + ${timeout}
+            repeat
+EOF
+    ducko_as_find_content_window "$prefix_expr" "$account_expr" "$var_name" "$id_var"
+    cat << EOF
+                if (count of contentIds) > 1 then return "ERROR: ${ambiguous_msg}"
+                if ${var_name} is not missing value then exit repeat
+                if (current date) > contentDeadline then return "ERROR: ${error_msg}"
                 delay 0.3
             end repeat
 EOF
@@ -545,8 +649,64 @@ $(ducko_as_resolve_account_item "menu 1 of accountPicker" "$account_expr" "picke
 EOF
 }
 
-# Wait up to 2 seconds until a text field element holds exactly the typed value. Not for secure fields, whose value
-# is hidden.
+# Choose the item of a Group pop-up whose title is item_expr (an AppleScript expression), such as a group name, None or
+# New Group…. A missing item closes the menu again and stops the script. The groups sit between None and New Group…,
+# which ends the menu, and Multiple Groups comes before None.
+# Unless builtin_expr (an AppleScript boolean expression) is true, the caller asks for a real group. A title that
+# matches only a built-in item (None, Multiple Groups or New Group…) then stops the script as a missing group. A group
+# named like a built-in item makes the title match twice, which stops it too. With builtin_expr true, the built-in item
+# is picked.
+# Args: id_expr window_var item_expr [builtin_expr]
+ducko_as_pick_group() {
+    local id_expr="$1"
+    local window_var="$2"
+    local item_expr="$3"
+    local builtin_expr="${4:-false}"
+    cat << EOF
+$(ducko_as_find_element_by_id "$id_expr" "$window_var" "group picker not found" "groupPicker")
+                click groupPicker
+                delay 0.3
+                -- The names are read in one request and compared exactly (isExactly). A separator has no name.
+                set groupIndexes to {}
+                set realGroupIndexes to {}
+                set noneIndex to 0
+                try
+                    set groupItemNames to name of menu items of menu 1 of groupPicker
+                    repeat with itemIndex from 1 to count of groupItemNames
+                        set groupItemName to item itemIndex of groupItemNames
+                        if groupItemName is not missing value then
+                            if noneIndex is 0 and my isExactly(groupItemName as text, "None") then set noneIndex to itemIndex
+                            if my isExactly(groupItemName as text, ${item_expr}) then
+                                set end of groupIndexes to itemIndex
+                                if noneIndex is not 0 and itemIndex > noneIndex and itemIndex < (count of groupItemNames) then set end of realGroupIndexes to itemIndex
+                            end if
+                        end if
+                    end repeat
+                end try
+                if (count of groupIndexes) is 0 then
+                    key code 53
+                    return "ERROR: the Group pop-up has no item " & ${item_expr}
+                end if
+                if (count of realGroupIndexes) is 0 and not (${builtin_expr}) then
+                    key code 53
+                    return "ERROR: the Group pop-up has no group named " & ${item_expr}
+                end if
+                set groupIndex to item 1 of groupIndexes
+                if (count of groupIndexes) > 1 then
+                    if not (${builtin_expr}) then
+                        key code 53
+                        return "ERROR: the Group pop-up has more than one item named " & ${item_expr} & ": a group and the built-in item"
+                    end if
+                    if my isExactly(${item_expr}, "New Group…") then set groupIndex to item -1 of groupIndexes
+                end if
+                click menu item groupIndex of menu 1 of groupPicker
+                delay 0.3
+EOF
+}
+
+# Wait up to 2 seconds until a text field element holds exactly the typed value, compared code point by code point
+# (isExactly), so a field holding text AppleScript merely equates with it, such as katakana for typed hiragana, does
+# not count. Not for secure fields, whose value is hidden.
 # Args: element_var value_expr
 ducko_as_await_field_value() {
     local element_var="$1"
@@ -559,10 +719,7 @@ ducko_as_await_field_value() {
                     set fieldValue to value of ${element_var}
                 end try
                 if fieldValue is missing value then set fieldValue to ""
-                considering case
-                    set fieldHoldsValue to (fieldValue is ${value_expr})
-                end considering
-                if fieldHoldsValue then exit repeat
+                if my isExactly(fieldValue, ${value_expr}) then exit repeat
                 if (current date) > fieldDeadline then return "ERROR: the field does not hold the typed text"
                 delay 0.2
             end repeat
@@ -599,6 +756,46 @@ EOF
                 end if
                 if (my findInSheets(${window_var}, ${field_id_expr})) is missing value then exit repeat
                 if (current date) > sheetDeadline then return "ERROR: ${open_msg}"
+            end repeat
+EOF
+}
+
+# Wait for a window to close after its submit. Returns the window's error text when it shows one, and open_msg when
+# the window is still open after the timeout. Falls through once the window is gone, which is looked up again on each
+# pass. Emit it inside `tell process`. error_id_expr is an AppleScript expression, such as '"add-contact-error"'.
+# The window is the one whose scene id is window. With "content" as the fifth argument, it is instead the window that
+# ducko_as_find_content_window finds for the prefix expression window and the account expression account_expr, such
+# as a room's Invite window.
+# Args: window error_id_expr timeout open_msg [content account_expr]
+ducko_as_await_window_closed() {
+    local window="$1"
+    local error_id_expr="$2"
+    local timeout="$3"
+    local open_msg="$4"
+    local lookup="${5:-scene}"
+    local account_expr='""'
+    [[ $# -ge 6 ]] && account_expr="$6"
+    cat << EOF
+            set closeDeadline to (current date) + ${timeout}
+            repeat
+                delay 0.5
+EOF
+    if [[ "$lookup" == content ]]; then
+        ducko_as_find_content_window "$window" "$account_expr" "closingWin" "closingWinId"
+    else
+        ducko_as_find_scene_window "$window" "closingWin"
+    fi
+    cat << EOF
+                if closingWin is missing value then exit repeat
+                set windowError to my findByAttr(closingWin, "AXIdentifier", ${error_id_expr}, 0, 30)
+                if windowError is not missing value then
+                    set windowErrorText to "the window shows an error"
+                    try
+                        set windowErrorText to (value of windowError) as text
+                    end try
+                    return "ERROR: " & windowErrorText
+                end if
+                if (current date) > closeDeadline then return "ERROR: ${open_msg}"
             end repeat
 EOF
 }
@@ -752,6 +949,43 @@ ducko_as_click_button_by_label() {
             set labeledButton to my findButtonByLabel(${window_var}, "${button_label}", 0, 30)
             if labeledButton is missing value then return "ERROR: ${error_msg}"
             click labeledButton
+EOF
+}
+
+# Press a button of the confirmation dialog that the step before opened in a window. Only the dialog is searched, so a
+# window button with the same label cannot match.
+# Stops with "{what} confirmation did not appear" when the window shows no dialog, and with "{what} confirmation
+# button not found" when the dialog has no such button.
+# Args: window_var button_label what
+ducko_as_confirm_in_dialog() {
+    local window_var="$1"
+    local button_label="$2"
+    local what="$3"
+    cat << EOF
+                delay 0.5
+                if (count of sheets of ${window_var}) is 0 then return "ERROR: ${what} confirmation did not appear"
+                set confirmSheet to sheet 1 of ${window_var}
+$(ducko_as_click_button_by_label "$button_label" confirmSheet "${what} confirmation button not found")
+EOF
+}
+
+# Stop with the text of a roster notice (notice_id_expr, an AppleScript expression such as '"roster-notice"') when the
+# window shows one, or with fallback_msg when its text cannot be read. Emit it inside a polling loop that waits for an
+# action's outcome, so a failure the app reports ends the wait.
+# Args: window_var notice_id_expr fallback_msg
+ducko_as_return_notice() {
+    local window_var="$1"
+    local notice_id_expr="$2"
+    local fallback_msg="$3"
+    cat << EOF
+                set noticeElem to my findByAttr(${window_var}, "AXIdentifier", ${notice_id_expr}, 0, 30)
+                if noticeElem is not missing value then
+                    set noticeMessage to "${fallback_msg}"
+                    try
+                        set noticeMessage to (value of item 1 of (my collectStaticTexts(noticeElem, 0, 5))) as text
+                    end try
+                    return "ERROR: " & noticeMessage
+                end if
 EOF
 }
 

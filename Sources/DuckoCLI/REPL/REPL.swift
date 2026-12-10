@@ -72,6 +72,7 @@ private func dispatchREPLCommand(
     case .who: await handleWhoCommand(context: context)
     case .add: await handleAddCommand(arguments, context: context)
     case .remove: await handleRemoveCommand(arguments, context: context)
+    case .group, .rename: await handleContactUpdateREPLCommand(arguments, context: context, renaming: kind == .rename)
     case .history: await handleHistoryCommand(arguments, context: context)
     case .profile: await handleProfileREPLCommand(context: context)
     case .reply: await handleReplyREPLCommand(arguments, context: context)
@@ -80,6 +81,7 @@ private func dispatchREPLCommand(
     case .search: await handleSearchREPLCommand(arguments, context: context)
     case .searchAll: await handleSearchAllREPLCommand(arguments, context: context)
     case .approve, .deny: await handleSubscriptionRequestREPLCommand(arguments, context: context, denying: kind == .deny)
+    case .shareStatus: await handleShareStatusREPLCommand(arguments, context: context)
     case .block, .unblock: await handleBlockREPLCommand(arguments, context: context, unblocking: kind == .unblock)
     case .blocklist: await handleBlockListREPLCommand(context: context)
     case .directedPresence: await handleDirectedPresenceREPLCommand(arguments, context: context)
@@ -131,7 +133,7 @@ private func dispatchRoomREPLCommand(
     case .affiliations: await handleAffiliationsREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .config: await handleConfigREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .moderate: await handleModerateREPLCommand(arguments, context: context, currentRoom: currentRoom)
-    case .send, .roster, .status, .who, .add, .remove, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
+    case .send, .roster, .status, .who, .add, .remove, .group, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
     }
     return .unchanged
 }

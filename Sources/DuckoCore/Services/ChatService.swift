@@ -884,6 +884,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         /// switched encryption off since.
         case plaintextRequested(requester: String, reason: String?)
         case roomJoinRefused(BareJID, RoomJoinRefusal)
+        /// The room refused a nickname change because someone else uses or has reserved the nickname.
+        case nicknameInUse(BareJID)
         /// A room action found the room's join still unanswered, or the account's bookmarks unsettled within its wait.
         case roomBusy(BareJID)
         /// The user is not in the room, which takes no messages from them.
@@ -922,6 +924,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             case let .plaintextRequested(requester, reason):
                 "Cannot send: \(PlaintextRequest.summary(requester: requester, reason: reason)). Switch encryption off to send unencrypted."
             case let .roomJoinRefused(_, refusal): refusal.displayText
+            case .nicknameInUse: "That nickname is taken in this room."
             case .roomBusy: "The room is still being joined, or its bookmarks are loading. Try again in a moment."
             case .notInRoom: "You are not in the room, so the message was not sent."
             }

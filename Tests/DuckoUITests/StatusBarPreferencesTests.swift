@@ -74,6 +74,17 @@ struct StatusBarPreferencesTests {
         #expect(try #require(prefs.requestedCustomStatus).presence == presence)
     }
 
+    @Test func `a custom status request is taken once`() throws {
+        let prefs = StatusBarPreferences(defaults: PreferencesFixture().defaults)
+        prefs.requestCustomStatus(presence: .away, message: "Lunch")
+
+        let request = try #require(prefs.takeCustomStatusRequest())
+
+        #expect(request == CustomStatusPreset(presence: .away, message: "Lunch"))
+        #expect(prefs.requestedCustomStatus == nil)
+        #expect(prefs.takeCustomStatusRequest() == nil)
+    }
+
     @Test func `the held identity and custom status request are not persisted`() {
         let fixture = PreferencesFixture()
         let prefs = StatusBarPreferences(defaults: fixture.defaults)

@@ -57,11 +57,13 @@ public final class RosterService {
     public enum RosterServiceError: Error, LocalizedError {
         case notConnected(UUID)
         case invalidJID(String)
+        case preApprovalUnavailable(UUID)
 
         public var errorDescription: String? {
             switch self {
             case .notConnected: notConnectedDescription
             case let .invalidJID(string): "Invalid JID: \(string)"
+            case .preApprovalUnavailable: "The server can't share your status before they ask."
             }
         }
     }
@@ -90,6 +92,13 @@ public final class RosterService {
     public func knownContactName(jidString: String, accountID: UUID) -> String? {
         let bareJIDString = JID.parse(jidString)?.bareJID.description ?? jidString
         return knownContact(jidString: bareJIDString, accountID: accountID)?.displayName
+    }
+
+    /// The groups the account's contacts name, sorted. Read from the contacts rather than the sections, so a group a
+    /// server actually calls "Ungrouped" is listed and the section for contacts without a group is not.
+    public func groupNames(for accountID: UUID) -> [String] {
+        let contacts = groupsByAccount[accountID]?.flatMap(\.contacts) ?? []
+        return Set(contacts.flatMap(\.groups)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private static func contact(jidString: String, in groups: [ContactGroup]) -> Contact? {
@@ -156,27 +165,61 @@ public final class RosterService {
         return try await changeContact(operation: .remove, jid: jid, name: nil, groups: [], accountID: accountID)
     }
 
-    private func changeContact(operation: RosterCommandOutcome.Operation, jid: BareJID, name: String?, groups: [String], accountID: UUID) async throws -> RosterCommandOutcome {
+    /// Saves a roster contact's name and groups to the server without asking for their status. `contact` is the
+    /// contact as the change began. Nothing is sent when the roster no longer lists that contact at its address, or
+    /// while the roster is still syncing or could not be synchronized. Nothing is sent either when the roster's name
+    /// and groups, taken together, match neither `contact`'s nor the ones this update saves. With `clearsAlias`, the
+    /// private alias is cleared once the roster matches the change.
+    public func updateContact(_ contact: Contact, name: String?, groups: [String], clearsAlias: Bool, accountID: UUID) async throws -> RosterCommandOutcome {
+        let outcome = try await changeContact(operation: .update, jid: contact.jid, expected: contact, name: name, groups: groups, accountID: accountID)
+        guard clearsAlias, outcome.localStatus == .synchronized else { return outcome }
+        let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
+        try await store.updateContactIfExists(contact.id, accountID: accountID, update: .alias(nil))
+        // A purge during the metadata update would otherwise let the follow-up loadContacts (fresh generation) republish.
+        guard generationUnchanged(generationBeforeAwait, for: accountID) else { return outcome }
+        try await loadContacts(for: accountID)
+        return outcome
+    }
+
+    /// `expected` is the contact an update was made for.
+    private func changeContact(operation: RosterCommandOutcome.Operation, jid: BareJID, expected: Contact? = nil, name: String?, groups: [String], accountID: UUID) async throws -> RosterCommandOutcome {
+        func notSent(_ detail: String) -> RosterCommandError {
+            RosterCommandError(operation: operation, accountID: accountID, jid: jid.description, status: .notSent, detail: detail)
+        }
         guard let client = accountService?.connectedClient(for: accountID), let owner = synchronization[accountID],
               let module = await client.module(ofType: RosterModule.self), synchronization[accountID] === owner else {
-            throw RosterCommandError(operation: operation, accountID: accountID, jid: jid.description, status: .notSent, detail: "The account is not connected")
+            throw notSent("The account is not connected")
         }
         do {
             try Task.checkCancellation()
         } catch {
-            throw RosterCommandError(operation: operation, accountID: accountID, jid: jid.description, status: .notSent, detail: "The action was cancelled")
+            throw notSent("The action was cancelled")
+        }
+        if let expected {
+            guard let current = contact(jidString: jid.description, accountID: accountID), current.id == expected.id else {
+                throw notSent("The contact was removed or replaced in the meantime. Start the change again")
+            }
+            // Another device may have edited the contact meanwhile. A changed subscription leaves the edit valid, and
+            // so does a roster that already holds this update's values, since sending them overwrites nothing. Name
+            // and groups count as one pair, so a roster holding one field from each side is refused.
+            guard current.holds(name: expected.name, groups: expected.groups) || current.holds(name: name, groups: groups) else {
+                throw notSent("The contact changed in the meantime. Check it and try again")
+            }
+            guard owner.isSettled else {
+                throw notSent(owner.isDegraded ? RosterSynchronization.Failure.degraded.localizedDescription : "The contact list is still syncing. Try again in a moment")
+            }
         }
         let acknowledgedAt: ContinuousClock.Instant
         do {
             acknowledgedAt = switch operation {
-            case .add: try await module.addContact(jid: jid, name: name, groups: groups)
+            case .add, .update: try await module.addContact(jid: jid, name: name, groups: groups)
             case .remove: try await module.removeContact(jid: jid)
             }
         } catch {
             let stanzaError = error as? XMPPStanzaError
             throw RosterCommandError(operation: operation, accountID: accountID, jid: jid.description, status: stanzaError == nil ? .unconfirmed : .rejected, detail: stanzaError?.displayText ?? error.localizedDescription)
         }
-        return await owner.completeMutation(operation: operation, jid: jid, name: name, groups: groups, module: module, acknowledgedAt: acknowledgedAt)
+        return await owner.completeMutation(operation: operation, jid: jid, expectedContactID: expected?.id, name: name, groups: groups, module: module, acknowledgedAt: acknowledgedAt)
     }
 
     /// Sends a presence subscription request without touching the roster item. Use for a
@@ -184,33 +227,70 @@ public final class RosterService {
     /// send a roster set that overwrites the server-side name and groups.
     public func requestSubscription(jidString: String, accountID: UUID) async throws {
         guard let jid = BareJID.parse(jidString) else { throw RosterServiceError.invalidJID(jidString) }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw RosterServiceError.notConnected(accountID) }
-        guard let rosterModule = await client.module(ofType: RosterModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let rosterModule = await client.module(ofType: RosterModule.self) else { throw RosterServiceError.notConnected(accountID) }
         try await rosterModule.subscribe(to: jid)
     }
 
     public func approveSubscription(jidString: String, accountID: UUID) async throws {
         guard let jid = BareJID.parse(jidString) else { throw RosterServiceError.invalidJID(jidString) }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw RosterServiceError.notConnected(accountID) }
-        guard let rosterModule = await client.module(ofType: RosterModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let rosterModule = await client.module(ofType: RosterModule.self) else { throw RosterServiceError.notConnected(accountID) }
+        try await approveSubscription(from: jid, using: rosterModule, accountID: accountID)
+    }
+
+    private func approveSubscription(from jid: BareJID, using rosterModule: RosterModule, accountID: UUID) async throws {
         try await rosterModule.approveSubscription(from: jid)
         presenceService?.removeSubscriptionRequest(jid, accountID: accountID)
     }
 
-    public func denySubscription(jidString: String, accountID: UUID) async throws {
-        guard let jid = BareJID.parse(jidString) else { throw RosterServiceError.invalidJID(jidString) }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw RosterServiceError.notConnected(accountID) }
-        guard let rosterModule = await client.module(ofType: RosterModule.self) else { return }
-        try await rosterModule.denySubscription(from: jid)
-        presenceService?.removeSubscriptionRequest(jid, accountID: accountID)
+    /// Whether the account's server can share your status before a contact asks. False while not connected.
+    public func supportsPreApproval(accountID: UUID) async -> Bool {
+        guard let client = accountService?.connectedClient(for: accountID) else { return false }
+        return await client.module(ofType: RosterModule.self)?.supportsPreApproval ?? false
     }
 
-    public func renameContact(_ contact: Contact, newAlias: String, accountID: UUID) async throws {
-        let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
-        try await store.updateContactIfExists(contact.id, accountID: accountID, update: .alias(newAlias.isEmpty ? nil : newAlias))
-        // A purge during the metadata update would otherwise let the follow-up loadContacts (fresh generation) republish.
-        guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
-        try await loadContacts(for: accountID)
+    /// Shares your status with `jidString` as `ShareStatusDecision` decides: approves their pending request, or
+    /// pre-approves one they have yet to send. Sends nothing when they already see your status or are already
+    /// pre-approved, and throws `preApprovalUnavailable` when the server can't pre-approve.
+    public func shareStatus(jidString: String, accountID: UUID) async throws -> ShareStatusResult {
+        guard let jid = BareJID.parse(jidString) else { throw RosterServiceError.invalidJID(jidString) }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let rosterModule = await client.module(ofType: RosterModule.self) else { throw RosterServiceError.notConnected(accountID) }
+        let decision = ShareStatusDecision(
+            contact: contact(jidString: jid.description, accountID: accountID),
+            hasInboundRequest: presenceService?.pendingSubscriptionRequests(accountID: accountID).contains(jid) == true,
+            supportsPreApproval: rosterModule.supportsPreApproval
+        )
+        switch decision {
+        case .unknown:
+            throw RosterServiceError.notConnected(accountID)
+        case .alreadyShared:
+            return .alreadyShared
+        case .approveRequest:
+            try await approveSubscription(from: jid, using: rosterModule, accountID: accountID)
+            return .approved
+        case .alreadyPreApproved:
+            return .alreadyPreApproved
+        case .preApprove:
+            do {
+                try await rosterModule.preApprove(jid: jid)
+            } catch RosterModule.RosterError.preApprovalNotSupported {
+                // The stream lost pre-approval since the decision read it.
+                throw RosterServiceError.preApprovalUnavailable(accountID)
+            }
+            return .preApprovalSent
+        case .unavailable:
+            throw RosterServiceError.preApprovalUnavailable(accountID)
+        }
+    }
+
+    public func denySubscription(jidString: String, accountID: UUID) async throws {
+        guard let jid = BareJID.parse(jidString) else { throw RosterServiceError.invalidJID(jidString) }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let rosterModule = await client.module(ofType: RosterModule.self) else { throw RosterServiceError.notConnected(accountID) }
+        try await rosterModule.denySubscription(from: jid)
+        presenceService?.removeSubscriptionRequest(jid, accountID: accountID)
     }
 
     func updateLastSeen(jid: BareJID, date: Date, accountID: UUID) async {
@@ -349,8 +429,20 @@ public final class RosterService {
                 guard let self, synchronization[accountID]?.sessionID == sessionID else { return }
                 loadRevisions[accountID, default: 0] &+= 1
                 setGroups(ContactGroup.grouping(contacts), for: accountID)
+                dropAnsweredSubscriptionRequests(contacts, accountID: accountID)
             }
         )
+    }
+
+    /// A contact who already receives your status has had their request answered, possibly on another device.
+    private func dropAnsweredSubscriptionRequests(_ contacts: [Contact], accountID: UUID) {
+        let pending = Set(presenceService?.pendingSubscriptionRequests(accountID: accountID) ?? [])
+        for contact in contacts where pending.contains(contact.jid) {
+            switch contact.subscription {
+            case .from, .both: presenceService?.removeSubscriptionRequest(contact.jid, accountID: accountID)
+            case .none, .to: break
+            }
+        }
     }
 
     func endSession(accountID: UUID, sessionID: UUID) {

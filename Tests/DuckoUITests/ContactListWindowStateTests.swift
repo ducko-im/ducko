@@ -191,7 +191,7 @@ struct ContactListWindowStateTests {
     }
 
     enum RemovalBlocker: CaseIterable {
-        case search, inviteNickname, addContact, joinRoom, bookmarks, profile, customStatus, rowSheet, pendingRemoval
+        case search, inviteNickname, profile, rowSheet, pendingRemoval, pendingBlock
     }
 
     @Test(arguments: RemovalBlocker.allCases)
@@ -202,16 +202,63 @@ struct ContactListWindowStateTests {
 
         switch blocker {
         case .search: state.isSearching = true
-        case .addContact: state.isShowingAddContact = true
-        case .joinRoom: state.isShowingJoinRoom = true
-        case .bookmarks: state.isShowingBookmarks = true
         case .profile: try state.editProfile(of: #require(fixture.environment.accountService.accounts.first))
-        case .customStatus: state.customStatusPreset = CustomStatusPreset(presence: .away, message: "")
         case .inviteNickname: state.isEditingInviteNickname = true
-        case .rowSheet: state.activeRowSheet = .rename(fixture.contact)
+        case .rowSheet: state.activeRowSheet = .roomSettings(fixture.room)
         case .pendingRemoval: state.pendingRemoval = fixture.contact
+        case .pendingBlock: state.requestBlock(of: fixture.contact)
         }
 
         #expect(!state.canRemoveSelectedContact)
+    }
+
+    @Test(arguments: [true, false])
+    func `a block or unblock that fails says so in the notice`(isBlocked: Bool) async throws {
+        // No account is connected, so the change fails before it reaches a server.
+        let fixture = try await Self.makeFixture()
+        let state = ContactListWindowState()
+
+        await state.setBlocked(isBlocked, contact: fixture.contact, environment: fixture.environment)
+
+        let error = RosterService.RosterServiceError.notConnected(fixture.contact.accountID)
+        #expect(state.rosterNotice == "alice@example.com: bob@example.com: \(error.localizedDescription)")
+    }
+
+    /// A block confirmed after another device blocked the contact must never unblock them.
+    @Test(arguments: [true, false], [true, false])
+    func `a block or unblock sends what the user chose, whatever the contact shows`(isBlocked: Bool, contactShowsBlocked: Bool) async throws {
+        let transport = MockTransport()
+        let environment = AppEnvironment(
+            store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(),
+            clientFactory: MockXMPPClientFactory(transport: transport, modules: [BlockingModule()])
+        )
+        let accountID = try await environment.accountService.createAccount(jidString: "alice@example.com")
+        let server = MockServerSession(transport: transport)
+        try await server.connect(environment, accountID: accountID) { server in
+            let disco = try await server.next(XMPPNamespaces.discoInfo)
+            try await transport.simulateReceive("""
+            <iq type='result' id='\(#require(extractIQID(from: disco)))' from='example.com'>\
+            <query xmlns='http://jabber.org/protocol/disco#info'><feature var='urn:xmpp:blocking'/></query></iq>
+            """)
+            let blockList = try await server.next("<blocklist")
+            await server.reply(to: blockList, contents: "<blocklist xmlns='urn:xmpp:blocking'/>")
+        }
+        let contact = try Contact(
+            id: UUID(), accountID: accountID, jid: #require(BareJID.parse("bob@example.com")),
+            name: "Bob", subscription: .both, groups: [], isBlocked: contactShowsBlocked, createdAt: Date()
+        )
+        let state = ContactListWindowState()
+
+        let change = Task { await state.setBlocked(isBlocked, contact: contact, environment: environment) }
+        let request = try await server.next(isBlocked ? "<block " : "<unblock ")
+        await server.reply(to: request)
+        await change.value
+
+        #expect(request.contains("jid=\"bob@example.com\""))
+        let sent = await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+        #expect(!sent.contains { $0.contains(isBlocked ? "<unblock " : "<block ") })
+        #expect(state.rosterNotice == nil)
+        await environment.accountService.disconnect(accountID: accountID)
+        await environment.shutdown(within: .seconds(2))
     }
 }

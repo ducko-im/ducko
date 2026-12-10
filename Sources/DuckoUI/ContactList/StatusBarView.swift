@@ -4,7 +4,7 @@ import SwiftUI
 struct StatusBarView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(StatusBarPreferences.self) private var preferences
-    @Bindable var windowState: ContactListWindowState
+    @Environment(\.openWindow) private var openWindow
 
     /// The account whose avatar/name/profile the header shows and whose status leads the status line (see
     /// `IdentityResolver`). Status picks apply to every enabled account, not just this one.
@@ -48,24 +48,6 @@ struct StatusBarView: View {
         .onChange(of: connectedAccountID, initial: true) {
             guard let connectedAccountID else { return }
             preferences.heldIdentityAccountID = connectedAccountID
-        }
-        // The Status menu's requests land here, since this window owns the sheet. `initial` covers a request made
-        // while the window was closed.
-        .onChange(of: preferences.requestedCustomStatus, initial: true) { _, request in
-            guard let request else { return }
-            windowState.customStatusPreset = request
-            preferences.requestedCustomStatus = nil
-        }
-        .sheet(item: $windowState.customStatusPreset) { preset in
-            CustomStatusSheet(
-                presence: preset.presence,
-                message: preset.message
-            ) { presence, message, save in
-                if save {
-                    preferences.saveMessage(message, for: presence)
-                }
-                applyGlobal(presence, message: message)
-            }
         }
     }
 
@@ -114,7 +96,8 @@ struct StatusBarView: View {
             Divider()
 
             Button("Custom…") {
-                windowState.customStatusPreset = CustomStatusPreset(presence: headerPresence.status, message: headerPresence.message ?? "")
+                preferences.requestCustomStatus(presence: headerPresence.status, message: headerPresence.message ?? "")
+                openWindow(id: "custom-status")
             }
         } title: {
             Text(joiningLines: label)
@@ -138,7 +121,7 @@ struct StatusBarView: View {
             ForEach(PresenceService.PresenceStatus.selectableCases, id: \.self) { status in
                 ForEach(preferences.savedMessages(for: status), id: \.self) { message in
                     Button {
-                        applyGlobal(status, message: message)
+                        environment.applyGlobalStatus(status, message: message)
                     } label: {
                         MenuStatusRow(
                             status: status,
@@ -157,21 +140,8 @@ struct StatusBarView: View {
         environment.ownName(of: identityAccount)
     }
 
-    /// The identity account's displayed status, so a per-account override shows through and a disconnected account
-    /// reads Offline.
     private var headerPresence: (status: PresenceService.PresenceStatus, message: String?) {
-        environment.presenceService.displayedPresence(for: identityAccount?.id)
-    }
-
-    // MARK: - Actions
-
-    private func applyGlobal(_ status: PresenceService.PresenceStatus, message: String?) {
-        environment.applyGlobalStatus(status, message: normalize(message))
-    }
-
-    private func normalize(_ message: String?) -> String? {
-        let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (trimmed?.isEmpty ?? true) ? nil : trimmed
+        environment.identityPresence(preferences: preferences)
     }
 }
 
@@ -206,59 +176,5 @@ private struct HeaderPullDown<Items: View, Title: View>: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .onHover { isHovering = $0 }
-    }
-}
-
-/// Sheet for composing a custom status: pick the presence and type a message. Reachable from the status dropdown's
-/// "Custom…" item and from the Status menu.
-private struct CustomStatusSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var presence: PresenceService.PresenceStatus
-    @State var message: String
-    @State private var saveStatus = false
-    let onApply: (PresenceService.PresenceStatus, String, Bool) -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("Custom Status")
-                .font(.headline)
-
-            Picker("Status", selection: $presence) {
-                ForEach(PresenceService.PresenceStatus.selectableCases, id: \.self) { status in
-                    Text(status.displayName).tag(status)
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(width: 240)
-
-            TextField("Status message", text: $message)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 240)
-                .accessibilityIdentifier("custom-status-message-field")
-                .onSubmit { applyAndDismiss() }
-
-            Toggle("Save this status", isOn: $saveStatus)
-                .frame(width: 240, alignment: .leading)
-
-            HStack {
-                Button("Cancel") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Button("Set") {
-                    applyAndDismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(minWidth: 300)
-    }
-
-    private func applyAndDismiss() {
-        onApply(presence, message, saveStatus)
-        dismiss()
     }
 }

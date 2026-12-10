@@ -9,6 +9,8 @@ struct AccountsPreferencesView: View {
     @State private var isShowingAddSheet = false
     @State private var isDeleteConfirmPresented = false
     @State private var moveError: String?
+    /// A password change that failed after its sheet was dismissed, with the account it was for.
+    @State private var passwordChangeError: String?
 
     private var accounts: [Account] {
         environment.accountService.accounts
@@ -50,6 +52,16 @@ struct AccountsPreferencesView: View {
         } message: {
             if let moveError {
                 Text(moveError)
+            }
+        }
+        .alert("Could Not Change the Password", isPresented: Binding(
+            get: { passwordChangeError != nil },
+            set: { if !$0 { passwordChangeError = nil } }
+        )) {
+            Button("OK") { passwordChangeError = nil }
+        } message: {
+            if let passwordChangeError {
+                Text(passwordChangeError)
             }
         }
     }
@@ -123,7 +135,12 @@ struct AccountsPreferencesView: View {
         if let account = accounts.first(where: { $0.id == selectedAccountID }) {
             AccountDetailView(
                 account: account,
-                onEdit: { editingAccount = account }
+                onEdit: { editingAccount = account },
+                // Held here, since the detail view starts over when another account is selected. It names the account,
+                // which may no longer be the one in view.
+                onPasswordChangeLateFailure: { error in
+                    passwordChangeError = "\(account.jid.description): \(error.localizedDescription)"
+                }
             )
             // Each account gets its own sign-in state rather than the previous selection's.
             .id(account.id)
@@ -204,6 +221,7 @@ private struct AccountDetailView: View {
     @State private var browserSignIn = BrowserSignInState()
     let account: Account
     let onEdit: () -> Void
+    let onPasswordChangeLateFailure: (any Error) -> Void
 
     private var connectionState: AccountService.ConnectionState? {
         environment.accountService.connectionStates[account.id]
@@ -297,7 +315,7 @@ private struct AccountDetailView: View {
             BlockedContactsSheet(accountID: account.id)
         }
         .sheet(isPresented: $isShowingChangePassword) {
-            ChangePasswordSheet(accountID: account.id)
+            ChangePasswordSheet(accountID: account.id, onLateFailure: onPasswordChangeLateFailure)
         }
         .sheet(isPresented: $isShowingRegistrationForm) {
             RegistrationFormSheet(accountID: account.id)
@@ -551,6 +569,7 @@ private struct AccountAddSheet: View {
     /// Whether the password sign-in failed where the server offers sign-in through a browser.
     @State private var isBrowserSignInOffered = false
     @State private var browserSignIn = BrowserSignInState()
+    @FocusState private var isAddressFocused: Bool
 
     /// Whether a password sign-in or a sign-in through the browser is in progress.
     private var isBusy: Bool {
@@ -560,8 +579,9 @@ private struct AccountAddSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                TextField("JID (e.g. alice@example.com)", text: $jid)
+                TextField("Address", text: $jid, prompt: Text(verbatim: "alice@example.com"))
                     .textContentType(.username)
+                    .focused($isAddressFocused)
                     // A sign-in in progress keeps the address it started with, so its outcome never lands on another one.
                     .disabled(isBusy)
                     .onChange(of: jid) { browserSignIn.reset() }
@@ -590,12 +610,12 @@ private struct AccountAddSheet: View {
             .formStyle(.grouped)
 
             HStack {
+                Spacer()
+
                 Button("Cancel") {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
-
-                Spacer()
 
                 Button("Sign In with Browser…") {
                     addBrowserAccount()
@@ -606,12 +626,14 @@ private struct AccountAddSheet: View {
                 Button("Add") {
                     addAccount()
                 }
+                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(jid.isEmpty || password.isEmpty || isBusy)
             }
-            .padding()
+            .taskButtonRowPadding()
         }
         .frame(width: 400)
+        .defaultFocus($isAddressFocused, true)
     }
 
     private func addAccount(allowsPLAIN: Bool = false) {
@@ -651,62 +673,59 @@ private struct AccountAddSheet: View {
 
 // MARK: - Change Password Sheet
 
+/// Changes an account's password on its server. A refused change keeps the sheet open with the error. A change that
+/// fails after the sheet was dismissed goes to `onLateFailure`.
 private struct ChangePasswordSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
 
     let accountID: UUID
+    /// Called with the error of a change that failed after the sheet was dismissed, which the sheet no longer shows.
+    let onLateFailure: (any Error) -> Void
     @State private var newPassword = ""
     @State private var confirmPassword = ""
     @State private var errorMessage: String?
-    @State private var isChanging = false
+    @State private var submission = SubmissionOpenings()
+    @FocusState private var isNewPasswordFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                SecureField("New Password", text: $newPassword)
-                    .accessibilityIdentifier("new-password-field")
-                SecureField("Confirm Password", text: $confirmPassword)
-                    .accessibilityIdentifier("confirm-password-field")
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                        .accessibilityIdentifier("change-password-error")
-                }
-            }
-            .formStyle(.grouped)
-
-            HStack {
-                Button("Cancel") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Spacer()
-
-                Button("Change Password") {
-                    changePassword()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(newPassword.isEmpty || newPassword != confirmPassword || isChanging)
-            }
-            .padding()
+        TaskForm(
+            explanation: nil,
+            primaryTitle: "Change Password",
+            primaryIdentifier: "change-password-button",
+            isPrimaryDisabled: newPassword.isEmpty || newPassword != confirmPassword,
+            isPrimaryInProgress: submission.isInProgress,
+            errorMessage: errorMessage,
+            errorIdentifier: "change-password-error",
+            width: 400,
+            primaryAction: changePassword
+        ) {
+            SecureField("New Password", text: $newPassword)
+                .focused($isNewPasswordFocused)
+                .accessibilityIdentifier("new-password-field")
+            SecureField("Confirm", text: $confirmPassword)
+                .accessibilityIdentifier("confirm-password-field")
         }
-        .frame(width: 400)
+        .defaultFocus($isNewPasswordFocused, true)
+        .onDisappear { submission.close() }
     }
 
     private func changePassword() {
+        guard !newPassword.isEmpty, newPassword == confirmPassword, !submission.isInProgress else { return }
         errorMessage = nil
-        isChanging = true
+
+        let token = submission.begin()
         Task {
+            defer { submission.finish(token) }
             do {
                 try await environment.accountService.changePassword(accountID: accountID, newPassword: newPassword)
-                dismiss()
+                if submission.isCurrent(token) { dismiss() }
             } catch {
-                errorMessage = error.localizedDescription
-                isChanging = false
+                if submission.isCurrent(token) {
+                    errorMessage = error.localizedDescription
+                } else {
+                    onLateFailure(error)
+                }
             }
         }
     }

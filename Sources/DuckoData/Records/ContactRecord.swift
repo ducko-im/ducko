@@ -9,6 +9,7 @@ final class ContactRecord {
     var localAlias: String?
     var subscription: String
     var ask: String?
+    var isPreApproved: Bool = false
     var groups: [String]
     var avatarHash: String?
     @Attribute(.externalStorage) var avatarData: Data?
@@ -24,6 +25,7 @@ final class ContactRecord {
         localAlias: String? = nil,
         subscription: String = "none",
         ask: String? = nil,
+        isPreApproved: Bool = false,
         groups: [String] = [],
         avatarHash: String? = nil,
         avatarData: Data? = nil,
@@ -38,6 +40,7 @@ final class ContactRecord {
         self.localAlias = localAlias
         self.subscription = subscription
         self.ask = ask
+        self.isPreApproved = isPreApproved
         self.groups = groups
         self.avatarHash = avatarHash
         self.avatarData = avatarData

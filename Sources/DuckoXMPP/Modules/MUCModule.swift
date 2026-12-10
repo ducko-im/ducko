@@ -67,6 +67,7 @@ public final class MUCModule: XMPPModule, Sendable {
         /// Each room's disco#info, kept apart from `rooms` so a rejoin's fresh `RoomState` keeps it.
         var knownRoomInfo: [BareJID: ServiceDiscoveryModule.InfoResult] = [:]
         var selfPingTasks: [BareJID: Task<Void, Never>] = [:]
+        var nickChangeWaits: [NickChangeKey: NickChangeWait] = [:]
 
         /// Stops tracking `room`, returning its self-ping task for the caller to cancel outside the lock.
         mutating func removeRoom(_ room: BareJID) -> Task<Void, Never>? {
@@ -126,6 +127,7 @@ public final class MUCModule: XMPPModule, Sendable {
         for task in tasks {
             task.cancel()
         }
+        endNickChangeWaits(in: nil)
     }
 
     // MARK: - Presence Handling
@@ -186,18 +188,23 @@ public final class MUCModule: XMPPModule, Sendable {
         }
     }
 
+    /// A refused nickname change that `changeNickname` waits for, matched by the id the room echoes, goes to that wait.
     /// A refused join (wrong password, banned, members-only, nickname in use) stops tracking its room and is reported
-    /// with the nickname it asked for. An error for a room already joined, such as a refused nickname change, leaves
-    /// the room as it was.
+    /// with the nickname it asked for. Any other error for a room already joined leaves the room as it was.
     private func handleErrorPresence(_ presence: XMPPPresence, roomJID: BareJID, context: ModuleContext?) {
+        let error = XMPPStanzaError.parse(from: presence.element.child(named: "error"))
+            ?? XMPPStanzaError(errorType: .cancel, condition: .undefinedCondition)
+        if let id = presence.id, endNickChangeWait(room: roomJID, id: id, refusal: error) {
+            log.info("Nickname change refused with \(error.condition.rawValue)")
+            log.debug("The room that refused the nickname change is \(roomJID)")
+            return
+        }
         let (refusedNickname, pingTask) = state.withLock { state -> (String?, Task<Void, Never>?) in
             guard let room = state.rooms[roomJID], !room.isJoined else { return (nil, nil) }
             return (room.nickname, state.removeRoom(roomJID))
         }
         guard let refusedNickname else { return }
         pingTask?.cancel()
-        let error = XMPPStanzaError.parse(from: presence.element.child(named: "error"))
-            ?? XMPPStanzaError(errorType: .cancel, condition: .undefinedCondition)
         log.info("Room join refused with \(error.condition.rawValue)")
         log.debug("The room that refused the join is \(roomJID)")
         context?.emitEvent(.roomJoinRefused(room: roomJID, nickname: refusedNickname, error: error))
@@ -206,11 +213,16 @@ public final class MUCModule: XMPPModule, Sendable {
     private func handleUnavailablePresence(_ info: PresenceInfo, context: ModuleContext?) {
         // Nick change (status 303): store old occupant under new nick, don't emit leave
         if info.statusCodes.contains(303), let newNick = info.item?.attribute("nick") {
-            state.withLock { state in
+            let isOwn = state.withLock { state in
                 var pending = state.pendingNickChanges[info.roomJID] ?? [:]
                 pending[newNick] = info.occupant
                 state.pendingNickChanges[info.roomJID] = pending
                 state.rooms[info.roomJID]?.presenceSessions.removeValue(forKey: info.nickname)
+                return info.isOwn(in: state)
+            }
+            // The user's own 303 confirms the change, under the nickname asked for or one the room gave instead (210).
+            if isOwn {
+                endNickChangeWaits(in: info.roomJID)
             }
             return
         }
@@ -760,14 +772,35 @@ public final class MUCModule: XMPPModule, Sendable {
         }
     }
 
-    /// Changes the user's nickname in a room.
-    public func changeNickname(in room: BareJID, to newNickname: String) async throws {
-        guard let context = state.withLock({ $0.context }) else { return }
+    /// Changes the user's nickname in a room. With `refusalWait`, it waits up to that long for the room's answer and
+    /// throws the room's refusal, if any. It returns as soon as the room confirms the change. It also returns once
+    /// the wait runs out or the connection drops, which leaves the outcome unknown. A nickname the room already
+    /// confirmed as the user's asks for nothing.
+    public func changeNickname(in room: BareJID, to newNickname: String, refusalWait: Duration? = nil) async throws {
+        guard let context = state.withLock({ $0.context }) else { throw XMPPClientError.notConnected }
         let newNickname = try Self.normalizedNickname(newNickname)
-        guard let fullJID = FullJID(bareJID: room, resourcePart: newNickname) else { return }
-        var presence = XMPPPresence(to: .full(fullJID), id: context.generateID())
+        guard let fullJID = FullJID(bareJID: room, resourcePart: newNickname),
+              state.withLock({ $0.rooms[room]?.confirmedNickname }) != newNickname else { return }
+        let id = context.generateID()
+        var presence = XMPPPresence(to: .full(fullJID), id: id)
         presenceModule?.decorate(&presence)
-        try await context.sendStanza(presence)
+        guard let refusalWait else {
+            try await context.sendStanza(presence)
+            return
+        }
+        // Registered once the client takes the presence, before any reply can be dispatched.
+        let key = NickChangeKey(room: room, id: id)
+        do {
+            try await context.sendStanza(presence) { [state] in
+                state.withLock { $0.nickChangeWaits[key] = .sent }
+            }
+        } catch {
+            state.withLock { _ = $0.nickChangeWaits.removeValue(forKey: key) }
+            throw error
+        }
+        if let refusal = await awaitNickChangeAnswer(key, for: refusalWait) {
+            throw refusal
+        }
     }
 
     // MARK: - Room Configuration (muc#owner)

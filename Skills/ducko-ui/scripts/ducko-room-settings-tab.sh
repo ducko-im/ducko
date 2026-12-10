@@ -20,8 +20,8 @@ RESULT=$(osascript - "$TAB" << APPLESCRIPT
 $(ducko_as_handlers)
 on run argv
     set tabName to item 1 of argv
-    set tabNames to {"General", "Members"}
-    if tabName is not in tabNames then return "ERROR: unknown tab: " & tabName
+    -- The lookup below compares the label exactly, so the check does too.
+    if (my countOf(tabName, {"General", "Members"})) is 0 then return "ERROR: unknown tab: " & tabName
     tell application "System Events"
         set frontmost of process "DuckoUITest" to true
         delay 0.3

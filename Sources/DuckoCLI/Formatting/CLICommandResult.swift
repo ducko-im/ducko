@@ -1,3 +1,4 @@
+import DuckoCore
 import Foundation
 
 /// The outcome of a command that changed something or answered a single question, which the human-readable formatters
@@ -26,6 +27,7 @@ enum CLICommandResult {
     case directedPresenceSent(jid: String)
     case subscriptionApproved(jid: String)
     case subscriptionDenied(jid: String)
+    case statusShared(jid: String, result: ShareStatusResult)
     case roomLeft(room: String)
     case roomRemoved(room: String, historyDeleted: Bool)
     case roomDestroyed(room: String)
@@ -73,6 +75,13 @@ enum CLICommandResult {
         case let .directedPresenceSent(jid): "Sent directed presence to \(jid)."
         case let .subscriptionApproved(jid): "Approved subscription from \(jid)."
         case let .subscriptionDenied(jid): "Denied subscription from \(jid)."
+        case let .statusShared(jid, result):
+            switch result {
+            case .approved: "Approved \(jid)'s request to see your status."
+            case .preApprovalSent: "Asked the server to share your status with \(jid) once they ask."
+            case .alreadyShared: "\(jid) already sees your status."
+            case .alreadyPreApproved: "\(jid) can already see your status as soon as they ask."
+            }
         case let .roomLeft(room): "Left \(room)."
         case let .roomRemoved(room, historyDeleted): historyDeleted ? "Removed \(room) and deleted its history." : "Removed \(room) from the list."
         case let .roomDestroyed(room): "Room \(room) destroyed."

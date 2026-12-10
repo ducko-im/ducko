@@ -59,19 +59,27 @@ struct ChatView: View {
                 if windowState.isGroupchat, windowState.showParticipantSidebar {
                     Divider()
 
-                    ParticipantSidebar(roomJIDString: windowState.jidString, roomNickname: windowState.liveConversation?.roomNickname, accountID: windowState.accountID)
-                        .transition(.move(edge: .trailing))
+                    ParticipantSidebar(
+                        roomJIDString: windowState.jidString,
+                        roomNickname: windowState.liveConversation?.roomNickname,
+                        accountID: windowState.accountID,
+                        onNicknameLateFailure: { windowState.lastSendError = $0.localizedDescription }
+                    )
+                    .transition(.move(edge: .trailing))
                 }
             }
         }
         .fileDropTarget(windowState: windowState)
         .animation(.easeInOut(duration: 0.2), value: windowState.showParticipantSidebar)
-        // The room's tab is open already, so a join only has its bookmark error to report.
+        // The room's tab is open already, so a join only has its bookmark error to report, or its own error when it
+        // failed after the sheet closed.
         .sheet(item: $roomJoinRetry) { retry in
-            RoomJoinDialog(retry: retry) { _, _, bookmarkError in
+            JoinRoomForm(retry: retry) { _, _, bookmarkError in
                 if let bookmarkError {
                     windowState.lastSendError = bookmarkError.localizedDescription
                 }
+            } onLateFailure: { _, _, error in
+                windowState.showRoomJoinFailure(error)
             }
         }
     }

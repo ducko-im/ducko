@@ -8,6 +8,7 @@ import SwiftUI
 /// the co-animated window resize.
 struct ContactListView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.openWindow) private var openWindow
     @Bindable var windowState: ContactListWindowState
     let chromeHeight: CGFloat
     @AppStorage(ContactListSizingDefaults.autoSizeVerticalKey, store: PreferencesDefaults.store)
@@ -63,26 +64,24 @@ struct ContactListView: View {
             maxWidthPreference: maxWidthPreference,
             isCompact: isCompact,
             connectivity: ContactListConnectivity(states: environment.accountService.connectionStates),
-            presentSheet: { windowState.activeRowSheet = $0 },
+            presentSheet: present,
             requestRemoval: { windowState.requestRemoval(of: $0) },
+            requestBlock: { windowState.requestBlock(of: $0) },
+            unblock: { contact in
+                Task { await windowState.setBlocked(false, contact: contact, environment: environment) }
+            },
             requestRoomRemoval: { windowState.requestRoomRemoval(of: $0) },
             runRoomAction: { room, accountID, action in
                 Task { await windowState.runRoomAction(on: room, accountID: accountID, environment: environment, action) }
             },
-            onSelectionChange: { windowState.selectedRow = $0 }
+            onSelectionChange: { windowState.selectedRow = $0 },
+            selectedRowID: windowState.selectedRow?.id
         )
         // The table-owned AppKit context menu routes sheet presentation back
-        // here, where SwiftUI owns it.
+        // here, where SwiftUI owns it. Only a room's settings become a sheet.
         .sheet(item: $windowState.activeRowSheet) { sheet in
-            switch sheet {
-            case let .rename(contact):
-                RenameContactSheet(contact: contact)
-            case let .invite(conversation):
-                InviteUserSheet(conversation: conversation)
-            case let .roomSettings(conversation):
-                if let accountID = conversation.accountID {
-                    RoomSettingsView(roomJIDString: conversation.jid.description, accountID: accountID)
-                }
+            if case let .roomSettings(conversation) = sheet, let accountID = conversation.accountID {
+                RoomSettingsView(roomJIDString: conversation.jid.description, accountID: accountID)
             }
         }
         // Auto-open a freshly-created room's settings once, then clear the flag
@@ -94,6 +93,17 @@ struct ContactListView: View {
                   let accountID = room.accountID else { return }
             windowState.activeRowSheet = .roomSettings(room)
             environment.chatService.clearNewlyCreatedRoom(room.jid.description, accountID: accountID)
+        }
+    }
+
+    private func present(_ sheet: ContactListRowSheet) {
+        switch sheet {
+        case let .rename(contact):
+            let ref = ContactInfoRef(accountID: contact.accountID, jid: contact.jid.description)
+            windowState.pendingEdit = ref
+            openWindow(id: "contact-info", value: ref)
+        case .roomSettings:
+            windowState.activeRowSheet = sheet
         }
     }
 

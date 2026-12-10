@@ -16,6 +16,7 @@ struct DuckoApp: App {
     @State private var transcriptScope = TranscriptScope()
     @State private var generalPreferences = GeneralPreferences()
     @State private var statusBarPreferences = StatusBarPreferences()
+    @State private var contactList = ContactListWindowState()
     @State private var updateManager = UpdateManager()
     @State private var notificationManager = NotificationManager()
     @FocusedValue(\.chatWindowState) private var focusedChatWindowState
@@ -64,6 +65,12 @@ struct DuckoApp: App {
         openWindow(id: "chat")
     }
 
+    /// Raises Contacts, which presents the profile sheet.
+    private func editProfile(of account: Account) {
+        openWindow(id: "contacts")
+        contactList.editProfile(of: account)
+    }
+
     var body: some Scene {
         Window("Welcome", id: "welcome") {
             WelcomeView()
@@ -79,6 +86,7 @@ struct DuckoApp: App {
                 .environment(chatContainer)
                 .environment(transcriptScope)
                 .environment(statusBarPreferences)
+                .environment(contactList)
                 .environment(\.openChat, openChatAction)
                 .task {
                     notificationManager.requestAuthorization()
@@ -115,8 +123,66 @@ struct DuckoApp: App {
         WindowGroup("Contact Info", id: "contact-info", for: ContactInfoRef.self) { $ref in
             ContactInfoWindow(ref: $ref)
                 .environment(environment)
+                .environment(contactList)
         }
-        .defaultSize(width: 400, height: 520)
+        .defaultSize(width: 400, height: 640)
+        // Opened only for a contact, so File ▸ New offers no empty Contact Info window.
+        .commandsRemoved()
+
+        // Add Contact, Join Room and Bookmarks open from the File and Contact menus, which turn them off without an
+        // account, so the Window menu doesn't list them.
+        Window("Add Contact", id: "add-contact") {
+            AddContactWindow()
+                .environment(environment)
+                .environment(contactList)
+                .opensBesideContacts()
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        Window("Join Room", id: "join-room") {
+            JoinRoomWindow()
+                .environment(environment)
+                .environment(contactList)
+                .environment(\.openChat, openChatAction)
+                .opensBesideContacts()
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        Window("Bookmarks", id: "bookmarks") {
+            BookmarksWindow()
+                .environment(environment)
+                .opensBesideContacts()
+        }
+        .defaultSize(width: 400, height: 300)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        Window("Custom Status", id: "custom-status") {
+            CustomStatusWindow()
+                .environment(environment)
+                .environment(statusBarPreferences)
+                .opensBesideContacts()
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+
+        WindowGroup("Invite to Room", id: "invite", for: RoomInviteRef.self) { $ref in
+            if let ref {
+                InviteWindow(ref: ref)
+                    .environment(environment)
+                    .environment(contactList)
+                    .opensBesideContacts()
+            }
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        // Opened only for a room, so File ▸ New offers no empty Invite window.
+        .commandsRemoved()
 
         Window("Chat History", id: "transcripts") {
             TranscriptViewerWindow()
@@ -144,16 +210,16 @@ struct DuckoApp: App {
                 .keyboardShortcut("n")
 
                 Button("Join Room…") {
-                    focusedContactListWindowState?.joinRoom()
+                    openWindow(id: "join-room")
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(focusedContactListWindowState == nil)
+                .disabled(environment.accountService.accounts.isEmpty)
 
                 Button("Bookmarks…") {
-                    focusedContactListWindowState?.showBookmarks()
+                    openWindow(id: "bookmarks")
                 }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
-                .disabled(focusedContactListWindowState == nil)
+                .disabled(environment.accountService.accounts.isEmpty)
 
                 Divider()
 
@@ -188,10 +254,10 @@ struct DuckoApp: App {
 
             CommandMenu("Contact") {
                 Button("Add Contact…") {
-                    focusedContactListWindowState?.addContact()
+                    openWindow(id: "add-contact")
                 }
                 .keyboardShortcut("d")
-                .disabled(focusedContactListWindowState == nil)
+                .disabled(environment.accountService.accounts.isEmpty)
 
                 Divider()
 
@@ -240,32 +306,29 @@ struct DuckoApp: App {
                     Menu("My Profile") {
                         ForEach(profileAccounts) { account in
                             Button(account.displayTitle) {
-                                focusedContactListWindowState?.editProfile(of: account)
+                                editProfile(of: account)
                             }
                         }
                     }
-                    .disabled(focusedContactListWindowState == nil)
                 } else {
                     Button("My Profile…") {
                         if let account = profileAccounts.first {
-                            focusedContactListWindowState?.editProfile(of: account)
+                            editProfile(of: account)
                         }
                     }
-                    .disabled(focusedContactListWindowState == nil || profileAccounts.isEmpty)
+                    .disabled(profileAccounts.isEmpty)
                 }
             }
 
             CommandMenu("Status") {
                 StatusCommandsMenu(environment: environment, preferences: statusBarPreferences) {
-                    openWindow(id: "contacts")
+                    openWindow(id: "custom-status")
                 }
             }
 
             CommandGroup(after: .sidebar) {
-                if let state = focusedContactListWindowState {
-                    ContactListViewOptionsMenu(state: state)
-                    Divider()
-                }
+                ContactListViewOptionsMenu(state: contactList)
+                Divider()
             }
 
             CommandGroup(replacing: .textEditing) {

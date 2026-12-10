@@ -159,6 +159,7 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
                 localAlias: contact.localAlias,
                 subscription: contact.subscription.rawValue,
                 ask: contact.ask,
+                isPreApproved: contact.isPreApproved,
                 groups: contact.groups,
                 avatarHash: contact.avatarHash,
                 avatarData: contact.avatarData,

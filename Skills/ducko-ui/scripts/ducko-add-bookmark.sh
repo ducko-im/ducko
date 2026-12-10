@@ -1,8 +1,8 @@
 #!/bin/bash
-# Add a bookmark via the Bookmarks sheet.
-# Opens the Bookmarks sheet first (via script composition), clicks "Add Bookmark",
+# Add a bookmark via the Bookmarks window.
+# Opens the Bookmarks window first (via script composition), clicks "Add Bookmark",
 # fills in the room JID and optional nickname, sets auto-join, then confirms.
-# Succeeds once the Add Bookmark sheet has closed and the bookmark has a row in the Bookmarks sheet, and fails with
+# Succeeds once the Add Bookmark sheet has closed and the bookmark has a row in the Bookmarks window, and fails with
 # the sheet's error when it shows one.
 # Usage: ducko-add-bookmark.sh [--autojoin] ROOM_JID [NICKNAME] [ACCOUNT]
 #   --autojoin: leave the sheet's auto-join on, so the app joins the room on every connect and creates it when it
@@ -40,18 +40,18 @@ on run argv
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         tell process "DuckoUITest"
-            $(ducko_as_find_scene_window "contacts" "contactWin")
-            if contactWin is missing value then return "ERROR: Contacts window not found"
-            $(ducko_as_require_front_window "contactWin" "the contacts window")
-            $(ducko_as_click_element_by_id '"add-bookmark-button"' 'contactWin' 'add-bookmark-button not found')
-            $(ducko_as_await_element '"bookmark-jid-field"' contactWin sheets 5 'bookmark-jid-field not found' jidField)
+            $(ducko_as_find_scene_window "bookmarks" "bookmarksWin")
+            if bookmarksWin is missing value then return "ERROR: Bookmarks window not found"
+            $(ducko_as_require_front_window "bookmarksWin" "the Bookmarks window")
+            $(ducko_as_click_element_by_id '"add-bookmark-button"' 'bookmarksWin' 'add-bookmark-button not found')
+            $(ducko_as_await_element '"bookmark-jid-field"' bookmarksWin sheets 5 'bookmark-jid-field not found' jidField)
             $(ducko_as_fill_element "jidField" "roomJid")
             -- Pick the account before the nickname: switching accounts refills a nickname the sheet filled in.
-$(ducko_as_pick_account '"bookmark-account-picker"' contactWin acct)
+$(ducko_as_pick_account '"bookmark-account-picker"' bookmarksWin acct)
             if nick is not "" then
-                $(ducko_as_fill_field_by_id '"bookmark-nickname-field"' 'contactWin' 'nick' 'bookmark-nickname-field not found')
+                $(ducko_as_fill_field_by_id '"bookmark-nickname-field"' 'bookmarksWin' 'nick' 'bookmark-nickname-field not found')
             end if
-            set autojoinToggle to my findInSheets(contactWin, "bookmark-autojoin-toggle")
+            set autojoinToggle to my findInSheets(bookmarksWin, "bookmark-autojoin-toggle")
             if autojoinToggle is missing value then return "ERROR: bookmark-autojoin-toggle not found"
             if (value of autojoinToggle) as integer is not wantedAutojoin then
                 click autojoinToggle
@@ -61,15 +61,13 @@ $(ducko_as_pick_account '"bookmark-account-picker"' contactWin acct)
             -- Confirm has .defaultAction keyboard shortcut
             keystroke return
             set bookmarkRowId to "bookmark-row-" & roomJid
-            $(ducko_as_await_sheet_closed contactWin contacts '"bookmark-jid-field"' '"add-bookmark-error"' 10 "the Add Bookmark sheet stayed open")
+            $(ducko_as_await_sheet_closed bookmarksWin bookmarks '"bookmark-jid-field"' '"add-bookmark-error"' 10 "the Add Bookmark sheet stayed open")
             -- A room bookmarked on several accounts lists rows whose identifiers carry the account (bookmark-row-{jid}|{account-jid}).
             set deadline to (current date) + 5
             repeat
-                if (my findInSheets(contactWin, bookmarkRowId)) is not missing value then return "ok"
-                repeat with s in sheets of contactWin
-                    if (count of (my collectIdentifiers(s, bookmarkRowId & "|", 0, 30))) > 0 then return "ok"
-                end repeat
-                if (current date) > deadline then return "ERROR: no row for " & roomJid & " appeared in the Bookmarks sheet"
+                if (my findByAttr(bookmarksWin, "AXIdentifier", bookmarkRowId, 0, 30)) is not missing value then return "ok"
+                if (count of (my collectIdentifiers(bookmarksWin, bookmarkRowId & "|", 0, 30))) > 0 then return "ok"
+                if (current date) > deadline then return "ERROR: no row for " & roomJid & " appeared in the Bookmarks window"
                 delay 0.5
             end repeat
         end tell

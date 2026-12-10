@@ -16,9 +16,12 @@ struct ContactListTableInputs {
     var transcriptScope: TranscriptScope?
     var presentSheet: (ContactListRowSheet) -> Void = { _ in }
     var requestRemoval: (Contact) -> Void = { _ in }
+    var requestBlock: (Contact) -> Void = { _ in }
+    var unblock: (Contact) -> Void = { _ in }
     var requestRoomRemoval: (Conversation) -> Void = { _ in }
     var runRoomAction: RoomActionRunner = { _, _, _ in }
     var onSelectionChange: (ContactListRow?) -> Void = { _ in }
+    var selectedRowID: String?
     var preferences: ContactListPreferences?
     var incomingRows: [ContactListRow] = []
     var chromeHeight: CGFloat = 0
@@ -49,9 +52,13 @@ struct ContactListTableView: NSViewRepresentable {
     let connectivity: ContactListConnectivity
     let presentSheet: (ContactListRowSheet) -> Void
     let requestRemoval: (Contact) -> Void
+    let requestBlock: (Contact) -> Void
+    let unblock: (Contact) -> Void
     let requestRoomRemoval: (Conversation) -> Void
     let runRoomAction: RoomActionRunner
     let onSelectionChange: (ContactListRow?) -> Void
+    /// The selected row's ID as the window state holds it.
+    let selectedRowID: String?
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -70,9 +77,12 @@ struct ContactListTableView: NSViewRepresentable {
             transcriptScope: transcriptScope,
             presentSheet: presentSheet,
             requestRemoval: requestRemoval,
+            requestBlock: requestBlock,
+            unblock: unblock,
             requestRoomRemoval: requestRoomRemoval,
             runRoomAction: runRoomAction,
             onSelectionChange: onSelectionChange,
+            selectedRowID: selectedRowID,
             preferences: preferences,
             incomingRows: rows,
             chromeHeight: chromeHeight,
@@ -189,6 +199,13 @@ struct ContactListTableView: NSViewRepresentable {
             guard inputs.environment != nil, inputs.preferences != nil,
                   let tableView, let scrollView else { return }
             defer { reportSelection() }
+
+            // The window state drops its selection when the Contacts window closes, while this table outlives the
+            // closed window with its row still selected. Follow it, so the row can be selected and reported again.
+            if inputs.selectedRowID == nil, lastReportedRowID != nil {
+                lastReportedRowID = nil
+                tableView.deselectAll(nil)
+            }
 
             container?.setAccessibilityValue(inputs.connectivity.rawValue)
 
@@ -529,13 +546,14 @@ struct ContactListTableView: NSViewRepresentable {
 
         /// Builds the row's right-click menu as an AppKit `NSMenu`. Item titles
         /// and AX identifiers must stay in sync with the integration suite that
-        /// polls them; the sheets are SwiftUI, presented via `presentSheet`.
+        /// polls them; the surfaces it opens are SwiftUI, presented via `presentSheet`.
         private func contextMenu(forRow index: Int) -> NSMenu? {
             guard rows.indices.contains(index), let environment = inputs.environment else { return nil }
             return ContactListMenuBuilder(
                 openChat: inputs.openChat, openWindow: inputs.openWindow, transcriptScope: inputs.transcriptScope,
-                presentSheet: inputs.presentSheet, requestRemoval: inputs.requestRemoval, requestRoomRemoval: inputs.requestRoomRemoval,
-                runRoomAction: inputs.runRoomAction, target: self, action: #selector(performMenuItem(_:))
+                presentSheet: inputs.presentSheet, requestRemoval: inputs.requestRemoval, requestBlock: inputs.requestBlock,
+                unblock: inputs.unblock, requestRoomRemoval: inputs.requestRoomRemoval, runRoomAction: inputs.runRoomAction,
+                target: self, action: #selector(performMenuItem(_:))
             )
             .menu(for: rows[index], pinnedMove: PinnedMove.make(rows: rows, index: index), environment: environment)
         }

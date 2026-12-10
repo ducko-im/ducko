@@ -48,10 +48,12 @@ final class RosterCommandFixture {
         }
     }
 
-    func connect(items: String = "<item jid='bob@example.com' subscription='both'/>", cachedBaseline: Bool = false) async throws {
+    func connect(items: String = "<item jid='bob@example.com' subscription='both'/>", cachedBaseline: Bool = false, preApproval: Bool = false) async throws {
         accountID = try await accounts.createAccount(jidString: "alice@example.com")
-        let features = "<stream:features><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/><ver xmlns='urn:xmpp:features:rosterver'/></stream:features>"
-        let (_, connection) = try await driveMockConnect(accounts, accountID: accountID, transport: transport, postAuthFeatures: cachedBaseline ? features : testFeaturesBind)
+        let versioning = cachedBaseline ? "<ver xmlns='urn:xmpp:features:rosterver'/>" : ""
+        let preApprovalFeature = preApproval ? "<sub xmlns='urn:xmpp:features:pre-approval'/>" : ""
+        let features = "<stream:features><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/>\(versioning)\(preApprovalFeature)</stream:features>"
+        let (_, connection) = try await driveMockConnect(accounts, accountID: accountID, transport: transport, postAuthFeatures: features)
         let initial = try await nextIQ(type: "get")
         if cachedBaseline { #expect(initial.contains("ver=")) }
         await reply(to: initial, contents: cachedBaseline ? "" : "<query xmlns='jabber:iq:roster' ver='initial'>\(items)</query>")

@@ -149,7 +149,7 @@ public struct RoomJoinRefusal: Sendable, Equatable {
 public enum RoomRejoinOption: Sendable, Equatable {
     /// Join again under the stored nickname.
     case rejoin
-    /// Join through the Join Room dialog, where the nickname or password can be changed.
+    /// Join through the Join Room form, where the nickname or password can be changed.
     case joinDialog
     /// No way back to offer: the user is in the room or joining it, or only a room admin can let them back in.
     case none

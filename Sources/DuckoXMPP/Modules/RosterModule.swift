@@ -5,6 +5,11 @@ private let log = Logger(label: "im.ducko.xmpp.roster")
 
 /// Manages the XMPP roster (RFC 6121) — contact list, subscription management, and roster pushes.
 public final class RosterModule: XMPPModule, Sendable {
+    public enum RosterError: Error {
+        /// The server does not advertise subscription pre-approval, so nothing was sent.
+        case preApprovalNotSupported
+    }
+
     private struct State {
         var context: ModuleContext?
         var receipt: UInt64 = 0
@@ -242,14 +247,11 @@ public final class RosterModule: XMPPModule, Sendable {
         try await context.sendStanza(presence)
     }
 
-    /// Pre-approves a future subscription request (RFC 6121 §3.4).
+    /// Pre-approves a future subscription request (RFC 6121 §3.4). Throws `RosterError.preApprovalNotSupported`, sending
+    /// nothing, when the server does not advertise pre-approval.
     public func preApprove(jid: BareJID) async throws {
-        guard let context = state.withLock({ $0.context }) else { return }
-        guard Self.supportsPreApproval(context.serverStreamFeatures()) else {
-            log.info("Server does not support pre-approval, skipping")
-            log.debug("The skipped pre-approval is for \(jid)")
-            return
-        }
+        guard let context = state.withLock({ $0.isActive ? $0.context : nil }) else { throw XMPPClientError.notConnected }
+        guard Self.supportsPreApproval(context.serverStreamFeatures()) else { throw RosterError.preApprovalNotSupported }
         let presence = XMPPPresence(type: .subscribed, to: .bare(jid))
         try await context.sendStanza(presence)
     }

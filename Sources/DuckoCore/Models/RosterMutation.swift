@@ -7,6 +7,7 @@ public struct RosterMutation: Sendable {
         public let name: String?
         public let subscription: Contact.Subscription
         public let asksForSubscription: Bool
+        public let isPreApproved: Bool
         public let groups: [String]
         public let isRemoval: Bool
 
@@ -20,6 +21,7 @@ public struct RosterMutation: Sendable {
             case .both: .both
             }
             self.asksForSubscription = item.ask
+            self.isPreApproved = item.approved
             self.groups = item.groups
             self.isRemoval = item.subscription == .remove
         }
@@ -34,6 +36,7 @@ public struct RosterMutation: Sendable {
             contact.name = name
             contact.subscription = subscription
             contact.ask = asksForSubscription ? "subscribe" : nil
+            contact.isPreApproved = isPreApproved
             contact.groups = groups
             return contact
         }

@@ -9,6 +9,8 @@ struct REPLCommand {
         case who = "/who"
         case add = "/add"
         case remove = "/remove"
+        case group = "/group"
+        case rename = "/rename"
         case history = "/history"
         case profile = "/profile"
         case reply = "/reply"
@@ -18,6 +20,7 @@ struct REPLCommand {
         case searchAll = "/searchall"
         case approve = "/approve"
         case deny = "/deny"
+        case shareStatus = "/share-status"
         case block = "/block"
         case unblock = "/unblock"
         case blocklist = "/blocklist"
@@ -70,6 +73,8 @@ struct REPLCommand {
             case .who: ["  /who                     Show online contacts"]
             case .add: ["  /add <jid> [name]        Add contact to roster"]
             case .remove: ["  /remove <jid>            Remove contact from roster"]
+            case .group: ["  /group <jid> [group]     Set a contact's group, or clear it"]
+            case .rename: ["  /rename <jid> [name]     Set a contact's name, or clear it"]
             case .history: ["  /history <jid> [limit]   Show message history"]
             case .profile: ["  /profile                 View own vCard profile"]
             case .reply: ["  /reply <jid> <message>   Reply to last incoming message; room/nick for a PM"]
@@ -79,6 +84,7 @@ struct REPLCommand {
             case .searchAll: ["  /searchall <query>       Search all conversations"]
             case .approve: ["  /approve <jid>           Approve subscription request"]
             case .deny: ["  /deny <jid>              Deny subscription request"]
+            case .shareStatus: ["  /share-status <jid>      Share your status with a contact"]
             case .block: ["  /block <jid>             Block a JID; a full JID blocks one device"]
             case .unblock: ["  /unblock <jid>           Unblock a JID as the block list shows it"]
             case .blocklist: ["  /blocklist               Show blocked addresses"]
@@ -127,7 +133,7 @@ struct REPLCommand {
 
         fileprivate func accepts(hasArguments: Bool) -> Bool {
             switch self {
-            case .send, .add, .remove, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .block, .unblock, .directedPresence, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
+            case .send, .add, .remove, .group, .rename, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .directedPresence, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
             case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
             case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .rooms, .avatar: true
             }

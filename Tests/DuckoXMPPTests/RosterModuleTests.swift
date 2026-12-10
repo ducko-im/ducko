@@ -278,7 +278,7 @@ enum RosterModuleTests {
 
     struct PreApproval {
         @Test
-        func `preApprove skips when server does not support pre-approval`() async throws {
+        func `preApprove throws and sends nothing when server does not support pre-approval`() async throws {
             let mock = MockTransport()
             let client = try await makeConnectedClient(mock: mock)
             let module = try #require(await client.module(ofType: RosterModule.self))
@@ -286,7 +286,9 @@ enum RosterModuleTests {
 
             let jid = try #require(BareJID.parse("contact@example.com"))
             await mock.clearSentBytes()
-            try await module.preApprove(jid: jid)
+            await #expect(throws: RosterModule.RosterError.preApprovalNotSupported) {
+                try await module.preApprove(jid: jid)
+            }
             let sentData = await mock.sentBytes
             #expect(sentData.isEmpty)
 
@@ -314,8 +316,34 @@ enum RosterModuleTests {
         }
 
         @Test
-        func `Roster item with approved=true parses correctly`() throws {
-            let element = XMLElement(name: "item", attributes: ["jid": "alice@example.com", "subscription": "from", "approved": "true"])
+        func `preApprove on a module whose session ended throws notConnected and sends nothing`() async throws {
+            let module = RosterModule()
+            let features = try stanza(testFeaturesBindWithPreApproval)
+            let sent = OSAllocatedUnfairLock<[String]>(initialState: [])
+            module.setUp(makeStubModuleContext(
+                sendStanza: { stanza, onAccepted in
+                    onAccepted?()
+                    sent.withLock { $0.append(stanza.element.xmlString) }
+                },
+                serverStreamFeatures: { features }
+            ))
+            await module.handleDisconnect()
+
+            let error = await #expect(throws: XMPPClientError.self) {
+                try await module.preApprove(jid: #require(BareJID.parse("contact@example.com")))
+            }
+
+            guard case .notConnected = error else {
+                Issue.record("Expected notConnected, got \(String(describing: error))")
+                return
+            }
+            #expect(sent.withLock { $0 }.isEmpty)
+        }
+
+        /// XML Schema's boolean, which RFC 6121 uses for `approved`, also spells true as "1".
+        @Test(arguments: ["true", "1"])
+        func `Roster item with approved true parses correctly`(approved: String) throws {
+            let element = XMLElement(name: "item", attributes: ["jid": "alice@example.com", "subscription": "from", "approved": approved])
             let item = try #require(RosterItem.parse(element))
             #expect(item.approved == true)
             #expect(item.subscription == .from)

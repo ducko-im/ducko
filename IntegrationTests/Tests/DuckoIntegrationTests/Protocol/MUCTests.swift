@@ -280,6 +280,61 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
+        @Test @MainActor func `Service nickname change to a taken nickname is refused`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: [
+                    "alice": TestCredentials.alice,
+                    "bob": TestCredentials.bob
+                ])
+
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+                _ = try await harness.joinRoom(roomJID, as: "bob", using: "bob")
+
+                let alice = try #require(harness.accounts["alice"])
+                let error = await #expect(throws: ChatService.ChatServiceError.self) {
+                    try await harness.environment.chatService.changeRoomNickname(
+                        jidString: roomJID.description,
+                        newNickname: "bob",
+                        accountID: alice.accountID
+                    )
+                }
+                if case .nicknameInUse(roomJID)? = error {} else {
+                    Issue.record("Expected nicknameInUse(\(roomJID)), got \(String(describing: error))")
+                }
+            }
+        }
+
+        @Test @MainActor func `Service nickname change returns once the room confirms it`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: [
+                    "alice": TestCredentials.alice,
+                    "bob": TestCredentials.bob
+                ])
+
+                // Bob stays in the room, which a server may otherwise close once its only occupant renames.
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+                _ = try await harness.joinRoom(roomJID, as: "bob", using: "bob")
+
+                let alice = try #require(harness.accounts["alice"])
+                let newNick = "alice-\(UUID().uuidString.prefix(8))"
+                let started = ContinuousClock.now
+                try await harness.environment.chatService.changeRoomNickname(
+                    jidString: roomJID.description,
+                    newNickname: newNick,
+                    accountID: alice.accountID
+                )
+                #expect(ContinuousClock.now - started < .seconds(3))
+
+                _ = try await alice.waitForEvent { event in
+                    if case let .roomOccupantNickChanged(room, _, occupant, _) = event,
+                       room == roomJID, occupant.nickname == newNick {
+                        return true
+                    }
+                    return false
+                }
+            }
+        }
+
         @Test @MainActor func `Service kicks an occupant`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [

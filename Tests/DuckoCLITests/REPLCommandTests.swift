@@ -9,7 +9,7 @@ struct REPLCommandTests {
     }
 
     @Test(arguments: [
-        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/remove", "/approve", "/deny", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile",
+        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/remove", "/group", "/rename", "/approve", "/deny", "/share-status", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile",
         "/roster extra", "/who extra", "/profile extra", "/blocklist extra", "/transfers extra", "/connection-info extra", "/omemo-setup extra", "/pins extra", "/unregister-account extra", "/change-password extra", "help extra", "quit extra", "exit extra",
         "/joiner room", "/join\troom", "send\ta hi", "/pm\nAlice hi", "/unknown"
     ])
@@ -20,9 +20,11 @@ struct REPLCommandTests {
     @Test(arguments: [
         ("send alice@example.com hello", REPLCommand.Kind.send),
         ("/add alice@example.com", .add), ("/remove alice@example.com", .remove),
+        ("/group alice@example.com Close Friends", .group), ("/group alice@example.com", .group),
+        ("/rename alice@example.com Alice Smith", .rename), ("/rename alice@example.com", .rename),
         ("/reply alice@example.com hi", .reply), ("/retract alice@example.com", .retract),
         ("/edit alice@example.com revised", .edit), ("/search alice@example.com query", .search), ("/searchall two words", .searchAll),
-        ("/approve alice@example.com", .approve), ("/deny alice@example.com", .deny),
+        ("/approve alice@example.com", .approve), ("/deny alice@example.com", .deny), ("/share-status alice@example.com", .shareStatus),
         ("/block alice@example.com/laptop", .block), ("/unblock alice@example.com", .unblock), ("/blocklist", .blocklist),
         ("/directed-presence alice@example.com", .directedPresence), ("/savefile alice@example.com", .savefile),
         ("/encrypt alice@example.com on", .encrypt), ("/pin alice@example.com up", .pin), ("/mute alice@example.com on", .mute), ("/pins", .pins), ("/omemo-devices alice@example.com", .omemoDevices), ("/omemo-verify alice@example.com 7 d9f71a68 33945da8", .omemoVerify),
@@ -125,6 +127,8 @@ Commands:
   /who                     Show online contacts
   /add <jid> [name]        Add contact to roster
   /remove <jid>            Remove contact from roster
+  /group <jid> [group]     Set a contact's group, or clear it
+  /rename <jid> [name]     Set a contact's name, or clear it
   /history <jid> [limit]   Show message history
   /profile                 View own vCard profile
   /reply <jid> <message>   Reply to last incoming message; room/nick for a PM
@@ -134,6 +138,7 @@ Commands:
   /searchall <query>       Search all conversations
   /approve <jid>           Approve subscription request
   /deny <jid>              Deny subscription request
+  /share-status <jid>      Share your status with a contact
   /block <jid>             Block a JID; a full JID blocks one device
   /unblock <jid>           Unblock a JID as the block list shows it
   /blocklist               Show blocked addresses

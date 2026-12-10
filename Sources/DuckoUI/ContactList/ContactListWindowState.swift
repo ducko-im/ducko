@@ -1,10 +1,10 @@
 import DuckoCore
 import SwiftUI
 
-/// Transient state for the Contacts window, published as a focused scene value
-/// so menu-bar commands can drive the window — revealing the search field and
-/// presenting the contact action sheets. Mirrors the way `ChatWindowState`
-/// backs the chat window's menu commands.
+/// State for the Contacts window. The app owns it and it outlives the window, so other
+/// windows can leave a notice in it and commands such as Edit Profile reach it while
+/// Contacts is closed. It is also published as a focused scene value for commands that
+/// act on the focused Contacts window, such as revealing the search field.
 @MainActor @Observable
 public final class ContactListWindowState {
     let preferences = ContactListPreferences()
@@ -17,16 +17,15 @@ public final class ContactListWindowState {
 
     var selectedRow: ContactListRow?
 
-    var isShowingAddContact = false
-    var isShowingJoinRoom = false
-    var isShowingBookmarks = false
     var profileAccount: Account?
-    var customStatusPreset: CustomStatusPreset?
     var activeRowSheet: ContactListRowSheet?
+    /// A contact whose Contact Info should open in edit mode, asked for by the contact's Rename….
+    var pendingEdit: ContactInfoRef?
     var pendingRemoval: Contact?
+    var pendingBlock: Contact?
     var pendingRoomRemoval: Conversation?
 
-    init() {}
+    public init() {}
 
     public func toggleSearch() {
         if isSearching {
@@ -39,18 +38,6 @@ public final class ContactListWindowState {
     public func endSearch() {
         isSearching = false
         searchText = ""
-    }
-
-    public func addContact() {
-        isShowingAddContact = true
-    }
-
-    public func joinRoom() {
-        isShowingJoinRoom = true
-    }
-
-    public func showBookmarks() {
-        isShowingBookmarks = true
     }
 
     public func editProfile(of account: Account) {
@@ -92,8 +79,9 @@ public final class ContactListWindowState {
     /// text there.
     public var canRemoveSelectedContact: Bool {
         guard case .contact? = selectedRow else { return false }
-        return !isSearching && !isEditingInviteNickname && !isShowingAddContact && !isShowingJoinRoom && !isShowingBookmarks
-            && profileAccount == nil && customStatusPreset == nil && activeRowSheet == nil && pendingRemoval == nil && pendingRoomRemoval == nil
+        return !isSearching && !isEditingInviteNickname
+            && profileAccount == nil && activeRowSheet == nil && pendingRemoval == nil && pendingBlock == nil
+            && pendingRoomRemoval == nil
     }
 
     public func removeSelectedContact(in environment: AppEnvironment) {
@@ -112,7 +100,26 @@ public final class ContactListWindowState {
             let outcome = try await environment.rosterService.removeContact(contact, accountID: contact.accountID)
             if !outcome.isComplete { presentRosterNotice(outcome.message, accountID: contact.accountID, environment: environment) }
         } catch {
-            presentRosterNotice("\(contact.jid): \(error.localizedDescription)", accountID: contact.accountID, environment: environment)
+            presentFailure(error, subject: contact.jid.description, accountID: contact.accountID, environment: environment)
+        }
+    }
+
+    func requestBlock(of contact: Contact) {
+        pendingBlock = contact
+    }
+
+    /// Blocks or unblocks `contact`, reporting a failure in the notice banner. Takes what the user chose rather than
+    /// flipping the current state, so a block confirmed after another device blocked the contact never unblocks them.
+    func setBlocked(_ isBlocked: Bool, contact: Contact, environment: AppEnvironment) async {
+        let jid = contact.jid.description
+        do {
+            if isBlocked {
+                try await environment.rosterService.blockContact(jidString: jid, accountID: contact.accountID)
+            } else {
+                try await environment.rosterService.unblockContact(jidString: jid, accountID: contact.accountID)
+            }
+        } catch {
+            presentFailure(error, subject: jid, accountID: contact.accountID, environment: environment)
         }
     }
 
@@ -135,20 +142,47 @@ public final class ContactListWindowState {
     ) async {
         do {
             if let bookmarkError = try await action().bookmarkError {
-                presentRoomActionError(bookmarkError, room: room.jid.description, accountID: accountID, environment: environment)
+                presentFailure(bookmarkError, subject: room.jid.description, accountID: accountID, environment: environment)
             }
         } catch {
-            presentRoomActionError(error, room: room.jid.description, accountID: accountID, environment: environment)
+            presentFailure(error, subject: room.jid.description, accountID: accountID, environment: environment)
         }
     }
 
-    /// Shows a room action's failure, or the failed bookmark update after it, in the notice banner.
-    func presentRoomActionError(_ error: any Error, room: String, accountID: UUID, environment: AppEnvironment) {
-        presentRosterNotice("\(room): \(error.localizedDescription)", accountID: accountID, environment: environment)
+    /// Shows the failure of an action on `subject` in the notice banner, as `failureNotice` words it.
+    func presentFailure(_ error: any Error, subject: String, accountID: UUID, environment: AppEnvironment) {
+        rosterNotice = Self.failureNotice(error, subject: subject, accountID: accountID, environment: environment)
     }
 
     func presentRosterNotice(_ message: String, accountID: UUID, environment: AppEnvironment) {
+        rosterNotice = Self.notice(message, accountID: accountID, environment: environment)
+    }
+
+    /// Shows the failure in the notice banner, as `presentFailure` does, and opens Contacts so it is seen, for a window
+    /// that can no longer show it itself.
+    func presentFailureInContacts(
+        _ error: any Error, subject: String, accountID: UUID, environment: AppEnvironment, openWindow: OpenWindowAction
+    ) {
+        presentFailure(error, subject: subject, accountID: accountID, environment: environment)
+        openWindow(id: "contacts")
+    }
+
+    /// Shows `message` in the notice banner, as `presentRosterNotice` does, and opens Contacts so it is seen.
+    func presentRosterNoticeInContacts(_ message: String, accountID: UUID, environment: AppEnvironment, openWindow: OpenWindowAction) {
+        presentRosterNotice(message, accountID: accountID, environment: environment)
+        openWindow(id: "contacts")
+    }
+
+    // MARK: - Notice Text
+
+    /// A notice about an account's contact or room, as Contacts and Contact Info show it: the account, then `message`.
+    static func notice(_ message: String, accountID: UUID, environment: AppEnvironment) -> String {
         let account = environment.accountService.accounts.first { $0.id == accountID }
-        rosterNotice = "\(account?.jid.description ?? accountID.uuidString): \(message)"
+        return "\(account?.jid.description ?? accountID.uuidString): \(message)"
+    }
+
+    /// The notice for an action on `subject`, such as a contact's or room's address, that failed with `error`.
+    static func failureNotice(_ error: any Error, subject: String, accountID: UUID, environment: AppEnvironment) -> String {
+        notice("\(subject): \(error.localizedDescription)", accountID: accountID, environment: environment)
     }
 }

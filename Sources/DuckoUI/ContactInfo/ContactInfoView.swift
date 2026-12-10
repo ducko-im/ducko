@@ -2,22 +2,70 @@ import DuckoCore
 import SwiftUI
 
 struct ContactInfoView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(ContactListWindowState.self) private var contactList
     @Bindable var state: ContactInfoWindowState
+    @State private var isConfirmingBlock = false
     @State private var isConfirmingRemove = false
+    @FocusState private var isNameFocused: Bool
 
     var body: some View {
-        Form {
-            identitySection
-            rosterSection
-            vCardSection
-            actionsSection
+        VStack(spacing: 0) {
+            Form {
+                identitySection
+                noticeSection
+                rosterSection
+                vCardSection
+            }
+            .formStyle(.grouped)
+            .containerAccessibilityIdentifier(AccountIndicator.qualified(
+                "contact-info-window-\(state.jid)", accountID: state.ref.accountID, qualify: true, accountService: environment.accountService
+            ))
+
+            if let contact = state.contact {
+                bottomRow(contact)
+            }
         }
-        .formStyle(.grouped)
         .frame(minWidth: 380, minHeight: 480)
-        .accessibilityIdentifier("contact-info-window")
+        .background {
+            if state.isEditing { cancelEditingShortcut }
+        }
+        .containerAccessibilityIdentifier("contact-info-window")
         .task(id: state.ref) {
             await state.load()
         }
+        .task(id: state.connectedJID) {
+            await state.refreshPreApprovalSupport()
+        }
+        // `initial` takes a request that opened this window. A window already open is only raised, so the change
+        // itself reaches it.
+        .onChange(of: contactList.pendingEdit, initial: true) {
+            state.takeEditRequest(from: contactList)
+        }
+        .onChange(of: state.contact?.id) {
+            state.endEditingIfContactRemoved()
+        }
+        .onChange(of: state.isEditing) {
+            // The field appears with this change, so focus waits a turn until it is in the window.
+            if state.isEditing { Task { isNameFocused = true } }
+        }
+        .onChange(of: state.isSaving) {
+            // The field loses the focus while the save disables it, so a save that keeps editing gives it back once
+            // the field is enabled again.
+            if !state.isSaving, state.isEditing { Task { isNameFocused = true } }
+        }
+    }
+
+    /// Escape ends editing even when no field has the focus, as after the window comes forward again. It is a key
+    /// equivalent rather than an exit command, so the window matches it wherever the focus is. The edit has no visible
+    /// Cancel button, so the shortcut lives on an invisible one.
+    private var cancelEditingShortcut: some View {
+        Button("Cancel Editing") { state.cancelEditing() }
+            .keyboardShortcut(.cancelAction)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+            .disabled(state.isSaving)
     }
 
     // MARK: - Identity
@@ -46,41 +94,129 @@ struct ContactInfoView: View {
         }
     }
 
-    // MARK: - Roster
+    // MARK: - Notice
+
+    @ViewBuilder
+    private var noticeSection: some View {
+        if let notice = state.rosterNotice {
+            Section {
+                // While editing, Escape cancels the edit instead.
+                DismissibleBanner(message: notice, dismissalLabel: "Dismiss notice", dismissalShortcut: state.isEditing ? nil : .cancelAction) {
+                    state.rosterNotice = nil
+                }
+                .containerAccessibilityIdentifier("contact-info-roster-notice")
+            }
+        }
+    }
+
+    // MARK: - In Your Contacts
 
     @ViewBuilder
     private var rosterSection: some View {
-        if let contact = state.contact {
-            Section("Roster") {
+        if let contact = state.contact, let sharing = state.statusSharing {
+            Section {
+                nameRow
+                groupRow(contact)
+                statusRows(sharing)
+                LabeledContent("Notifications") {
+                    Text(state.notificationsLabel)
+                        .accessibilityIdentifier("contact-info-notifications")
+                }
+            } header: {
                 HStack {
-                    TextField("Nickname", text: $state.nickname)
-                        .accessibilityIdentifier("contact-info-nickname-field")
-                        .onSubmit { Task { await state.rename() } }
-                    Button("Save") {
-                        Task { await state.rename() }
-                    }
-                }
-
-                if !contact.groups.isEmpty {
-                    LabeledContent("Groups", value: contact.groups.joined(separator: ", "))
-                }
-
-                LabeledContent("Subscription", value: subscriptionLabel(contact.subscription))
-                Text(subscriptionExplanation(contact.subscription))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if state.canRequestPresence {
-                    Button("Request Presence") {
-                        Task { await state.requestPresence() }
-                    }
-                    .accessibilityIdentifier("contact-info-request-presence")
+                    Text("In Your Contacts")
+                    Spacer()
+                    editButton
                 }
             }
         }
     }
 
-    // MARK: - vCard
+    private var editButton: some View {
+        Button(state.isEditing ? "Done" : "Edit…") {
+            if state.isEditing {
+                Task { await state.saveEdits() }
+            } else {
+                state.beginEditing()
+            }
+        }
+        .keyboardShortcut(state.isEditing ? .defaultAction : nil)
+        .disabled(state.isEditing && (state.draftGroups == nil || state.isSaving))
+        .accessibilityIdentifier("contact-info-edit")
+        // The label's text, not the bezel, ends where the values end, so the bezel reaches the card edge.
+        .padding(.trailing, -10)
+    }
+
+    @ViewBuilder
+    private var nameRow: some View {
+        if state.isEditing {
+            TextField("Name", text: $state.draftName, prompt: Text("Optional"))
+                .focused($isNameFocused)
+                // The draft holds still until the save is answered, so the answer is about what the field shows.
+                .disabled(state.isSaving)
+                .accessibilityIdentifier("contact-info-name-field")
+                .onSubmit { Task { await state.saveEdits() } }
+        } else {
+            LabeledContent("Name") {
+                Text(state.nameValue)
+                    .accessibilityIdentifier("contact-info-name")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func groupRow(_ contact: Contact) -> some View {
+        if state.isEditing {
+            GroupPicker(
+                choice: $state.draftGroupChoice, newGroupName: $state.draftNewGroupName, accountID: state.ref.accountID,
+                currentGroups: state.editingContact?.groups ?? [], identifierPrefix: "contact-info"
+            )
+            .disabled(state.isSaving)
+        } else {
+            LabeledContent("Group") {
+                Text(contact.groups.isEmpty ? "None" : contact.groups.joined(separator: ", "))
+                    .accessibilityIdentifier("contact-info-group")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusRows(_ sharing: StatusSharing) -> some View {
+        // The lines sit under the row rather than in its label, whose column ends where the value begins.
+        VStack(alignment: .leading, spacing: 2) {
+            LabeledContent("Status") {
+                Text(sharing.label)
+                    .accessibilityIdentifier("contact-info-status")
+            }
+            if !sharing.lines.isEmpty {
+                Text(sharing.lines.joined(separator: "\n"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("contact-info-status-lines")
+            }
+        }
+
+        if sharing.offersAskToSee || sharing.offersShareStatus {
+            HStack {
+                Spacer()
+                if sharing.offersAskToSee {
+                    Button("Ask to See Their Status") {
+                        Task { await state.askToSee() }
+                    }
+                    .accessibilityIdentifier("contact-info-ask-to-see")
+                }
+                if sharing.offersShareStatus {
+                    Button("Share My Status") {
+                        Task { await state.shareStatus() }
+                    }
+                    .accessibilityIdentifier("contact-info-share-status")
+                }
+            }
+        }
+    }
+
+    // MARK: - Profile
 
     @ViewBuilder
     private var vCardSection: some View {
@@ -106,63 +242,45 @@ struct ContactInfoView: View {
         }
     }
 
-    // MARK: - Actions
+    // MARK: - Block and Remove
 
-    @ViewBuilder
-    private var actionsSection: some View {
-        if let notice = state.rosterNotice {
-            Section {
-                DismissibleBanner(message: notice, dismissalLabel: "Dismiss notice", dismissalShortcut: .cancelAction) {
-                    state.rosterNotice = nil
+    private func bottomRow(_ contact: Contact) -> some View {
+        HStack {
+            Button(contact.isBlocked ? "Unblock \(state.displayName)" : "Block \(state.displayName)…") {
+                if contact.isBlocked {
+                    Task { await state.setBlocked(false) }
+                } else {
+                    isConfirmingBlock = true
                 }
-                .containerAccessibilityIdentifier("contact-info-roster-notice")
             }
+            .accessibilityIdentifier(contact.isBlocked ? "contact-info-unblock" : "contact-info-block")
+
+            Spacer()
+
+            Button("Remove from Contacts…") {
+                isConfirmingRemove = true
+            }
+            // A push button draws its bezel in a light shade of its label's color, while a tint on it or on a
+            // bordered button leaves the bezel nearly invisible.
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("contact-info-remove")
+            .disabled(state.isRemoving)
         }
-        if let contact = state.contact {
-            Section {
-                Button(contact.isBlocked ? "Unblock" : "Block") {
-                    Task { await state.toggleBlock() }
-                }
-                .accessibilityIdentifier("contact-info-block")
-
-                Button("Remove Contact", role: .destructive) {
-                    isConfirmingRemove = true
-                }
-                .accessibilityIdentifier("contact-info-remove")
-                .disabled(state.isRemoving)
+        .taskButtonRowPadding()
+        .blockConfirmation(
+            isPresented: $isConfirmingBlock, presenting: contact, confirmIdentifier: "contact-info-block-confirm"
+        ) { _ in
+            Task { await state.setBlocked(true) }
+        }
+        .confirmationDialog("Remove \(state.displayName)?", isPresented: $isConfirmingRemove, titleVisibility: .visible) {
+            Button("Remove Contact", role: .destructive) {
+                Task { await state.remove() }
             }
-            .confirmationDialog(
-                "Remove \(state.displayName)?",
-                isPresented: $isConfirmingRemove,
-                titleVisibility: .visible
-            ) {
-                Button("Remove Contact", role: .destructive) {
-                    Task { await state.remove() }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
     // MARK: - Helpers
-
-    private func subscriptionLabel(_ subscription: Contact.Subscription) -> String {
-        switch subscription {
-        case .none: "None"
-        case .to: "To"
-        case .from: "From"
-        case .both: "Both"
-        }
-    }
-
-    private func subscriptionExplanation(_ subscription: Contact.Subscription) -> String {
-        switch subscription {
-        case .both: "You and this contact share presence with each other."
-        case .to: "You receive this contact's presence."
-        case .from: "This contact receives your presence, but you don't receive theirs."
-        case .none: "No presence is shared in either direction."
-        }
-    }
 
     private func profileRows(_ profile: ProfileInfo) -> [(label: String, value: String)] {
         var rows: [(label: String, value: String)] = []

@@ -38,7 +38,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     nonisolated let profile: String
     nonisolated let environment: [String: String]
 
-    private let axDriver = AXDriver()
+    let axDriver = AXDriver()
 
     /// `NSRunningApplication` instead of Foundation `Process` so the spawn
     /// goes through LaunchServices (`NSWorkspace.openApplication`). Direct
@@ -952,27 +952,6 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         try axDriver.perform(action: kAXPressAction, on: button, identifier: "sheet-button[\(label)]")
     }
 
-    /// Replaces the text of the first text field in the application's sheet
-    /// with `text`, then waits for the field to hold it. Use for a SwiftUI
-    /// `.alert` text field, whose `accessibilityIdentifier` does not bridge to
-    /// AX. The field is focused explicitly rather than trusted to auto-focus:
-    /// in the Lume VM, the Change Nickname alert opens with its Cancel button
-    /// focused.
-    func replaceTextInSheetField(_ text: String) async throws {
-        let identifier = "sheet/text-field"
-        let resolve = { () throws -> AXUIElement in
-            guard let sheet = self.axDriver.findSheet(),
-                  let field = self.axDriver.findDescendant(in: sheet, role: kAXTextFieldRole, where: { _ in true })
-            else { throw TestHarnessError.elementNotFound(identifier: identifier) }
-            return field
-        }
-        try await pollUntil(timeout: TestTimeout.uiElement) { (try? resolve()) != nil }
-        try await focusAndReplaceText(text, identifier: identifier, resolve: resolve)
-        try await pollUntil(timeout: TestTimeout.uiElement) {
-            (try? resolve()).flatMap { self.axDriver.elementText(of: $0) } == text
-        }
-    }
-
     /// Polls until the application has no `kAXSheetRole` descendant. Use
     /// after `clickSheetButton` to confirm the sheet actually dismissed
     /// before issuing follow-up commands against the parent window — the
@@ -1065,8 +1044,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
 
     /// Types `text` into the application's currently AX-focused element via
     /// PID-targeted keystrokes, without moving focus first. Use when the test
-    /// asserts where focus already is; to type into an alert's text field, use
-    /// `replaceTextInSheetField`, which focuses it.
+    /// asserts where focus already is.
     func typeIntoFocusedElement(_ text: String) async throws {
         await ensureFrontmost()
         try typeFocusedText(text, clearFirst: false)
@@ -1229,7 +1207,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// crossed) gets a chance to surface a result before timing out. Callers
     /// that need a per-call diagnostic on timeout catch
     /// `TestHarnessError.timeout` and log before re-throwing.
-    private func pollUntil(timeout: Duration, check: () async throws -> Bool) async throws {
+    func pollUntil(timeout: Duration, check: () async throws -> Bool) async throws {
         let deadline = ContinuousClock.now.advanced(by: timeout)
         while ContinuousClock.now < deadline {
             if try await check() { return }

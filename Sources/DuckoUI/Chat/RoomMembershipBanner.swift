@@ -6,7 +6,7 @@ import SwiftUI
 /// no dismiss button.
 struct RoomMembershipBanner: View {
     let windowState: ChatWindowState
-    /// Opens the Join Room dialog for a retry with another nickname or a password.
+    /// Opens the Join Room form for a retry with another nickname or a password.
     let requestJoinDialog: (RoomJoinRetry) -> Void
 
     var body: some View {

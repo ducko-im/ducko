@@ -365,6 +365,330 @@ struct ScriptValidationTests {
         #expect(!compiled.source.contains("return \"ok\""))
     }
 
+    @Test func `ducko_as_await_window_closed compiles and reports a window left open or its error`() throws {
+        let compiled = try compileSnippet("ducko_as_await_window_closed add-contact '\"error-id\"' 5 \"Window stayed open\"")
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        #expect(compiled.source.contains("return \"ERROR: Window stayed open\""))
+        #expect(compiled.source.contains("if (value of attribute \"AXIdentifier\" of candidateWin) is \"add-contact\" then"))
+        #expect(compiled.source.contains("set windowError to my findByAttr(closingWin, \"AXIdentifier\", \"error-id\", 0, 30)"))
+        #expect(!compiled.source.contains("return \"ok\""))
+    }
+
+    /// A window opened for a value has no scene id of its own, so the wait finds it by the identifier on its content.
+    @Test func `ducko_as_await_window_closed given content finds the window by its content`() throws {
+        let compiled = try compileSnippet("ducko_as_await_window_closed invitePrefix '\"error-id\"' 5 \"Window stayed open\" content inviteAccount")
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        #expect(compiled.source.contains("repeat with foundId in (my collectIdentifiers(candidateWin, invitePrefix, 0, 4))"))
+        #expect(compiled.source.contains("if (my isExactly(inviteAccount, \"\") or my isExactly(foundText, invitePrefix & inviteAccount))"))
+        #expect(!compiled.source.contains("value of attribute \"AXIdentifier\" of candidateWin"))
+        #expect(compiled.source.contains("return \"ERROR: Window stayed open\""))
+    }
+
+    /// Two windows for one value on two accounts carry the same prefix, so the wait stops rather than pick one.
+    @Test func `ducko_as_await_content_window compiles and stops when several windows match`() throws {
+        let compiled = try compileSnippet(
+            "ducko_as_await_content_window '\"info-\"' '\"\"' 5 'Window did not open' 'Several windows match' infoWin infoId"
+        )
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        let source = compiled.source
+        let deadline = try #require(source.range(of: "set contentDeadline to (current date) + 5"))
+        let lookup = try #require(source.range(of: "set infoId to foundText", range: deadline.upperBound ..< source.endIndex))
+        let ambiguous = try #require(source.range(of: "if (count of contentIds) > 1 then return \"ERROR: Several windows match\"", range: lookup.upperBound ..< source.endIndex))
+        #expect(source.range(of: "if infoWin is not missing value then exit repeat", range: ambiguous.upperBound ..< source.endIndex) != nil)
+        #expect(source.contains("return \"ERROR: Window did not open\""))
+    }
+
+    /// Each room has an Invite window of its own, so the script waits on the window of the room it invited to, on the
+    /// account the window was found for.
+    @Test func `ducko-invite-user waits for its room's Invite window to close`() throws {
+        let captured = try ScriptRunner.capture("ducko-invite-user.sh", arguments: ["room@example.com", "bob@example.com"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        let source = try #require(captured.sources.first)
+        let prefix = try #require(source.range(of: "set invitePrefix to \"invite-window-\" & roomJID & \"|\""))
+        let opened = try #require(source.range(of: "my collectIdentifiers(candidateWin, invitePrefix, 0, 4)", range: prefix.upperBound ..< source.endIndex))
+        let account = try #require(source.range(of: "set inviteAccount to my idSuffix(invitePrefix, inviteId)", range: opened.upperBound ..< source.endIndex))
+        let submit = try #require(source.range(of: "keystroke return", range: account.upperBound ..< source.endIndex))
+        #expect(source.range(of: "my isExactly(foundText, invitePrefix & inviteAccount)", range: submit.upperBound ..< source.endIndex) != nil)
+    }
+
+    /// A room listed for several accounts has one row id for each, so the script stops before opening a menu on one.
+    @Test func `ducko-invite-user stops on a room listed for several accounts`() throws {
+        let captured = try ScriptRunner.capture("ducko-invite-user.sh", arguments: ["room@example.com", "bob@example.com"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        let source = try #require(captured.sources.first)
+        let check = try #require(source.range(of: "if my countOf(targetId, my collectIdentifiers(contactWin, targetId, 0, 30)) > 1 then return \"ERROR: \" & roomJID & \" is listed for more than one account\""))
+        #expect(source.range(of: "perform action \"AXShowMenu\" of targetRow", range: check.upperBound ..< source.endIndex) != nil)
+    }
+
+    @Test(arguments: [[], ["--group"], ["--group", "Friends", "--new-group", "Ducks", "carol@example.com"]])
+    func `ducko-add-contact rejects a missing address or both group options`(_ arguments: [String]) throws {
+        let result = try ScriptRunner.run("ducko-add-contact.sh", arguments: arguments)
+        #expect(result.exitCode == 1)
+        #expect(result.stderr.contains("Usage:"))
+    }
+
+    @Test(arguments: [
+        [], ["--account"], ["bob@example.com", "rename"], ["bob@example.com", "block", "extra"], ["bob@example.com", "edit"],
+        ["bob@example.com", "edit", "Bob", "Friends", "extra"]
+    ])
+    func `ducko-contact-info rejects an unknown action or misplaced arguments`(_ arguments: [String]) throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: arguments)
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("Usage:"))
+        #expect(captured.invocations.isEmpty)
+    }
+
+    /// Block… asks first, so the script presses the confirmation inside the dialog, which must have appeared.
+    @Test func `ducko-contact-info confirms a block inside the dialog`() throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "block"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        let source = try #require(captured.sources.last)
+        let click = try #require(source.range(of: "if buttonId is \"contact-info-block\" then"))
+        let dialog = try #require(source.range(of: "set confirmSheet to sheet 1 of infoWin", range: click.upperBound ..< source.endIndex))
+        #expect(source.range(of: "my findButtonByLabel(confirmSheet, \"Block\", 0, 30)", range: dialog.upperBound ..< source.endIndex) != nil)
+    }
+
+    /// A blocked contact's button reads Unblock and the contact's name, and carries its own identifier, so the script
+    /// finds it by that identifier. Unblock acts without a dialog.
+    @Test func `ducko-contact-info presses Unblock by its identifier`() throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "block"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        let source = try #require(captured.sources.last)
+        let unblock = try #require(source.range(of: "\"contact-info-unblock\", 0, 30)) is not missing value then set buttonId to \"contact-info-unblock\""))
+        #expect(source.range(of: "set actionButton to my findByAttr(infoWin, \"AXIdentifier\", buttonId, 0, 30)", range: unblock.upperBound ..< source.endIndex) != nil)
+    }
+
+    /// A confirmed action reaches the server afterwards, so the script reports success only once the window shows the
+    /// outcome. Each pass finds the window again by its account, so a closed window fails.
+    @Test func `ducko-contact-info waits for the outcome in the window found again`() throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "block"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        let source = try #require(captured.sources.last)
+        let confirm = try #require(source.range(of: "set confirmSheet to sheet 1 of infoWin"))
+        let wait = try #require(source.range(of: "set settleDeadline to (current date) + 10", range: confirm.upperBound ..< source.endIndex))
+        #expect(!source[confirm.lowerBound ..< wait.lowerBound].contains("return \"ok\""))
+        let tail = source[wait.upperBound...]
+        let refind = try #require(tail.range(of: "my isExactly(foundText, infoPrefix & infoAccount)"))
+        let closed = try #require(tail.range(of: "if infoWin is missing value then return \"ERROR: the Contact Info window closed\"", range: refind.upperBound ..< tail.endIndex))
+        #expect(tail.range(of: "set outcomeMessage to my missingOutcome(infoWin, infoAction, buttonId, expectedName, groupName)", range: closed.upperBound ..< tail.endIndex) != nil)
+        // A block shows as the Unblock button appearing, not as the Block button going away.
+        #expect(source.contains("if buttonId is \"contact-info-block\" then set wantedId to \"contact-info-unblock\""))
+    }
+
+    /// Sharing and asking are read from the Status row and the lines under it, each in the branch of the action
+    /// pressed, so swapped or missing branches fail. The lines are read through their own identifier, not by walking
+    /// the window's texts.
+    @Test(arguments: [
+        ("share-status", "set sharedMessage to my missingSharedStatus(infoWin)", "my showsStatusLine(infoWin, \"\", \" can see your status as soon as \", \" asks.\")"),
+        ("ask-to-see", "statusLabel is \"Only you see theirs\"", "my showsStatusLine(infoWin, \"Waiting for \", \"\", \" to answer.\")")
+    ])
+    func `ducko-contact-info reads sharing from the Status row`(_ action: String, _ labelCheck: String, _ lineCheck: String) throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", action])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.argumentsByCall.last?[3] == action)
+        let source = try #require(captured.sources.last)
+        let handler = try #require(source.range(of: "on missingOutcome("))
+        let branch = try #require(source.range(of: "\n    else if infoAction is \"\(action)\" then\n", range: handler.upperBound ..< source.endIndex))
+        // The branches of missingOutcome sit at its first indent, so the next one starts the next line found there.
+        let branchEnd = try #require(source.range(of: "\n    e", range: branch.upperBound ..< source.endIndex))
+        let label = try #require(source.range(of: labelCheck, range: branch.upperBound ..< source.endIndex))
+        let line = try #require(source.range(of: lineCheck, range: branch.upperBound ..< source.endIndex))
+        #expect(label.upperBound <= branchEnd.lowerBound)
+        #expect(line.upperBound <= branchEnd.lowerBound)
+        #expect(source.contains("set statusLines to my textValueById(infoWin, \"contact-info-status-lines\")"))
+        #expect(source.contains("set statusLabel to my textValueById(infoWin, \"contact-info-status\")"))
+        #expect(!source.contains("my collectStaticTexts(infoWin"))
+        #expect(!source.contains("my messageTextsContaining(infoWin"))
+    }
+
+    /// An outcome the window shows before the press cannot tell that the press worked, so the button must then also go
+    /// away.
+    @Test(arguments: ["share-status", "ask-to-see"])
+    func `ducko-contact-info needs the button gone when the outcome showed before the press`(_ action: String) throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", action])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        let source = try #require(captured.sources.last)
+        let run = try #require(source.range(of: "on run argv"))
+        let branch = try #require(source.range(of: "else if infoAction is \"share-status\" or infoAction is \"ask-to-see\" then", range: run.upperBound ..< source.endIndex))
+        let before = try #require(source.range(of: "set outcomeShownBefore to ((my missingOutcome(infoWin, infoAction, buttonId, expectedName, groupName)) is \"\")", range: branch.upperBound ..< source.endIndex))
+        let press = try #require(source.range(of: "click actionButton", range: before.upperBound ..< source.endIndex))
+        let wait = try #require(source.range(of: "set settleDeadline to (current date) + 10", range: press.upperBound ..< source.endIndex))
+        let outcome = try #require(source.range(of: "set outcomeMessage to my missingOutcome(", range: wait.upperBound ..< source.endIndex))
+        let buttonGone = try #require(source.range(of: "if outcomeMessage is \"\" and outcomeShownBefore and (my findByAttr(infoWin, \"AXIdentifier\", buttonId, 0, 30)) is not missing value then set outcomeMessage to", range: outcome.upperBound ..< source.endIndex))
+        #expect(source.range(of: "if outcomeMessage is \"\" then return \"ok\"", range: buttonGone.upperBound ..< source.endIndex) != nil)
+    }
+
+    /// Share My Status beside the pre-approval line approves the request of a contact who has also asked. The app drops
+    /// the request, and the button with it, before the server confirms, so only the Status row counts then.
+    @Test func `ducko-contact-info waits for the Status row after approving a pending request`() throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "share-status"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        let source = try #require(captured.sources.last)
+        let run = try #require(source.range(of: "on run argv"))
+        let before = try #require(source.range(of: "set outcomeShownBefore to ((my missingOutcome(", range: run.upperBound ..< source.endIndex))
+        let approves = try #require(source.range(of: "set approvesPendingRequest to (infoAction is \"share-status\" and outcomeShownBefore)", range: before.upperBound ..< source.endIndex))
+        let press = try #require(source.range(of: "click actionButton", range: approves.upperBound ..< source.endIndex))
+        let wait = try #require(source.range(of: "set settleDeadline to (current date) + 10", range: press.upperBound ..< source.endIndex))
+        let status = try #require(source.range(of: "if outcomeMessage is \"\" and approvesPendingRequest then set outcomeMessage to my missingSharedStatus(infoWin)", range: wait.upperBound ..< source.endIndex))
+        #expect(source.range(of: "if outcomeMessage is \"\" then return \"ok\"", range: status.upperBound ..< source.endIndex) != nil)
+        // Only the labels that say the contact sees your status pass, never the pre-approval line.
+        let handler = try #require(source.range(of: "on missingSharedStatus(infoWin)"))
+        let handlerEnd = try #require(source.range(of: "end missingSharedStatus", range: handler.upperBound ..< source.endIndex))
+        let body = source[handler.upperBound ..< handlerEnd.lowerBound]
+        #expect(body.contains("if statusLabel is \"Shared both ways\" or (statusLabel starts with \"Only \" and statusLabel ends with \" sees yours\") then return \"\""))
+        #expect(!body.contains("showsStatusLine"))
+    }
+
+    /// The edit outcome compares the read-only Name row with the name as the app saves it, trimmed. It first requires
+    /// the window to still show the contact in your contacts, since a removed contact leaves no Name row, which reads
+    /// as no name.
+    @Test func `ducko-contact-info compares the Name row with the trimmed name`() throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "edit", " \t Bob \n"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.argumentsByCall.last?.last == "Bob")
+        let source = try #require(captured.sources.last)
+        let branch = try #require(source.range(of: "\n    else if infoAction is \"edit\" then\n"))
+        let inContacts = try #require(source.range(of: "if (my findByAttr(infoWin, \"AXIdentifier\", \"contact-info-status\", 0, 30)) is missing value then return", range: branch.upperBound ..< source.endIndex))
+        let name = try #require(source.range(of: "set shownName to my nameRowValue(infoWin)", range: inContacts.upperBound ..< source.endIndex))
+        #expect(source.range(of: "if shownName is missing value then return", range: name.upperBound ..< source.endIndex) != nil)
+        #expect(source.contains("set namesDiffer to not (my isExactly(shownName, expectedName))"))
+        #expect(source.contains("\"contact-info-name\""))
+    }
+
+    /// An edit given a group also waits for the Group row to show it.
+    @Test(arguments: ["Friends", "None"])
+    func `ducko-contact-info compares the Group row with the group picked`(_ group: String) throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "edit", "Bob", group])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.argumentsByCall.last?[6] == group)
+        let source = try #require(captured.sources.last)
+        let branch = try #require(source.range(of: "\n    else if infoAction is \"edit\" then\n"))
+        let branchEnd = try #require(source.range(of: "\n    e", range: branch.upperBound ..< source.endIndex))
+        let read = try #require(source.range(of: "set shownGroup to my textValueById(infoWin, \"contact-info-group\")", range: branch.upperBound ..< source.endIndex))
+        let compare = try #require(source.range(of: "if not (my isExactly(shownGroup, expectedGroup)) then return", range: read.upperBound ..< source.endIndex))
+        #expect(compare.upperBound <= branchEnd.lowerBound)
+        #expect(source.contains("on missingOutcome(infoWin, infoAction, buttonId, expectedName, expectedGroup)"))
+    }
+
+    /// Block… asks first, so the script confirms inside the dialog, then waits for the row to read Blocked or for the
+    /// Contacts notice. Unblock acts at once. The direction comes from the action argument, and only the block branch
+    /// presses the confirmation. A row value that cannot be read is no outcome.
+    @Test(arguments: ["block", "unblock"])
+    func `ducko-block-contact confirms in the dialog and waits for the row`(_ action: String) throws {
+        let captured = try ScriptRunner.capture("ducko-block-contact.sh", arguments: [action, "bob@example.com"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        #expect(captured.argumentsByCall.last == ["-", action, "bob@example.com"])
+        let source = try #require(captured.sources.last)
+        let direction = try #require(source.range(of: "set blockAction to item 1 of argv"))
+        let wants = try #require(source.range(of: "set wantsBlocked to (blockAction is \"block\")", range: direction.upperBound ..< source.endIndex))
+        let menuItem = action == "block" ? "Block\u{2026}" : "Unblock"
+        let click = try #require(source.range(of: "my findByRoleAndName(m, \"AXMenuItem\", \"\(menuItem)\", 0, 8)", range: wants.upperBound ..< source.endIndex))
+        let branch = try #require(source.range(of: "if wantsBlocked then", range: click.upperBound ..< source.endIndex))
+        let dialog = try #require(source.range(of: "set confirmSheet to sheet 1 of contactWin", range: branch.upperBound ..< source.endIndex))
+        let confirm = try #require(source.range(of: "my findButtonByLabel(confirmSheet, \"Block\", 0, 30)", range: dialog.upperBound ..< source.endIndex))
+        let branchEnd = try #require(source.range(of: "end if", range: confirm.upperBound ..< source.endIndex))
+        #expect(!source[branch.upperBound ..< confirm.lowerBound].contains("end if"))
+        let tail = source[branchEnd.upperBound...]
+        let notice = try #require(tail.range(of: "set noticeElem to my findByAttr(contactWin, \"AXIdentifier\", \"roster-notice\", 0, 30)"))
+        let unknown = try #require(tail.range(of: "if blockState is \"unknown\" then", range: notice.upperBound ..< tail.endIndex))
+        #expect(tail.range(of: "else if (blockState is \"blocked\") is wantsBlocked then", range: unknown.upperBound ..< tail.endIndex) != nil)
+        #expect(source.contains("on error\n            return \"unknown\""))
+    }
+
+    /// The row lookup and the read-back go through findByAttr, which compares the identifier exactly, so a JID that
+    /// differs only in case or by "ß" for "ss" acts on no other contact.
+    @Test(arguments: ["ducko-block-contact.sh", "ducko-contact-info.sh"])
+    func `contact scripts compare the target identifier exactly`(_ script: String) throws {
+        let arguments = script == "ducko-block-contact.sh" ? ["unblock", "bob@example.com"] : ["bob@example.com", "block"]
+        let captured = try ScriptRunner.capture(script, arguments: arguments)
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        for source in captured.sources {
+            #expect(source.contains("if my isExactly(value of attribute attrName of c, attrValue) then return c"))
+        }
+        if script == "ducko-contact-info.sh" {
+            let rowLookup = try #require(captured.sources.first)
+            #expect(rowLookup.contains("set rowMatches to (my isExactly(rowText, rowPrefix)) or (my startsExactly(rowText, rowPrefix & \"|\"))"))
+            #expect(rowLookup.contains("set rowMatches to my isExactly(rowText, rowPrefix & \"|\" & acct)"))
+        }
+    }
+
+    /// Both contact scripts end their outcome wait with the text of the window's roster notice, and press a dialog's
+    /// confirmation inside the dialog, through the shared generators.
+    @Test(arguments: [
+        ("ducko-contact-info.sh", ["bob@example.com", "remove"], "infoWin", "contact-info-roster-notice", "Remove Contact"),
+        ("ducko-contact-info.sh", ["bob@example.com", "block"], "infoWin", "contact-info-roster-notice", "Block"),
+        ("ducko-block-contact.sh", ["block", "bob@example.com"], "contactWin", "roster-notice", "Block")
+    ])
+    func `contact scripts share the notice reader and the dialog confirmation`(
+        _ script: String, _ arguments: [String], _ window: String, _ notice: String, _ confirmLabel: String
+    ) throws {
+        let captured = try ScriptRunner.capture(script, arguments: arguments)
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        let source = try #require(captured.sources.last)
+        let dialog = try #require(source.range(of: "set confirmSheet to sheet 1 of \(window)"))
+        let confirm = try #require(source.range(of: "my findButtonByLabel(confirmSheet, \"\(confirmLabel)\", 0, 30)", range: dialog.upperBound ..< source.endIndex))
+        let wait = try #require(source.range(of: "set settleDeadline to (current date) + 10", range: confirm.upperBound ..< source.endIndex))
+        let noticeLookup = try #require(source.range(of: "set noticeElem to my findByAttr(\(window), \"AXIdentifier\", \"\(notice)\", 0, 30)", range: wait.upperBound ..< source.endIndex))
+        let noticeText = try #require(source.range(of: "set noticeMessage to (value of item 1 of (my collectStaticTexts(noticeElem, 0, 5))) as text", range: noticeLookup.upperBound ..< source.endIndex))
+        #expect(source.range(of: "return \"ERROR: \" & noticeMessage", range: noticeText.upperBound ..< source.endIndex) != nil)
+    }
+
+    @Test func `ducko_as_confirm_in_dialog compiles and presses inside the dialog`() throws {
+        let compiled = try compileSnippet("ducko_as_confirm_in_dialog targetWin 'Remove Contact' remove")
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        let source = compiled.source
+        let missing = try #require(source.range(of: "if (count of sheets of targetWin) is 0 then return \"ERROR: remove confirmation did not appear\""))
+        let dialog = try #require(source.range(of: "set confirmSheet to sheet 1 of targetWin", range: missing.upperBound ..< source.endIndex))
+        #expect(source.range(of: "my findButtonByLabel(confirmSheet, \"Remove Contact\", 0, 30)", range: dialog.upperBound ..< source.endIndex) != nil)
+        #expect(source.contains("return \"ERROR: remove confirmation button not found\""))
+    }
+
+    @Test func `ducko_as_return_notice compiles and returns the notice text`() throws {
+        let compiled = try compileSnippet("ducko_as_return_notice targetWin '\"roster-notice\"' 'the window shows a notice'")
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        let source = compiled.source
+        let notice = try #require(source.range(of: "set noticeElem to my findByAttr(targetWin, \"AXIdentifier\", \"roster-notice\", 0, 30)"))
+        let fallback = try #require(source.range(of: "set noticeMessage to \"the window shows a notice\"", range: notice.upperBound ..< source.endIndex))
+        let text = try #require(source.range(of: "set noticeMessage to (value of item 1 of (my collectStaticTexts(noticeElem, 0, 5))) as text", range: fallback.upperBound ..< source.endIndex))
+        #expect(source.range(of: "return \"ERROR: \" & noticeMessage", range: text.upperBound ..< source.endIndex) != nil)
+    }
+
+    @Test(arguments: [[], ["block"], ["mute", "bob@example.com"], ["block", "bob@example.com", "extra"]])
+    func `ducko-block-contact rejects an unknown action or misplaced arguments`(_ arguments: [String]) throws {
+        let captured = try ScriptRunner.capture("ducko-block-contact.sh", arguments: arguments)
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("Usage:"))
+        #expect(captured.invocations.isEmpty)
+    }
+
+    /// A group named like a built-in item matches its title twice, so the pick stops unless the caller asked for the
+    /// built-in item.
+    @Test(arguments: [("", false), ("true", true)])
+    func `ducko_as_pick_group stops on a title that matches twice`(_ builtin: String, _ picksBuiltin: Bool) throws {
+        let compiled = try compileSnippet("ducko_as_pick_group '\"group-picker\"' targetWin wantedGroup \(builtin)")
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        #expect(compiled.source.contains("if not (\(picksBuiltin ? "true" : "false")) then"))
+        #expect(compiled.source.contains("return \"ERROR: the Group pop-up has more than one item named \" & wantedGroup"))
+        #expect(compiled.source.contains("click menu item groupIndex of menu 1 of groupPicker"))
+    }
+
+    /// Asked for a real group, a title that matches only a built-in item, such as None with no group named None, stops
+    /// the pick rather than choosing the built-in item.
+    @Test(arguments: [("", false), ("true", true)])
+    func `ducko_as_pick_group stops when only a built-in item matches a real group`(_ builtin: String, _ picksBuiltin: Bool) throws {
+        let compiled = try compileSnippet("ducko_as_pick_group '\"group-picker\"' targetWin wantedGroup \(builtin)")
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        let source = compiled.source
+        let real = try #require(source.range(of: "if noneIndex is not 0 and itemIndex > noneIndex and itemIndex < (count of groupItemNames) then set end of realGroupIndexes to itemIndex"))
+        let refusal = try #require(source.range(of: "if (count of realGroupIndexes) is 0 and not (\(picksBuiltin ? "true" : "false")) then", range: real.upperBound ..< source.endIndex))
+        #expect(source.range(of: "return \"ERROR: the Group pop-up has no group named \" & wantedGroup", range: refusal.upperBound ..< source.endIndex) != nil)
+    }
+
     @Test(arguments: ["window", "sheets"])
     func `ducko_as_await_element compiles and reports an element that never appears`(_ scope: String) throws {
         let compiled = try compileSnippet("ducko_as_await_element '\"field-id\"' targetWin \(scope) 5 'field-id not found' foundField")
@@ -403,7 +727,7 @@ struct ScriptValidationTests {
 
     /// A loop that matches nothing leaves its variable at the last window, so the lookups must not loop with the
     /// variable they set.
-    @Test(arguments: ["ducko_as_raise_scene_window welcome 'Welcome window not found' win", "ducko_as_find_window_by_id contact-list 'Contacts window not found' win"])
+    @Test(arguments: ["ducko_as_raise_scene_window welcome 'Welcome window not found' win", "ducko_as_find_content_window '\"info-\"' '\"\"' win winId"])
     func `window lookups keep their loop variable apart from the window they set`(_ helperCall: String) throws {
         let compiled = try compileSnippet(helperCall)
         #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
@@ -436,6 +760,7 @@ struct ScriptValidationTests {
         let compiled = try compileSnippet("ducko_as_await_field_value typedField typedText")
         #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
         #expect(compiled.source.contains("return \"ERROR: the field does not hold the typed text\""))
+        #expect(compiled.source.contains("if my isExactly(fieldValue, typedText) then exit repeat"))
     }
 
     @Test(arguments: [
@@ -487,11 +812,7 @@ struct ScriptValidationTests {
             "{" + ids.map { "\"\($0)\"" }.joined(separator: ", ") + "}"
         }
         let call = "return my pickRoomRow(\(list(fixture.matching)), \(list(fixture.prior)), \(fixture.isJid), \(fixture.pastDeadline))"
-        let helpers = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-helpers.sh").path
-        let result = try ScriptRunner.bash([
-            "-c", "source \"$1\"; { ducko_as_handlers; echo 'on run'; echo \"$2\"; echo 'end run'; } | /usr/bin/osascript -",
-            "bash", helpers, call
-        ])
+        let result = try runHandlers(call)
         #expect(result.exitCode == 0, "osascript failed: \(result.stderr)")
         #expect(result.stdout == "\(fixture.picked)\n")
     }
@@ -514,6 +835,17 @@ struct ScriptValidationTests {
         environment["DUCKO_IMPORT_SEED_CHECK_ONLY"] = "1"
         environment["CFFIXED_USER_HOME"] = home.path
         return try ScriptRunner.bash(["-c", "exec swift \"$@\"", "bash", helper] + arguments, environment: environment)
+    }
+
+    /// Runs body in a run handler after the shared handlers, which needs no app, with the lowercasing handler first when
+    /// lowercase is set.
+    private func runHandlers(_ body: String, lowercase: Bool = false) throws -> ScriptResult {
+        let helpers = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-helpers.sh").path
+        let lowercaseHandler = lowercase ? "ducko_as_lowercase_handler; " : ""
+        return try ScriptRunner.bash([
+            "-c", "source \"$1\"; { \(lowercaseHandler)ducko_as_handlers; echo 'on run'; echo \"$2\"; echo 'end run'; } | /usr/bin/osascript -",
+            "bash", helpers, body
+        ])
     }
 
     /// Wraps a helper's output in a script that targets the app's process, as the scripts emit it, and compiles it.
@@ -540,6 +872,114 @@ struct ScriptValidationTests {
             "bash", helpers, mode
         ])
         return result.stdout
+    }
+}
+
+/// Identifiers, JIDs and names compared code point by code point, by the shared handlers and the lookups built on them.
+extension ScriptValidationTests {
+    /// AppleScript's default comparison equates what its collation does, such as "ß" and "ss", case, or hiragana and
+    /// katakana, which the exact handlers must tell apart. Identical text still matches.
+    @Test(arguments: [
+        ("\"stra\" & (character id 223) & \"e@x\"", "\"strasse@x\"", false),
+        ("\"Bob@x\"", "\"bob@x\"", false),
+        ("(character id 12354) & \"@example.com\"", "(character id 12450) & \"@example.com\"", false),
+        ("\"bob@x\"", "\"bob@x\"", true),
+        ("(character id 12354) & \"@example.com\"", "(character id 12354) & \"@example.com\"", true)
+    ])
+    func `exact handlers tell apart what the default comparison equates`(_ left: String, _ right: String, _ matches: Bool) throws {
+        let bodies = [
+            ("return my isExactly(\(left), \(right))", matches),
+            ("return my startsExactly(\(left) & \"|a\", \(right))", matches),
+            ("return (my countOf(\(left), {\(right)})) is 1", matches),
+            // The default comparison equates every pair, so each one differs only in what the exact handlers must see.
+            ("return (\(left)) is (\(right))", true)
+        ]
+        for (body, expected) in bodies {
+            let result = try runHandlers(body)
+            #expect(result.exitCode == 0, "osascript failed: \(result.stderr)")
+            #expect(result.stdout == "\(expected)\n", "\(body)")
+        }
+    }
+
+    /// A value that is not text matches nothing, and every text starts with an empty prefix.
+    @Test(arguments: [
+        ("my isExactly(missing value, missing value)", false),
+        ("my isExactly(\"\", \"\")", true),
+        ("my startsExactly(missing value, \"a\")", false),
+        ("my startsExactly(\"abc\", \"\")", true),
+        ("my startsExactly(\"ab\", \"abc\")", false)
+    ])
+    func `exact handlers treat missing and empty values plainly`(_ call: String, _ expected: Bool) throws {
+        let result = try runHandlers("return \(call)")
+        #expect(result.exitCode == 0, "osascript failed: \(result.stderr)")
+        #expect(result.stdout == "\(expected)\n", "\(call)")
+    }
+
+    /// A chat tab or account row is picked by its identifier compared exactly, so a JID that differs only in ways the
+    /// default comparison ignores, or that a longer JID starts with, picks no other tab or row.
+    @Test(arguments: [
+        ("my isChatTabId(\"chat-tab-bob@x\", \"bob@x\")", true),
+        ("my isChatTabId(\"chat-tab-bob@x|alice@y\", \"bob@x\")", true),
+        ("my isChatTabId(\"chat-tab-Bob@x\", \"bob@x\")", false),
+        ("my isChatTabId(\"chat-tab-bob@xy\", \"bob@x\")", false),
+        ("my isChatTabId(\"chat-tab-stra\" & (character id 223) & \"e@x\", \"strasse@x\")", false),
+        ("my isAccountRowId(\"account-row-alice@x\", \"alice@x\")", true),
+        ("my isAccountRowId(\"account-row-Alice@x\", \"alice@x\")", false),
+        ("my isAccountRowId(\"account-row-alice@xy\", \"alice@x\")", false),
+        ("my isAccountRowId(\"account-row-alice@x\", \"\")", true),
+        ("my isAccountRowId(\"Account-Row-alice@x\", \"\")", false)
+    ])
+    func `chat tab and account row checks match identifiers exactly`(_ call: String, _ expected: Bool) throws {
+        let result = try runHandlers("return \(call)")
+        #expect(result.exitCode == 0, "osascript failed: \(result.stderr)")
+        #expect(result.stdout == "\(expected)\n", "\(call)")
+    }
+
+    /// findChatTab, findAccountRow and collectIdentifiers walk System Events elements, so each is pinned to its exact
+    /// check by its text.
+    @Test(arguments: [
+        ("findChatTab", "if my isChatTabId(value of attribute \"AXIdentifier\" of c, jid) then return contents of c"),
+        ("findAccountRow", "if my isAccountRowId(value of attribute \"AXIdentifier\" of c, accountJid) then return c"),
+        ("collectIdentifiers", "if my startsExactly(elemId, prefixWanted) then")
+    ])
+    func `chat tab and account row lookups go through the exact checks`(_ handler: String, _ check: String) throws {
+        let helpers = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-helpers.sh").path
+        let source = try ScriptRunner.bash(["-c", "source \"$1\"; ducko_as_handlers", "bash", helpers]).stdout
+        let start = try #require(source.range(of: "on \(handler)("))
+        let end = try #require(source.range(of: "end \(handler)", range: start.upperBound ..< source.endIndex))
+        let body = source[start.upperBound ..< end.lowerBound]
+        #expect(body.contains(check))
+        #expect(!body.contains(" starts with "))
+        #expect(!body.contains("AXIdentifier\" of c) is "))
+    }
+
+    /// The window lowercases a bare room name without regard to the locale, so the script lowercases the row prefix the
+    /// same way before it matches rows exactly.
+    @Test(arguments: [
+        ("\"room-row-My--Room@\"", "\"room-row-my--room@\""),
+        ("\"room-row-\" & (character id 201) & \"T@\"", "\"room-row-\" & (character id 233) & \"t@\""),
+        ("\"room-row-I@\"", "\"room-row-i@\""),
+        ("\"room-row-\" & (character id 927) & (character id 916) & (character id 927) & (character id 931) & \"-Room@\"", "\"room-row-\" & (character id 959) & (character id 948) & (character id 959) & (character id 963) & \"-room@\"")
+    ])
+    func `lowercasedText lowercases as the Join Room window does`(_ input: String, _ expected: String) throws {
+        let result = try runHandlers("return my isExactly(my lowercasedText(\(input)), \(expected))", lowercase: true)
+        #expect(result.exitCode == 0, "osascript failed: \(result.stderr)")
+        #expect(result.stdout == "true\n")
+    }
+
+    @Test func `ducko-join-room matches the lowercased row of a bare name exactly`() throws {
+        let captured = try ScriptRunner.capture("ducko-join-room.sh", arguments: ["My Room"], response: "JOINED:my-room@muc.example.com")
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        #expect(captured.argumentsByCall.last?[3] == "room-row-My-Room@")
+        #expect(captured.argumentsByCall.last?[4] == "false")
+        let source = try #require(captured.sources.last)
+        #expect(source.hasPrefix("use AppleScript version"))
+        let run = try #require(source.range(of: "on run argv"))
+        let kind = try #require(source.range(of: "set isJid to my isExactly(item 4 of argv, \"true\")", range: run.upperBound ..< source.endIndex))
+        let lowercase = try #require(source.range(of: "if not isJid then set rowPrefix to my lowercasedText(rowPrefix)", range: kind.upperBound ..< source.endIndex))
+        #expect(source.range(of: "if not isJid then set priorRows to my roomRows(contactWin, rowPrefix, isJid)", range: lowercase.upperBound ..< source.endIndex) != nil)
+        #expect(source.contains("if (not isJid) or (my isExactly(rowText, rowPrefix)) then set end of matches to rowText"))
     }
 }
 
@@ -626,11 +1066,15 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-account-status.sh", arguments: [scriptSpecialArgument, "xa"], appleScriptArguments: ["-", scriptSpecialArgument, "Extended Away"]),
     HandlerScriptCase(script: "ducko-add-bookmark.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, "off"], invocations: ["ducko-bookmarks.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-add-bookmark.sh", arguments: ["--autojoin", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "", "on"], invocations: ["ducko-bookmarks.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-add-contact.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
+    HandlerScriptCase(script: "ducko-add-contact.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, "", ""]),
+    HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", scriptSpecialArgument, ""]),
+    HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--new-group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-attach.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-avatar.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["ducko-profile.sh", "osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-avatar-remove.sh", arguments: [], appleScriptArguments: [], invocations: ["ducko-profile.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-bookmarks.sh", arguments: [], appleScriptArguments: []),
+    HandlerScriptCase(script: "ducko-block-contact.sh", arguments: ["block", scriptSpecialArgument], appleScriptArguments: ["-", "block", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
+    HandlerScriptCase(script: "ducko-block-contact.sh", arguments: ["unblock", scriptSpecialArgument], appleScriptArguments: ["-", "unblock", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
     HandlerScriptCase(script: "ducko-blocked-contacts.sh", arguments: ["open"], appleScriptArguments: ["-", "open", ""], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-blocked-contacts.sh", arguments: ["add", scriptSpecialArgument], appleScriptArguments: ["-", "add", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-blocked-contacts.sh", arguments: ["remove", scriptSpecialArgument], appleScriptArguments: ["-", "remove", scriptSpecialArgument]),
@@ -640,7 +1084,13 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-chat-tabs.sh", arguments: ["select", scriptSpecialArgument], appleScriptArguments: ["-", "select", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-change-nickname.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-change-password.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", "contact-info-remove", "remove"], invocations: ["pgrep", "osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, "remove"]]),
+    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "__none__", "", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
+    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "block"], appleScriptArguments: ["-", scriptSpecialArgument, "", "block", "contact-info-block", "", "", ""], invocations: ["pgrep", "osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
+    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", scriptSpecialArgument, "", "remove", "contact-info-remove", "", "", ""], invocations: ["pgrep", "osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
+    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "share-status"], appleScriptArguments: ["-", scriptSpecialArgument, "", "share-status", "contact-info-share-status", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
+    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: ["--account", scriptSpecialArgument, scriptSpecialArgument, "ask-to-see"], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, "ask-to-see", "contact-info-ask-to-see", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, scriptSpecialArgument]]),
+    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "edit", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "edit", "contact-info-edit", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
+    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "edit", ""], appleScriptArguments: ["-", scriptSpecialArgument, "", "edit", "contact-info-edit", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
     HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "history"], appleScriptArguments: ["-", scriptSpecialArgument, "history", "History"]),
     HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", scriptSpecialArgument, "remove", "Remove Contact…"], invocations: ["pgrep", "osascript"]),
     HandlerScriptCase(script: "ducko-contact-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], response: "REPORT:Matches: 0\n"),
@@ -654,10 +1104,10 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-import.sh", arguments: [], appleScriptArguments: [], response: "DONE:Import Complete"),
     HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["fill", "1", scriptSpecialArgument], appleScriptArguments: ["-", "1", scriptSpecialArgument], vmPresent: true),
     HandlerScriptCase(script: "ducko-invite-user.sh", arguments: ["room@example.com", scriptSpecialArgument], appleScriptArguments: ["-", "room@example.com", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"), scriptSpecialArgument, "room-row-\(scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"))@", scriptSpecialArgument], response: "JOINED:room@example.com"),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  My  Room  ", ""], appleScriptArguments: ["-", "My--Room", "", "room-row-My--Room@", ""], response: "JOINED:my--room@muc.example.com"),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  room@muc.example.com "], appleScriptArguments: ["-", "room@muc.example.com", "", "room-row-room@muc.example.com", ""], response: "JOINED:room@muc.example.com"),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["Room@muc.example.com"], appleScriptArguments: ["-", "Room@muc.example.com", "", "room-row-Room@muc.example.com", ""], response: "JOINED:Room@muc.example.com"),
+    HandlerScriptCase(script: "ducko-join-room.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"), scriptSpecialArgument, "room-row-\(scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"))@", "false", scriptSpecialArgument], response: "JOINED:room@example.com"),
+    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  My  Room  ", ""], appleScriptArguments: ["-", "My--Room", "", "room-row-My--Room@", "false", ""], response: "JOINED:my--room@muc.example.com"),
+    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  room@muc.example.com "], appleScriptArguments: ["-", "room@muc.example.com", "", "room-row-room@muc.example.com", "true", ""], response: "JOINED:room@muc.example.com"),
+    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["Room@muc.example.com"], appleScriptArguments: ["-", "Room@muc.example.com", "", "room-row-Room@muc.example.com", "true", ""], response: "JOINED:Room@muc.example.com"),
     HandlerScriptCase(script: "ducko-leave-room.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-login.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-message-list.sh", arguments: ["jump"], appleScriptArguments: ["-", "jump-to-newest"]),
@@ -682,6 +1132,7 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-preferences-tab.sh", arguments: ["Accounts"], appleScriptArguments: ["-", "Accounts"]),
     HandlerScriptCase(script: "ducko-profile.sh", arguments: [], appleScriptArguments: ["-", ""]),
     HandlerScriptCase(script: "ducko-profile.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
+    HandlerScriptCase(script: "ducko-room-banner-rejoin.sh", arguments: [], appleScriptArguments: [], response: "Join Room sheet open, nickname: alice, room fixed: yes, room list: no"),
     HandlerScriptCase(script: "ducko-room-settings.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-room-settings-tab.sh", arguments: ["Members"], appleScriptArguments: ["-", "Members"]),
     HandlerScriptCase(script: "ducko-room-topic.sh", arguments: [scriptSpecialLine], appleScriptArguments: ["-", scriptSpecialLine, scriptSpecialLine]),
@@ -699,6 +1150,7 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-status.sh", arguments: ["xa", "   "], appleScriptArguments: ["-", "Extended Away", "   ", "Extended Away"]),
     HandlerScriptCase(script: "ducko-status.sh", arguments: ["offline", "gone"], appleScriptArguments: ["-", "Offline", "gone", "Offline"]),
     HandlerScriptCase(script: "ducko-sort.sh", arguments: ["byStatus"], appleScriptArguments: ["-", "byStatus"]),
+    HandlerScriptCase(script: "ducko-toggle-preference.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-reply.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-connection-info.sh", arguments: [], appleScriptArguments: [], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"])
 ]

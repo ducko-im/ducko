@@ -1,7 +1,7 @@
 import DuckoCore
 import SwiftUI
 
-/// Chooses which enabled account a sheet acts for; with a single enabled account it shows nothing. The sheet keeps
+/// Chooses which enabled account a form acts for; with a single enabled account it shows nothing. The form keeps
 /// the selection on an enabled account with `enabledAccountSelection`.
 struct AccountPicker: View {
     @Environment(AppEnvironment.self) private var environment

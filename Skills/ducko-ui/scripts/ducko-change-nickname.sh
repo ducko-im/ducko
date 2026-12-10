@@ -1,9 +1,12 @@
 #!/bin/bash
 # Change MUC nickname via the participant sidebar context menu.
 # Right-clicks participant rows to find the one exposing "Change Nickname…"
-# (your own row), then fills the new nickname in the alert dialog. Succeeds once your
-# row in the participant sidebar carries the new nickname.
+# (your own row), then fills the new nickname in the Change Nickname sheet. Succeeds once your
+# row in the participant sidebar carries the new nickname, and fails with the sheet's error when
+# it shows one, such as the room's refusal.
 # Usage: ducko-change-nickname.sh NICKNAME
+#   NICKNAME: precomposed (NFC), as the app stores it. Rows are matched code point by code point, so a decomposed
+#             nickname finds no row and the script fails.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -61,30 +64,19 @@ on run argv
             end repeat
             if not foundMenu then return "ERROR: Change Nickname menu item not found (are you in this room?)"
             set newRowId to "participant-row-" & newNick
-            if selfRowId is newRowId then return "ERROR: the nickname is already " & newNick
+            -- Room nicknames are case-sensitive, so only the same nickname, compared exactly, is no change.
+            if my isExactly(selfRowId, newRowId) then return "ERROR: the nickname is already " & newNick
 
-            -- The alert is a sheet of the chat window. Neither the identifier of its field, which does not reach
-            -- accessibility, nor focus, which on macOS 27 starts on Cancel, locates the field, so find it as the
-            -- only text field of the sheet.
-            set nickField to missing value
-            set deadline to (current date) + 5
-            repeat until nickField is not missing value or (current date) > deadline
-                repeat with s in sheets of chatWin
-                    set sheetFields to my collectByRole(s, "AXTextField", 0, 10)
-                    if (count of sheetFields) is 1 then
-                        set alertSheet to contents of s
-                        set nickField to item 1 of sheetFields
-                        exit repeat
-                    end if
-                end repeat
-                if nickField is missing value then delay 0.3
-            end repeat
-            if nickField is missing value then return "ERROR: Change Nickname alert not found"
+            -- The Change Nickname sheet is a sheet of the chat window.
+            $(ducko_as_await_element '"change-nickname-field"' chatWin sheets 5 'change-nickname-field not found' nickField '"chat"')
             $(ducko_as_fill_element "nickField" "newNick")
-            $(ducko_as_click_button_by_label "Change" "alertSheet")
+            -- Change has .defaultAction keyboard shortcut. The sheet stays open for up to 5 seconds while the room
+            -- answers, and keeps a refusal in view.
+            keystroke return
+            $(ducko_as_await_sheet_closed chatWin chat '"change-nickname-field"' '"change-nickname-error"' 10 "the Change Nickname sheet stayed open")
 
-            -- Your row takes the new nickname once the room confirms the change. Another occupant already holding
-            -- that nickname makes the room refuse it, so your old row has to be gone as well.
+            -- The sheet also closes when the room did not answer in time, so wait for your row to take the new
+            -- nickname, and for your old row to be gone.
             set deadline to (current date) + 10
             repeat until (current date) > deadline
                 delay 0.5

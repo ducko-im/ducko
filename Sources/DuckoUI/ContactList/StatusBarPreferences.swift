@@ -26,7 +26,7 @@ public final class StatusBarPreferences {
     /// the resolved identity stable through connect ordering within one launch.
     var heldIdentityAccountID: UUID?
 
-    /// A Custom Status sheet the Status menu asked the Contacts window to present. Not persisted.
+    /// The presence and message a Custom… item asked the Custom Status window to start from. Not persisted.
     var requestedCustomStatus: CustomStatusPreset?
 
     @ObservationIgnored
@@ -68,6 +68,12 @@ public final class StatusBarPreferences {
 
     func requestCustomStatus(presence: PresenceService.PresenceStatus, message: String) {
         requestedCustomStatus = CustomStatusPreset(presence: presence, message: message)
+    }
+
+    /// The pending Custom Status request, cleared so the window starts from it once.
+    func takeCustomStatusRequest() -> CustomStatusPreset? {
+        defer { requestedCustomStatus = nil }
+        return requestedCustomStatus
     }
 
     /// Persists as JSON keyed by `PresenceStatus.rawValue` — encoding the `[PresenceStatus: …]` dict directly

@@ -12,6 +12,8 @@ final class ContactListMenuBuilder {
     private let transcriptScope: TranscriptScope?
     private let presentSheet: (ContactListRowSheet) -> Void
     private let requestRemoval: (Contact) -> Void
+    private let requestBlock: (Contact) -> Void
+    private let unblock: (Contact) -> Void
     private let requestRoomRemoval: (Conversation) -> Void
     private let runRoomAction: RoomActionRunner
     private weak var target: AnyObject?
@@ -20,6 +22,7 @@ final class ContactListMenuBuilder {
     init(
         openChat: OpenChatAction, openWindow: OpenWindowAction?, transcriptScope: TranscriptScope?,
         presentSheet: @escaping (ContactListRowSheet) -> Void, requestRemoval: @escaping (Contact) -> Void,
+        requestBlock: @escaping (Contact) -> Void, unblock: @escaping (Contact) -> Void,
         requestRoomRemoval: @escaping (Conversation) -> Void, runRoomAction: @escaping RoomActionRunner, target: AnyObject, action: Selector
     ) {
         self.openChat = openChat
@@ -27,6 +30,8 @@ final class ContactListMenuBuilder {
         self.transcriptScope = transcriptScope
         self.presentSheet = presentSheet
         self.requestRemoval = requestRemoval
+        self.requestBlock = requestBlock
+        self.unblock = unblock
         self.requestRoomRemoval = requestRoomRemoval
         self.runRoomAction = runRoomAction
         self.target = target
@@ -70,19 +75,16 @@ final class ContactListMenuBuilder {
         menu.addItem(item("Rename…") {
             self.presentSheet(.rename(contact))
         })
-        menu.addItem(item("Send Directed Presence", identifier: "send-directed-presence-menu-item") {
-            Task { try? await environment.presenceService.sendDirectedPresence(to: contact.jid.description, accountID: contact.accountID) }
-        })
         menu.addItem(.separator())
-        menu.addItem(item(contact.isBlocked ? "Unblock" : "Block") {
-            Task {
-                if contact.isBlocked {
-                    try? await environment.rosterService.unblockContact(jidString: contact.jid.description, accountID: contact.accountID)
-                } else {
-                    try? await environment.rosterService.blockContact(jidString: contact.jid.description, accountID: contact.accountID)
-                }
-            }
-        })
+        if contact.isBlocked {
+            menu.addItem(item("Unblock", identifier: "contact-context-unblock") {
+                self.unblock(contact)
+            })
+        } else {
+            menu.addItem(item("Block…", identifier: "contact-context-block") {
+                self.requestBlock(contact)
+            })
+        }
         menu.addItem(item("Remove Contact…", identifier: "contact-context-remove") {
             self.requestRemoval(contact)
         })
@@ -103,7 +105,7 @@ final class ContactListMenuBuilder {
         }
         menu.addItem(.separator())
         menu.addItem(item("Invite User…") {
-            self.presentSheet(.invite(conversation))
+            self.openWindow?(id: "invite", value: RoomInviteRef(accountID: accountID, roomJID: conversation.jid.description))
         })
         if canManageRoom(conversation, accountID: accountID, environment: environment) {
             menu.addItem(.separator())

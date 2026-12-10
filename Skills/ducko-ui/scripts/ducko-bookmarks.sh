@@ -1,6 +1,6 @@
 #!/bin/bash
-# Open the Bookmarks sheet from the File menu (⌘⇧B), raising Contacts first, since the command is enabled only while
-# Contacts is the key window. Succeeds once the sheet shows, or at once when it is already open.
+# Open the Bookmarks window from the File menu (⌘⇧B), which works from any window, unless it is open already, and raise
+# it. Succeeds once the window shows its Add Bookmark button.
 # Usage: ducko-bookmarks.sh
 set -euo pipefail
 
@@ -15,10 +15,13 @@ on run
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         tell process "DuckoUITest"
-            $(ducko_as_raise_scene_window "contacts" "Contacts window not found" "contactWin")
-            if (my findInSheets(contactWin, "add-bookmark-button")) is not missing value then return "ok"
-            keystroke "b" using {command down, shift down}
-            $(ducko_as_await_element '"add-bookmark-button"' contactWin sheets 5 'Bookmarks sheet did not open' addButton)
+            $(ducko_as_find_scene_window "bookmarks" "bookmarksWin")
+            if bookmarksWin is missing value then
+                keystroke "b" using {command down, shift down}
+                $(ducko_as_await_scene_window "bookmarks" 5 "the Bookmarks window did not open" bookmarksWin)
+            end if
+            $(ducko_as_raise_scene_window "bookmarks" "Bookmarks window not found" "bookmarksWin")
+            $(ducko_as_await_element '"add-bookmark-button"' bookmarksWin window 5 'add-bookmark-button not found' addButton)
             return "ok"
         end tell
     end tell
@@ -26,4 +29,4 @@ end run
 APPLESCRIPT
 )
 
-ducko_check_result "$RESULT" "Bookmarks sheet opened"
+ducko_check_result "$RESULT" "Bookmarks window opened"

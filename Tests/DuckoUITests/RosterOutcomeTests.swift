@@ -63,8 +63,8 @@ struct RosterOutcomeTests {
         let windowState = ContactListWindowState()
         let builder = ContactListMenuBuilder(
             openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in },
-            requestRemoval: { windowState.requestRemoval(of: $0) }, requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in },
-            target: NSView(), action: Selector(("unused:"))
+            requestRemoval: { windowState.requestRemoval(of: $0) }, requestBlock: { _ in }, unblock: { _ in }, requestRoomRemoval: { _ in },
+            runRoomAction: { _, _, _ in }, target: NSView(), action: Selector(("unused:"))
         )
         let menu = try #require(builder.menu(for: .contact(section: .group("Ungrouped"), contact: contact, conversationID: nil), pinnedMove: nil, environment: fixture.environment))
         let item = try #require(menu.items.first { $0.accessibilityIdentifier() == "contact-context-remove" })

@@ -106,8 +106,12 @@ extension DuckoIntegrationTests.UILayer {
                 try await app.contextMenuItem(title: "Change Nickname…")
 
                 let newNickname = "alice-\(UUID().uuidString.prefix(4))"
-                try await app.replaceTextInSheetField(newNickname)
-                try await app.clickSheetButton(label: "Change")
+                try await app.waitForElement(identifier: "change-nickname-field", timeout: TestTimeout.uiElement)
+                try await app.clearAndType(newNickname, intoIdentifier: "change-nickname-field")
+                try await app.click(identifier: "change-nickname-button")
+
+                // The sheet stays open until the room confirms the rename, for at most its 5-second wait.
+                try await app.waitForAbsence(identifier: "change-nickname-field", timeout: TestTimeout.event)
 
                 try await app.waitForDescendant(
                     role: kAXStaticTextRole as String,
@@ -183,20 +187,21 @@ extension DuckoIntegrationTests.UILayer {
 
             try await app.waitForContactRow(TestCredentials.bob)
 
-            // Join Room… lives in the File menu; drive it through its ⌘⇧N shortcut.
+            // Join Room… (File menu, ⌘⇧N) opens the Join Room window from any window.
             try await app.pressKey(CGKeyCode(kVK_ANSI_N), modifiers: [.maskCommand, .maskShift])
-            try await app.waitForElement(identifier: "room-jid-field", timeout: TestTimeout.uiElement)
+            try await app.waitForElement(identifier: "join-room-window", timeout: TestTimeout.uiElement)
             try await app.type(roomJID, intoIdentifier: "room-jid-field")
             try await app.type("alice", intoIdentifier: "room-nickname-field")
             try await app.click(identifier: "join-room-button")
 
-            // RoomJoinDialog.onJoin opens the chat window; message-field is
-            // the most reliable frontmost-chat marker (the participant
-            // sidebar is hidden by default).
+            // The join opens the chat window and closes the Join Room window;
+            // message-field is the most reliable frontmost-chat marker (the
+            // participant sidebar is hidden by default).
             try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.connect)
+            try await app.waitForAbsence(identifier: "join-room-window")
 
-            // The room-config sheet auto-opens on the contact-list window
-            // (RoomRowWithMenu.onAppear/onChange). The chat window is now
+            // A join that creates the room opens Contacts, whose Room Settings
+            // sheet auto-opens for the new room. The chat window may still be
             // key, so kAXPressAction on the sheet may be silently dropped.
             // Bring the contact-list window forward first.
             try await app.activateWindow(named: "Contacts")

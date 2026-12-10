@@ -6,20 +6,16 @@ import SwiftUI
 public struct StatusCommandsMenu: View {
     private let environment: AppEnvironment
     private let preferences: StatusBarPreferences
-    private let showContacts: () -> Void
+    private let showCustomStatus: () -> Void
 
-    public init(environment: AppEnvironment, preferences: StatusBarPreferences, showContacts: @escaping () -> Void) {
+    public init(environment: AppEnvironment, preferences: StatusBarPreferences, showCustomStatus: @escaping () -> Void) {
         self.environment = environment
         self.preferences = preferences
-        self.showContacts = showContacts
-    }
-
-    private var identityAccountID: UUID? {
-        environment.identityAccount(preferences: preferences)?.id
+        self.showCustomStatus = showCustomStatus
     }
 
     private var currentPresence: (status: PresenceService.PresenceStatus, message: String?) {
-        environment.presenceService.displayedPresence(for: identityAccountID)
+        environment.identityPresence(preferences: preferences)
     }
 
     private var toggleAction: StatusToggleAction {
@@ -47,7 +43,7 @@ public struct StatusCommandsMenu: View {
             case let .customAway(message):
                 Button("Custom Away…") {
                     preferences.requestCustomStatus(presence: .away, message: message)
-                    showContacts()
+                    showCustomStatus()
                 }
                 .keyboardShortcut("y")
                 .accessibilityIdentifier("status-menu-toggle")
@@ -61,7 +57,7 @@ public struct StatusCommandsMenu: View {
 
             Button("Custom…") {
                 preferences.requestCustomStatus(presence: currentPresence.status, message: currentPresence.message ?? "")
-                showContacts()
+                showCustomStatus()
             }
             .accessibilityIdentifier("status-menu-custom")
         }

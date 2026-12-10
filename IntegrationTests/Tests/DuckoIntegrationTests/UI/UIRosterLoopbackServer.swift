@@ -17,6 +17,27 @@ actor UIRosterLoopbackServer {
         rejection = true
     }
 
+    /// How many of the coming roster sets wait for `releaseMutation()` before they are answered.
+    private var mutationsToHold = 0
+    /// The ids of the roster sets held unanswered, oldest first.
+    private var heldMutationIDs: [String] = []
+
+    var heldMutationCount: Int {
+        heldMutationIDs.count
+    }
+
+    /// Leaves the next `count` roster sets unanswered until `releaseMutation()` answers them.
+    func holdMutations(_ count: Int) {
+        mutationsToHold = count
+    }
+
+    /// Answers the oldest held roster set as an unheld one would have been answered: rejected after `rejectMutation()`,
+    /// otherwise accepted. The others stay held.
+    func releaseMutation() {
+        guard !heldMutationIDs.isEmpty else { return }
+        answerMutation(id: heldMutationIDs.removeFirst())
+    }
+
     private(set) var sawStreamClose = false
 
     func start() async throws -> UInt16 {
@@ -66,11 +87,15 @@ actor UIRosterLoopbackServer {
                 send("<iq type='result' id='\(id)'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>alice@example.com/fixture</jid></bind></iq>")
             } else if element.child(named: "query", namespace: XMPPNamespaces.roster) != nil {
                 if iq.type == "get" { requestedVersions.append(iq.childElement?.attribute("ver")) }
-                if iq.type == "set", rejection {
-                    send("<iq type='error' id='\(id)'><error type='cancel'><forbidden xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>")
+                if iq.type == "set" {
+                    if mutationsToHold > 0 {
+                        mutationsToHold -= 1
+                        heldMutationIDs.append(id)
+                    } else {
+                        answerMutation(id: id)
+                    }
                     return
                 }
-                if iq.type == "set" { mutated = true }
                 let body = mutated ? "" : "<query xmlns='jabber:iq:roster' ver='initial'><item jid='bob@example.com' name='Bob' subscription='both'/></query>"
                 send("<iq type='result' id='\(id)'>\(body)</iq>")
             } else if iq.type == "set" {
@@ -83,6 +108,15 @@ actor UIRosterLoopbackServer {
                 let from = element.attribute("to") == "example.com" ? " from='example.com'" : ""
                 send("<iq type='error' id='\(id)'\(from)><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>")
             }
+        }
+    }
+
+    private func answerMutation(id: String) {
+        if rejection {
+            send("<iq type='error' id='\(id)'><error type='cancel'><forbidden xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>")
+        } else {
+            mutated = true
+            send("<iq type='result' id='\(id)'/>")
         }
     }
 

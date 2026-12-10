@@ -22,6 +22,8 @@ enum CLIError: Error, LocalizedError {
     case noConversationTarget
     /// An address that names none of the account's conversations.
     case noConversation(String)
+    /// An address that names none of the account's contacts.
+    case notInRoster(String)
     case invalidTransferMethod(String)
     case noIncomingOffers
     case transferNotFound(String)
@@ -81,6 +83,8 @@ enum CLIError: Error, LocalizedError {
             "No conversation target. Use: /sendfile [jid] <path>"
         case let .noConversation(address):
             "No conversation with \(address)"
+        case let .notInRoster(address):
+            "\(address) is not in your contacts."
         case let .invalidTransferMethod(method):
             "Invalid transfer method: \(method). Valid values: auto, http, jingle"
         case .noIncomingOffers:

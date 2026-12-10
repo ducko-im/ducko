@@ -44,7 +44,7 @@ end accountRowOrder
 
 on indexOfItem(theItem, theList)
     repeat with i from 1 to count of theList
-        if item i of theList is theItem then return i
+        if my isExactly(item i of theList, theItem) then return i
     end repeat
     return 0
 end indexOfItem

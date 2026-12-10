@@ -1,8 +1,8 @@
 #!/bin/bash
-# Search for channels in the Join Room sheet, opening it on Contacts first when it is not open.
-# Prints the JID of each room found, or "0 results", once the search has settled. Fails with the sheet's rate-limit
-# notice when it shows one, with the sheet's error when this search shows one, and while an earlier search is still
-# running.
+# Search the room directory from the Join Room window (File menu, ⌘⇧N), opening or raising it first: type the query
+# into its search field and press Return. Prints the JID of each room found, or "0 results", once the window's
+# channel-search-status has settled. Fails with the window's rate-limit notice when it shows one, and with the search's
+# error when the status shows one.
 # Usage: ducko-channel-search.sh QUERY
 set -euo pipefail
 
@@ -20,58 +20,43 @@ on run argv
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         tell process "DuckoUITest"
-            -- Join Room (File menu, ⌘⇧N) is enabled only while Contacts is the key window.
-            $(ducko_as_raise_scene_window "contacts" "Contacts window not found" "contactWin")
-            if (my findInSheets(contactWin, "channel-search-field")) is missing value then
-                keystroke "n" using {command down, shift down}
-                $(ducko_as_await_element '"channel-search-field"' contactWin sheets 5 'Join Room sheet did not open' searchField)
-            end if
-            set joinSheet to missing value
-            repeat with s in sheets of contactWin
-                if (my findByAttr(s, "AXIdentifier", "channel-search-field", 0, 30)) is not missing value then
-                    set joinSheet to contents of s
-                    exit repeat
-                end if
-            end repeat
-            if joinSheet is missing value then return "ERROR: Join Room sheet not found"
+            -- Join Room works from any window, and brings an open Join Room window forward.
+            keystroke "n" using {command down, shift down}
+            $(ducko_as_await_scene_window "join-room" 5 "the Join Room window did not open" joinWin)
+            $(ducko_as_raise_scene_window "join-room" "the Join Room window did not open" joinWin)
 
-            set waitNotice to my findByAttr(joinSheet, "AXIdentifier", "channel-search-wait", 0, 30)
+            set waitNotice to my findByAttr(joinWin, "AXIdentifier", "channel-search-wait", 0, 30)
             if waitNotice is not missing value then return "ERROR: " & (value of waitNotice)
 
-            $(ducko_as_fill_field_by_id '"channel-search-field"' 'joinSheet' 'query' 'channel-search-field not found')
+            -- Typing the query ends any earlier search, which takes its status away until Return starts this one.
+            $(ducko_as_fill_field_by_id '"channel-search-field"' 'joinWin' 'query' 'channel-search-field not found')
             $(ducko_as_await_field_value "fillTarget" "query")
+            if (my findByAttr(joinWin, "AXIdentifier", "channel-search-status", 0, 30)) is not missing value then return "ERROR: an earlier search still shows its status"
+            keystroke return
 
-            -- An empty field disables the button as well, so check it only once the query is typed. Requiring it
-            -- enabled keeps an earlier search still in flight from settling this one.
-            $(ducko_as_find_element_by_id '"channel-search-button"' 'joinSheet' 'channel-search-button not found' 'searchButton')
-            if not (enabled of searchButton) then return "ERROR: a channel search is still running"
-            click searchButton
-
-            set clickedAt to current date
-            set seenRunning to false
-            set settled to false
-            repeat until (current date) > clickedAt + 20
+            set submittedAt to current date
+            set statusText to ""
+            repeat until (current date) > submittedAt + 20
                 delay 0.5
-                set waitNotice to my findByAttr(joinSheet, "AXIdentifier", "channel-search-wait", 0, 30)
+                set waitNotice to my findByAttr(joinWin, "AXIdentifier", "channel-search-wait", 0, 30)
                 if waitNotice is not missing value then return "ERROR: " & (value of waitNotice)
-                set errorElem to my findByAttr(joinSheet, "AXIdentifier", "join-room-error", 0, 30)
-                if errorElem is not missing value then return "ERROR: " & (value of errorElem)
-                if enabled of searchButton then
-                    if seenRunning or (current date) > clickedAt + 2 then
-                        set settled to true
-                        exit repeat
-                    end if
-                else
-                    set seenRunning to true
+                set statusElem to my findByAttr(joinWin, "AXIdentifier", "channel-search-status", 0, 30)
+                if statusElem is not missing value then
+                    set statusText to (value of statusElem) as text
+                    if statusText is not "Searching…" then exit repeat
                 end if
             end repeat
-            if not settled then return "ERROR: the channel search did not finish"
+            if statusText is "" then return "ERROR: Return in the search field started no search"
+            if statusText is "Searching…" then return "ERROR: the channel search did not finish"
 
             set report to ""
-            repeat with resultId in (my collectIdentifiers(joinSheet, "channel-result-", 0, 30))
+            repeat with resultId in (my collectIdentifiers(joinWin, "channel-result-", 0, 30))
                 set report to report & (my idSuffix("channel-result-", resultId)) & linefeed
             end repeat
-            if report is "" then set report to "0 results" & linefeed
+            if report is "" then
+                if statusText is not "No rooms found" then return "ERROR: " & statusText
+                set report to "0 results" & linefeed
+            end if
             return "REPORT:" & report
         end tell
     end tell

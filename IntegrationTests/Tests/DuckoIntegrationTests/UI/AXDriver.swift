@@ -425,6 +425,22 @@ final class AXDriver {
         })
     }
 
+    /// Follows `path` down from the menu bar, a menu's title first and then the titles of the items under it, without
+    /// opening a menu. Walks only the children along the path, never the whole menu bar.
+    func findMenuBarItem(path: [String]) -> AXUIElement? {
+        guard let pid, var current = elementAttribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) else { return nil }
+        for title in path {
+            var candidates = readAttribute(current, kAXChildrenAttribute) as? [AXUIElement] ?? []
+            // A menu-bar item, like an item with a submenu, holds its items in a menu of its own.
+            if let menu = candidates.first(where: { elementRole(of: $0) == kAXMenuRole }) {
+                candidates = readAttribute(menu, kAXChildrenAttribute) as? [AXUIElement] ?? []
+            }
+            guard let match = candidates.first(where: { readAttribute($0, kAXTitleAttribute) as? String == title }) else { return nil }
+            current = match
+        }
+        return current
+    }
+
     func resolveShownMenu(for popUp: AXUIElement, identifier: String) throws -> AXUIElement {
         var shownValue: AnyObject?
         let shownErr = AXUIElementCopyAttributeValue(
@@ -470,6 +486,35 @@ final class AXDriver {
     }
 
     func elementCenter(of element: AXUIElement) -> CGPoint? {
+        elementFrame(of: element).map { CGPoint(x: $0.midX, y: $0.midY) }
+    }
+
+    /// The frame of the window holding `element`, in Accessibility's screen coordinates: the origin is the top left of
+    /// the main screen, and y grows downward.
+    func windowFrame(of element: AXUIElement) -> CGRect? {
+        findAncestor(from: element, role: kAXWindowRole).flatMap(elementFrame(of:))
+    }
+
+    /// Moves the window holding `element` so its top-left corner sits at `origin`, in the coordinates of
+    /// `windowFrame(of:)`.
+    func moveWindow(of element: AXUIElement, to origin: CGPoint, identifier: String) throws {
+        guard let window = findAncestor(from: element, role: kAXWindowRole) else {
+            throw TestHarnessError.elementNotFound(identifier: identifier)
+        }
+        var position = origin
+        guard let value = AXValueCreate(.cgPoint, &position) else {
+            throw TestHarnessError.elementNotFound(identifier: identifier)
+        }
+        if let error = Self.mapPerformError(
+            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value),
+            identifier: identifier,
+            action: kAXPositionAttribute
+        ) {
+            throw error
+        }
+    }
+
+    private func elementFrame(of element: AXUIElement) -> CGRect? {
         var posValue: AnyObject?
         var sizeValue: AnyObject?
         let posErr = AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posValue)
@@ -492,7 +537,7 @@ final class AXDriver {
               AXValueGetValue(sizeAXValue, .cgSize, &size) else {
             return nil
         }
-        return CGPoint(x: origin.x + size.width / 2.0, y: origin.y + size.height / 2.0)
+        return CGRect(origin: origin, size: size)
     }
 
     func postClickPair(at point: CGPoint, clickState: Int64) {

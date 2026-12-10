@@ -1,10 +1,10 @@
 #!/bin/bash
-# Remove a bookmark from the Bookmarks sheet.
-# Opens the Bookmarks sheet first (via script composition), finds the bookmark row
+# Remove a bookmark from the Bookmarks window.
+# Opens the Bookmarks window first (via script composition), finds the bookmark row
 # by its AXIdentifier, then clicks that row's remove button.
 # Succeeds once the row is gone, since the app removes the bookmark only after the server confirms.
 #
-# Walks the sheet via findByAttr rather than `entire contents`, which collapses
+# Walks the window via findByAttr rather than `entire contents`, which collapses
 # on the nested bookmark list on macOS 26.
 # Usage: ducko-remove-bookmark.sh ROOM_JID [ACCOUNT_JID]
 #   ACCOUNT_JID: the account whose bookmark to remove, needed only when the room is bookmarked on several accounts.
@@ -31,9 +31,9 @@ on run argv
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         tell process "DuckoUITest"
-            $(ducko_as_find_scene_window "contacts" "contactWin")
-            if contactWin is missing value then return "ERROR: Contacts window not found"
-            set bookmarkRow to my findInSheets(contactWin, targetRowId)
+            $(ducko_as_find_scene_window "bookmarks" "bookmarksWin")
+            if bookmarksWin is missing value then return "ERROR: Bookmarks window not found"
+            set bookmarkRow to my findByAttr(bookmarksWin, "AXIdentifier", targetRowId, 0, 30)
             if bookmarkRow is missing value then
                 if acct is "" then return "ERROR: bookmark not found for " & roomJID & " (a room bookmarked on several accounts needs ACCOUNT_JID)"
                 return "ERROR: bookmark not found for " & roomJID & " on " & acct & " (ACCOUNT_JID applies only to a room bookmarked on several accounts)"
@@ -41,12 +41,13 @@ on run argv
             set removeBtn to my findByAttr(bookmarkRow, "AXIdentifier", "remove-bookmark-button", 0, 30)
             if removeBtn is missing value then return "ERROR: remove button not found"
             click removeBtn
-            -- A missing row counts only while the Bookmarks sheet is still open, since a closed sheet lists nothing.
+            -- A missing row counts only while the Bookmarks window is still open, since a closed window lists nothing.
             set deadline to (current date) + 10
             repeat until (current date) > deadline
                 delay 0.5
-                if (my findInSheets(contactWin, "add-bookmark-button")) is missing value then return "ERROR: the Bookmarks sheet closed before the row went"
-                if (my findInSheets(contactWin, targetRowId)) is missing value then return "ok"
+$(ducko_as_find_scene_window "bookmarks" "bookmarksWin")
+                if bookmarksWin is missing value then return "ERROR: the Bookmarks window closed before the row went"
+                if (my findByAttr(bookmarksWin, "AXIdentifier", targetRowId, 0, 30)) is missing value then return "ok"
             end repeat
             return "ERROR: the bookmark row is still listed"
         end tell

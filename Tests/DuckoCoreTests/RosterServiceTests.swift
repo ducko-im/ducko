@@ -764,28 +764,6 @@ enum RosterServiceTests {
         }
     }
 
-    struct RenameContact {
-        @Test
-        @MainActor
-        func `Rename updates localAlias in store and rebuilds groups`() async throws {
-            let store = makeStore()
-            let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
-
-            // Create initial contact via roster load
-            let items = [makeRosterItem(jid: contactJID1, name: "Alice")]
-            await fixture.deliver(.snapshot(items), accountID: testAccountID)
-
-            let contacts = try await store.fetchContacts(for: testAccountID)
-            let contact = try #require(contacts.first)
-
-            try await service.renameContact(contact, newAlias: "Ally", accountID: testAccountID)
-
-            let updated = try await store.fetchContacts(for: testAccountID)
-            #expect(updated[0].localAlias == "Ally")
-        }
-    }
-
     struct UpdateLastSeen {
         @Test
         @MainActor

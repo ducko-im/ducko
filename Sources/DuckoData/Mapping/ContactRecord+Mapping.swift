@@ -13,6 +13,7 @@ extension ContactRecord {
             localAlias: localAlias,
             subscription: Contact.Subscription(rawValue: subscription) ?? .none,
             ask: ask,
+            isPreApproved: isPreApproved,
             groups: groups,
             avatarHash: avatarHash,
             avatarData: avatarData,
@@ -28,6 +29,7 @@ extension ContactRecord {
         localAlias = contact.localAlias
         subscription = contact.subscription.rawValue
         ask = contact.ask
+        isPreApproved = contact.isPreApproved
         groups = contact.groups
         avatarHash = contact.avatarHash
         avatarData = contact.avatarData
