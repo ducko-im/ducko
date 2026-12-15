@@ -25,6 +25,7 @@
 | `defaultSize(width:height:)` | macOS 13.0+ | No | Initial frame size when user creates a new window |
 | `defaultPosition(_:)` | macOS 13.0+ | No | Initial window position on screen |
 | `windowIdealPlacement(_:)` | macOS 15.0+ | No | Placement a window takes when it zooms (initial placement is `defaultWindowPlacement(_:)`) |
+| `windowDismissBehavior(_:)` | macOS 15.0+ | No | View modifier that disables or restores closing the enclosing window |
 | `menuBarExtraStyle(_:)` | macOS 13.0+ | Yes | Sets MenuBarExtra to `.menu` or `.window` style |
 | `NavigationSplitView` | macOS 13.0+ | No | Columns always visible side-by-side on macOS; translucent sidebar |
 | `Inspector` | macOS 14.0+ | No | Trailing-edge sidebar panel; resizable by dragging |
@@ -169,6 +170,12 @@ Sets the placement a window takes when it **zooms**; for where a window first op
 - SwiftUI asks a scene's `defaultWindowPlacement(_:)` (macOS 15+) only when it creates the window. A closed `Window` is kept and comes back where it was, and a second `WindowGroup` window is cascaded off the first instead of being placed. On macOS it also can't see the app's other windows: `WindowPlacementContext.windows` and `WindowProxy` are `@available(macOS, unavailable)` in the SDK interface.
 - To place a window beside another every time it opens, set its `NSWindow` frame from AppKit each time it comes on screen. Put an `NSViewRepresentable` anchor in the window's content. In `viewDidMoveToWindow`, observe `NSWindow.didBecomeKeyNotification`, which fires before the first draw, and `didChangeOcclusionStateNotification` for a window opened without key status, as in an inactive app. Call `setFrame` on the first of these while the window is visible, and arm it again on `willCloseNotification`, so it runs once per opening.
 - Find the other window by `NSWindow.identifier`, which SwiftUI sets to a `Window` scene's id, and skip it unless `isVisible`, since a closed `Window` is kept. Clamp the frame to that window's screen `visibleFrame`, or to the placed window's own screen when the other is closed. Both frames are in AppKit's global, bottom-left-origin coordinates, so `setFrame` needs no conversion.
+
+### Keeping a window open while it writes
+
+- When a `Window` or `WindowGroup` runs a long write, such as an import or a publish, disable closing until it finishes: apply `.windowDismissBehavior(isWriting ? .disabled : .automatic)` (macOS 15+) to the window's root view. It is a `View` modifier, not a scene modifier. Key the flag on the write actually running, not on a broader in-progress state that also covers retry or completion steps, or the window can't be closed during those steps with nothing running.
+- For a long write, don't let the window close and route the late result instead. A closed `Window` keeps its state, so a reopened window can start a second, overlapping write, the running write's inputs can be cleared under it, and a failure that arrives after the close has nowhere sensible to show. A short request-reply submission, such as adding a contact, may still close and route its late error, as Ducko's `SubmissionOpenings` forms do.
+- A read, such as the initial load, may still finish after the close. Tie it to the opening that started it with a per-opening token, the pattern `SubmissionOpenings` applies to short submissions, so it can't fill a later opening.
 
 ### Animating a window's frame (AppKit)
 
