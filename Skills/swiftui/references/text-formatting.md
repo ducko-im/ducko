@@ -268,6 +268,14 @@ struct MeasuredText: View {
 }
 ```
 
+### Probing Text Layout Off-Screen
+
+Settle a `Text` layout question with a throwaway `swift` script before building it into the app: render the view with `ImageRenderer` (scale 2, `.frame(width:)` plus `.fixedSize(horizontal: false, vertical: true)`) and compare `nsImage?.size.height` (points; the `cgImage` size is in pixels). In a sandboxed shell, run it from a scratch directory as `swift -module-cache-path "$PWD/mc" probe.swift`.
+
+- **Does a trailing element fit beside the last line?** Render the text, then the same text followed by a clear reserve as wide as the element, built from visible glyphs such as the element's own text (`Text(...).foregroundStyle(.clear)` concatenated); trailing spaces hang past the line edge and always "fit". Equal heights mean it fits.
+- **Where do the lines end?** A `TextRenderer` receives `Text.Layout`; each line's `typographicBounds` gives its extent. `draw` runs only when the text renders, never during `sizeThatFits`, so a measuring pass cannot read it. `layout-best-practices.md` covers the other route, `Text.LayoutKey`, and why `singleLine()` does not use it.
+- **Why does a long word break with a hyphen?** On macOS, `Text` hyphenates a long unbroken word mid-word, and no modifier turns that off. For a long token such as a URL or an address, inserting U+200B between its `Character`s (grapheme clusters, so emoji and combining sequences stay whole) breaks it at a character boundary without a hyphen. Use it only on text that is not selectable, since the characters reach the pasteboard.
+
 ## Summary Checklist
 
 - [ ] Use `.format` parameters with Text instead of `String(format:)`

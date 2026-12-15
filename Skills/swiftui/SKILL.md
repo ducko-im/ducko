@@ -349,7 +349,7 @@ End of example.
 ### Modern APIs
 
 - [references/modern-apis.md](references/modern-apis.md) — modern API usage and deprecated replacements.
-- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations.
+- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations, measuring text height, probing `Text` layout off-screen (fit beside the last line, line extents, hyphenation on macOS).
 - [references/localization.md](references/localization.md) — localizing user-facing text, String Catalogs, `bundle: #bundle` for package targets, `LocalizedStringResource`.
 
 ### Lists, scrolling, sheets, navigation patterns

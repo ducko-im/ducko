@@ -177,6 +177,7 @@ Close with:
 - **Don't change core UI semantics or layout based on `UIAccessibility.isVoiceOverRunning`.** Adapt to the actual user need by checking the relevant accessibility setting directly. Narrow coordination exceptions are fine, such as avoiding overlapping speech or extending transient timeouts while assistive tech is active.
 - **Nutrition Labels require complete flow coverage.** Claiming "VoiceOver supported" means *every* user flow works — login, onboarding, purchase, settings — not just the main screen.
 - **Test contrast in both light and dark mode.** A color pair that passes WCAG 4.5:1 in light mode often fails in dark mode due to different background values.
+- **Report each proposed color's contrast margin.** When offering colors to meet a contrast target, give each option's ratio and say how far above the threshold it lands; an option at 4.52:1 has no margin. Hold timestamps, footnotes and labels to the text threshold: 4.5:1, or 3:1 for WCAG large text (18pt or larger, or 14pt bold or larger); 3:1 applies to icons and other non-text marks.
 
 ### VoiceOver
 - Every non-decorative element needs a concise, context-independent label
