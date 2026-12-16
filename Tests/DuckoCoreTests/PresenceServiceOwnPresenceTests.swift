@@ -136,9 +136,7 @@ enum PresenceServiceOwnPresenceTests {
             // A disconnected enabled account reads Offline, and a disabled one drops out.
             let carolID = try await fixture.accountService.createAccount(jidString: "carol@example.com")
             #expect(statuses() == [.away, .offline, .offline])
-            var carol = try #require(fixture.accountService.accounts.first { $0.id == carolID })
-            carol.isEnabled = false
-            try await fixture.accountService.updateAccount(carol)
+            try await fixture.accountService.applySetting(.isEnabled(false), to: carolID)
             #expect(statuses() == [.away, .offline])
 
             await fixture.teardown()
@@ -514,9 +512,7 @@ enum PresenceServiceOwnPresenceTests {
             let aliceID = try await accountService.createAccount(jidString: "alice@example.com", connectOnLaunch: true)
             let carolID = try await accountService.createAccount(jidString: "carol@example.com", connectOnLaunch: false)
             let eveID = try await accountService.createAccount(jidString: "eve@example.com")
-            var eve = try #require(accountService.accounts.first { $0.id == eveID })
-            eve.isEnabled = false
-            try await accountService.updateAccount(eve)
+            try await accountService.applySetting(.isEnabled(false), to: eveID)
 
             let recorder = CallRecorder()
             await presenceService.applyGlobalPresence(.available, message: nil) { id in

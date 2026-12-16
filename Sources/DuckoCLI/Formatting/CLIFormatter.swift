@@ -32,6 +32,8 @@ protocol CLIFormatter: Sendable {
     func formatRoomParticipantGroupHeader(_ group: RoomParticipantGroup) -> String
     func formatAffiliationGroupHeader(_ affiliation: RoomAffiliation, count: Int) -> String
     func formatAffiliation(_ item: RoomAffiliationItem) -> String
+    /// The note that names the affiliation lists a room refused to show, printed after the lists it did show.
+    func formatRefusedAffiliationLists(_ affiliations: [RoomAffiliation], room: String) -> String
     func formatTransferProgress(fileName: String, fileSize: Int64, progress: Double) -> String
     func formatFileMessage(fileName: String, url: String, fileSize: Int64?) -> String
     func formatTransfer(_ transfer: FileTransferService.ActiveTransfer) -> String
@@ -67,6 +69,7 @@ enum CLIEmptyResult {
     case onlineContacts
     case transfers
     case affiliations(RoomAffiliation, room: String)
+    case allAffiliations(room: String)
     case roomConfig(room: String)
     case connectionInfo
     case ownAvatar
@@ -95,7 +98,9 @@ enum CLIEmptyResult {
             isListed ? "No known OMEMO devices for \(jid)." : "The OMEMO devices of \(jid) can't be listed right now."
         case .onlineContacts: "No contacts online."
         case .transfers: "No active transfers."
-        case let .affiliations(affiliation, _): "No \(affiliation.displayName.lowercased())s."
+        case .affiliations(.outcast, _): "No banned addresses."
+        case let .affiliations(affiliation, _): "No \(affiliationListName(affiliation).lowercased())."
+        case .allAffiliations: "No affiliations."
         case .roomConfig: "No configuration fields."
         case .connectionInfo: "No TLS connection info available."
         case .ownAvatar: "No avatar set."
@@ -268,9 +273,25 @@ func transferMethodName(_ transfer: FileTransferService.ActiveTransfer) -> Strin
     }
 }
 
+/// The name of a room's list of everyone with `affiliation` in the human-readable formats.
+func affiliationListName(_ affiliation: RoomAffiliation) -> String {
+    switch affiliation {
+    case .owner: "Owners"
+    case .admin: "Admins"
+    case .member: "Members"
+    case .outcast: "Banned"
+    case .none: "Others"
+    }
+}
+
 /// The line above a room's affiliation list in the human-readable formats.
 func affiliationGroupHeaderText(_ affiliation: RoomAffiliation, count: Int) -> String {
-    "--- \(affiliation.displayName)s (\(count)) ---"
+    "--- \(affiliationListName(affiliation)) (\(count)) ---"
+}
+
+/// The note naming the affiliation lists a room refused to show, in the human-readable formats.
+func refusedAffiliationListsText(_ affiliations: [RoomAffiliation]) -> String {
+    "The room doesn't let you see: " + affiliations.map(affiliationListName).joined(separator: ", ")
 }
 
 /// One entry of a room's affiliation list in the human-readable formats.

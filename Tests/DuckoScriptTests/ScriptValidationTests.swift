@@ -46,8 +46,7 @@ struct ScriptValidationTests {
     /// Wrappers whose AppleScript defines no handlers, so they sit outside `handlerScriptCases`.
     @Test(arguments: [
         ("ducko-status-menu.sh", ["away"], ["-", "away", "Away"], ["osascript"]),
-        ("ducko-status-menu.sh", ["toggle"], ["-", "toggle", ""], ["osascript"]),
-        ("ducko-room-config-save.sh", ["room@example.com"], [], ["ducko-room-settings.sh", "osascript"])
+        ("ducko-status-menu.sh", ["toggle"], ["-", "toggle", ""], ["osascript"])
     ])
     func `wrappers without shared handlers compile and pass their arguments`(
         _ script: String, _ arguments: [String], _ appleScriptArguments: [String], _ invocations: [String]
@@ -62,7 +61,7 @@ struct ScriptValidationTests {
     @Test(arguments: [
         ("ducko-room-config-save.sh", ["room@example.com"]),
         ("ducko-destroy-room.sh", ["room@example.com"]),
-        ("ducko-add-affiliation.sh", ["room@example.com", "bob@example.com"])
+        ("ducko-room-settings-tab.sh", ["room@example.com", "Members"])
     ])
     func `room wrappers open Room Settings for their room`(_ script: String, _ arguments: [String]) throws {
         let captured = try ScriptRunner.capture(script, arguments: arguments)
@@ -113,7 +112,7 @@ struct ScriptValidationTests {
         #expect(result.stderr.contains("Usage:"))
     }
 
-    @Test(arguments: [[], ["block"], ["add"], ["remove"], ["open", "bob@example.com"], ["list", "bob@example.com"]])
+    @Test(arguments: [[], ["block"], ["add"], ["remove"], ["open", "alice@example.com", "bob@example.com"], ["list", "bob@example.com"]])
     func `ducko-blocked-contacts rejects an unknown action or a misplaced address`(_ arguments: [String]) throws {
         let result = try ScriptRunner.run("ducko-blocked-contacts.sh", arguments: arguments)
         #expect(result.exitCode == 1)
@@ -200,9 +199,9 @@ struct ScriptValidationTests {
 
     @Test(arguments: [("", true), ("continue", false)])
     func `ducko_as_click_context_menu_item returns only in its default mode`(_ mode: String, _ expectsReturn: Bool) throws {
-        // `ducko-change-password.sh` keeps filling the sheet after the click, so
-        // an `ok` return emitted in continue mode would end the script early
-        // while reporting success.
+        // `ducko-room-settings.sh` goes on to wait for the Room Settings window
+        // after the click, so an `ok` return emitted in continue mode would end
+        // the script early while reporting success.
         let emitted = try emitContextMenuSnippet(mode: mode)
         #expect(emitted.contains("click menuItem"))
         #expect(emitted.contains("return \"ok\"") == expectsReturn)
@@ -211,7 +210,7 @@ struct ScriptValidationTests {
     @Test func `ducko_as_click_context_menu_item falls back to AXPress`() throws {
         // A `Menu` hosted in a grouped `Form` advertises no AXShowMenu and
         // returns success without opening the menu, so losing this branch would
-        // leave the Actions pull-down shut and every item lookup failing.
+        // leave such a menu shut and every item lookup failing.
         let emitted = try emitContextMenuSnippet(mode: "")
         #expect(emitted.contains("if \"AXShowMenu\" is in (name of actions of targetElem)"))
         #expect(emitted.contains("perform action \"AXPress\" of targetElem"))
@@ -223,7 +222,7 @@ struct ScriptValidationTests {
         #expect(emitted.contains("if frontmost then key code 53"))
     }
 
-    @Test func `ducko-change-password keeps filling the sheet after the menu click`() throws {
+    @Test func `ducko-change-password keeps filling the sheet after the button click`() throws {
         let captured = try ScriptRunner.capture("ducko-change-password.sh", arguments: ["pw"])
         let source = try #require(captured.sources.last)
         #expect(source.contains("keystroke newPw"))
@@ -690,15 +689,100 @@ struct ScriptValidationTests {
         #expect(compiled.source.contains("if elementSettled then exit repeat") == (scope == "sheets"))
     }
 
-    /// The Room Settings opener refuses while a sheet is open, then waits for the sheet its menu item opens.
-    @Test func `ducko-room-settings waits for its sheet after the menu click`() throws {
+    /// A room listed for several accounts stops the Room Settings opener before the menu, and after the menu click it
+    /// waits for that room's window and reports the error the window shows. A window that was open already is brought
+    /// forward whatever error it shows, since that error comes from an earlier action.
+    @Test func `ducko-room-settings waits for its room's window after the menu click`() throws {
         let captured = try ScriptRunner.capture("ducko-room-settings.sh", arguments: ["room@example.com"])
         #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
         let source = try #require(captured.sources.first)
-        let refusal = try #require(source.range(of: "a Room Settings sheet is open already"))
+        let refusal = try #require(source.range(of: "is listed for more than one account"))
         let click = try #require(source.range(of: "Room Settings\u{2026}", range: refusal.upperBound ..< source.endIndex))
-        let wait = try #require(source.range(of: "my findInSheets(contactWin, \"room-settings-view\")", range: click.upperBound ..< source.endIndex))
-        #expect(source.range(of: "return \"ok\"", range: wait.upperBound ..< source.endIndex) != nil)
+        let wait = try #require(source.range(of: "my collectIdentifiers(candidateWin, settingsPrefix, 0, 4)", range: click.upperBound ..< source.endIndex))
+        let wasOpen = try #require(source.range(of: "if wasOpen then return \"ok\"", range: wait.upperBound ..< source.endIndex))
+        let error = try #require(source.range(of: "set settingsError to my findByAttr(settingsWin, \"AXIdentifier\", \"room-settings-error\", 0, 30)", range: wasOpen.upperBound ..< source.endIndex))
+        #expect(source.range(of: "return \"ok\"", range: error.upperBound ..< source.endIndex) != nil)
+    }
+
+    /// The first lookup takes the room's window on any account, and every step after it compares the whole identifier,
+    /// so a window of the room on another account is never the one a script acts in.
+    @Test(arguments: [
+        ("ducko-room-settings.sh", ["room@example.com"]),
+        ("ducko-room-settings-tab.sh", ["room@example.com", "Access", "--more-options"]),
+        ("ducko-room-setting.sh", ["room@example.com", "language", "English"]),
+        ("ducko-room-config-save.sh", ["room@example.com", "--cancel"]),
+        ("ducko-destroy-room.sh", ["room@example.com"]),
+        ("ducko-set-affiliation.sh", ["room@example.com", "bob@example.com", "admin"])
+    ])
+    func `room scripts act in their room's window on the account it was found for`(_ script: String, _ arguments: [String]) throws {
+        let captured = try ScriptRunner.capture(script, arguments: arguments)
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        let source = try #require(captured.sources.last)
+        let prefix = try #require(source.range(of: "set settingsPrefix to \"room-settings-window-\" & roomJID & \"|\""))
+        let account = try #require(source.range(of: "set settingsAccount to my idSuffix(settingsPrefix, settingsId)", range: prefix.upperBound ..< source.endIndex))
+        let settled = try #require(source.range(of: "\"room-settings-content\"", range: account.upperBound ..< source.endIndex))
+        let raise = try #require(source.range(of: "perform action \"AXRaise\" of settingsWin", range: settled.upperBound ..< source.endIndex))
+        let rest = source[account.upperBound...]
+        #expect(rest.contains("my isExactly(foundText, settingsPrefix & settingsAccount)"))
+        #expect(!rest.contains("settingsPrefix & \"\""))
+        #expect(source[raise.upperBound...].contains("my isExactly(foundText, settingsPrefix & settingsAccount)"))
+    }
+
+    /// Remove on an address added since the window loaded drops its row, and the pop-up with it, so the wait for the
+    /// pop-up to show Remove also ends once the row has gone.
+    @Test func `ducko-set-affiliation accepts Remove dropping the row`() throws {
+        let captured = try ScriptRunner.capture("ducko-set-affiliation.sh", arguments: ["room@example.com", "bob@example.com", "remove"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        let source = try #require(captured.sources.last)
+        let click = try #require(source.range(of: "click popUpItem"))
+        let shown = try #require(source.range(of: "if my isExactly(popUpValue, roleTitle) then exit repeat", range: click.upperBound ..< source.endIndex))
+        let gone = "if (roleTitle is \"Remove\" and (my findByAttr(settingsWin, \"AXIdentifier\", rowId, 0, 30)) is missing value) then exit repeat"
+        #expect(source.range(of: gone, range: shown.upperBound ..< source.endIndex) != nil)
+    }
+
+    /// Save keeps a title and a Return fallback, since SwiftUI may drop the identifier of a default button, and the
+    /// script then waits for the window it found to close or to show its error.
+    @Test func `ducko-room-config-save presses Save by identifier, then title, then Return`() throws {
+        let captured = try ScriptRunner.capture("ducko-room-config-save.sh", arguments: ["room@example.com"])
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.argumentsByCall.last == ["-", "room@example.com", "save"])
+        let source = try #require(captured.sources.last)
+        let byId = try #require(source.range(of: "set closeButton to my findByAttr(settingsWin, \"AXIdentifier\", \"room-settings-save\", 0, 30)"))
+        let byTitle = try #require(source.range(of: "if closeButton is missing value then set closeButton to my findButtonByLabel(settingsWin, \"Save\", 0, 30)", range: byId.upperBound ..< source.endIndex))
+        let byReturn = try #require(source.range(of: "keystroke return", range: byTitle.upperBound ..< source.endIndex))
+        let wait = try #require(source.range(of: "my isExactly(foundText, settingsPrefix & settingsAccount)", range: byReturn.upperBound ..< source.endIndex))
+        #expect(source.range(of: "set windowError to my findByAttr(closingWin, \"AXIdentifier\", \"room-settings-error\", 0, 30)", range: wait.upperBound ..< source.endIndex) != nil)
+    }
+
+    @Test(arguments: [
+        ("ducko-room-settings-tab.sh", ["room@example.com"]),
+        ("ducko-room-settings-tab.sh", ["room@example.com", "Members", "--more-options"]),
+        ("ducko-room-config-save.sh", ["room@example.com", "--discard"]),
+        ("ducko-room-setting.sh", ["room@example.com", "name", "Lobby"]),
+        ("ducko-room-setting.sh", ["room@example.com", "who-can-join", "everyone"]),
+        ("ducko-set-affiliation.sh", ["room@example.com", "bob@example.com", "outcast"]),
+        ("ducko-set-affiliation.sh", ["room@example.com", "bob@example.com", "member", "--keep"]),
+        ("ducko-account-setting.sh", ["alice@example.com", "require-tls", "yes"]),
+        ("ducko-account-setting.sh", ["alice@example.com", "password", "secret"]),
+        ("ducko-server-info.sh", ["open"]),
+        ("ducko-server-info.sh", ["close", "alice@example.com"])
+    ])
+    func `room and account scripts reject an unknown setting, role or value`(_ script: String, _ arguments: [String]) throws {
+        let captured = try ScriptRunner.capture(script, arguments: arguments)
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("Usage:"))
+        #expect(captured.invocations.isEmpty)
+    }
+
+    /// A click on an expanded section's disclosure triangle would collapse it, so only a collapsed one is clicked.
+    @Test func `ducko_as_expand_section compiles and leaves an expanded section alone`() throws {
+        let compiled = try compileSnippet("ducko_as_expand_section '\"section-header\"' targetWin Advanced '\"probe-id\"'")
+        #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
+        #expect(compiled.source.contains("else if not (my isDisclosed(sectionToggle)) then\n                click sectionToggle"))
+        #expect(compiled.source.contains("if \"probe-id\" is \"\" or (my findByAttr(targetWin, \"AXIdentifier\", \"probe-id\", 0, 30)) is missing value then click sectionHeader"))
+        #expect(compiled.source.contains("return \"ERROR: the Advanced section did not expand\""))
     }
 
     /// A window found by its scene id is held by its title, so a wait given the scene finds the window again inside its
@@ -1011,150 +1095,9 @@ struct RoomRowCase {
     let picked: String
 }
 
-private struct HandlerScriptCase {
-    let script: String
-    let arguments: [String]
-    let appleScriptArguments: [String]
-    var response = "ok"
-    var invocations = ["osascript"]
-    /// Arguments of the osascript calls before the last, for scripts that call it more than once.
-    var earlierCallArguments: [[String]] = []
-    var environment: [String: String] = [:]
-    var vmPresent = false
-}
-
 /// Every `ducko-*.sh` the skill runs, leaving out the sourced helper library.
 private func automationScripts() throws -> [String] {
     try FileManager.default.contentsOfDirectory(atPath: ScriptRunner.scriptsDirectory.path)
         .filter { $0.hasPrefix("ducko-") && $0.hasSuffix(".sh") && $0 != "ducko-helpers.sh" }
         .sorted()
 }
-
-private let scriptSpecialArgument = "quote\" and ' newline\n dollar$ backtick` backslash\\ $(not-a-command)"
-
-/// The same characters on one line, for a script that types its argument and refuses a line break.
-private let scriptSpecialLine = "quote\" and ' dollar$ backtick` backslash\\ $(not-a-command)"
-
-private let handlerScriptCases: [HandlerScriptCase] = [
-    HandlerScriptCase(script: "ducko-add-affiliation.sh", arguments: ["room@example.com", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-room-settings.sh", "ducko-room-settings-tab.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-account-status.sh", arguments: [scriptSpecialArgument, "xa"], appleScriptArguments: ["-", scriptSpecialArgument, "Extended Away"]),
-    HandlerScriptCase(script: "ducko-add-bookmark.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, "off"], invocations: ["ducko-bookmarks.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-add-bookmark.sh", arguments: ["--autojoin", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "", "on"], invocations: ["ducko-bookmarks.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-add-contact.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, "", ""]),
-    HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", scriptSpecialArgument, ""]),
-    HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--new-group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-attach.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
-    HandlerScriptCase(script: "ducko-avatar.sh", arguments: [scriptSpecialArgument, "/etc/hosts"], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-profile.sh", "osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
-    HandlerScriptCase(script: "ducko-avatar-remove.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-profile.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-bookmarks.sh", arguments: [], appleScriptArguments: []),
-    HandlerScriptCase(script: "ducko-block-contact.sh", arguments: ["block", scriptSpecialArgument], appleScriptArguments: ["-", "block", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
-    HandlerScriptCase(script: "ducko-block-contact.sh", arguments: ["unblock", scriptSpecialArgument], appleScriptArguments: ["-", "unblock", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
-    HandlerScriptCase(script: "ducko-blocked-contacts.sh", arguments: ["open"], appleScriptArguments: ["-", "open", ""], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-blocked-contacts.sh", arguments: ["add", scriptSpecialArgument], appleScriptArguments: ["-", "add", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-blocked-contacts.sh", arguments: ["remove", scriptSpecialArgument], appleScriptArguments: ["-", "remove", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-channel-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], response: "REPORT:0 results\n"),
-    HandlerScriptCase(script: "ducko-chat-header.sh", arguments: ["history"], appleScriptArguments: ["-", "history-button"]),
-    HandlerScriptCase(script: "ducko-chat-tabs.sh", arguments: ["close-all"], appleScriptArguments: ["-", "close-all", ""]),
-    HandlerScriptCase(script: "ducko-chat-tabs.sh", arguments: ["select", scriptSpecialArgument], appleScriptArguments: ["-", "select", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-change-nickname.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-change-password.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "__none__", "", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "block"], appleScriptArguments: ["-", scriptSpecialArgument, "", "block", "contact-info-block", "", "", ""], invocations: ["pgrep", "osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", scriptSpecialArgument, "", "remove", "contact-info-remove", "", "", ""], invocations: ["pgrep", "osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "share-status"], appleScriptArguments: ["-", scriptSpecialArgument, "", "share-status", "contact-info-share-status", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: ["--account", scriptSpecialArgument, scriptSpecialArgument, "ask-to-see"], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, "ask-to-see", "contact-info-ask-to-see", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, scriptSpecialArgument]]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "edit", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "edit", "contact-info-edit", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
-    HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "edit", ""], appleScriptArguments: ["-", scriptSpecialArgument, "", "edit", "contact-info-edit", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
-    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "group", scriptSpecialArgument, "", "false", ""], invocations: ["pgrep", "osascript"]),
-    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, "--new", scriptSpecialArgument, "--from", scriptSpecialArgument, "--add", "--account", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "new", scriptSpecialArgument, scriptSpecialArgument, "true", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
-    // The trimmed name is typed and expected, as the New Group window saves it.
-    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, "--new", "  Close Friends  "], appleScriptArguments: ["-", scriptSpecialArgument, "new", "Close Friends", "", "false", ""], invocations: ["pgrep", "osascript"]),
-    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, "--none"], appleScriptArguments: ["-", scriptSpecialArgument, "none", "", "", "false", ""], invocations: ["pgrep", "osascript"]),
-    HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "history"], appleScriptArguments: ["-", scriptSpecialArgument, "history", "History"]),
-    HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", scriptSpecialArgument, "remove", "Remove Contact…"], invocations: ["pgrep", "osascript"]),
-    HandlerScriptCase(script: "ducko-contact-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], response: "REPORT:Matches: 0\n"),
-    HandlerScriptCase(script: "ducko-destroy-room.sh", arguments: [scriptSpecialArgument], appleScriptArguments: [], invocations: ["ducko-room-settings.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-device-trust.sh", arguments: [scriptSpecialArgument, "Not Trusted"], appleScriptArguments: ["-", scriptSpecialArgument, "Not Trusted"]),
-    HandlerScriptCase(script: "ducko-edit-account.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]),
-    HandlerScriptCase(
-        script: "ducko-edit-profile.sh",
-        arguments: [scriptSpecialArgument, "--fullname", scriptSpecialArgument, "--nickname", "", "--email", scriptSpecialArgument, "--org", scriptSpecialArgument, "--add-email", "--save"],
-        appleScriptArguments: ["-", scriptSpecialArgument],
-        invocations: ["ducko-profile.sh", "osascript", "swift", "osascript", "swift", "osascript"],
-        earlierCallArguments: [
-            ["-", scriptSpecialArgument],
-            [
-                "-", scriptSpecialArgument,
-                "profile-fullname-field", scriptSpecialArgument, "profile-nickname-field", "", "profile-email-field-0", scriptSpecialArgument, "profile-org-field", scriptSpecialArgument
-            ]
-        ],
-        environment: ["DUCKO_PID": "4242"]
-    ),
-    HandlerScriptCase(
-        script: "ducko-edit-profile.sh",
-        arguments: [scriptSpecialArgument],
-        appleScriptArguments: ["-", scriptSpecialArgument],
-        invocations: ["ducko-profile.sh", "osascript", "osascript"],
-        earlierCallArguments: [["-", scriptSpecialArgument]]
-    ),
-    HandlerScriptCase(script: "ducko-encrypt.sh", arguments: ["fingerprints"], appleScriptArguments: ["-", "fingerprints"], response: "ok"),
-    HandlerScriptCase(script: "ducko-focus-contacts.sh", arguments: [], appleScriptArguments: []),
-    HandlerScriptCase(script: "ducko-history-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-import.sh", arguments: [], appleScriptArguments: ["-", "welcome"], response: "DONE:Import Complete"),
-    HandlerScriptCase(script: "ducko-import.sh", arguments: ["--window", "menu"], appleScriptArguments: ["-", "import-adium"], response: "DONE:Import Complete"),
-    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["fill", "1", scriptSpecialArgument], appleScriptArguments: ["-", "fill", "1", scriptSpecialArgument], vmPresent: true),
-    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["--window", "menu", "untick", "2"], appleScriptArguments: ["-", "untick", "2", ""], vmPresent: true),
-    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["history", "off"], appleScriptArguments: ["-", "history", "off", ""], vmPresent: true),
-    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["--window", "menu", "list"], appleScriptArguments: ["-", "list", "", ""], response: "LIST:1 ticked\nhistory on\n", vmPresent: true),
-    HandlerScriptCase(script: "ducko-import-from-menu.sh", arguments: [], appleScriptArguments: [], vmPresent: true),
-    HandlerScriptCase(script: "ducko-invite-user.sh", arguments: ["room@example.com", scriptSpecialArgument], appleScriptArguments: ["-", "room@example.com", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"), scriptSpecialArgument, "room-row-\(scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"))@", "false", scriptSpecialArgument], response: "JOINED:room@example.com"),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  My  Room  ", ""], appleScriptArguments: ["-", "My--Room", "", "room-row-My--Room@", "false", ""], response: "JOINED:my--room@muc.example.com"),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  room@muc.example.com "], appleScriptArguments: ["-", "room@muc.example.com", "", "room-row-room@muc.example.com", "true", ""], response: "JOINED:room@muc.example.com"),
-    HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["Room@muc.example.com"], appleScriptArguments: ["-", "Room@muc.example.com", "", "room-row-Room@muc.example.com", "true", ""], response: "JOINED:Room@muc.example.com"),
-    HandlerScriptCase(script: "ducko-leave-room.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-login.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-message-list.sh", arguments: ["jump"], appleScriptArguments: ["-", "jump-to-newest"]),
-    HandlerScriptCase(
-        script: "ducko-move-account.sh", arguments: [scriptSpecialArgument, "down"], appleScriptArguments: ["-", scriptSpecialArgument, "1"],
-        response: "LIST:alice@example.com\n", invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]
-    ),
-    HandlerScriptCase(
-        script: "ducko-move-account.sh", arguments: [scriptSpecialArgument, "up"], appleScriptArguments: ["-", scriptSpecialArgument, "-1"],
-        response: "LIST:alice@example.com\n", invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]
-    ),
-    HandlerScriptCase(script: "ducko-new-chat.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["all"], appleScriptArguments: ["-", "all", ""], invocations: ["ducko-encrypt.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["device", scriptSpecialArgument], appleScriptArguments: ["-", "device", scriptSpecialArgument], response: "REPORT:Reset the session"),
-    HandlerScriptCase(script: "ducko-open-encrypted-file.sh", arguments: [], appleScriptArguments: ["-", "encrypted-file-open-button"]),
-    HandlerScriptCase(script: "ducko-register.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-register-fields.sh", arguments: ["fill", "nick", scriptSpecialArgument], appleScriptArguments: ["-", "fill", "nick", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-remove-contact.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-"], invocations: ["pgrep", "osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument]]),
-    HandlerScriptCase(script: "ducko-remove-bookmark.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, ""], invocations: ["ducko-bookmarks.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-remove-bookmark.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument], invocations: ["ducko-bookmarks.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-preferences.sh", arguments: [], appleScriptArguments: []),
-    HandlerScriptCase(script: "ducko-preferences-tab.sh", arguments: ["Accounts"], appleScriptArguments: ["-", "Accounts"]),
-    HandlerScriptCase(script: "ducko-profile.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, ""]),
-    HandlerScriptCase(script: "ducko-profile.sh", arguments: [scriptSpecialArgument, "retry"], appleScriptArguments: ["-", scriptSpecialArgument, "retry"]),
-    HandlerScriptCase(script: "ducko-room-banner-rejoin.sh", arguments: [], appleScriptArguments: [], response: "Join Room sheet open, nickname: alice, room fixed: yes, room list: no"),
-    HandlerScriptCase(script: "ducko-room-settings.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-room-settings-tab.sh", arguments: ["Members"], appleScriptArguments: ["-", "Members"]),
-    HandlerScriptCase(script: "ducko-room-topic.sh", arguments: [scriptSpecialLine], appleScriptArguments: ["-", scriptSpecialLine, scriptSpecialLine]),
-    HandlerScriptCase(script: "ducko-room-topic.sh", arguments: [], appleScriptArguments: ["-"], response: "TOPIC:No topic set"),
-    HandlerScriptCase(script: "ducko-room-topic.sh", arguments: [" \t topic  "], appleScriptArguments: ["-", " \t topic  ", "topic"]),
-    HandlerScriptCase(script: "ducko-room-topic.sh", arguments: ["  "], appleScriptArguments: ["-", "  ", "No topic set"]),
-    HandlerScriptCase(script: "ducko-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], response: "MATCHES:0"),
-    HandlerScriptCase(script: "ducko-select-mode.sh", arguments: ["Register"], appleScriptArguments: ["-", "Register"]),
-    HandlerScriptCase(script: "ducko-send.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-send-unencrypted.sh", arguments: [], appleScriptArguments: []),
-    HandlerScriptCase(script: "ducko-sign-in-security.sh", arguments: ["dont-allow"], appleScriptArguments: ["-", "dont-allow"]),
-    HandlerScriptCase(script: "ducko-sign-in-security.sh", arguments: ["allow"], appleScriptArguments: ["-", "allow"], invocations: ["pgrep", "osascript"]),
-    HandlerScriptCase(script: "ducko-status.sh", arguments: ["away", scriptSpecialArgument], appleScriptArguments: ["-", "Away", scriptSpecialArgument, scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-status.sh", arguments: ["dnd", "  busy \n"], appleScriptArguments: ["-", "Do Not Disturb", "  busy \n", "busy"]),
-    HandlerScriptCase(script: "ducko-status.sh", arguments: ["xa", "   "], appleScriptArguments: ["-", "Extended Away", "   ", "Extended Away"]),
-    HandlerScriptCase(script: "ducko-status.sh", arguments: ["offline", "gone"], appleScriptArguments: ["-", "Offline", "gone", "Offline"]),
-    HandlerScriptCase(script: "ducko-sort.sh", arguments: ["byStatus"], appleScriptArguments: ["-", "byStatus"]),
-    HandlerScriptCase(script: "ducko-toggle-preference.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-reply.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-connection-info.sh", arguments: [], appleScriptArguments: [], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"])
-]

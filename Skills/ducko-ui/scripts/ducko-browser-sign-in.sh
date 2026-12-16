@@ -8,8 +8,10 @@
 #                that the server offers browser sign-in. The script waits up to 15 seconds for it, and fails with
 #                "server does not offer browser sign-in" when it never shows
 #   add JID:     Sign In with Browser… in Preferences > Accounts > Add Account, after entering JID
-#   detail [JID]: Sign In with Browser… in the account details of a browser account (default: the first account)
-#   switch [JID]: Switch to Browser Sign-In… in the account's Edit sheet, then its confirmation
+#   detail [JID]: Sign In with Browser… at the bottom of the account detail of a browser account (default: the first
+#                account)
+#   switch [JID]: Switch to Browser Sign-In… in the Sign-in row under the account detail's Advanced, which the script
+#                expands, then its confirmation (default: the first account)
 #   later:       Later in the Contacts window's Sign In Again alert. Succeeds once Contacts shows no dialog
 #   start:       Sign In with Browser… in that alert
 # A control that starts a sign-in succeeds once the web authentication session's "Wants to Use … to Sign In" alert
@@ -30,16 +32,10 @@ case "$ACTION" in
 esac
 
 case "$ACTION" in
-    add)
+    add|detail|switch)
         "$SCRIPT_DIR/ducko-preferences.sh" > /dev/null
         "$SCRIPT_DIR/ducko-preferences-tab.sh" Accounts > /dev/null
         sleep 0.5 ;;
-    detail)
-        "$SCRIPT_DIR/ducko-preferences.sh" > /dev/null
-        "$SCRIPT_DIR/ducko-preferences-tab.sh" Accounts > /dev/null
-        sleep 0.5 ;;
-    switch)
-        "$SCRIPT_DIR/ducko-edit-account.sh" "$JID" > /dev/null ;;
 esac
 
 # The web authentication session asks first whether the app may use the provider's site to sign in. That alert is
@@ -127,14 +123,13 @@ on run argv
         set proc to process "DuckoUITest"
         set frontmost of proc to true
         delay 0.3
-        if signInAction is "detail" then
 $(ducko_as_select_account_row accountJid)
-        end if
         tell process "DuckoUITest"
             $(ducko_as_raise_scene_window "$DUCKO_SETTINGS_SCENE" "Preferences window not found" "prefsWin")
             if signInAction is "detail" then
                 $(ducko_as_click_element_by_id '"sso-detail-sign-in-button"' 'prefsWin' 'Sign In with Browser… not found; is it a browser account?')
             else
+$(ducko_as_expand_section '"account-advanced-section"' prefsWin "Advanced" '"account-host-field"')
                 $(ducko_as_click_element_by_id '"sso-switch-button"' 'prefsWin' 'Switch to Browser Sign-In… not found; is it a password account?')
                 $(ducko_as_click_button_by_label "Switch to Browser Sign-In" 'prefsWin' 'switch confirmation not found')
             end if

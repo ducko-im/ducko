@@ -3,7 +3,7 @@
 # Succeeds once the window has closed and the room has a row in the contact list, and fails with the window's error
 # when it shows one. A name without `@` joins a room of that name at the server's room service, so the script prints
 # the JID of the row that appeared, or of the one listed row of that name when the room was joined already.
-# The room chat opens in a separate window.
+# The room chat opens in a separate window, and a room the join created also opens its Room Settings window.
 # Usage: ducko-join-room.sh ROOM_JID [NICKNAME] [ACCOUNT]
 #   ROOM_JID: a room JID, lowercase and precomposed (NFC) as the app stores it, or a precomposed bare room name. Rows
 #             are matched code point by code point, so a decomposed or fullwidth one finds no row and the script fails.

@@ -64,6 +64,30 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
         }
     }
 
+    public func updateAccountSetting(_ change: AccountSettingChange, accountID: UUID) throws {
+        try updateAccountRecord(accountID) { record in
+            switch change {
+            case let .displayName(displayName):
+                record.displayName = displayName
+            case let .endpoint(host, port):
+                record.host = host
+                record.port = port
+            case let .resource(resource):
+                record.resource = resource
+            case let .isEnabled(isEnabled):
+                record.isEnabled = isEnabled
+            case let .connectOnLaunch(connectOnLaunch):
+                record.connectOnLaunch = connectOnLaunch
+            case let .requireTLS(requireTLS):
+                record.requireTLS = requireTLS
+            }
+        }
+    }
+
+    public func setCertificateFingerprint(_ fingerprint: String, accountID: UUID) throws {
+        try updateAccountRecord(accountID) { $0.certificateFingerprint = fingerprint }
+    }
+
     public func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) throws {
         try updateAccountRecord(accountID) { $0.allowsPLAIN = allowsPLAIN }
     }

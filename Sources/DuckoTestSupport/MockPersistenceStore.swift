@@ -40,6 +40,21 @@ public actor MockPersistenceStore: PersistenceStore {
         signInMethodWriteGate = (entered, release)
     }
 
+    private var accountSettingWriteError: Error?
+    /// How many `updateAccountSetting` calls arrived, the failed ones included.
+    public private(set) var accountSettingWriteCount = 0
+    private var certificateFingerprintWriteGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
+
+    /// Makes every `updateAccountSetting` throw `error` from now on, or stop throwing.
+    public func setAccountSettingWriteError(_ error: Error?) {
+        accountSettingWriteError = error
+    }
+
+    /// Holds the next `setCertificateFingerprint` until `release` is signaled, signaling `entered` once it is held.
+    public func installCertificateFingerprintWriteGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
+        certificateFingerprintWriteGate = (entered, release)
+    }
+
     private var deleteAccountError: Error?
     private var setAccountOrderError: Error?
     private var accountInsertedAlongside: Account?
@@ -212,6 +227,41 @@ public actor MockPersistenceStore: PersistenceStore {
         var listedIDs = Set<UUID>()
         let listed = accountIDs.compactMap { id in listedIDs.insert(id).inserted ? accounts.first { $0.id == id } : nil }
         accounts = listed + accounts.filter { !listedIDs.contains($0.id) }
+    }
+
+    public func updateAccountSetting(_ change: AccountSettingChange, accountID: UUID) async throws {
+        accountSettingWriteCount += 1
+        if let accountSettingWriteError { throw accountSettingWriteError }
+        guard let index = accounts.firstIndex(where: { $0.id == accountID }) else {
+            throw AccountService.AccountServiceError.accountNotFound(accountID)
+        }
+        switch change {
+        case let .displayName(displayName):
+            accounts[index].displayName = displayName
+        case let .endpoint(host, port):
+            accounts[index].host = host
+            accounts[index].port = port
+        case let .resource(resource):
+            accounts[index].resource = resource
+        case let .isEnabled(isEnabled):
+            accounts[index].isEnabled = isEnabled
+        case let .connectOnLaunch(connectOnLaunch):
+            accounts[index].connectOnLaunch = connectOnLaunch
+        case let .requireTLS(requireTLS):
+            accounts[index].requireTLS = requireTLS
+        }
+    }
+
+    public func setCertificateFingerprint(_ fingerprint: String, accountID: UUID) async throws {
+        if let gate = certificateFingerprintWriteGate {
+            certificateFingerprintWriteGate = nil
+            await gate.entered.signal()
+            await gate.release.wait()
+        }
+        guard let index = accounts.firstIndex(where: { $0.id == accountID }) else {
+            throw AccountService.AccountServiceError.accountNotFound(accountID)
+        }
+        accounts[index].certificateFingerprint = fingerprint
     }
 
     public func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) async throws {

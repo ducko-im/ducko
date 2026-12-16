@@ -199,25 +199,85 @@ func handleKickREPLCommand(_ arguments: String, context: REPLContext, currentRoo
 
 func handleAffiliationsREPLCommand(_ arguments: String, context: REPLContext, currentRoom: String?) async {
     guard let roomJID = requireCurrentRoom(currentRoom, context: context) else { return }
-    let affiliation = arguments.isEmpty ? RoomAffiliation.member : RoomAffiliation(rawValue: arguments)
-    guard let affiliation, affiliation != RoomAffiliation.none else {
-        print(context.formatter.formatUsageError("Usage: /affiliations [member|admin|owner|outcast]"))
-        return
+    for line in await affiliationsREPLLines(arguments, roomJID: roomJID, context: context) {
+        print(line)
     }
+}
+
+/// What `/affiliations [member|admin|owner|banned]` prints for `roomJID`. Without an argument it lists everyone with an
+/// affiliation, grouped by affiliation. It leaves out the lists the room refuses to show and names them in a note after
+/// the rest, or prints only the note when the room refuses every list. Any other failure to fetch a list prints only
+/// the error.
+@MainActor
+func affiliationsREPLLines(_ arguments: String, roomJID: String, context: REPLContext) async -> [String] {
+    let formatter = context.formatter
+    let chatService = context.environment.chatService
     do {
-        let items = try await context.environment.chatService.getAffiliationList(
-            affiliation: affiliation,
-            inRoomJIDString: roomJID,
-            accountID: context.accountID
-        )
-        if items.isEmpty {
-            print(context.formatter.formatEmptyResult(.affiliations(affiliation, room: roomJID)))
-        } else {
-            print(context.formatter.formatAffiliationGroupHeader(affiliation, count: items.count))
-            for item in items {
-                print(context.formatter.formatAffiliation(item))
-            }
+        guard !arguments.isEmpty else {
+            let listing = try await chatService.getVisibleAffiliations(inRoomJIDString: roomJID, accountID: context.accountID)
+            let lines = affiliationListLines(listing.items, empty: .allAffiliations(room: roomJID), formatter: formatter)
+            guard !listing.refused.isEmpty else { return lines }
+            let note = formatter.formatRefusedAffiliationLists(listing.refused, room: roomJID)
+            return listing.isEveryListRefused ? [note] : lines + [note]
         }
+        guard let affiliation = parseAffiliationName(arguments), affiliation != .none else {
+            return [formatter.formatUsageError("Usage: /affiliations [member|admin|owner|banned]")]
+        }
+        let items = try await chatService.getAffiliationList(affiliation: affiliation, inRoomJIDString: roomJID, accountID: context.accountID)
+        return affiliationListLines(items, empty: .affiliations(affiliation, room: roomJID), formatter: formatter)
+    } catch {
+        return [formatter.formatError(error)]
+    }
+}
+
+/// A header and its entries for each affiliation in `items`, ordered by rank, with each affiliation's entries in the
+/// order given, or `empty` when there are none.
+func affiliationListLines(_ items: [RoomAffiliationItem], empty: CLIEmptyResult, formatter: any CLIFormatter) -> [String] {
+    guard !items.isEmpty else { return [formatter.formatEmptyResult(empty)] }
+    return Dictionary(grouping: items, by: \.affiliation)
+        .sorted { $0.key.sortPriority < $1.key.sortPriority }
+        .flatMap { affiliation, group in
+            [formatter.formatAffiliationGroupHeader(affiliation, count: group.count)] + group.map(formatter.formatAffiliation)
+        }
+}
+
+/// An affiliation as `/affiliate` and `/affiliations` take it: its name, `banned` for outcast, or `remove` for none.
+func parseAffiliationName(_ name: some StringProtocol) -> RoomAffiliation? {
+    switch String(name) {
+    case "banned": .outcast
+    case "remove": RoomAffiliation.none
+    case let other: RoomAffiliation(rawValue: other)
+    }
+}
+
+/// What `/affiliate` sets: whose affiliation, to what, and in which room, when one is named.
+struct AffiliateArguments {
+    /// The address in canonical form.
+    let jid: String
+    let affiliation: RoomAffiliation
+    let room: String?
+}
+
+/// Parses `/affiliate`'s arguments: an address, an affiliation, and an optional room. Nil unless there are two or three
+/// words and the second names an affiliation. Otherwise an address that is not a bare JID throws.
+func parseAffiliateArguments(_ arguments: String) throws -> AffiliateArguments? {
+    let parts = arguments.split(separator: " ")
+    guard (2 ... 3).contains(parts.count), let affiliation = parseAffiliationName(parts[1]) else { return nil }
+    guard let jid = JIDValidation.normalizedBareJID(String(parts[0])) else { throw CLIError.invalidJID(String(parts[0])) }
+    return AffiliateArguments(jid: jid, affiliation: affiliation, room: parts.count == 3 ? String(parts[2]) : nil)
+}
+
+func handleAffiliateREPLCommand(_ arguments: String, context: REPLContext, currentRoom: String?) async {
+    do {
+        guard let parsed = try parseAffiliateArguments(arguments) else {
+            print(context.formatter.formatUsageError("Usage: /affiliate <jid> owner|admin|member|banned|none [room]"))
+            return
+        }
+        guard let roomJID = parsed.room ?? requireCurrentRoom(currentRoom, context: context) else { return }
+        try await context.environment.chatService.setAffiliation(
+            jidString: parsed.jid, inRoomJIDString: roomJID, to: parsed.affiliation, accountID: context.accountID
+        )
+        print(context.formatter.formatCommandResult(.affiliationSet(room: roomJID, jid: parsed.jid, affiliation: parsed.affiliation)))
     } catch {
         print(context.formatter.formatError(error))
     }

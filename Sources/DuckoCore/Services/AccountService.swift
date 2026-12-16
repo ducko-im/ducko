@@ -102,8 +102,8 @@ public final class AccountService {
     /// shown offline, until the account is disabled or deleted. Not fired on
     /// auto-reconnecting drops, which go through `handleDisconnect` and deliver `.disconnected` normally.
     var onRequestedDisconnect: ((UUID) -> Void)?
-    /// Fired once `updateAccount(_:)` has saved an account as disabled and disconnected it, to drop the state a
-    /// disconnect keeps showing.
+    /// Fired once an account saved as disabled has been disconnected, to drop the state a disconnect keeps showing.
+    /// Skipped when a connect or a re-enable claimed the account during the teardown.
     var onAccountDisabled: ((UUID) -> Void)?
     /// Fired once `deleteAccount(_:)` has deleted the account's data, to drop the state a disconnect keeps.
     var onAccountDeleted: ((UUID) -> Void)?
@@ -378,20 +378,6 @@ public final class AccountService {
         }
     }
 
-    public func updateAccount(_ account: Account) async throws {
-        try await store.saveAccount(account)
-        if !account.isEnabled {
-            await disconnect(accountID: account.id)
-            // In the same turn as the hook, so a load that starts afterwards reads the account as disabled even when
-            // the refresh below fails.
-            if let index = accounts.firstIndex(where: { $0.id == account.id }) {
-                accounts[index].isEnabled = false
-            }
-            onAccountDisabled?(account.id)
-        }
-        try await loadAccounts()
-    }
-
     /// Runs `connectEnabledAccounts()` only on the first call per launch, so reopening the Contacts window doesn't
     /// reconnect accounts the user took offline. The connect runs in its own task, so cancelling the caller can't
     /// abort the launch attempt.
@@ -604,11 +590,10 @@ public final class AccountService {
     /// Persists the new certificate fingerprint and clears the warning.
     public func trustNewCertificate(for accountID: UUID) {
         guard let warning = certificateWarnings[accountID],
-              var account = accounts.first(where: { $0.id == accountID }) else { return }
-        account.certificateFingerprint = warning.newFingerprint
+              accounts.contains(where: { $0.id == accountID }) else { return }
         certificateWarnings[accountID] = nil
         Task {
-            try? await store.saveAccount(account)
+            try? await store.setCertificateFingerprint(warning.newFingerprint, accountID: accountID)
             try? await loadAccounts()
         }
     }
@@ -881,10 +866,8 @@ public final class AccountService {
             )
         } else if previousFingerprint == nil {
             // First connection (TOFU) — persist silently
-            var updated = account
-            updated.certificateFingerprint = currentFingerprint
             Task {
-                try? await store.saveAccount(updated)
+                try? await store.setCertificateFingerprint(currentFingerprint, accountID: accountID)
                 try? await loadAccounts()
             }
         }

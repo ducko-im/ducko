@@ -20,16 +20,6 @@ public extension AccountService {
         try await loadAccounts()
     }
 
-    /// Saves an edit of `account` whose PLAIN permission read `openedAllowsPLAIN` when the edit began. The permission is
-    /// written only when the edit changed it, since Ducko turns it off on its own after a verified SCRAM sign-in, and the
-    /// edit must not undo that.
-    func updateAccount(_ account: Account, allowsPLAIN: Bool, openedWith openedAllowsPLAIN: Bool) async throws {
-        try await updateAccount(account)
-        if allowsPLAIN != openedAllowsPLAIN {
-            try await setAllowsPLAIN(allowsPLAIN, for: account.id)
-        }
-    }
-
     /// Hides the warning and keeps refusing. The next refused attempt publishes it again.
     func dismissSignInSecurityWarning(for accountID: UUID) {
         signInSecurityWarnings[accountID] = nil

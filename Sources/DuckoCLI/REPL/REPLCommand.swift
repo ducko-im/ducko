@@ -41,6 +41,7 @@ struct REPLCommand {
         case kick = "/kick"
         case pm = "/pm"
         case affiliations = "/affiliations"
+        case affiliate = "/affiliate"
         case config = "/config"
         case moderate = "/moderate"
         case sendfile = "/sendfile"
@@ -105,7 +106,8 @@ struct REPLCommand {
             case .voice: ["  /voice grant|revoke <n>  Grant/revoke voice"]
             case .kick: ["  /kick <nick> [reason]    Kick occupant; quote names w/ spaces"]
             case .pm: ["  /pm <nick> <message>     PM an occupant; quote names w/ spaces"]
-            case .affiliations: ["  /affiliations [type]     List affiliations"]
+            case .affiliations: ["  /affiliations [member|admin|owner|banned]  List everyone with an affiliation in the room, or one list"]
+            case .affiliate: ["  /affiliate <jid> owner|admin|member|banned|none [room]  Set someone's affiliation in a room"]
             case .config: ["  /config [submit-default] Show room config or accept defaults"]
             case .moderate: ["  /moderate [reason]       Moderate last message in room"]
             case .sendfile: ["  /sendfile [jid] <path>   Send a file"]
@@ -135,7 +137,7 @@ struct REPLCommand {
 
         fileprivate func accepts(hasArguments: Bool) -> Bool {
             switch self {
-            case .send, .add, .remove, .group, .rename, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .directedPresence, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
+            case .send, .add, .remove, .group, .rename, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .directedPresence, .affiliate, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
             case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
             case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .rooms, .avatar: true
             }

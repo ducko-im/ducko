@@ -45,6 +45,7 @@ extension JSONFormatter {
         case let .voiceChanged(nickname, granted): ["action": granted ? "grant_voice" : "revoke_voice", "nickname": nickname]
         case let .kicked(nickname, room): ["action": "kick", "nickname": nickname, "room": room]
         case let .roomConfigSubmitted(room): ["action": "submit_room_config", "room": room]
+        case let .affiliationSet(room, jid, affiliation): ["action": "set_affiliation", "room": room, "jid": jid, "affiliation": affiliation.rawValue]
         case let .moderated(serverID): ["action": "moderate", "original_id": serverID]
         case let .privateMessageSent(nickname): ["action": "send_private_message", "nickname": nickname]
         case let .ownAvatar(hash): ["action": "own_avatar", "hash": hash]
@@ -128,4 +129,18 @@ extension JSONFormatter {
         dict["nickname"] = item.nickname
         return encode(dict)
     }
+
+    func formatRefusedAffiliationLists(_ affiliations: [RoomAffiliation], room: String) -> String {
+        encode(RefusedAffiliationsJSON(type: "affiliations_refused", room: room, affiliations: affiliations.map(\.rawValue)))
+    }
+}
+
+/// Synthesized `Encodable` reads each stored property, which Periphery's analyzer still flags as assign-only.
+private struct RefusedAffiliationsJSON: Encodable {
+    // periphery:ignore
+    let type: String
+    // periphery:ignore
+    let room: String
+    // periphery:ignore
+    let affiliations: [String]
 }

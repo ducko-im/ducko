@@ -1,3 +1,4 @@
+import DuckoCore
 import Testing
 @testable import DuckoCLI
 
@@ -9,7 +10,7 @@ struct REPLCommandTests {
     }
 
     @Test(arguments: [
-        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/remove", "/group", "/rename", "/approve", "/deny", "/share-status", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile",
+        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/remove", "/group", "/rename", "/approve", "/deny", "/share-status", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile", "/affiliate",
         "/roster extra", "/who extra", "/profile extra", "/blocklist extra", "/transfers extra", "/connection-info extra", "/omemo-setup extra", "/pins extra", "/unregister-account extra", "/change-password extra", "help extra", "quit extra", "exit extra",
         "/joiner room", "/join\troom", "send\ta hi", "/pm\nAlice hi", "/unknown"
     ])
@@ -26,7 +27,7 @@ struct REPLCommandTests {
         ("/edit alice@example.com revised", .edit), ("/search alice@example.com query", .search), ("/searchall two words", .searchAll),
         ("/approve alice@example.com", .approve), ("/deny alice@example.com", .deny), ("/share-status alice@example.com", .shareStatus),
         ("/block alice@example.com/laptop", .block), ("/unblock alice@example.com", .unblock), ("/blocklist", .blocklist),
-        ("/directed-presence alice@example.com", .directedPresence), ("/savefile alice@example.com", .savefile),
+        ("/directed-presence alice@example.com", .directedPresence), ("/affiliate alice@example.com banned", .affiliate), ("/savefile alice@example.com", .savefile),
         ("/encrypt alice@example.com on", .encrypt), ("/pin alice@example.com up", .pin), ("/mute alice@example.com on", .mute), ("/pins", .pins), ("/omemo-devices alice@example.com", .omemoDevices), ("/omemo-verify alice@example.com 7 d9f71a68 33945da8", .omemoVerify),
         ("/omemo-reset alice@example.com 7", .omemoReset), ("/pref chatstates off", .pref)
     ])
@@ -117,6 +118,44 @@ struct REPLCommandTests {
         #expect(parsed?.room == removeCase.room)
         #expect(parsed?.includeHistory == removeCase.includeHistory)
     }
+
+    struct AffiliateCase: Sendable, CustomTestStringConvertible {
+        let arguments: String
+        let jid: String?
+        let affiliation: RoomAffiliation?
+        let room: String?
+
+        var testDescription: String {
+            "\"\(arguments)\""
+        }
+    }
+
+    @Test(arguments: [
+        AffiliateCase(arguments: "bob@example.com member", jid: "bob@example.com", affiliation: .member, room: nil),
+        AffiliateCase(arguments: "bob@example.com banned", jid: "bob@example.com", affiliation: .outcast, room: nil),
+        AffiliateCase(arguments: "bob@example.com outcast", jid: "bob@example.com", affiliation: .outcast, room: nil),
+        AffiliateCase(arguments: "bob@example.com none r@rooms.example.com", jid: "bob@example.com", affiliation: RoomAffiliation.none, room: "r@rooms.example.com"),
+        AffiliateCase(arguments: "bob@example.com remove", jid: "bob@example.com", affiliation: RoomAffiliation.none, room: nil),
+        AffiliateCase(arguments: "Bob@Example.COM owner", jid: "bob@example.com", affiliation: .owner, room: nil),
+        AffiliateCase(arguments: "bob@example.com", jid: nil, affiliation: nil, room: nil),
+        AffiliateCase(arguments: "bob@example.com moderator", jid: nil, affiliation: nil, room: nil),
+        AffiliateCase(arguments: "bob@example.com member r@rooms.example.com extra", jid: nil, affiliation: nil, room: nil)
+    ])
+    func `setting an affiliation needs an address and a known affiliation, banned means outcast and remove means none`(affiliateCase: AffiliateCase) throws {
+        let parsed = try parseAffiliateArguments(affiliateCase.arguments)
+        #expect(parsed?.jid == affiliateCase.jid)
+        #expect(parsed?.affiliation == affiliateCase.affiliation)
+        #expect(parsed?.room == affiliateCase.room)
+    }
+
+    @Test func `setting an affiliation for an address that is not a bare JID is an error`() {
+        let error = #expect(throws: CLIError.self) { _ = try parseAffiliateArguments("bob@example.com/laptop member") }
+        guard case let .invalidJID(jid) = error else {
+            Issue.record("Expected invalidJID, got \(String(describing: error))")
+            return
+        }
+        #expect(jid == "bob@example.com/laptop")
+    }
 }
 
 private let expectedREPLHelp = """
@@ -158,7 +197,8 @@ Commands:
   /voice grant|revoke <n>  Grant/revoke voice
   /kick <nick> [reason]    Kick occupant; quote names w/ spaces
   /pm <nick> <message>     PM an occupant; quote names w/ spaces
-  /affiliations [type]     List affiliations
+  /affiliations [member|admin|owner|banned]  List everyone with an affiliation in the room, or one list
+  /affiliate <jid> owner|admin|member|banned|none [room]  Set someone's affiliation in a room
   /config [submit-default] Show room config or accept defaults
   /moderate [reason]       Moderate last message in room
   /sendfile [jid] <path>   Send a file

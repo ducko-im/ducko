@@ -113,22 +113,18 @@ struct AccountServiceSignInSecurityTests {
     }
 
     @Test
-    func `Saving an edit begun before a SCRAM sign-in keeps PLAIN off`() async throws {
+    func `A setting changed after a SCRAM sign-in keeps PLAIN off`() async throws {
         let store = MockPersistenceStore()
         let account = try makeAccount(allowsPLAIN: true)
         try await store.saveAccount(account)
         let transport = MockTransport()
         let service = try await makeService(store: store, transport: transport)
-        let opened = try #require(service.accounts.first)
 
         let signIn = Task { try await service.connect(accountID: account.id, password: "secret") }
         try await playSCRAMSession(on: transport)
         try await signIn.value
         #expect(try await store.fetchAccounts().first?.allowsPLAIN == false)
-        // The sheet saves the account as the service holds it at that moment.
-        var edited = try #require(service.accounts.first)
-        edited.displayName = "Juliet"
-        try await service.updateAccount(edited, allowsPLAIN: opened.allowsPLAIN, openedWith: opened.allowsPLAIN)
+        try await service.applySetting(.displayName("Juliet"), to: account.id)
 
         let saved = try #require(try await store.fetchAccounts().first)
         #expect(saved.displayName == "Juliet")
@@ -137,15 +133,16 @@ struct AccountServiceSignInSecurityTests {
     }
 
     @Test(arguments: [false, true])
-    func `An edit that changes the PLAIN permission stores it`(allowed: Bool) async throws {
+    func `Changing the PLAIN permission stores it`(allowed: Bool) async throws {
         let store = MockPersistenceStore()
-        try await store.saveAccount(makeAccount(allowsPLAIN: !allowed))
+        let account = try makeAccount(allowsPLAIN: !allowed)
+        try await store.saveAccount(account)
         let service = try await makeService(store: store, transport: MockTransport())
-        let opened = try #require(service.accounts.first)
 
-        try await service.updateAccount(opened, allowsPLAIN: allowed, openedWith: opened.allowsPLAIN)
+        try await service.setAllowsPLAIN(allowed, for: account.id)
 
         #expect(try await store.fetchAccounts().first?.allowsPLAIN == allowed)
+        #expect(service.accounts.first?.allowsPLAIN == allowed)
     }
 
     @Test

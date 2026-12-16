@@ -264,6 +264,10 @@ struct ANSIFormatter: CLIFormatter {
         affiliationText(item)
     }
 
+    func formatRefusedAffiliationLists(_ affiliations: [RoomAffiliation], room _: String) -> String {
+        refusedAffiliationListsText(affiliations)
+    }
+
     func formatRoomParticipantGroupHeader(_ group: RoomParticipantGroup) -> String {
         "\(Color.bold)--- \(group.affiliation.displayName) (\(group.participants.count)) ---\(Color.reset)"
     }

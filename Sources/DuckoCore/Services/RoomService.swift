@@ -102,6 +102,10 @@ final class RoomService {
         roomMemberships = roomMemberships.filter { $0.key.accountID != accountID }
     }
 
+    func clearNewlyCreatedRooms(accountID: UUID) {
+        newlyCreatedRoomKeys = newlyCreatedRoomKeys.filter { $0.accountID != accountID }
+    }
+
     /// Joins `jid`, or with `afresh` joins it again from scratch, as after the room let the user go unnoticed.
     @discardableResult
     func joinRoom(jid: BareJID, nickname: String, password: String? = nil, accountID: UUID, afresh: Bool = false) async throws -> RoomJoinOutcome {
@@ -364,6 +368,10 @@ final class RoomService {
         return newlyCreatedRoomKeys.contains(key)
     }
 
+    var newlyCreatedRooms: [(roomJID: String, accountID: UUID)] {
+        newlyCreatedRoomKeys.map { (roomJID: $0.room.description, accountID: $0.accountID) }
+    }
+
     func membership(forRoomJIDString jidString: String, accountID: UUID) -> RoomMembership {
         guard let key = roomKey(jidString, accountID: accountID) else { return .notJoined }
         return roomMemberships[key]?.membership ?? .notJoined
@@ -547,6 +555,8 @@ final class RoomService {
         guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
         let dataFormFields = fields.map { $0.toDataFormField() }
         try await mucModule.submitRoomConfig(roomJID, fields: dataFormFields)
+        // The room unlocks on any configuration the server accepts, its defaults included.
+        newlyCreatedRoomKeys.remove(RoomJoinKey(accountID: accountID, room: roomJID))
     }
 
     func getAffiliationList(
@@ -615,11 +625,6 @@ final class RoomService {
             try await mucModule.declineInvite(room: roomJID, inviter: inviterJID, reason: reason)
         }
         pendingInvites.removeAll { $0.id == invite.id }
-    }
-
-    func clearNewlyCreatedRoom(_ jidString: String, accountID: UUID) {
-        guard let key = roomKey(jidString, accountID: accountID) else { return }
-        newlyCreatedRoomKeys.remove(key)
     }
 
     func handleMUCSelfPingFailed(room: BareJID, reason: MUCSelfPingFailure, accountID: UUID) async {
@@ -826,11 +831,11 @@ final class RoomService {
         roomJoinNotifiers.removeValue(forKey: key)?.continuation.finish()
     }
 
-    /// Keeps the account's removals and refusals, so a blip does not lose why the user is out of a room.
+    /// Keeps the account's removals and refusals, so a blip does not lose why the user is out of a room. Also keeps the
+    /// marks of rooms it created and has not configured yet, which a resumed session finds still locked.
     func clearRoomState(forAccount accountID: UUID) {
         roomParticipants = roomParticipants.filter { $0.key.accountID != accountID }
         roomFlags = roomFlags.filter { $0.key.accountID != accountID }
-        newlyCreatedRoomKeys = newlyCreatedRoomKeys.filter { $0.accountID != accountID }
         roomsReplayingHistory = roomsReplayingHistory.filter { $0.accountID != accountID }
         roomMemberships = roomMemberships.filter { key, entry in
             guard key.accountID == accountID else { return true }

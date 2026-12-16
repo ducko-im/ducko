@@ -26,6 +26,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// (corrections, retractions, markers) — these don't bump `lastMessageDate`.
     public private(set) var messagesRevisions: [UUID: Int] = [:]
     public var onIncomingMessage: ((ChatMessage, Conversation) -> Void)?
+    /// A join that created a room, which stays locked until its configuration is submitted. Called once per creating
+    /// join, unless a leave or the end of the session cleared the mark before the join was stored.
+    public var onRoomCreated: ((_ roomJID: String, _ accountID: UUID) -> Void)?
     /// A correction or retraction that came encrypted and was applied, as the event a plaintext one comes in, and its
     /// account.
     public var onDecryptedAmendment: ((XMPPEvent, UUID) -> Void)?
@@ -722,11 +725,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         roomService.roomFlags(forRoomJIDString: jidString, accountID: accountID)
     }
 
-    /// Whether the room under `accountID` was just created (locked, awaiting initial config).
-    public func isRoomNewlyCreated(jidString: String, accountID: UUID) -> Bool {
-        roomService.isRoomNewlyCreated(jidString: jidString, accountID: accountID)
-    }
-
     /// Whether the user is in the room, joining it, or out of it and why, while its account is connected. Nil while the
     /// account is not connected, when no membership is known.
     public func roomMembership(forRoomJIDString jidString: String, accountID: UUID) -> RoomMembership? {
@@ -833,10 +831,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     public func declineInvite(_ invite: PendingRoomInvite, reason: String? = nil, accountID: UUID) async throws {
         try await roomService.declineInvite(invite, reason: reason, accountID: accountID)
-    }
-
-    public func clearNewlyCreatedRoom(_ jidString: String, accountID: UUID) {
-        roomService.clearNewlyCreatedRoom(jidString, accountID: accountID)
     }
 
     public enum ChatServiceError: Error, LocalizedError {
@@ -1405,8 +1399,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         roomService.clearRoomState(for: jid, accountID: accountID)
     }
 
-    /// Per-account disconnect clear. Drops every room-keyed entry belonging to the account, leaving other
-    /// accounts' rooms intact. Filters the `(accountID, room)`-keyed maps directly (synchronous) rather than
+    /// Per-account disconnect clear. Drops the account's live room state and keeps what
+    /// `RoomService.clearRoomState(forAccount:)` keeps across a blip, leaving other accounts' rooms intact. Filters the `(accountID, room)`-keyed maps directly (synchronous) rather than
     /// re-deriving rooms from persisted conversations, so it can run in `disconnect`'s no-await prefix.
     private func clearRoomState(forAccount accountID: UUID) {
         roomService.clearRoomState(forAccount: accountID)
@@ -1426,13 +1420,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     /// Drops one account's chat state when the user ends its session, which a stream blip never does. Pending
     /// invites are discarded only here, because the server never re-delivers them on a reconnect. Pending leaves are
-    /// discarded because they belong to the session a resume would continue, and this teardown ends it. Persisted
-    /// conversations survive offline.
+    /// discarded because they belong to the session a resume would continue, and this teardown ends it. So are the marks
+    /// of rooms created in that session and not configured yet. Persisted conversations survive offline.
     func purgeAccount(_ accountID: UUID) {
         clearLiveChatState(for: accountID)
         roomService.clearInvites(accountID: accountID)
         roomService.clearPendingLeaves(accountID: accountID)
         roomService.clearRoomMemberships(accountID: accountID)
+        roomService.clearNewlyCreatedRooms(accountID: accountID)
         deferredRoomCatchUps[accountID] = nil
     }
 
@@ -2102,9 +2097,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         return try await fetchServerHistory(jid: jid, accountID: accountID, before: before, limit: limit)
     }
 
-    /// Records the user's join of `room`, then catches up on its archive if it waited for the join.
+    /// Records the user's join of `room`, reports it when the join created it, then catches up on its archive if it
+    /// waited for the join.
     private func handleRoomJoined(_ room: BareJID, occupancy: RoomOccupancy, isNewlyCreated: Bool, accountID: UUID) async {
         await roomService.handleRoomJoined(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated, accountID: accountID)
+        // A leave or a teardown while the join was being stored cleared the mark, and the room needs no configuring.
+        if isNewlyCreated, roomService.isRoomNewlyCreated(jidString: room.description, accountID: accountID) {
+            onRoomCreated?(room.description, accountID)
+        }
         if deferredRoomCatchUps[accountID]?.isEmpty == false {
             startCatchUp { await $0.catchUpDeferredRoom(room, accountID: accountID) }
         }

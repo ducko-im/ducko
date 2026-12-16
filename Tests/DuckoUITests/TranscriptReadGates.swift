@@ -191,6 +191,14 @@ struct GatedTranscriptPersistenceStore: PersistenceStore {
         try await mock.setAccountOrder(accountIDs)
     }
 
+    func updateAccountSetting(_ change: AccountSettingChange, accountID: UUID) async throws {
+        try await mock.updateAccountSetting(change, accountID: accountID)
+    }
+
+    func setCertificateFingerprint(_ fingerprint: String, accountID: UUID) async throws {
+        try await mock.setCertificateFingerprint(fingerprint, accountID: accountID)
+    }
+
     func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) async throws {
         try await mock.setAllowsPLAIN(allowsPLAIN, accountID: accountID)
     }

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Move a contact to another group by dragging it onto that group, or add it to the group with Option held
 - Move or add a contact to a group from its context menu, including a new group you name
 - Change a contact's groups from the CLI with `ducko roster group`
+- Add `/affiliate` to `ducko interactive`, and list owners, admins, members and banned at once with `/affiliations`
 
 ### Changed
 
@@ -28,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Choose each device's trust from a pop-up in Device Fingerprints, and reset every session with the contact and your other devices there with Reset All Sessions…
 - Import accounts as well as chat history with File ▸ Import from Adium…, which replaces Import Adium Logs…
 - Say in `ducko omemo devices` when a contact's devices can't be listed, with `listed` in its JSON output
+- Show Room Settings in its own window with General, Access and Members tabs, plain labels and one members list
+- Open Room Settings by itself when joining creates a room, and unlock the room when you close it without saving
+- Change account settings in place in Settings › Accounts, with each account's status shown in the list
 
 ### Fixed
 
@@ -39,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Refuse a second change to a contact while the first is still saving, instead of losing the first
 - Prevent pasted control characters from disconnecting the account
 - Say "1 participant" for a room with one occupant
+- Keep a room's password when saving Room Settings without changing it
 
 ## [0.20.0] - 2026-12-10
 

@@ -628,9 +628,7 @@ enum RosterServiceTests {
             try await service.loadContacts(for: testAccountID)
             #expect(!service.groups.isEmpty)
 
-            var account = try #require(accountService.accounts.first { $0.id == testAccountID })
-            account.isEnabled = false
-            try await accountService.updateAccount(account)
+            try await accountService.applySetting(.isEnabled(false), to: testAccountID)
             service.removeFromContactList(testAccountID)
             try await service.loadContacts(for: testAccountID)
 
@@ -650,9 +648,7 @@ enum RosterServiceTests {
             try await service.loadContacts(for: testAccountID)
 
             // Disabled without the contact list being told, as for an account connected by hand while disabled.
-            var account = try #require(accountService.accounts.first { $0.id == testAccountID })
-            account.isEnabled = false
-            try await accountService.updateAccount(account)
+            try await accountService.applySetting(.isEnabled(false), to: testAccountID)
             #expect(!service.groups.isEmpty)
 
             service.receiveRosterEvent(.disconnected(.requested), accountID: testAccountID)

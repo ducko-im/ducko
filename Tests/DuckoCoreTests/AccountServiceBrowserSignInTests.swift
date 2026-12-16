@@ -38,6 +38,14 @@ private struct RelinkFailingStore: PersistenceStore {
         try await base.setAccountOrder(accountIDs)
     }
 
+    func updateAccountSetting(_ change: AccountSettingChange, accountID: UUID) async throws {
+        try await base.updateAccountSetting(change, accountID: accountID)
+    }
+
+    func setCertificateFingerprint(_ fingerprint: String, accountID: UUID) async throws {
+        try await base.setCertificateFingerprint(fingerprint, accountID: accountID)
+    }
+
     func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) async throws {
         try await base.setAllowsPLAIN(allowsPLAIN, accountID: accountID)
     }

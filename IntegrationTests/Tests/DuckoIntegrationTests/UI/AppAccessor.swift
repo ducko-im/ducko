@@ -954,10 +954,10 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     }
 
     /// Clicks a button by visible label inside the application's topmost
-    /// sheet. Use for a button that carries no identifier of its own, such
-    /// as Room Settings' Save, which has none because SwiftUI does not reliably
-    /// bridge `.accessibilityIdentifier` to a `Button` that also carries
-    /// `.keyboardShortcut(.defaultAction)`. The button's `kAXTitleAttribute` is also empty
+    /// sheet. Use for a button that carries no identifier of its own, or
+    /// whose identifier SwiftUI drops because the `Button` also carries
+    /// `.keyboardShortcut(.defaultAction)`, such as Connection Info's Done.
+    /// The button's `kAXTitleAttribute` is also empty
     /// for SwiftUI `Button("Save") { … }`; the human-readable label is
     /// published via `kAXDescriptionAttribute`. The same title-then-description
     /// fallback shape powers `axDriver.segmentLabel(of:)`.
@@ -1185,7 +1185,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
             let window = titled[index].element
             // `kAXRaiseAction` returns `kAXErrorAttributeUnsupported`
             // (-25205) on the Contacts window when a SwiftUI `.sheet`
-            // is attached to it (room-config save sheet) — even though
+            // is attached to it — even though
             // `AXRaise` is in the action list and the underlying setter
             // calls below succeed. Treat raise as best-effort and let
             // the kAXMain / kAXFocusedWindow setters be the

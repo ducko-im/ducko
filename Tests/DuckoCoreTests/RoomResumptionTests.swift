@@ -27,6 +27,24 @@ struct RoomResumptionTests {
         await fixture.close()
     }
 
+    /// The server keeps a room it locked for its creator across the drop, so the room still needs its configuration.
+    @Test
+    func `A room created before a drop is still marked as created after the resume`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.connectFresh(on: fixture.transports[0])
+        try await answerBookmarksFetch(on: fixture.transports[0], autoJoin: [room])
+        try await fixture.completeJoin(of: room, on: fixture.transports[0], statusCodes: [110, 201])
+        try await fixture.awaitSignInPass()
+
+        try await fixture.drop(fixture.transports[0])
+        #expect(fixture.chat.isRoomNewlyCreated(jidString: room.description, accountID: fixture.accountID))
+        try await fixture.resume(on: fixture.transports[1])
+
+        try await eventually { fixture.participants(in: room) == ["alice", "bob"] }
+        #expect(fixture.chat.isRoomNewlyCreated(jidString: room.description, accountID: fixture.accountID))
+        await fixture.close()
+    }
+
     @Test
     func `A room message replayed ahead of the resume is stored`() async throws {
         let fixture = RoomResumptionFixture()
@@ -982,10 +1000,11 @@ private final class RoomResumptionFixture {
 
     // MARK: Sign-In Pass
 
-    /// Completes the join of `room` that went out on `transport`, with bob already in the room.
-    func completeJoin(of room: BareJID, on transport: MockTransport) async throws {
+    /// Completes the join of `room` that went out on `transport`, with bob already in the room. The user's own presence
+    /// carries `statusCodes`.
+    func completeJoin(of room: BareJID, on transport: MockTransport, statusCodes: [Int] = [110, 100]) async throws {
         _ = try await sentStanza(on: transport, containing: "to=\"\(room)/alice\"")
-        await transport.simulateReceive(occupantPresence("bob", in: room) + occupantPresence("alice", in: room, statusCodes: [110, 100]))
+        await transport.simulateReceive(occupantPresence("bob", in: room) + occupantPresence("alice", in: room, statusCodes: statusCodes))
         try await eventually { self.participants(in: room) == ["alice", "bob"] }
     }
 

@@ -308,7 +308,7 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
-        @MainActor func `with Contacts closed, creating a room from Join Room reopens Contacts with Room Settings`() async throws {
+        @MainActor func `with Contacts closed, creating a room from Join Room opens its Room Settings window and leaves Contacts closed`() async throws {
             let roomJID = "inttest-ui-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.mucService)"
             try await UISeededApp.withSeededApp { app in
                 try await app.waitForContactRow(TestCredentials.bob)
@@ -323,13 +323,12 @@ extension DuckoIntegrationTests.UILayer {
                 try await app.click(identifier: "join-room-button")
                 try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.connect)
 
-                try await app.waitForElement(identifier: "contact-list")
-                try await app.waitForElement(identifier: "room-settings-view")
-                // Saving the configuration unlocks the new room. The chat window may be key, so Contacts comes forward
-                // first, as for any sheet button press.
-                try await app.activateWindow(named: "Contacts")
-                try await app.clickSheetButton(label: "Save")
-                try await app.waitForSheetDismissed()
+                let window = try await app.waitForRoomSettings(roomJID)
+                try await app.waitForAbsence(identifier: "contact-list")
+                // Saving the configuration unlocks the new room.
+                try await app.clickDescendantButton(label: "Save", underIdentifier: window)
+                try await app.waitForAbsence(identifier: window, timeout: TestTimeout.event)
+                try await app.waitForAbsence(identifier: "contact-list")
             }
         }
 

@@ -9,7 +9,7 @@ import SwiftUI
 struct ContactListView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.openWindow) private var openWindow
-    @Bindable var windowState: ContactListWindowState
+    let windowState: ContactListWindowState
     let chromeHeight: CGFloat
     @AppStorage(ContactListSizingDefaults.autoSizeVerticalKey, store: PreferencesDefaults.store)
     private var autoSizeVertical = true
@@ -22,19 +22,6 @@ struct ContactListView: View {
 
     private var preferences: ContactListPreferences {
         windowState.preferences
-    }
-
-    private var roomConversations: [Conversation] {
-        environment.chatService.openConversations.filter(\.isListedRoom)
-    }
-
-    /// The room a just-completed create flow marked, so its settings sheet can
-    /// auto-open.
-    private var newlyCreatedRoom: Conversation? {
-        roomConversations.first { room in
-            guard let accountID = room.accountID else { return false }
-            return environment.chatService.isRoomNewlyCreated(jidString: room.jid.description, accountID: accountID)
-        }
     }
 
     var body: some View {
@@ -81,23 +68,6 @@ struct ContactListView: View {
             onSelectionChange: { windowState.selectedRow = $0 },
             selectedRowID: windowState.selectedRow?.id
         )
-        // The table-owned AppKit context menu routes sheet presentation back
-        // here, where SwiftUI owns it. Only a room's settings become a sheet.
-        .sheet(item: $windowState.activeRowSheet) { sheet in
-            if case let .roomSettings(conversation) = sheet, let accountID = conversation.accountID {
-                RoomSettingsView(roomJIDString: conversation.jid.description, accountID: accountID)
-            }
-        }
-        // Auto-open a freshly-created room's settings once, then clear the flag
-        // so it doesn't re-trigger. `initial: true` covers a room already marked
-        // newly-created before this view mounts (e.g. created while the window
-        // was closed).
-        .onChange(of: newlyCreatedRoom?.id, initial: true) { _, newID in
-            guard let newID, let room = roomConversations.first(where: { $0.id == newID }),
-                  let accountID = room.accountID else { return }
-            windowState.activeRowSheet = .roomSettings(room)
-            environment.chatService.clearNewlyCreatedRoom(room.jid.description, accountID: accountID)
-        }
     }
 
     private func present(_ sheet: ContactListRowSheet) {
@@ -106,8 +76,9 @@ struct ContactListView: View {
             let ref = ContactInfoRef(accountID: contact.accountID, jid: contact.jid.description)
             windowState.pendingEdit = ref
             openWindow(id: "contact-info", value: ref)
-        case .roomSettings:
-            windowState.activeRowSheet = sheet
+        case let .roomSettings(conversation):
+            guard let accountID = conversation.accountID else { return }
+            openWindow(id: "room-settings", value: RoomSettingsRef(accountID: accountID, roomJID: conversation.jid.description))
         }
     }
 

@@ -1,9 +1,10 @@
 #!/bin/bash
 # Toggle a preference checkbox by its accessibility identifier.
 # Usage: ducko-toggle-preference.sh IDENTIFIER
-#   IDENTIFIER: e.g., chatStatesToggle, displayedMarkersToggle, requireTLSToggle,
-#               allowPlainToggle, encryptByDefaultToggle, tofuToggle,
-#               automaticallyCheckForUpdatesToggle, automaticallyDownloadUpdatesToggle
+#   IDENTIFIER: e.g., chatStatesToggle, displayedMarkersToggle, encryptByDefaultToggle,
+#               tofuToggle, automaticallyCheckForUpdatesToggle, automaticallyDownloadUpdatesToggle
+# Set the account toggles with ducko-account-setting.sh instead. It confirms the save, and it
+# expands the collapsed Advanced that holds requireTLSToggle and allowPlainToggle.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

@@ -315,6 +315,81 @@ on countOf(textItem, listItems)
     return occurrences
 end countOf
 
+-- The texts under el in tree order: the value of each static text and the title, else the description, of each link.
+-- Empty texts are left out.
+on collectTextValues(el, depth, maxDepth)
+    set acc to {}
+    tell application "System Events"
+        if depth > maxDepth then return acc
+        try
+            repeat with c in (UI elements of el)
+                set textValue to missing value
+                try
+                    set elementRole to role of c
+                    if elementRole is "AXStaticText" then
+                        set textValue to value of c
+                    else if elementRole is "AXLink" then
+                        set textValue to title of c
+                        if textValue is missing value or textValue is "" then set textValue to description of c
+                    end if
+                end try
+                if textValue is not missing value and textValue is not "" then set end of acc to (textValue as text)
+                set acc to acc & (my collectTextValues(c, depth + 1, maxDepth))
+            end repeat
+        end try
+    end tell
+    return acc
+end collectTextValues
+
+-- The text right after the label labelText under root, the value of a row such as LabeledContent shows. Returns
+-- missing value when the label is absent. Returns "" when no text follows it, or when the next text is one of
+-- stopTexts, the texts of the rows below, as while the row's value is still loading.
+on rowValue(root, labelText, stopTexts)
+    set texts to my collectTextValues(root, 0, 30)
+    set textCount to count of texts
+    repeat with textIndex from 1 to textCount
+        if my isExactly(item textIndex of texts, labelText) then
+            if textIndex is textCount then return ""
+            set nextText to item (textIndex + 1) of texts
+            if (my countOf(nextText, stopTexts)) > 0 then return ""
+            return nextText
+        end if
+    end repeat
+    return missing value
+end rowValue
+
+-- The disclosure triangle of the collapsible Form section whose header is sectionHeader, or missing value when the
+-- section shows none, which leaves the header to toggle it. The triangle sits beside the header, so the search climbs
+-- a few levels from it. A form here has one collapsible section, so the first triangle found is that section's.
+on sectionDisclosure(sectionHeader)
+    tell application "System Events"
+        try
+            if (role of sectionHeader) is "AXDisclosureTriangle" then return sectionHeader
+        end try
+        set ancestor to sectionHeader
+        repeat 3 times
+            try
+                set ancestor to value of attribute "AXParent" of ancestor
+            on error
+                return missing value
+            end try
+            set found to my findByAttr(ancestor, "AXRole", "AXDisclosureTriangle", 0, 2)
+            if found is not missing value then return found
+        end repeat
+    end tell
+    return missing value
+end sectionDisclosure
+
+-- Whether a disclosure triangle shows its section expanded.
+on isDisclosed(disclosure)
+    tell application "System Events"
+        try
+            return ((value of disclosure) as integer) is 1
+        end try
+    end tell
+    return false
+end isDisclosed
+
 -- Picks the room row a join produced from the matching room-row ids. An id repeats once per account that lists the
 -- room. For a room JID, the pick is its row as soon as it is listed. For a bare name, it is a row listed more often
 -- than before the submit, since a room joined already keeps its row. Once past the deadline, it is the one room
@@ -516,6 +591,39 @@ EOF
     ducko_as_find_scene_window "$scene_id" "$var_name"
     echo "            if ${var_name} is missing value then return \"ERROR: ${error_msg}\""
     ducko_as_require_front_window "$var_name" "the ${scene_id} window"
+}
+
+# Wait up to 5 seconds for the Room Settings window of the room room_expr (an AppleScript expression), then up to 10
+# seconds more for its settled content (room-settings-content), and raise it, requiring it in front.
+# missing_msg is the error when no window shows. The window's content carries
+# room-settings-window-{room-jid}|{account-jid}.
+# The first lookup takes any account, and stops when the room has windows on several accounts.
+# Every later lookup compares the whole identifier and finds the window again on each pass, since its title changes
+# once the room has loaded.
+# Sets the AppleScript variables settingsPrefix, settingsAccount, settingsWin and settingsId. Emit it inside
+# `tell process`.
+# Args: room_expr missing_msg
+ducko_as_raise_room_settings() {
+    local room_expr="$1"
+    local missing_msg="$2"
+    cat << EOF
+            set settingsPrefix to "room-settings-window-" & ${room_expr} & "|"
+$(ducko_as_await_content_window settingsPrefix '""' 5 "$missing_msg" "the room has a Room Settings window open on several accounts" settingsWin settingsId)
+            set settingsAccount to my idSuffix(settingsPrefix, settingsId)
+            set settledDeadline to (current date) + 10
+            repeat
+$(ducko_as_find_content_window settingsPrefix settingsAccount settingsWin settingsId)
+                if settingsWin is missing value then return "ERROR: the Room Settings window closed"
+                if (my findByAttr(settingsWin, "AXIdentifier", "room-settings-content", 0, 30)) is not missing value then exit repeat
+                if (current date) > settledDeadline then return "ERROR: the Room Settings window did not finish loading"
+                delay 0.3
+            end repeat
+            perform action "AXRaise" of settingsWin
+            delay 0.3
+$(ducko_as_find_content_window settingsPrefix settingsAccount settingsWin settingsId)
+            if settingsWin is missing value then return "ERROR: the Room Settings window closed"
+$(ducko_as_require_front_window settingsWin "the Room Settings window")
+EOF
 }
 
 # Find an element by AXIdentifier within a window variable.
@@ -742,45 +850,68 @@ EOF
 # Choose the item of a pop-up button, such as a SwiftUI menu Picker, whose title is exactly item_expr (an AppleScript
 # expression), compared code point by code point (isExactly). A pressed pop-up item can stay highlighted without
 # committing the choice, so the item is picked with AXPick where it offers that action. A missing or disabled item
-# closes the menu again and stops the script. The caller checks the outcome, such as the pop-up's new value.
-# Args: id_expr window_var item_expr
+# closes the menu again and stops the script. what names the pop-up in the errors, such as "role". When what is given,
+# the script then waits up to 2 seconds for the pop-up to show the item, or for done_expr (an AppleScript condition,
+# false by default) to hold, as when the item removes the pop-up's row. Without what, as for an item that runs an action
+# instead of becoming the pop-up's value, the caller checks the outcome.
+# Args: id_expr window_var item_expr [what [done_expr]]
 ducko_as_pick_popup_item() {
     local id_expr="$1"
     local window_var="$2"
     local item_expr="$3"
+    local what="${4:-}"
+    local done_expr="${5:-false}"
+    local label="the pop-up"
+    [[ -n "$what" ]] && label="the ${what} pop-up"
     cat << EOF
-$(ducko_as_find_element_by_id "$id_expr" "$window_var" "pop-up not found" "popUpButton")
-                click popUpButton
-                delay 0.3
-                set popUpItem to missing value
-                try
-                    repeat with candidateItem in (menu items of menu 1 of popUpButton)
-                        set candidateName to missing value
-                        try
-                            set candidateName to name of candidateItem
-                        end try
-                        if my isExactly(candidateName, ${item_expr}) then
-                            set popUpItem to contents of candidateItem
-                            exit repeat
-                        end if
-                    end repeat
-                end try
-                if popUpItem is missing value then
-                    key code 53
-                    return "ERROR: the pop-up has no item " & ${item_expr}
-                end if
-                if not (enabled of popUpItem) then
-                    key code 53
-                    return "ERROR: " & ${item_expr} & " cannot be chosen in the pop-up"
-                end if
-                if "AXPick" is in (name of actions of popUpItem) then
+$(ducko_as_find_element_by_id "$id_expr" "$window_var" "${label} not found" "popUp")
+            click popUp
+            delay 0.3
+            set popUpItem to missing value
+            try
+                repeat with candidateItem in (menu items of menu 1 of popUp)
+                    set candidateName to missing value
                     try
-                        perform action "AXPick" of popUpItem
+                        set candidateName to name of candidateItem
                     end try
-                else
-                    click popUpItem
-                end if
-                delay 0.3
+                    if my isExactly(candidateName, ${item_expr}) then
+                        set popUpItem to contents of candidateItem
+                        exit repeat
+                    end if
+                end repeat
+            end try
+            if popUpItem is missing value then
+                key code 53
+                return "ERROR: ${label} has no item " & ${item_expr}
+            end if
+            if not (enabled of popUpItem) then
+                key code 53
+                return "ERROR: " & ${item_expr} & " cannot be chosen in ${label}"
+            end if
+            if "AXPick" is in (name of actions of popUpItem) then
+                try
+                    perform action "AXPick" of popUpItem
+                end try
+            else
+                click popUpItem
+            end if
+EOF
+    if [[ -z "$what" ]]; then
+        echo "            delay 0.3"
+        return
+    fi
+    cat << EOF
+            set popUpDeadline to (current date) + 2
+            repeat
+                delay 0.2
+                set popUpValue to ""
+                try
+                    set popUpValue to value of popUp
+                end try
+                if my isExactly(popUpValue, ${item_expr}) then exit repeat
+                if ${done_expr} then exit repeat
+                if (current date) > popUpDeadline then return "ERROR: ${label} does not show " & ${item_expr}
+            end repeat
 EOF
 }
 
@@ -833,6 +964,37 @@ ducko_as_await_field_value() {
                 if (current date) > fieldDeadline then return "ERROR: the field does not hold the typed text"
                 delay 0.2
             end repeat
+EOF
+}
+
+# Expand the collapsible Form section whose header carries header_id_expr, such as the Accounts detail's Advanced,
+# leaving an expanded one as it is. The section's disclosure triangle tells its state. A section without one toggles
+# from its header, and probe_id_expr, an element that only the expanded section shows, then tells its state. The
+# probe also confirms the expansion either way. With '""' for the probe, a section without a triangle is toggled
+# whatever its state. Emit it inside `tell process`.
+# Args: header_id_expr window_var what [probe_id_expr]
+ducko_as_expand_section() {
+    local header_id_expr="$1"
+    local window_var="$2"
+    local what="$3"
+    local probe_id_expr="${4:-\"\"}"
+    cat << EOF
+$(ducko_as_find_element_by_id "$header_id_expr" "$window_var" "the ${what} section not found" "sectionHeader")
+            set sectionToggle to my sectionDisclosure(sectionHeader)
+            if sectionToggle is missing value then
+                if ${probe_id_expr} is "" or (my findByAttr(${window_var}, "AXIdentifier", ${probe_id_expr}, 0, 30)) is missing value then click sectionHeader
+            else if not (my isDisclosed(sectionToggle)) then
+                click sectionToggle
+                set sectionDeadline to (current date) + 2
+                repeat until my isDisclosed(sectionToggle)
+                    if (current date) > sectionDeadline then return "ERROR: the ${what} section did not expand"
+                    delay 0.2
+                end repeat
+            end if
+            delay 0.3
+            if ${probe_id_expr} is not "" then
+$(ducko_as_await_element "$probe_id_expr" "$window_var" window 3 "the ${what} section did not expand" sectionProbe)
+            end if
 EOF
 }
 
@@ -1017,23 +1179,42 @@ $(ducko_as_select_table_row acctRow "could not select the account row")
 EOF
 }
 
-# Select the first account in Preferences > Accounts and click an item of its
-# Actions pull-down, which only appears once the account is connected. Emit it
-# inside `tell application "System Events"`, not inside `tell process`.
+# Select an account in Preferences > Accounts and press a control of its detail by identifier, such as
+# account-blocked-manage-button. A greyed-out control stops the script, as Manage… and Change Password… are while the
+# account is not connected. account_expr is as for ducko_as_select_account_row. Emit it inside
+# `tell application "System Events"`, not inside `tell process`.
 # Sets the AppleScript variable prefsWin to the Preferences window.
-# Args: menu_item_name [error_msg]
-ducko_as_click_account_action() {
-    local menu_item_name="$1"
-    local error_msg="${2:-}"
-    ducko_as_select_account_row
+# Args: id_expr account_expr what
+ducko_as_click_account_control() {
+    local id_expr="$1"
+    local account_expr="$2"
+    local what="$3"
+    ducko_as_select_account_row "$account_expr"
     cat << EOF
-            -- A SwiftUI Menu bridges as a menu/pop-up button, not AXButton, so match by identifier alone.
-            set actionsMenu to my findByAttr(prefsWin, "AXIdentifier", "account-actions-menu", 0, 30)
-            if actionsMenu is missing value then return "ERROR: Actions menu not found (is an account row selected and connected?)"
-            tell process "DuckoUITest"
+            set accountControl to my findByAttr(prefsWin, "AXIdentifier", ${id_expr}, 0, 30)
+            if accountControl is missing value then return "ERROR: ${what} not found"
+            if not (enabled of accountControl) then return "ERROR: ${what} is disabled; is the account connected?"
+            click accountControl
 EOF
-    ducko_as_click_context_menu_item "$menu_item_name" actionsMenu prefsWin "$error_msg" continue
-    echo "            end tell"
+}
+
+# Wait up to 10 seconds for the Server contact row of the Accounts detail in window_var to finish loading, and set
+# var_name to its text as System Events reads it. System Events reads a web or mail address as "link", so read such a
+# row with ducko_server_contact_text afterwards. Sets var_name to missing value when the detail shows no such row, as
+# while the account is not connected.
+# Args: window_var var_name
+ducko_as_read_server_contact() {
+    local window_var="$1"
+    local var_name="$2"
+    cat << EOF
+            set contactDeadline to (current date) + 10
+            repeat
+                set ${var_name} to my rowValue(${window_var}, "Server contact", {"Advanced"})
+                if ${var_name} is missing value or ${var_name} is not "" then exit repeat
+                if (current date) > contactDeadline then return "ERROR: the Server contact row did not finish loading"
+                delay 0.5
+            end repeat
+EOF
 }
 
 # Select the table row enclosing an element. A System Events `click` on a
@@ -1232,6 +1413,20 @@ ducko_fill_open_panel() {
     fi
     pid=$(ducko_app_pid) || exit 1
     swift "$(dirname "${BASH_SOURCE[0]}")/ducko-file-panel.swift" "$pid" "$path" || exit 1
+}
+
+# Print the text of the Server contact row in the Accounts detail of Preferences, which must show and have loaded. System
+# Events reads the row's link as its role name, "link", on macOS 27, so this reads the row through ducko-row-value.swift.
+ducko_server_contact_text() {
+    local pid
+    local text
+    pid=$(ducko_app_pid) || exit 1
+    text=$(swift "$(dirname "${BASH_SOURCE[0]}")/ducko-row-value.swift" "$pid" preferences-window "Server contact") || exit 1
+    if [[ -z "$text" ]]; then
+        echo "ERROR: the Server contact row shows no text" >&2
+        exit 1
+    fi
+    echo "$text"
 }
 
 # Standard result handler. Prints success message or error and exits.

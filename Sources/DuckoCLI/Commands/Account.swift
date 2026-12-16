@@ -181,10 +181,9 @@ extension DuckoCLI {
                 }
                 let env = context.environment
 
-                var account = try await resolveAccount(byJID: jid, environment: env)
+                let account = try await resolveAccount(byJID: jid, environment: env)
                 if let requireTLS {
-                    account.requireTLS = requireTLS
-                    try await env.accountService.updateAccount(account)
+                    try await env.accountService.applySetting(.requireTLS(requireTLS), to: account.id)
                 }
                 if let allowPlain {
                     try await env.accountService.setAllowsPLAIN(allowPlain, for: account.id)

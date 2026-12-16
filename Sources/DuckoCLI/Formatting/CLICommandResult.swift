@@ -36,6 +36,7 @@ enum CLICommandResult {
     case voiceChanged(nickname: String, granted: Bool)
     case kicked(nickname: String, room: String)
     case roomConfigSubmitted(room: String)
+    case affiliationSet(room: String, jid: String, affiliation: RoomAffiliation)
     case moderated(serverID: String)
     case privateMessageSent(nickname: String)
     case ownAvatar(hash: String)
@@ -91,6 +92,12 @@ enum CLICommandResult {
         case let .voiceChanged(nickname, granted): granted ? "Granted voice to \(nickname)." : "Revoked voice from \(nickname)."
         case let .kicked(nickname, room): "Kicked \(nickname) from \(room)."
         case let .roomConfigSubmitted(room): "Submitted default room configuration for \(room)."
+        case let .affiliationSet(room, jid, affiliation):
+            switch affiliation {
+            case .owner, .admin, .member: "Set \(jid)'s affiliation in \(room) to \(affiliation.displayName.lowercased())."
+            case .outcast: "Banned \(jid) from \(room)."
+            case .none: "Removed \(jid)'s affiliation in \(room)."
+            }
         case let .moderated(serverID): "Moderated message (server-id: \(serverID))."
         case let .privateMessageSent(nickname): "PM to \(nickname) sent."
         case let .ownAvatar(hash): "Own avatar hash: \(hash)"

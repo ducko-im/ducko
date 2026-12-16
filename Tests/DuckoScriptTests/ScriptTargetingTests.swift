@@ -112,6 +112,44 @@ struct ScriptTargetingTests {
         }
     }
 
+    /// System Events reads the row's link as "link", so both scripts take a shown row's text from the PID-targeted helper.
+    @Test(arguments: [
+        ("ducko-account-detail.sh", ["alice@example.com"], "REPORT:Connection: Encrypted\nServer contact: link\nManage…: enabled\n",
+         "Connection: Encrypted\nServer contact: admin@example.com\nManage…: enabled\n"),
+        ("ducko-server-info.sh", ["show"], "REPORT:shown", "Server contact: admin@example.com\nDetails…: shown\n")
+    ])
+    func `the Server contact row reads through the Swift AX helper`(
+        _ script: String, _ arguments: [String], _ response: String, _ shown: String
+    ) throws {
+        let captured = try ScriptRunner.capture(
+            script, arguments: arguments, response: response,
+            environment: ["DUCKO_PID": "4242", "CAPTURE_SWIFT_STDOUT": "admin@example.com"]
+        )
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.result.stdout == shown)
+        let helper = try #require(captured.swiftArguments.first)
+        #expect(helper.hasSuffix("/ducko-row-value.swift"))
+        #expect(Array(captured.swiftArguments.dropFirst()) == ["4242", "preferences-window", "Server contact"])
+    }
+
+    @Test func `ducko-account-detail leaves a row not shown unread`() throws {
+        let captured = try ScriptRunner.capture(
+            "ducko-account-detail.sh", arguments: [], response: "REPORT:Connection: Not connected\nServer contact: not shown\n"
+        )
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(!captured.invocations.contains("swift"))
+        #expect(captured.result.stdout == "Connection: Not connected\nServer contact: not shown\n")
+    }
+
+    @Test func `the Server contact read fails on a row without text`() throws {
+        let captured = try ScriptRunner.capture(
+            "ducko-server-info.sh", arguments: ["show"], response: "REPORT:absent", environment: ["DUCKO_PID": "4242"]
+        )
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stdout.isEmpty)
+        #expect(captured.result.stderr.contains("the Server contact row shows no text"))
+    }
+
     /// Records how it was asked to package, then writes a bundle with a
     /// stand-in executable. The executable records its arguments and the
     /// profile it was launched under, then stays alive with its own path as its

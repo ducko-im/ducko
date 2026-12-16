@@ -275,9 +275,7 @@ struct ContactInfoView: View {
                 isConfirmingRemove = true
             }
             .fixedSize()
-            // A push button draws its bezel in a light shade of its label's color, while a tint on it or on a
-            // bordered button leaves the bezel nearly invisible.
-            .foregroundStyle(.red)
+            .destructivePushButtonStyle()
             .accessibilityIdentifier("contact-info-remove")
             .disabled(state.isRemoving)
         }

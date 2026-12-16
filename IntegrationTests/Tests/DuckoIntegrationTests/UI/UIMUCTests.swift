@@ -154,32 +154,123 @@ extension DuckoIntegrationTests.UILayer {
             try await UISeededApp.withSeededApp { app in
                 let roomJID = try await Self.joinAndUnlockRoom(app)
 
-                // Room rows carry `room-row-{jid}` identifiers, so the context
-                // menu opens via the identifier-keyed right-click. Bring Contacts
-                // forward so its AppKit context menu and the room-settings sheet
-                // it presents are active.
+                let window = try await app.openRoomSettings(roomJID)
+                try await app.click(identifier: "room-settings-destroy")
+                // Confirm in the `.confirmationDialog`, scoped to its message so an unrelated "Destroy" can't match. The
+                // window closes after `destroyRoom` returns; the room row then disappears once the destroyed
+                // conversation is removed from the list.
+                try await app.clickConfirmationDialogButton(dialogText: "permanently destroy", buttonLabel: "Destroy")
+                try await app.waitForAbsence(identifier: window, timeout: TestTimeout.event)
+                try await app.waitForAbsence(identifier: "room-row-\(roomJID)", timeout: TestTimeout.event)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `Members sets a role only on Save`() async throws {
+            let bob = TestCredentials.bob.jid
+            try await UISeededApp.withSeededApp { app in
+                let roomJID = try await Self.joinAndUnlockRoom(app)
+
+                // A second client of Alice's account seeds Bob as a member and reads the room's lists from the server.
+                try await CLIProcess.withProcess { cli in
+                    try await cli.seedAccount(TestCredentials.alice)
+                    _ = try await Self.roomRecords(after: ["/affiliate \(bob) member"], in: roomJID, cli: cli)
+
+                    var window = try await app.openRoomSettings(roomJID)
+                    try await Self.pickRole("Banned", for: bob, in: window, app: app)
+                    #expect(try await !Self.outcasts(of: roomJID, cli: cli).contains(bob))
+
+                    try await app.clickDescendantButton(label: "Cancel", underIdentifier: window)
+                    try await app.waitForAbsence(identifier: window)
+                    #expect(try await !Self.outcasts(of: roomJID, cli: cli).contains(bob))
+
+                    window = try await app.openRoomSettings(roomJID)
+                    try await Self.pickRole("Banned", for: bob, in: window, app: app)
+                    try await app.clickDescendantButton(label: "Save", underIdentifier: window)
+                    try await app.waitForAbsence(identifier: window, timeout: TestTimeout.event)
+                    #expect(try await Self.outcasts(of: roomJID, cli: cli).contains(bob))
+                }
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `cancelling a new room's settings unlocks it`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let roomJID = try await Self.joinNewRoom(app)
+                let window = try await app.waitForRoomSettings(roomJID)
+
+                try await app.clickDescendantButton(label: "Cancel", underIdentifier: window)
+                try await app.waitForAbsence(identifier: window)
+
+                try await Self.expectBobCanJoin(roomJID)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `closing a new room's settings with the window button unlocks it`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let roomJID = try await Self.joinNewRoom(app)
+                let window = try await app.waitForRoomSettings(roomJID)
+
+                try await app.closeWindow(containing: window)
+                try await app.waitForAbsence(identifier: window)
+
+                try await Self.expectBobCanJoin(roomJID)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `picking Room Settings twice reuses one window`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let roomJID = try await Self.joinAndUnlockRoom(app)
+
+                let window = try await app.openRoomSettings(roomJID)
                 try await app.activateWindow(named: "Contacts")
-                try await app.waitForElement(identifier: "room-row-\(roomJID)", timeout: TestTimeout.uiElement)
                 try await app.rightClick(identifier: "room-row-\(roomJID)")
                 try await app.contextMenuItem(title: "Room Settings…")
-                try await app.waitForElement(identifier: "room-settings-view", timeout: TestTimeout.uiElement)
+                // The second choice brings the open window forward.
+                try await app.pollUntil(timeout: TestTimeout.uiElement) { await app.focusedWindowTitle()?.hasSuffix(" Settings") == true }
+                // A second window would take a moment to open.
+                try await Task.sleep(for: .seconds(1))
+                #expect(await app.windowTitles().filter { $0.hasSuffix(" Settings") }.count == 1)
 
-                try await app.click(identifier: "room-settings-destroy")
-                // Confirm in the `.confirmationDialog`, scoped to its message so
-                // an unrelated "Destroy" can't match. The sheet dismisses after
-                // `destroyRoom` returns; the room row then disappears once the
-                // destroyed conversation is removed from the list.
-                try await app.clickConfirmationDialogButton(dialogText: "permanently destroy", buttonLabel: "Destroy")
-                try await app.waitForAbsence(identifier: "room-settings-view", timeout: TestTimeout.uiElement)
-                try await app.waitForAbsence(identifier: "room-row-\(roomJID)", timeout: TestTimeout.event)
+                try await app.clickDescendantButton(label: "Cancel", underIdentifier: window)
+                try await app.waitForAbsence(identifier: window)
             }
         }
 
         // MARK: - Helpers
 
-        /// Joins a fresh room and submits the auto-opened config sheet so
-        /// the room is unlocked. Returns the room JID for the test body.
+        /// Joins a fresh room and saves the Settings window the join opens, so the room is unlocked. Returns the room
+        /// JID for the test body, with the room's chat window in front.
         @MainActor private static func joinAndUnlockRoom(_ app: AppAccessor) async throws -> String {
+            let roomJID = try await joinNewRoom(app)
+            let window = try await app.waitForRoomSettings(roomJID)
+            // SwiftUI's `.accessibilityIdentifier` on a `Button` carrying `.keyboardShortcut(.defaultAction)` is not
+            // reliably bridged to the AX button on macOS 26, so Save is found by its title within the window.
+            try await app.clickDescendantButton(label: "Save", underIdentifier: window)
+            try await app.waitForAbsence(identifier: window, timeout: TestTimeout.event)
+
+            // A fresh room has no display name, so its chat window is titled with the room JID.
+            try await app.activateWindow(named: roomJID)
+            return roomJID
+        }
+
+        /// Creates a fresh room through Join Room, which leaves it locked until its configuration is submitted.
+        /// Returns the room JID once its chat window is up.
+        @MainActor private static func joinNewRoom(_ app: AppAccessor) async throws -> String {
             // Lowercase the localpart: JID normalization lowercases it, so the
             // `room-row-{jid}` identifier (built from the normalized conversation
             // JID) would otherwise mismatch a mixed-case generated suffix.
@@ -199,24 +290,52 @@ extension DuckoIntegrationTests.UILayer {
             // participant sidebar is hidden by default).
             try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.connect)
             try await app.waitForAbsence(identifier: "join-room-window")
-
-            // A join that creates the room opens Contacts, whose Room Settings
-            // sheet auto-opens for the new room. The chat window may still be
-            // key, so kAXPressAction on the sheet may be silently dropped.
-            // Bring the contact-list window forward first.
-            try await app.activateWindow(named: "Contacts")
-            // SwiftUI's `.accessibilityIdentifier` on a `Button` carrying
-            // `.keyboardShortcut(.defaultAction)` is not reliably bridged to
-            // the AX button on macOS 26, so identifier-based lookup misses
-            // the Save button entirely. Walking the sheet by role + title is
-            // the documented-stable path.
-            try await app.waitForElement(identifier: "room-settings-view", timeout: TestTimeout.uiElement)
-            try await app.clickSheetButton(label: "Save")
-            try await app.waitForSheetDismissed()
-
-            // A fresh room has no display name, so its chat window is titled with the room JID.
-            try await app.activateWindow(named: roomJID)
             return roomJID
+        }
+
+        /// Switches `window` to Members and picks `role` in `jid`'s role pop-up.
+        @MainActor private static func pickRole(_ role: String, for jid: String, in window: String, app: AppAccessor) async throws {
+            try await app.clickRoomSettingsTab("Members", in: window)
+            try await app.waitForElement(identifier: "affiliation-role-\(jid)")
+            try await app.pickPopUpItem(title: role, identifier: "affiliation-role-\(jid)")
+        }
+
+        /// Bob joins `roomJID` from the REPL, which a room still locked for its configuration refuses.
+        @MainActor private static func expectBobCanJoin(_ roomJID: String) async throws {
+            try await CLIProcess.withProcess(profile: "inttest-ui-bob-\(UUID().uuidString.prefix(8))") { bobCLI in
+                let bobREPL = try await REPLSession.start(cli: bobCLI, credentials: TestCredentials.bob)
+                await bobCLI.addCleanup { await bobREPL.terminate() }
+                try await bobREPL.send("/join \(roomJID)")
+                _ = try await bobREPL.waitForOutput(containing: "Joined", timeout: TestTimeout.connect)
+            }
+        }
+
+        /// The addresses `roomJID` bans, as the server lists them to Alice's client in `cli`. Fails unless the client
+        /// printed the banned list or its empty result, and on any error, so a failed query never reads as no bans.
+        @MainActor private static func outcasts(of roomJID: String, cli: CLIProcess) async throws -> [String] {
+            var jids: [String] = []
+            var isListed = false
+            // A loop rather than a `filter` closure, which crashes the compiler over these records.
+            for record in try await roomRecords(after: ["/affiliations banned"], in: roomJID, cli: cli) {
+                try #require(record["type"] != "error", Comment(rawValue: "\(record)"))
+                guard record["affiliation"] == "outcast" else { continue }
+                switch record["type"] {
+                case "affiliation_group", "affiliations_empty": isListed = true
+                case "affiliation": if let jid = record["jid"] { jids.append(jid) }
+                default: break
+                }
+            }
+            try #require(isListed, "The client printed neither the banned list nor its empty result")
+            return jids
+        }
+
+        /// The JSON records the REPL prints for `commands`, sent in `roomJID` by Alice's client in `cli`. The client
+        /// joins under its own nickname, so the app's occupant stays in the room.
+        @MainActor private static func roomRecords(after commands: [String], in roomJID: String, cli: CLIProcess) async throws -> [[String: String]] {
+            let stdin = (["/join \(roomJID) alice-cli"] + commands).map { $0 + "\n" }.joined()
+            let output = try await cli.run(["interactive", "--output", "json"], stdin: stdin)
+            try #require(output.exitCode == 0, Comment(rawValue: output.stderr))
+            return try output.jsonRecords()
         }
     }
 }

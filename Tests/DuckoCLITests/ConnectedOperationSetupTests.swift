@@ -35,7 +35,7 @@ struct ConnectedOperationSetupTests {
                 return await Self.hasSentPublish(to: XMPPNamespaces.omemoDevices, on: transport)
             }
         }
-        await Self.simulateNoTLSConnect(transport)
+        await simulateNoTLSConnect(transport)
         await transport.waitForBlockedSend()
         try await Task.sleep(for: .milliseconds(200))
         #expect(!ran.withLock { $0 })
@@ -62,7 +62,7 @@ struct ConnectedOperationSetupTests {
                 return await Self.hasSentPublish(to: XMPPNamespaces.omemoLegacyDeviceList, on: transport)
             }
         }
-        await Self.simulateNoTLSConnect(transport)
+        await simulateNoTLSConnect(transport)
         // A command that disconnected before the publish went out would leave nothing to hold.
         let held = try await boundedOutcome { await transport.waitForBlockedSend() }
         try #require(held != nil)
@@ -91,22 +91,6 @@ struct ConnectedOperationSetupTests {
             let stanza = String(decoding: $0, as: UTF8.self)
             return stanza.contains("<publish") && stanza.contains(node)
         }
-    }
-
-    /// Plays the server's side of a sign-in without TLS, binding `alice@example.com/ducko`.
-    private static func simulateNoTLSConnect(_ transport: MockTransport) async {
-        await transport.waitForSent(count: 1)
-        await transport.simulateReceive(testServerStreamOpen)
-        await transport.simulateReceive(testFeaturesNoTLS)
-        await transport.waitForSent(count: 2)
-        await transport.simulateReceive("<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>")
-        await transport.waitForSent(count: 3)
-        await transport.simulateReceive(testServerStreamOpen)
-        await transport.simulateReceive(testFeaturesBind)
-        await transport.waitForSent(count: 4)
-        await transport.simulateReceive("""
-        <iq type='result' id='ducko-1'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>alice@example.com/ducko</jid></bind></iq>
-        """)
     }
 }
 

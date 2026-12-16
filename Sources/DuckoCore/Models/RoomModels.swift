@@ -208,6 +208,22 @@ public struct RoomConfigField: Sendable, Identifiable {
     }
 }
 
+/// The affiliation lists a room showed, merged, and the ones it refused to show.
+public struct RoomAffiliationListing: Sendable {
+    /// The affiliations that have a list, by rank.
+    static let listedAffiliations: [RoomAffiliation] = [.owner, .admin, .member, .outcast]
+
+    /// Everyone on the lists the room showed, ordered by rank and then address.
+    public let items: [RoomAffiliationItem]
+    /// The lists the room refused to show, ordered by rank.
+    public let refused: [RoomAffiliation]
+
+    /// Whether the room refused to show every list, so the listing holds no one because it read no list.
+    public var isEveryListRefused: Bool {
+        refused.count == Self.listedAffiliations.count
+    }
+}
+
 /// Bridge type for `MUCAffiliationItem` so DuckoUI can manage affiliations without importing DuckoXMPP.
 public struct RoomAffiliationItem: Sendable, Identifiable {
     public var id: String {

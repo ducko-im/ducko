@@ -17,7 +17,6 @@ public final class ContactListWindowState {
 
     var selectedRow: ContactListRow?
 
-    var activeRowSheet: ContactListRowSheet?
     /// A contact whose Contact Info should open in edit mode, asked for by the contact's Rename….
     var pendingEdit: ContactInfoRef?
     var pendingRemoval: Contact?
@@ -75,7 +74,7 @@ public final class ContactListWindowState {
     public var canRemoveSelectedContact: Bool {
         guard case .contact? = selectedRow else { return false }
         return !isSearching && !isEditingInviteNickname
-            && activeRowSheet == nil && pendingRemoval == nil && pendingBlock == nil
+            && pendingRemoval == nil && pendingBlock == nil
             && pendingRoomRemoval == nil
     }
 

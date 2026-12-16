@@ -75,6 +75,22 @@ func driveMockConnect(
     return (client, task)
 }
 
+/// Connects a loaded account over STARTTLS, so its client reports the TLS info set on `transport`.
+@MainActor
+func driveMockTLSConnect(_ service: AccountService, accountID: UUID, transport: MockTransport) async throws {
+    let connecting = Task { @MainActor in try await service.connect(accountID: accountID, password: "secret") }
+    try await exchange(
+        transport, matching: "<stream:stream",
+        response: testServerStreamOpen + "<stream:features><starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/></stream:features>"
+    )
+    try await exchange(transport, matching: "<starttls", response: "<proceed xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>")
+    try await exchange(transport, matching: "<stream:stream", response: testServerStreamOpen + testFeaturesNoTLS)
+    try await exchange(transport, matching: "<auth", response: "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>")
+    try await exchange(transport, matching: "<stream:stream", response: testServerStreamOpen + testFeaturesBind)
+    try await exchange(transport, matching: "<bind", response: testBindResult)
+    try await connecting.value
+}
+
 /// Waits, within `awaitSent`'s deadline, for a stanza containing `fragment` on `transport`, including one already sent.
 func sentStanza(on transport: MockTransport, containing fragment: String) async throws -> String {
     try await sentStanza(on: transport, matching: { $0.contains(fragment) }, "Nothing sent containing \(fragment)")

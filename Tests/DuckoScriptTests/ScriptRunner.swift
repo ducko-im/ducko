@@ -219,11 +219,13 @@ extension ScriptRunner {
     }
 }
 
-/// Records its own name and its arguments, and fails when `CAPTURE_FAILING` lists that name.
+/// Records its own name and its arguments, and fails when `CAPTURE_FAILING` lists that name. As `swift`, it prints
+/// `CAPTURE_SWIFT_STDOUT` when set, for a script that reads a Swift helper's output.
 private let captureNoOp = #"""
 #!/bin/bash
 printf '%s\n' "${0##*/}" >> "$CAPTURE_DIR/invocations"
 if [[ $# -gt 0 ]]; then printf '%s\0' "$@" > "$CAPTURE_DIR/stub-argv.${0##*/}"; else : > "$CAPTURE_DIR/stub-argv.${0##*/}"; fi
+[[ "${0##*/}" == swift && -n "${CAPTURE_SWIFT_STDOUT:-}" ]] && printf '%s\n' "$CAPTURE_SWIFT_STDOUT"
 [[ " ${CAPTURE_FAILING:-} " == *" ${0##*/} "* ]] && exit 1
 exit 0
 """#

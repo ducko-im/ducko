@@ -572,9 +572,7 @@ struct ChatContainerStateTests {
         container.open("b@example.com", accountID: UUID())
         container.open("c@example.com", accountID: fixture.accountID2)
         container.isWindowOpen = true
-        var disabled = try #require(fixture.environment.accountService.accounts.first { $0.id == fixture.accountID2 })
-        disabled.isEnabled = false
-        try await fixture.environment.accountService.updateAccount(disabled)
+        try await fixture.environment.accountService.applySetting(.isEnabled(false), to: fixture.accountID2)
         try await fixture.environment.accountService.loadAccounts()
 
         let relaunched = fixture.relaunched()

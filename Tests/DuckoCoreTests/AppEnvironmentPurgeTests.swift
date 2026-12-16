@@ -91,17 +91,13 @@ extension AppEnvironmentPurgeTests {
             switch self {
             case .disconnect:
                 await env.accountService.disconnect(accountID: accountID)
-            case .disable, .disableFailingRefresh:
-                var account = try #require(env.accountService.accounts.first { $0.id == accountID })
-                account.isEnabled = false
-                if self == .disableFailingRefresh {
-                    try await store.saveAccount(account)
-                    await store.setFetchAccountsError(CancellationError())
-                    await #expect(throws: CancellationError.self) { try await env.accountService.updateAccount(account) }
-                    await store.setFetchAccountsError(nil)
-                } else {
-                    try await env.accountService.updateAccount(account)
-                }
+            case .disable:
+                try await env.accountService.applySetting(.isEnabled(false), to: accountID)
+            case .disableFailingRefresh:
+                // The write went through, so the failed refresh is not reported as a failed disable.
+                await store.setFetchAccountsError(CancellationError())
+                try await env.accountService.applySetting(.isEnabled(false), to: accountID)
+                await store.setFetchAccountsError(nil)
             case .delete:
                 try await env.accountService.deleteAccount(accountID)
             }

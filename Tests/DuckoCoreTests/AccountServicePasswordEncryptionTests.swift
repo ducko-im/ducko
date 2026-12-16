@@ -130,17 +130,7 @@ struct AccountServicePasswordEncryptionTests {
     private func connectEncrypted() async throws -> UUID {
         await transport.setTLSInfo(TLSInfo(protocolVersion: "TLS 1.3", wireVersion: 0x0304, cipherSuite: nil))
         let id = try await service.createAccount(jidString: "alice@example.com")
-        let connecting = Task { @MainActor [service] in try await service.connect(accountID: id, password: "secret") }
-        try await exchange(
-            transport, matching: "<stream:stream",
-            response: testServerStreamOpen + "<stream:features><starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/></stream:features>"
-        )
-        try await exchange(transport, matching: "<starttls", response: "<proceed xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>")
-        try await exchange(transport, matching: "<stream:stream", response: testServerStreamOpen + testFeaturesNoTLS)
-        try await exchange(transport, matching: "<auth", response: "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>")
-        try await exchange(transport, matching: "<stream:stream", response: testServerStreamOpen + testFeaturesBind)
-        try await exchange(transport, matching: "<bind", response: testBindResult)
-        try await connecting.value
+        try await driveMockTLSConnect(service, accountID: id, transport: transport)
         try #require(service.tlsInfo(for: id) != nil)
         await transport.clearSentBytes()
         return id

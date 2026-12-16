@@ -13,6 +13,12 @@ public protocol PersistenceStore: Sendable {
     /// follow the listed ones in their current order. IDs of no stored account are ignored. Keeps the stored order when
     /// the write fails.
     func setAccountOrder(_ accountIDs: [UUID]) async throws
+    /// Writes only the setting `change` names. Throws when the account does not exist, and keeps the stored setting when
+    /// the write fails.
+    func updateAccountSetting(_ change: AccountSettingChange, accountID: UUID) async throws
+    /// Writes only the server certificate fingerprint the account trusts. Throws when the account does not exist, and
+    /// keeps the stored fingerprint when the write fails.
+    func setCertificateFingerprint(_ fingerprint: String, accountID: UUID) async throws
     /// Writes only whether the account sends its password to a server offering only PLAIN, which `saveAccount` leaves
     /// as stored. Throws when the account does not exist, and keeps the stored setting when the write fails.
     func setAllowsPLAIN(_ allowsPLAIN: Bool, accountID: UUID) async throws

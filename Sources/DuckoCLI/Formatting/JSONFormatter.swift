@@ -118,6 +118,8 @@ struct JSONFormatter: CLIFormatter {
             encode(["type": "transfers_empty"])
         case let .affiliations(affiliation, room):
             encode(["type": "affiliations_empty", "affiliation": affiliation.rawValue, "room": room])
+        case let .allAffiliations(room):
+            encode(["type": "affiliations_empty", "room": room])
         case let .roomConfig(room):
             encode(["type": "room_config_empty", "room": room])
         case .connectionInfo:

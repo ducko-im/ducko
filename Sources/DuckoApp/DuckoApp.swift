@@ -219,6 +219,19 @@ struct DuckoApp: App {
         // Opened only for a contact, so File ▸ New offers no empty New Group window.
         .commandsRemoved()
 
+        WindowGroup("Room Settings", id: "room-settings", for: RoomSettingsRef.self) { $ref in
+            if let ref {
+                RoomSettingsWindow(ref: ref)
+                    .environment(environment)
+                    .environment(contactList)
+                    .opensBesideContacts()
+            }
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        // Opened only for a room, so File ▸ New offers no empty Room Settings window.
+        .commandsRemoved()
+
         Window("Chat History", id: "transcripts") {
             TranscriptViewerWindow()
                 .environment(environment)
@@ -458,6 +471,7 @@ struct DuckoApp: App {
     private func wireNotifications() {
         wireMessageAttention()
         wireFileOfferAttention()
+        wireRoomCreation()
         notificationManager.onNotificationTapped = { [chatContainer] jidString, accountID in
             chatContainer.open(jidString, accountID: accountID)
             openChatWindow()
@@ -499,6 +513,23 @@ struct DuckoApp: App {
                 senderName: IncomingAttention.senderName(in: conversation, rosterName: contact?.displayName, jidString: offer.fromJIDString),
                 body: "Wants to send you \(offer.fileName)", jidString: offer.fromJIDString, accountID: offer.accountID
             )
+        }
+    }
+
+    /// Whether the rooms created before Contacts first appeared, as by bookmark auto-joins on launch, got their windows.
+    private static var hasOpenedEarlyCreatedRooms = false
+
+    /// Opens the settings of each room a join creates, so a new room never stays locked unseen. A later reopening of
+    /// Contacts installs the callback again without reopening the rooms already shown.
+    private func wireRoomCreation() {
+        let openRoomSettings = { (roomJID: String, accountID: UUID) in
+            openWindow(id: "room-settings", value: RoomSettingsRef(accountID: accountID, roomJID: roomJID))
+        }
+        environment.chatService.onRoomCreated = openRoomSettings
+        guard !Self.hasOpenedEarlyCreatedRooms else { return }
+        Self.hasOpenedEarlyCreatedRooms = true
+        for room in environment.chatService.newlyCreatedRooms {
+            openRoomSettings(room.roomJID, room.accountID)
         }
     }
 

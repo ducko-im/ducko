@@ -19,13 +19,11 @@ struct TaskForm<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let explanation {
-                // Lines up with the row text inside the cards, which the grouped form insets by 20 points and its
-                // rows by 10 more.
                 Text(explanation)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 30)
+                    .groupedFormTextInset()
                     .padding(.top, 20)
             }
 
@@ -34,9 +32,7 @@ struct TaskForm<Content: View>: View {
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .inlineErrorText()
                         .accessibilityIdentifier(errorIdentifier ?? "")
                 }
             }
@@ -54,5 +50,26 @@ struct TaskForm<Content: View>: View {
             .taskButtonRowPadding()
         }
         .frame(width: width)
+    }
+}
+
+extension View {
+    /// Insets text above or below a grouped form so it lines up with the row text inside the form's cards, which the
+    /// form insets by 20 points and its rows by 10 more.
+    func groupedFormTextInset() -> some View {
+        padding(.horizontal, 30)
+    }
+
+    /// Styles an error shown in place, such as below a form's fields.
+    func inlineErrorText() -> some View {
+        foregroundStyle(.red)
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Draws a push button that destroys or removes something with a red label. A push button draws its bezel in a
+    /// light shade of its label's color, while a tint on it or on a bordered button leaves the bezel nearly invisible.
+    func destructivePushButtonStyle() -> some View {
+        foregroundStyle(.red)
     }
 }

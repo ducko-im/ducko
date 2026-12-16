@@ -113,4 +113,14 @@ struct AccountPortFieldTests {
     func `anything else is invalid`(text: String) {
         #expect(!AccountPortField.isValid(text))
     }
+
+    @Test(arguments: [("", ""), ("xmpp.example.com", ""), ("xmpp.example.com", "5223")])
+    func `a server with or without a port, or neither, can be saved`(host: String, port: String) {
+        #expect(AccountPortField.problem(host: host, port: port) == nil)
+    }
+
+    @Test(arguments: [("", "5223"), (" ", "5223"), ("xmpp.example.com", "70000")])
+    func `a port without a server, or out of range, can't be saved`(host: String, port: String) {
+        #expect(AccountPortField.problem(host: host, port: port) != nil)
+    }
 }

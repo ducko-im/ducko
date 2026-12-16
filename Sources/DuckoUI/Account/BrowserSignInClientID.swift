@@ -100,8 +100,8 @@ struct BrowserSignInClientIDSlot: View {
     }
 }
 
-/// A button that starts a sign-in through the browser, with its progress beside it and its failure and client ID field
-/// below it.
+/// A button that starts a sign-in through the browser, with its progress beside it. `BrowserSignInFeedback` shows its
+/// failure and client ID field.
 struct BrowserSignInControl: View {
     let label: String
     let identifier: String
@@ -110,14 +110,22 @@ struct BrowserSignInControl: View {
 
     var body: some View {
         HStack {
-            Button(label, action: start)
-                .disabled(state.isSigningIn)
-                .accessibilityIdentifier(identifier)
             if state.isSigningIn {
                 ProgressView()
                     .controlSize(.small)
             }
+            Button(label, action: start)
+                .disabled(state.isSigningIn)
+                .accessibilityIdentifier(identifier)
         }
+    }
+}
+
+/// The failure of a form's last sign-in through the browser, and the client ID field it asked for.
+struct BrowserSignInFeedback: View {
+    let state: BrowserSignInState
+
+    var body: some View {
         if let errorMessage = state.errorMessage {
             Text(errorMessage)
                 .foregroundStyle(.red)

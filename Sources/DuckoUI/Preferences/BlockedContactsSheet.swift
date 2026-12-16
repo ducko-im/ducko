@@ -16,51 +16,70 @@ struct BlockedContactsSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if isLoading {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                loadedContent
-                    // Only the settled states carry this, so automation can tell
-                    // a loaded sheet from one still waiting on the server.
-                    .accessibilityIdentifier("blocked-contacts-content")
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Blocked Contacts")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Blocked people can't message you or see your status.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .groupedFormTextInset()
+            .padding(.top, 20)
+
+            Form {
+                Section {
+                    if isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        settledRows
+                            // Only the settled states carry this, so automation can tell a loaded sheet from one
+                            // still waiting on the server.
+                            .containerAccessibilityIdentifier("blocked-contacts-content")
+                    }
+                }
+
+                Section {
+                    LabeledContent("Address") {
+                        HStack {
+                            TextField("Address", text: $newAddress, prompt: Text(verbatim: "name@example.com"))
+                                .labelsHidden()
+                                // The sheet has no default button, so Return in the field never reaches Done.
+                                .onSubmit(block)
+                                .accessibilityIdentifier("block-address-field")
+
+                            Button("Block", action: block)
+                                .buttonStyle(.link)
+                                .disabled(trimmedAddress.isEmpty)
+                                .accessibilityIdentifier("block-address-button")
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+
+            if let changeError {
+                Text(changeError)
+                    .inlineErrorText()
+                    .groupedFormTextInset()
+                    .accessibilityIdentifier("blocked-contacts-error")
             }
 
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    TextField("Address to block", text: $newAddress)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("block-address-field")
-
-                    Button("Block") {
-                        block()
-                    }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(trimmedAddress.isEmpty)
-                    .accessibilityIdentifier("block-address-button")
+            HStack {
+                Spacer()
+                Button("Done") {
+                    dismiss()
                 }
-
-                if let changeError {
-                    Text(changeError)
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                        .accessibilityIdentifier("blocked-contacts-error")
-                }
-
-                HStack {
-                    Spacer()
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .keyboardShortcut(.cancelAction)
-                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.cancelAction)
             }
-            .padding()
+            .taskButtonRowPadding()
         }
-        .frame(width: 400, height: 360)
+        .frame(width: 400, height: 300)
         .task {
             await loadBlockList()
         }
@@ -71,33 +90,31 @@ struct BlockedContactsSheet: View {
         newAddress.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The rows of the list card once loading has finished.
     @ViewBuilder
-    private var loadedContent: some View {
+    private var settledRows: some View {
         if let loadError {
             Text(loadError)
-                .foregroundStyle(.red)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .inlineErrorText()
         } else if entries.isEmpty {
             Text("No blocked contacts.")
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List(entries) { entry in
-                HStack {
-                    Text(entry.jidString)
-                        .singleLine()
-                        .accessibilityIdentifier("blocked-contact-\(entry.jidString)")
-
-                    Spacer()
-
+            ForEach(entries) { entry in
+                LabeledContent {
                     Button("Unblock") {
                         unblock(entry)
                     }
-                    .buttonStyle(.borderless)
+                    // Without a bezel the title ends on the row's inner edge, as the address starts on it. The Block
+                    // button uses the link style for the same reason.
+                    .buttonStyle(.link)
                     .accessibilityIdentifier("unblock-button-\(entry.jidString)")
+                } label: {
+                    Text(entry.jidString)
+                        .singleLine()
+                        .accessibilityIdentifier("blocked-contact-\(entry.jidString)")
                 }
             }
-            .listStyle(.inset)
         }
     }
 
@@ -113,6 +130,7 @@ struct BlockedContactsSheet: View {
 
     private func block() {
         let address = trimmedAddress
+        guard !address.isEmpty else { return }
         changeError = nil
         Task {
             do {

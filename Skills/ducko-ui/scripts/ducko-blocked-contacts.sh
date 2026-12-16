@@ -1,25 +1,29 @@
 #!/bin/bash
 # Open the Blocked Contacts sheet from Preferences > Accounts, or act on the open sheet.
-# Usage: ducko-blocked-contacts.sh <open|list|add|remove> [JID]
-#   open:        open the sheet from the first account's Actions pull-down and wait for its list to load
+# Usage: ducko-blocked-contacts.sh <open [ACCOUNT_JID]|list|add JID|remove JID>
+#   open:        open the sheet with Manage… in the account's Blocked contacts row and wait for its list to load.
+#                ACCOUNT_JID defaults to the first account in the list
 #   list:        print the addresses the sheet lists, one per line
 #   add JID:     block JID (a full JID blocks one device of the contact) and wait for its row
 #   remove JID:  press the row's Unblock button and wait for the row to go
 #
-# `open` needs the account connected, since the Actions pull-down appears only then. The other actions need
-# the sheet already open.
+# `open` needs the account connected, since Manage… is enabled only then. The other actions need the sheet already
+# open.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/ducko-helpers.sh"
 ducko_require_vm_or_host_opt_in
 
-USAGE="Usage: ducko-blocked-contacts.sh <open|list|add|remove> [JID]"
+USAGE="Usage: ducko-blocked-contacts.sh <open [ACCOUNT_JID]|list|add JID|remove JID>"
 ACTION="${1:-}"
+# The account for open, and the address for add and remove.
 JID="${2:-}"
 
+if [[ $# -gt 2 ]]; then echo "$USAGE" >&2; exit 1; fi
 case "$ACTION" in
-    open|list)
+    open) ;;
+    list)
         if [[ -n "$JID" ]]; then echo "$USAGE" >&2; exit 1; fi ;;
     add|remove)
         if [[ -z "$JID" ]]; then echo "Usage: ducko-blocked-contacts.sh $ACTION JID" >&2; exit 1; fi ;;
@@ -50,7 +54,8 @@ on run argv
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         if blockAction is "open" then
-$(ducko_as_click_account_action "Blocked Contacts…")
+            -- For open, the second argument is the account, or "" for the first.
+$(ducko_as_click_account_control '"account-blocked-manage-button"' blockJID "Manage… in the Blocked contacts row")
 $(ducko_as_await_element '"blocked-contacts-content"' prefsWin sheets 10 'the Blocked Contacts sheet did not finish loading' blockedContent)
             return "ok"
         end if
