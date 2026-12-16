@@ -55,16 +55,36 @@ extension AppAccessor {
         }
     }
 
-    /// Whether the `TaskButtonRow` primary button with `identifier` shows its action in progress. Accessibility can
-    /// report the spinner the row shows in place of the title under the button's identifier, so an AXBusyIndicator
-    /// counts, and so does a disabled button. A button disabled for another reason, such as an empty field, counts
-    /// too, so ask once the form is filled in. Retries and throws like `isEnabled(identifier:)`.
+    /// Whether the `TaskButtonRow` primary button with `identifier` shows its action in progress, read as the button
+    /// being disabled. A button disabled for another reason, such as an empty field, counts too, so ask once the form
+    /// is filled in. Retries and throws like `isEnabled(identifier:)`.
     func isInProgress(identifier: String) async throws -> Bool {
         try await retryOnStaleElement(identifier: identifier) {
-            let element = try self.axDriver.resolveElement(identifier: identifier)
-            if self.axDriver.readAttribute(element, kAXRoleAttribute) as? String == kAXBusyIndicatorRole { return true }
-            return try !self.readEnabled(element, identifier: identifier)
+            try !self.readEnabled(self.axDriver.resolveElement(identifier: identifier), identifier: identifier)
         }
+    }
+
+    /// The role, label, enabled state and raw value of the `TaskButtonRow` primary button with `identifier`, and whether
+    /// a busy indicator sits inside it. The value is read without the title fallback `value(identifier:)` takes.
+    func taskButtonState(identifier: String) async throws -> TaskButtonState {
+        try await retryOnStaleElement(identifier: identifier) {
+            let element = try self.axDriver.resolveElement(identifier: identifier)
+            return try TaskButtonState(
+                role: self.axDriver.elementRole(of: element),
+                label: self.axDriver.segmentLabel(of: element),
+                isEnabled: self.readEnabled(element, identifier: identifier),
+                value: self.axDriver.readAttribute(element, kAXValueAttribute) as? String,
+                hasBusyIndicator: self.axDriver.findDescendant(in: element, role: kAXBusyIndicatorRole, where: { _ in true }) != nil
+            )
+        }
+    }
+
+    struct TaskButtonState: Equatable {
+        let role: String?
+        let label: String?
+        let isEnabled: Bool
+        let value: String?
+        let hasBusyIndicator: Bool
     }
 
     /// Reads `element`'s AXEnabled. A failed read throws `elementNotFound`, as `AXDriver.readValue` does, since a stale

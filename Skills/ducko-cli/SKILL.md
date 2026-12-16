@@ -288,6 +288,21 @@ Remove a contact from the roster (roster remove).
 ducko roster remove alice@example.com
 ```
 
+### `roster group <jid> (--set <group>… | --clear | [--add <group>…] [--remove <group>…])`
+
+Change a contact's groups on the server in one roster update. Their name and private alias stay. `--set` makes the named groups their only ones, `--add` and `--remove` keep their other groups, and `--clear` takes them out of every group. Repeat an option for several groups. Each name is taken whole and verbatim, so `"Friends, Family"`, `None` and `" Work "` are ordinary group names.
+
+It refuses before connecting, as a usage error, when no option is given, when `--set` or `--clear` is combined with another option, when a name is blank, or when a name is in both `--add` and `--remove`. A contact not in the roster exits 1 with `<jid> is not in your contacts.` The change is checked against the roster as just synchronized.
+
+The output is a `roster_command` record with `operation` `update`, and the exit status follows `roster add`: 1 when the change was refused, rejected or unconfirmed, 3 when it only partly completed.
+
+```
+ducko roster group alice@example.com --set Friends --set Work
+ducko roster group alice@example.com --remove Friends --add Family
+ducko roster group alice@example.com --add Family
+ducko roster group alice@example.com --clear
+```
+
 ### `profile`
 
 View own vCard profile.

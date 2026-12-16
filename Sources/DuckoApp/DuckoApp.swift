@@ -184,6 +184,19 @@ struct DuckoApp: App {
         // Opened only for a room, so File ▸ New offers no empty Invite window.
         .commandsRemoved()
 
+        WindowGroup("New Group", id: "new-group", for: NewGroupRef.self) { $ref in
+            if let ref {
+                NewGroupWindow(ref: ref)
+                    .environment(environment)
+                    .environment(contactList)
+                    .opensBesideContacts()
+            }
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        // Opened only for a contact, so File ▸ New offers no empty New Group window.
+        .commandsRemoved()
+
         Window("Chat History", id: "transcripts") {
             TranscriptViewerWindow()
                 .environment(environment)

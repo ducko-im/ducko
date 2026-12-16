@@ -408,6 +408,11 @@ someNSView.addSubview(hostingView)
 - A table-owned menu does not answer VoiceOver's or AX's show-menu on the hosted row, because the SwiftUI element shadows the cell (an `accessibilityPerformShowMenu()` override on the cell is never reached). Add `.accessibilityAction(.showMenu)` to the row; it installs no pointer handler, so the native highlight stays. Pop the menu up deferred (`DispatchQueue.main.async { menu.popUp(…) }`), because `popUp` runs a modal loop that would block the accessibility call until the menu closes.
 - A cell `hitTest` that sends secondary clicks to the hosting view unless the hit view has selected text (`Sources/DuckoUI/Shared/HostingTableCellView.swift`) leaves an editable text view holding only a caret without its context menu. Let an editable text view keep the click.
 
+### Drag destination overrides on an NSTableView subclass
+
+- `NSTableView` implements the entered, updated, exited and conclude callbacks of `NSDraggingDestination` (`draggingEntered(_:)`, `draggingUpdated(_:)`, `draggingExited(_:)`, `concludeDragOperation(_:)`), but not `draggingEnded(_:)`. An override that calls `super.draggingEnded(_:)` crashes with "unrecognized selector" when a drag ends. Before calling `super` from an override of an optional `NSDraggingDestination` method, confirm the superclass implements it with `NSTableView.instancesRespond(to:)`.
+- To clean up after a drag the table started, reset the drag state and any drop highlight in the data source's `tableView(_:draggingSession:endedAt:operation:)`, which runs however the session ends. Remove the highlight in a `draggingExited(_:)` override too, since the drag can leave the table without ending.
+
 ---
 
 ## Best Practices

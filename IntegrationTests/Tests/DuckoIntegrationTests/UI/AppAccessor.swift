@@ -344,6 +344,12 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// `kAXMenuRole` to publish under the application; if the menu does
     /// appear, the action committed regardless of return code.
     func rightClick(identifier: String) async throws {
+        try await showContextMenu(identifier: identifier) { try self.axDriver.resolveElement(identifier: identifier) }
+    }
+
+    /// Opens the context menu of the element `resolve` finds and waits for it, reporting a missing menu under
+    /// `identifier`.
+    func showContextMenu(identifier: String, resolve: () throws -> AXUIElement) async throws {
         // Retry the whole resolve → show-menu → wait sequence: a presence or
         // roster re-render can invalidate the row's AX element either before
         // the resolve or between the resolve and `kAXShowMenuAction` (the row
@@ -351,7 +357,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         // menu appears). Re-posting is safe here because each retry only runs
         // after the wait below found NO menu — there's nothing open to close.
         try await retryOnStaleElement(identifier: identifier, maxAttempts: 4) {
-            let element = try self.axDriver.resolveElement(identifier: identifier)
+            let element = try resolve()
             let err = AXUIElementPerformAction(element, kAXShowMenuAction as CFString)
             if err == .apiDisabled { throw TestHarnessError.axTrustMissing }
             do {
@@ -622,6 +628,14 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
+    /// How many descendants of the element `identifier` with `role` read exactly `text`.
+    func countDescendants(role: String, withText text: String, underIdentifier identifier: String) async throws -> Int {
+        try await retryOnStaleElement(identifier: identifier) {
+            let container = try self.axDriver.resolveElement(identifier: identifier)
+            return self.axDriver.countDescendants(in: container, role: role) { self.axDriver.elementText(of: $0) == text }
+        }
+    }
+
     /// Resolves `identifier` as a segmented picker / button group and clicks
     /// the segment whose label matches `title`. Reads `kAXTitleAttribute`
     /// first and falls back to `kAXDescriptionAttribute` — SwiftUI's
@@ -868,13 +882,14 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// menu to publish and to dismiss so a follow-up action does not race
     /// the menu's open/close animation.
     ///
-    /// Identifier-based selection (the prior helper) was removed because
-    /// SwiftUI's `.accessibilityIdentifier` modifier on a `Button` inside a
+    /// SwiftUI menus are picked by title, not identifier: SwiftUI's
+    /// `.accessibilityIdentifier` modifier on a `Button` inside a
     /// `.contextMenu` builder does not reliably propagate to the bridged
     /// `kAXMenuItemRole` element on macOS 26 — the global DFS lookup landed
     /// on a sibling and `kAXPressAction` fired the wrong action (e.g. asking
-    /// for "edit-message-menu-item" actually invoked Retract). Title is the
-    /// stable AX attribute on menu items; `kAXPressAction` is the canonical
+    /// for "edit-message-menu-item" actually invoked Retract). The contact
+    /// row's AppKit menu sets its identifiers itself, so
+    /// `contextMenuItem(identifier:)` picks its items. `kAXPressAction` is the canonical
     /// action (the bridged `NSMenuItem` action handler), with `kAXPickAction`
     /// as a documented fallback for AX implementations that reject press on
     /// context-menu items. This is the inverse of `pickPopUpItem`'s pick-only
@@ -911,15 +926,18 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         // as `axActionFailed` carrying the raw AX code, not a synthetic
         // `elementNotFound`. Menu dismissal is polled afterward to confirm
         // the action committed.
-        let pressErr = AXUIElementPerformAction(menuItem, kAXPressAction as CFString)
+        try await pressContextMenuItem(menuItem, identifier: identifier)
+    }
+
+    /// Presses `item` of the shown context menu, picking it when press fails, then waits for the menu to close.
+    func pressContextMenuItem(_ item: AXUIElement, identifier: String) async throws {
         if let error = Self.classifyContextMenuPressPick(
-            press: pressErr,
-            pick: AXUIElementPerformAction(menuItem, kAXPickAction as CFString),
+            press: AXUIElementPerformAction(item, kAXPressAction as CFString),
+            pick: AXUIElementPerformAction(item, kAXPickAction as CFString),
             identifier: identifier
         ) {
             throw error
         }
-
         try await waitForContextMenuDismissed()
     }
 
@@ -1252,7 +1270,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// because right-click context menus are not anchored to a popUp button —
     /// `kAXShowMenuAction` opens them as a child of the application root, so
     /// a popUp-scoped lookup like `resolveShownMenu` doesn't apply.
-    private func waitForShownContextMenu(
+    func waitForShownContextMenu(
         timeout: Duration = TestTimeout.uiElement
     ) async throws -> AXUIElement {
         try await pollForApplicationDescendantPresent(
@@ -1268,7 +1286,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// Apple menu's static contents stay queryable even when closed), so we
     /// skip the menu-bar subtree and look for context menus only — those are
     /// siblings of `AXWindow`, not descendants of `AXMenuBar`.
-    private func waitForContextMenuDismissed(
+    func waitForContextMenuDismissed(
         timeout: Duration = TestTimeout.uiElement
     ) async throws {
         try await pollUntilApplicationDescendantAbsent(timeout: timeout, find: axDriver.findContextMenu)
@@ -1465,7 +1483,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
-    private nonisolated static func activateApp(pid: pid_t) async {
+    nonisolated static func activateApp(pid: pid_t) async {
         await activateAppOnMain(pid: pid)
     }
 
@@ -1487,7 +1505,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
 
     /// The element's center, once its window is raised, the app is frontmost
     /// and a click at that point would land in the element's own window.
-    private func unoccludedCenter(of element: AXUIElement, identifier: String) async throws -> CGPoint {
+    func unoccludedCenter(of element: AXUIElement, identifier: String) async throws -> CGPoint {
         axDriver.raiseWindow(of: element)
         await ensureFrontmost()
         guard let center = axDriver.elementCenter(of: element), axDriver.pointHitsSameWindow(as: element, at: center) else {

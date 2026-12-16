@@ -90,6 +90,7 @@ extension DuckoIntegrationTests.UILayer {
                     try await app.click(identifier: "add-contact-button")
                     try await app.pollUntil(timeout: TestTimeout.uiElement) { await server.heldMutationCount == 1 }
                     try await app.pollUntil(timeout: TestTimeout.uiElement) { try await app.isInProgress(identifier: "add-contact-button") }
+                    try await expectBusyAddButton(app)
 
                     try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
                     try await app.waitForAbsence(identifier: "add-contact-window")
@@ -121,7 +122,7 @@ extension DuckoIntegrationTests.UILayer {
                     await server.releaseMutation()
                     if rejected {
                         try await app.waitForElement(identifier: "add-contact-error")
-                        try await app.pollUntil(timeout: TestTimeout.uiElement) { try await app.isEnabled(identifier: "add-contact-button") }
+                        try await expectAddButtonEnabledAgain(app)
                     } else {
                         try await app.waitForAbsence(identifier: "add-contact-window")
                     }
@@ -132,6 +133,102 @@ extension DuckoIntegrationTests.UILayer {
                 await CLIProcess.removeProfileDirectory(profile: profile)
                 throw error
             }
+        }
+
+        /// The New Group window shows a refusal while it is open, and once it closed, Contacts shows it instead.
+        @Test(arguments: [false, true])
+        @MainActor func `a refused New Group change shows in the window while it is open, else in Contacts`(closesFirst: Bool) async throws {
+            let server = UIRosterLoopbackServer()
+            let port = try await server.start()
+            let profile = "inttest-ui-\(UUID().uuidString.prefix(8))"
+            do {
+                try await seed(profile: profile, port: port)
+                await server.rejectMutation()
+                if closesFirst { await server.holdMutations(1) }
+                try await AppAccessor.withAppAccessor(profile: profile) { app in
+                    try await app.waitForElement(identifier: "contact-row-bob@example.com")
+                    try await openNewGroup(app)
+                    try await app.clearAndType("Work", intoIdentifier: "new-group-field")
+                    try await app.click(identifier: "new-group-button")
+                    if closesFirst {
+                        try await app.pollUntil(timeout: TestTimeout.uiElement) { await server.heldMutationCount == 1 }
+                        try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                        try await app.waitForAbsence(identifier: "new-group-field")
+                        await server.releaseMutation()
+                        try await app.waitForElement(identifier: "roster-notice")
+                    } else {
+                        try await app.waitForElement(identifier: "new-group-error")
+                        #expect(try await app.value(identifier: "new-group-error")?.isEmpty == false)
+                        try await app.waitForElement(identifier: "new-group-field")
+                    }
+                }
+                await server.stop()
+            } catch {
+                await server.stop()
+                await CLIProcess.removeProfileDirectory(profile: profile)
+                throw error
+            }
+        }
+
+        /// A New Group change answered after its window closed reports through Contacts and leaves a reopened window
+        /// alone. The reopened window submits nothing, since a second change to the contact is refused while the first
+        /// is still saving.
+        @Test
+        @MainActor func `New Group answered after its window closed leaves the reopened window alone`() async throws {
+            let server = UIRosterLoopbackServer()
+            let port = try await server.start()
+            let profile = "inttest-ui-\(UUID().uuidString.prefix(8))"
+            do {
+                try await seed(profile: profile, port: port)
+                await server.holdMutations(1)
+                try await AppAccessor.withAppAccessor(profile: profile) { app in
+                    try await app.waitForElement(identifier: "contact-row-bob@example.com")
+                    try await openNewGroup(app)
+                    try await app.clearAndType("Work", intoIdentifier: "new-group-field")
+                    try await app.click(identifier: "new-group-button")
+                    try await app.pollUntil(timeout: TestTimeout.uiElement) { await server.heldMutationCount == 1 }
+                    try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
+                    try await app.waitForAbsence(identifier: "new-group-field")
+
+                    try await openNewGroup(app)
+                    #expect(try await app.value(identifier: "new-group-field")?.isEmpty != false)
+                    try await app.clearAndType("Family", intoIdentifier: "new-group-field")
+
+                    // The first change ends unconfirmed, since the server pushes nothing back, which Contacts reports.
+                    // A change that ignored the opening would close the reopened window or show it the outcome.
+                    await server.releaseMutation()
+                    try await app.waitForElement(identifier: "roster-notice")
+                    try await Task.sleep(for: .seconds(1))
+                    try await app.waitForElement(identifier: "new-group-field", timeout: .seconds(1))
+                    try await app.waitForAbsence(identifier: "new-group-error", timeout: .seconds(1))
+                    #expect(try await app.value(identifier: "new-group-field") == "Family")
+                    #expect(try await app.isEnabled(identifier: "new-group-button"))
+                }
+                await server.stop()
+            } catch {
+                await server.stop()
+                await CLIProcess.removeProfileDirectory(profile: profile)
+                throw error
+            }
+        }
+
+        /// The busy button stays a button that names its action, with no spinner of its own for VoiceOver.
+        private func expectBusyAddButton(_ app: AppAccessor) async throws {
+            #expect(try await app.taskButtonState(identifier: "add-contact-button") == AppAccessor.TaskButtonState(
+                role: "AXButton", label: "Add Contact", isEnabled: false, value: "In progress", hasBusyIndicator: false
+            ))
+        }
+
+        /// Once the add is answered, the button is enabled again and its "In progress" value is cleared.
+        private func expectAddButtonEnabledAgain(_ app: AppAccessor) async throws {
+            try await app.pollUntil(timeout: TestTimeout.uiElement) { try await app.isEnabled(identifier: "add-contact-button") }
+            #expect(try await app.taskButtonState(identifier: "add-contact-button").value?.isEmpty != false)
+        }
+
+        private func openNewGroup(_ app: AppAccessor) async throws {
+            try await app.rightClick(identifier: "contact-row-bob@example.com")
+            try await app.contextMenuItem(identifier: "contact-context-new-group")
+            try await app.waitForElement(identifier: "new-group-field")
         }
 
         private func exercise(_ entry: String, app: AppAccessor) async throws {
@@ -154,7 +251,7 @@ extension DuckoIntegrationTests.UILayer {
                 try await app.waitForAbsence(identifier: "add-contact-window")
             case "menu":
                 try await app.rightClick(identifier: "contact-row-bob@example.com")
-                try await app.contextMenuItem(title: "Remove Contact…")
+                try await app.contextMenuItem(identifier: "contact-context-remove")
                 try await app.clickConfirmationDialogButton(dialogText: "Remove Bob?", buttonLabel: "Remove Contact")
             case "shortcut":
                 try await app.selectRow(identifier: "contact-row-bob@example.com")

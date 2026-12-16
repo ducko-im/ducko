@@ -45,7 +45,7 @@ on run argv
             $(ducko_as_raise_scene_window "contacts" "Contacts window not found" "contactWin")
             if rowKind is "room" and my countOf(targetId, my collectIdentifiers(contactWin, targetId, 0, 30)) > 1 then return "ERROR: " & rowID & " is listed for more than one account"
             $(ducko_as_find_element_by_id 'targetId' 'contactWin' '" & rowKind & " row not found for " & rowID & "' 'targetRow')
-            $(ducko_as_click_context_menu_item "$ITEM" 'targetRow' 'contactWin' "$ITEM menu item not found: the row already reads otherwise, or has no neighbor that way")
+            $(ducko_as_click_context_menu_item "$ITEM" 'targetRow' 'contactWin' "$ITEM menu item not found: the row already reads otherwise, or has no neighbor that way" return direct)
         end tell
     end tell
 end run

@@ -123,12 +123,14 @@ struct ContactListOwnersTests {
 
     private func builder(
         openChat: OpenChatAction = OpenChatAction { _, _ in }, presentSheet: @escaping (ContactListRowSheet) -> Void = { _ in },
-        requestBlock: @escaping (Contact) -> Void = { _ in }, unblock: @escaping (Contact) -> Void = { _ in }, target: AnyObject = NSView()
+        requestBlock: @escaping (Contact) -> Void = { _ in }, unblock: @escaping (Contact) -> Void = { _ in },
+        regroup: @escaping (Contact, RosterGroupChange) -> Void = { _, _ in }, openNewGroup: @escaping (NewGroupRef) -> Void = { _ in },
+        target: AnyObject = NSView()
     ) -> ContactListMenuBuilder {
         ContactListMenuBuilder(
             openChat: openChat, openWindow: nil, transcriptScope: nil, presentSheet: presentSheet, requestRemoval: { _ in },
-            requestBlock: requestBlock, unblock: unblock, requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, target: target,
-            action: Selector(("unused:"))
+            requestBlock: requestBlock, unblock: unblock, requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, regroup: regroup,
+            openNewGroup: openNewGroup, target: target, action: Selector(("unused:"))
         )
     }
 
@@ -185,7 +187,10 @@ struct ContactListOwnersTests {
         #expect(contactMenu.items.first { $0.title == "Get Info" }?.accessibilityIdentifier() == "contact-context-get-info")
         #expect(contactMenu.items.first { $0.title == "History" }?.accessibilityIdentifier() == "contact-context-history")
         #expect(!contactMenu.items.contains { $0.accessibilityIdentifier() == "send-directed-presence-menu-item" })
-        #expect(contactMenu.items.allSatisfy { $0.isSeparatorItem || $0.target === target })
+        // A submenu's own item has no target; the items inside it do.
+        let commands = contactMenu.items.flatMap { $0.submenu?.items ?? [$0] }.filter { !$0.isSeparatorItem }
+        #expect(contactMenu.items.contains { $0.hasSubmenu })
+        #expect(commands.allSatisfy { $0.target === target })
     }
 
     @Test
@@ -221,6 +226,103 @@ struct ContactListOwnersTests {
         try #require(unblock.representedObject as? MenuCommand).run()
         #expect(unblocked?.id == blockedContact.id)
         #expect(blockRequest == nil)
+    }
+
+    /// An environment whose account has a contact in each of `groups`, and the contact the menus are for, in `contactGroups`.
+    private func groupEnvironment(groups: [String], contactGroups: [String]) async throws -> (AppEnvironment, Contact) {
+        let store = MockPersistenceStore()
+        let accountID = UUID()
+        for (index, group) in groups.enumerated() {
+            try await store.upsertContact(Contact(
+                id: UUID(), accountID: accountID, jid: #require(BareJID.parse("member\(index)@example.com")), subscription: .both, groups: [group],
+                isBlocked: false, createdAt: Date()
+            ))
+        }
+        let contact = try Contact(
+            id: UUID(), accountID: accountID, jid: #require(BareJID.parse("peer@example.com")), name: "Peer", subscription: .both,
+            groups: contactGroups, isBlocked: false, createdAt: Date()
+        )
+        try await store.upsertContact(contact)
+        let environment = AppEnvironment(store: store, transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
+        try await environment.rosterService.loadContacts(for: accountID)
+        return (environment, contact)
+    }
+
+    private func submenu(_ identifier: String, in menu: NSMenu) throws -> NSMenu {
+        try #require(menu.items.first { $0.accessibilityIdentifier() == identifier }?.submenu)
+    }
+
+    @Test
+    func `Move to Group checks and disables the contact's groups, and Option swaps in Add to Group`() async throws {
+        let (environment, contact) = try await groupEnvironment(groups: ["Family", "Friends", "Work"], contactGroups: ["Friends", "Work"])
+        var changes: [RosterGroupChange] = []
+        let builder = builder(regroup: { _, change in changes.append(change) })
+        let menu = try #require(builder.menu(for: .contact(section: .group("Friends"), contact: contact, conversationID: nil), pinnedMove: nil, environment: environment))
+
+        let moveIndex = try #require(menu.items.firstIndex { $0.accessibilityIdentifier() == "contact-context-move-to-group" })
+        let move = menu.items[moveIndex]
+        let add = menu.items[moveIndex + 1]
+        #expect(move.title == "Move to Group" && !move.isAlternate)
+        #expect(add.title == "Add to Group" && add.accessibilityIdentifier() == "contact-context-add-to-group")
+        #expect(add.isAlternate && add.keyEquivalentModifierMask == [.option] && add.keyEquivalent == move.keyEquivalent)
+
+        let moveMenu = try submenu("contact-context-move-to-group", in: menu)
+        #expect(!moveMenu.autoenablesItems)
+        #expect(moveMenu.items.map(\.title) == ["Family", "Friends", "Work", "", "No Group", "New Group…"])
+        #expect(moveMenu.items.filter { $0.state == .on }.map(\.title) == ["Friends", "Work"])
+        #expect(moveMenu.items.filter { !$0.isSeparatorItem && !$0.isEnabled }.map(\.title) == ["Friends", "Work"])
+        #expect(moveMenu.items[4].accessibilityIdentifier() == "contact-context-no-group")
+        #expect(moveMenu.items[5].accessibilityIdentifier() == "contact-context-new-group")
+
+        let addMenu = try submenu("contact-context-add-to-group", in: menu)
+        #expect(!addMenu.autoenablesItems)
+        #expect(addMenu.items.map(\.title) == ["Family", "", "New Group…"])
+        #expect(addMenu.items[2].accessibilityIdentifier() == "contact-context-add-new-group")
+
+        for item in [moveMenu.items[0], moveMenu.items[4], addMenu.items[0]] {
+            try #require(item.representedObject as? MenuCommand).run()
+        }
+        #expect(changes == [.edit(add: ["Family"], remove: ["Friends"]), .clear, .edit(add: ["Family"], remove: [])])
+    }
+
+    @Test(arguments: [
+        (ContactListSection.group("Friends"), ["Friends"], "contact-context-move-to-group", "contact-context-new-group", GroupMoveMode.move(from: "Friends")),
+        (.pinned, ["Friends"], "contact-context-move-to-group", "contact-context-new-group", .move(from: nil)),
+        (.group(ContactGroup.ungroupedName), [], "contact-context-move-to-group", "contact-context-new-group", .move(from: nil)),
+        (.group("Friends"), ["Friends"], "contact-context-add-to-group", "contact-context-add-new-group", .add)
+    ])
+    func `New Group… opens with the contact as the menu showed it`(
+        section: ContactListSection, contactGroups: [String], submenuID: String, itemID: String, mode: GroupMoveMode
+    ) async throws {
+        let (environment, contact) = try await groupEnvironment(groups: ["Family"], contactGroups: contactGroups)
+        var opened: NewGroupRef?
+        var changes: [RosterGroupChange] = []
+        let builder = builder(regroup: { _, change in changes.append(change) }, openNewGroup: { opened = $0 })
+        let row = ContactListRow.contact(section: section, contact: contact, conversationID: section == .pinned ? UUID() : nil)
+        let items = try submenu(submenuID, in: #require(builder.menu(for: row, pinnedMove: nil, environment: environment))).items
+
+        try #require(items.first { $0.accessibilityIdentifier() == itemID }?.representedObject as? MenuCommand).run()
+        try #require(items.first { $0.title == "Family" }?.representedObject as? MenuCommand).run()
+
+        #expect(opened == NewGroupRef(
+            accountID: contact.accountID, jid: "peer@example.com", mode: mode, contactID: contact.id, name: "Peer", groups: contactGroups
+        ))
+        #expect(changes == [mode.change(to: "Family")])
+    }
+
+    @Test
+    func `the group submenus lead with no separator when they list no group`() async throws {
+        let (environment, ungrouped) = try await groupEnvironment(groups: [], contactGroups: [])
+        let ungroupedMenu = try #require(builder().menu(
+            for: .contact(section: .group(ContactGroup.ungroupedName), contact: ungrouped, conversationID: nil), pinnedMove: nil, environment: environment
+        ))
+        #expect(try submenu("contact-context-move-to-group", in: ungroupedMenu).items.map(\.title) == ["New Group…"])
+
+        let (fullEnvironment, member) = try await groupEnvironment(groups: ["Friends"], contactGroups: ["Friends"])
+        let memberMenu = try #require(builder().menu(
+            for: .contact(section: .group("Friends"), contact: member, conversationID: nil), pinnedMove: nil, environment: fullEnvironment
+        ))
+        #expect(try submenu("contact-context-add-to-group", in: memberMenu).items.map(\.title) == ["New Group…"])
     }
 
     @Test

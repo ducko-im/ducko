@@ -20,6 +20,8 @@ struct ContactListTableInputs {
     var unblock: (Contact) -> Void = { _ in }
     var requestRoomRemoval: (Conversation) -> Void = { _ in }
     var runRoomAction: RoomActionRunner = { _, _, _ in }
+    var regroup: (Contact, RosterGroupChange) -> Void = { _, _ in }
+    var openNewGroup: (NewGroupRef) -> Void = { _ in }
     var onSelectionChange: (ContactListRow?) -> Void = { _ in }
     var selectedRowID: String?
     var preferences: ContactListPreferences?
@@ -56,6 +58,8 @@ struct ContactListTableView: NSViewRepresentable {
     let unblock: (Contact) -> Void
     let requestRoomRemoval: (Conversation) -> Void
     let runRoomAction: RoomActionRunner
+    let regroup: (Contact, RosterGroupChange) -> Void
+    let openNewGroup: (NewGroupRef) -> Void
     let onSelectionChange: (ContactListRow?) -> Void
     /// The selected row's ID as the window state holds it.
     let selectedRowID: String?
@@ -81,6 +85,8 @@ struct ContactListTableView: NSViewRepresentable {
             unblock: unblock,
             requestRoomRemoval: requestRoomRemoval,
             runRoomAction: runRoomAction,
+            regroup: regroup,
+            openNewGroup: openNewGroup,
             onSelectionChange: onSelectionChange,
             selectedRowID: selectedRowID,
             preferences: preferences,
@@ -129,8 +135,14 @@ struct ContactListTableView: NSViewRepresentable {
         private weak var tableView: ContactListTableControl?
 
         private static let cellIdentifier = NSUserInterfaceItemIdentifier("contact-cell")
+        private static let rowViewIdentifier = NSUserInterfaceItemIdentifier("contact-row-view")
         /// What a drag of a pinned row carries: the id of the conversation that holds the pin.
         private static let pinnedRowType = NSPasteboard.PasteboardType("im.ducko.contact-list.pinned-row")
+        /// What a drag of a contact row in a group's section carries: a marker alone. The dragged contact stays in
+        /// `draggedContact`.
+        private static let contactRowType = NSPasteboard.PasteboardType("im.ducko.contact-list.contact-row")
+        /// The contact being dragged from a group's section, as the row showed them, and that group.
+        private var draggedContact: (contact: Contact, sourceGroup: String)?
 
         // MARK: - View construction
 
@@ -158,9 +170,10 @@ struct ContactListTableView: NSViewRepresentable {
             let contextMenu = NSMenu()
             contextMenu.delegate = self
             table.menu = contextMenu
-            // Pinned rows reorder by dragging them within the Pinned section.
-            table.registerForDraggedTypes([Self.pinnedRowType])
-            table.setDraggingSourceOperationMask(.move, forLocal: true)
+            // Pinned rows reorder by dragging them within the Pinned section, and a contact row dropped on another
+            // group's section moves to that group, or with Option joins it.
+            table.registerForDraggedTypes([Self.pinnedRowType, Self.contactRowType])
+            table.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
 
             let scrollView = NSScrollView()
             scrollView.documentView = table
@@ -553,7 +566,7 @@ struct ContactListTableView: NSViewRepresentable {
                 openChat: inputs.openChat, openWindow: inputs.openWindow, transcriptScope: inputs.transcriptScope,
                 presentSheet: inputs.presentSheet, requestRemoval: inputs.requestRemoval, requestBlock: inputs.requestBlock,
                 unblock: inputs.unblock, requestRoomRemoval: inputs.requestRoomRemoval, runRoomAction: inputs.runRoomAction,
-                target: self, action: #selector(performMenuItem(_:))
+                regroup: inputs.regroup, openNewGroup: inputs.openNewGroup, target: self, action: #selector(performMenuItem(_:))
             )
             .menu(for: rows[index], pinnedMove: PinnedMove.make(rows: rows, index: index), environment: environment)
         }
@@ -569,21 +582,52 @@ struct ContactListTableView: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-            guard rows.indices.contains(row), let conversationID = rows[row].pinnedConversationID else { return nil }
+            guard rows.indices.contains(row) else { return nil }
             let item = NSPasteboardItem()
-            item.setString(conversationID.uuidString, forType: Self.pinnedRowType)
+            if let conversationID = rows[row].pinnedConversationID {
+                item.setString(conversationID.uuidString, forType: Self.pinnedRowType)
+            } else if case .contact(.group, _, nil) = rows[row] {
+                item.setString("contact", forType: Self.contactRowType)
+            } else {
+                return nil
+            }
             return item
+        }
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+            draggedContact = nil
+            guard let index = rowIndexes.first, rows.indices.contains(index),
+                  case let .contact(.group(name), contact, nil) = rows[index] else { return }
+            draggedContact = (contact, name)
+        }
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            draggedContact = nil
+            self.tableView?.showDropOutline(around: nil)
         }
 
         func tableView(
             _ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
             proposedDropOperation dropOperation: NSTableView.DropOperation
         ) -> NSDragOperation {
-            guard dropOperation == .above, info.draggingSource as? NSTableView === tableView, PinnedOrder.slot(forDropRow: row, in: rows) != nil else { return [] }
+            guard info.draggingSource as? NSTableView === tableView else { return [] }
+            if info.draggingPasteboard.availableType(from: [Self.contactRowType]) != nil {
+                let drop = groupDrop(info, tableView: tableView)
+                self.tableView?.showDropOutline(around: drop.flatMap { ContactGroupDrop.contactRows(inSection: $0.sectionRows) })
+                guard let drop else { return [] }
+                tableView.setDropRow(drop.sectionRows.lowerBound, dropOperation: .on)
+                return drop.operation
+            }
+            guard dropOperation == .above, PinnedOrder.slot(forDropRow: row, in: rows) != nil else { return [] }
             return .move
         }
 
         func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+            if info.draggingPasteboard.availableType(from: [Self.contactRowType]) != nil {
+                guard let drop = groupDrop(info, tableView: tableView) else { return false }
+                inputs.regroup(drop.contact, drop.change)
+                return true
+            }
             guard let slot = PinnedOrder.slot(forDropRow: row, in: rows),
                   let idString = info.draggingPasteboard.string(forType: Self.pinnedRowType),
                   let conversationID = UUID(uuidString: idString),
@@ -591,6 +635,36 @@ struct ContactListTableView: NSViewRepresentable {
             let order = PinnedOrder.moving(conversationID, to: slot, in: rows.compactMap(\.pinnedConversationID))
             Task { try? await chatService.reorderPinned(visibleOrder: order) }
             return true
+        }
+
+        /// An allowed drop of a dragged contact row on a group's section. `sectionRows` starts at the section's header.
+        private struct GroupDrop {
+            let sectionRows: ClosedRange<Int>
+            let operation: NSDragOperation
+            let contact: Contact
+            let change: RosterGroupChange
+        }
+
+        /// The drop on the section under the pointer during a drag of a contact row. Nil when no drop is allowed there.
+        private func groupDrop(_ info: any NSDraggingInfo, tableView: NSTableView) -> GroupDrop? {
+            guard let draggedContact else { return nil }
+            let row = tableView.row(at: tableView.convert(info.draggingLocation, from: nil))
+            // Option leaves only `.copy` in the mask, which adds the contact to the group instead of moving them.
+            let mask = info.draggingSourceOperationMask
+            let operation: NSDragOperation
+            if mask.contains(.move) {
+                operation = .move
+            } else if mask.contains(.copy) {
+                operation = .copy
+            } else {
+                return nil
+            }
+            guard let target = ContactGroupDrop.target(at: row, in: rows),
+                  let sectionRows = ContactGroupDrop.sectionRows(at: row, in: rows),
+                  let change = ContactGroupDrop.change(
+                      contact: draggedContact.contact, sourceGroup: draggedContact.sourceGroup, target: target, isCopy: operation == .copy
+                  ) else { return nil }
+            return GroupDrop(sectionRows: sectionRows, operation: operation, contact: draggedContact.contact, change: change)
         }
 
         // MARK: - NSTableViewDelegate
@@ -604,6 +678,15 @@ struct ContactListTableView: NSViewRepresentable {
             let cell = ContactListCellView(content: content)
             cell.identifier = Self.cellIdentifier
             return cell
+        }
+
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            if let reused = tableView.makeView(withIdentifier: Self.rowViewIdentifier, owner: self) as? ContactListRowView {
+                return reused
+            }
+            let rowView = ContactListRowView()
+            rowView.identifier = Self.rowViewIdentifier
+            return rowView
         }
 
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
@@ -631,6 +714,24 @@ struct ContactListTableView: NSViewRepresentable {
 final class ContactListTableControl: NSTableView {
     var onOpenRow: ((Int) -> Void)?
     var onReturn: (() -> Void)?
+    private let dropOutline = ContactListDropOutline()
+
+    /// Outlines the contacts of the group a dragged contact would be dropped in, below the group's highlighted header, or
+    /// removes the outline for nil.
+    func showDropOutline(around section: ClosedRange<Int>?) {
+        guard let section else {
+            dropOutline.removeFromSuperview()
+            return
+        }
+        dropOutline.frame = rect(ofRow: section.lowerBound).union(rect(ofRow: section.upperBound))
+        // Above the row views, which the table adds as it lays out rows.
+        addSubview(dropOutline, positioned: .above, relativeTo: nil)
+    }
+
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        super.draggingExited(sender)
+        showDropOutline(around: nil)
+    }
 
     override var acceptsFirstResponder: Bool {
         true
@@ -745,6 +846,14 @@ struct ContactListCellContent: View {
             .environment(\.measuresHeightOnly, measuresHeightOnly)
     }
 
+    private static func headerIdentifier(_ section: ContactListSection) -> String? {
+        switch section {
+        case let .group(name): "contact-list-group-header-\(name)"
+        case .pinned: "contact-list-pinned-header"
+        case .rooms: nil
+        }
+    }
+
     @ViewBuilder
     private var rowView: some View {
         switch row {
@@ -755,7 +864,7 @@ struct ContactListCellContent: View {
                 total: header.total,
                 showCount: header.showCount,
                 isExpanded: header.isExpanded,
-                accessibilityIdentifier: header.section == .pinned ? "contact-list-pinned-header" : nil
+                accessibilityIdentifier: Self.headerIdentifier(header.section)
             ) {
                 toggle(header.section)
             }

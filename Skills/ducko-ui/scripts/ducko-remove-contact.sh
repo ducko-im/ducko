@@ -29,7 +29,7 @@ on run argv
             -- A leftover confirmation would otherwise be the one the confirm step presses.
             if (count of sheets of contactWin) > 0 then return "ERROR: a dialog is already open in the Contacts window"
             $(ducko_as_find_element_by_id 'targetId' 'contactWin' 'contact row not found for " & contactJID & "' 'targetRow')
-            $(ducko_as_click_context_menu_item "Remove Contact…" 'targetRow' 'contactWin')
+            $(ducko_as_click_context_menu_item "Remove Contact…" 'targetRow' 'contactWin' "Remove Contact… menu item not found" return direct)
         end tell
     end tell
 end run

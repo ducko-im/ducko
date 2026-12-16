@@ -16,6 +16,8 @@ final class ContactListMenuBuilder {
     private let unblock: (Contact) -> Void
     private let requestRoomRemoval: (Conversation) -> Void
     private let runRoomAction: RoomActionRunner
+    private let regroup: (Contact, RosterGroupChange) -> Void
+    private let openNewGroup: (NewGroupRef) -> Void
     private weak var target: AnyObject?
     private let action: Selector
 
@@ -23,7 +25,8 @@ final class ContactListMenuBuilder {
         openChat: OpenChatAction, openWindow: OpenWindowAction?, transcriptScope: TranscriptScope?,
         presentSheet: @escaping (ContactListRowSheet) -> Void, requestRemoval: @escaping (Contact) -> Void,
         requestBlock: @escaping (Contact) -> Void, unblock: @escaping (Contact) -> Void,
-        requestRoomRemoval: @escaping (Conversation) -> Void, runRoomAction: @escaping RoomActionRunner, target: AnyObject, action: Selector
+        requestRoomRemoval: @escaping (Conversation) -> Void, runRoomAction: @escaping RoomActionRunner,
+        regroup: @escaping (Contact, RosterGroupChange) -> Void, openNewGroup: @escaping (NewGroupRef) -> Void, target: AnyObject, action: Selector
     ) {
         self.openChat = openChat
         self.openWindow = openWindow
@@ -34,6 +37,8 @@ final class ContactListMenuBuilder {
         self.unblock = unblock
         self.requestRoomRemoval = requestRoomRemoval
         self.runRoomAction = runRoomAction
+        self.regroup = regroup
+        self.openNewGroup = openNewGroup
         self.target = target
         self.action = action
     }
@@ -42,12 +47,12 @@ final class ContactListMenuBuilder {
     func menu(for row: ContactListRow, pinnedMove: PinnedMove?, environment: AppEnvironment) -> NSMenu? {
         switch row {
         case .header: nil
-        case let .contact(_, contact, _): contactMenu(for: contact, pinnedMove: pinnedMove, environment: environment)
+        case let .contact(section, contact, _): contactMenu(for: contact, section: section, pinnedMove: pinnedMove, environment: environment)
         case let .room(_, room): roomMenu(for: room, pinnedMove: pinnedMove, environment: environment)
         }
     }
 
-    private func contactMenu(for contact: Contact, pinnedMove: PinnedMove?, environment: AppEnvironment) -> NSMenu {
+    private func contactMenu(for contact: Contact, section: ContactListSection, pinnedMove: PinnedMove?, environment: AppEnvironment) -> NSMenu {
         let conversation = environment.chatService.openConversations.directChat(with: contact.jid, accountID: contact.accountID)
         let menu = NSMenu()
         menu.addItem(item("Start Chat") {
@@ -75,6 +80,9 @@ final class ContactListMenuBuilder {
         menu.addItem(item("Rename…") {
             self.presentSheet(.rename(contact))
         })
+        let groupNames = environment.rosterService.groupNames(for: contact.accountID)
+        menu.addItem(moveToGroupItem(for: contact, mode: GroupMoveMode(section: section, contact: contact), groupNames: groupNames))
+        menu.addItem(addToGroupItem(for: contact, groupNames: groupNames))
         menu.addItem(.separator())
         if contact.isBlocked {
             menu.addItem(item("Unblock", identifier: "contact-context-unblock") {
@@ -182,6 +190,42 @@ final class ContactListMenuBuilder {
         return items
     }
 
+    /// Move to Group: the account's groups, with the contact's checked and disabled, then No Group for a contact in any
+    /// group, and New Group….
+    private func moveToGroupItem(for contact: Contact, mode: GroupMoveMode, groupNames: [String]) -> NSMenuItem {
+        var items = groupNames.map { name in
+            let groupItem = item(name) { self.regroup(contact, mode.change(to: name)) }
+            if contact.groups.contains(name) {
+                groupItem.state = .on
+                groupItem.isEnabled = false
+            }
+            return groupItem
+        }
+        if !items.isEmpty { items.append(.separator()) }
+        if !contact.groups.isEmpty {
+            items.append(item("No Group", identifier: "contact-context-no-group") { self.regroup(contact, .clear) })
+        }
+        items.append(item("New Group…", identifier: "contact-context-new-group") {
+            self.openNewGroup(NewGroupRef(contact: contact, mode: mode))
+        })
+        return submenuItem("Move to Group", identifier: "contact-context-move-to-group", items: items)
+    }
+
+    /// Add to Group, Move to Group's Option alternate: the account's groups the contact isn't in, then New Group….
+    private func addToGroupItem(for contact: Contact, groupNames: [String]) -> NSMenuItem {
+        var items = groupNames.filter { !contact.groups.contains($0) }.map { name in
+            item(name) { self.regroup(contact, GroupMoveMode.add.change(to: name)) }
+        }
+        if !items.isEmpty { items.append(.separator()) }
+        items.append(item("New Group…", identifier: "contact-context-add-new-group") {
+            self.openNewGroup(NewGroupRef(contact: contact, mode: .add))
+        })
+        let addItem = submenuItem("Add to Group", identifier: "contact-context-add-to-group", items: items)
+        addItem.isAlternate = true
+        addItem.keyEquivalentModifierMask = [.option]
+        return addItem
+    }
+
     private func canManageRoom(_ conversation: Conversation, accountID: UUID, environment: AppEnvironment) -> Bool {
         guard let nickname = conversation.roomNickname else { return false }
         let participants = environment.chatService.participants(forRoomJIDString: conversation.jid.description, accountID: accountID)
@@ -198,6 +242,19 @@ final class ContactListMenuBuilder {
         if let identifier {
             menuItem.setAccessibilityIdentifier(identifier)
         }
+        return menuItem
+    }
+
+    /// An item opening a submenu of `items`. The submenu doesn't enable its items itself, so a disabled one stays so.
+    private func submenuItem(_ title: String, identifier: String, items: [NSMenuItem]) -> NSMenuItem {
+        let menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        menuItem.setAccessibilityIdentifier(identifier)
+        let submenu = NSMenu(title: title)
+        submenu.autoenablesItems = false
+        for subitem in items {
+            submenu.addItem(subitem)
+        }
+        menuItem.submenu = submenu
         return menuItem
     }
 }

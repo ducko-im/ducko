@@ -75,13 +75,20 @@ struct ContactInfoView: View {
             VStack(spacing: 8) {
                 AvatarView(imageData: state.profile?.photoData ?? state.contact?.avatarData, name: state.displayName, size: 80)
 
-                Text(state.displayName)
-                    .font(.title3.weight(.semibold))
+                // A contact without a name shows their address once, as the title.
+                if state.nameValue.isEmpty {
+                    Text(state.jid)
+                        .font(.title3.weight(.semibold))
+                        .textSelection(.enabled)
+                } else {
+                    Text(state.displayName)
+                        .font(.title3.weight(.semibold))
 
-                Text(state.jid)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                    Text(state.jid)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
 
                 HStack(spacing: 4) {
                     PresenceIndicator(display: state.presenceDisplay)
@@ -176,6 +183,10 @@ struct ContactInfoView: View {
             LabeledContent("Group") {
                 Text(contact.groups.isEmpty ? "None" : contact.groups.joined(separator: ", "))
                     .accessibilityIdentifier("contact-info-group")
+                    // A one-line value row is shorter than the Group pop-up's row while editing. At this height the
+                    // two rows are equally tall (measured on macOS 27), so the rows below keep their places when
+                    // editing begins and ends.
+                    .frame(minHeight: 19)
             }
         }
     }
@@ -246,12 +257,15 @@ struct ContactInfoView: View {
 
     private func bottomRow(_ contact: Contact) -> some View {
         HStack {
-            Button(contact.isBlocked ? "Unblock \(state.displayName)" : "Block \(state.displayName)…") {
+            Button {
                 if contact.isBlocked {
                     Task { await state.setBlocked(false) }
                 } else {
                     isConfirmingBlock = true
                 }
+            } label: {
+                Text(joiningLines: contact.isBlocked ? "Unblock \(state.displayName)" : "Block \(state.displayName)…")
+                    .singleLine()
             }
             .accessibilityIdentifier(contact.isBlocked ? "contact-info-unblock" : "contact-info-block")
 
@@ -260,6 +274,7 @@ struct ContactInfoView: View {
             Button("Remove from Contacts…") {
                 isConfirmingRemove = true
             }
+            .fixedSize()
             // A push button draws its bezel in a light shade of its label's color, while a tint on it or on a
             // bordered button leaves the bezel nearly invisible.
             .foregroundStyle(.red)

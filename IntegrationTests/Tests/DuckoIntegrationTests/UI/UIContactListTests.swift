@@ -108,6 +108,10 @@ extension DuckoIntegrationTests.UILayer {
                 try await app.contextMenuItem(title: "Move Up")
                 try await app.waitForOrderedIdentifiers(["contact-list-pinned-header", carolRow, bobRow], matchingPrefixes: prefixes)
 
+                // Dragged onto the top edge of Carol's row, Bob moves above her.
+                try await app.dragRow(identifier: bobRow, ontoTopEdgeOf: carolRow)
+                try await app.waitForOrderedIdentifiers(["contact-list-pinned-header", bobRow, carolRow], matchingPrefixes: prefixes)
+
                 try await app.rightClick(identifier: bobRow)
                 try await app.contextMenuItem(title: "Mute")
                 try await app.waitForValue("Muted", identifier: bobRow)

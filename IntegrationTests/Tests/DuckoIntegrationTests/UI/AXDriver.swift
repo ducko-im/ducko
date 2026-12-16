@@ -278,6 +278,20 @@ final class AXDriver {
         })
     }
 
+    /// How many descendants of `element` with `role` satisfy `matches`, walking the tree as `findDescendant` does.
+    func countDescendants(
+        in element: AXUIElement,
+        role: String,
+        where matches: (AXUIElement) -> Bool
+    ) -> Int {
+        var count = 0
+        _ = findDescendant(in: element, role: role) { candidate in
+            if matches(candidate) { count += 1 }
+            return false
+        }
+        return count
+    }
+
     func findDescendant(
         in element: AXUIElement,
         roles: [String],
@@ -514,7 +528,7 @@ final class AXDriver {
         }
     }
 
-    private func elementFrame(of element: AXUIElement) -> CGRect? {
+    func elementFrame(of element: AXUIElement) -> CGRect? {
         var posValue: AnyObject?
         var sizeValue: AnyObject?
         let posErr = AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posValue)
@@ -559,6 +573,29 @@ final class AXDriver {
             up.setIntegerValueField(.mouseEventClickState, value: clickState)
             up.post(tap: .cghidEventTap)
         }
+    }
+
+    /// Drags the mouse from `start` to `end` in steps, holding `modifiers` on every event, as a person dragging does.
+    func postDrag(from start: CGPoint, to end: CGPoint, modifiers: CGEventFlags) {
+        func post(_ type: CGEventType, at point: CGPoint) {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return }
+            event.flags = modifiers
+            event.post(tap: .cghidEventTap)
+        }
+        post(.mouseMoved, at: start)
+        usleep(50000)
+        post(.leftMouseDown, at: start)
+        usleep(100_000)
+        for step in 1 ... 20 {
+            let fraction = Double(step) / 20
+            post(.leftMouseDragged, at: CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction))
+            usleep(20000)
+        }
+        // AppKit asks the drop target to validate on a pause over it, before the release.
+        usleep(300_000)
+        post(.leftMouseDragged, at: end)
+        usleep(100_000)
+        post(.leftMouseUp, at: end)
     }
 
     /// The accessibility element the WindowServer reports as topmost at screen

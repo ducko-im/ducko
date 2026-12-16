@@ -379,7 +379,7 @@ struct ScriptValidationTests {
         let compiled = try compileSnippet("ducko_as_await_window_closed invitePrefix '\"error-id\"' 5 \"Window stayed open\" content inviteAccount")
         #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
         #expect(compiled.source.contains("repeat with foundId in (my collectIdentifiers(candidateWin, invitePrefix, 0, 4))"))
-        #expect(compiled.source.contains("if (my isExactly(inviteAccount, \"\") or my isExactly(foundText, invitePrefix & inviteAccount))"))
+        #expect(compiled.source.contains("(my isExactly(inviteAccount, \"\") or my isExactly(foundText, invitePrefix & inviteAccount))"))
         #expect(!compiled.source.contains("value of attribute \"AXIdentifier\" of candidateWin"))
         #expect(compiled.source.contains("return \"ERROR: Window stayed open\""))
     }
@@ -392,7 +392,13 @@ struct ScriptValidationTests {
         #expect(compiled.exitCode == 0, "AppleScript failed: \(compiled.errors)")
         let source = compiled.source
         let deadline = try #require(source.range(of: "set contentDeadline to (current date) + 5"))
-        let lookup = try #require(source.range(of: "set infoId to foundText", range: deadline.upperBound ..< source.endIndex))
+        // Each window counts once, with its first matching identifier, so two windows sharing an identifier count as two.
+        let first = try #require(source.range(of: "if windowContentId is missing value and (", range: deadline.upperBound ..< source.endIndex))
+        let counted = try #require(source.range(of: "if windowContentId is not missing value then", range: first.upperBound ..< source.endIndex))
+        let lookup = try #require(source.range(of: "set end of contentIds to windowContentId", range: counted.upperBound ..< source.endIndex))
+        #expect(!source.contains("countOf(windowContentId, contentIds)"))
+        #expect(!source.contains("countOf(foundText, contentIds)"))
+        #expect(source.range(of: "set infoId to windowContentId", range: lookup.upperBound ..< source.endIndex) != nil)
         let ambiguous = try #require(source.range(of: "if (count of contentIds) > 1 then return \"ERROR: Several windows match\"", range: lookup.upperBound ..< source.endIndex))
         #expect(source.range(of: "if infoWin is not missing value then exit repeat", range: ambiguous.upperBound ..< source.endIndex) != nil)
         #expect(source.contains("return \"ERROR: Window did not open\""))
@@ -586,7 +592,9 @@ struct ScriptValidationTests {
         let direction = try #require(source.range(of: "set blockAction to item 1 of argv"))
         let wants = try #require(source.range(of: "set wantsBlocked to (blockAction is \"block\")", range: direction.upperBound ..< source.endIndex))
         let menuItem = action == "block" ? "Block\u{2026}" : "Unblock"
-        let click = try #require(source.range(of: "my findByRoleAndName(m, \"AXMenuItem\", \"\(menuItem)\", 0, 8)", range: wants.upperBound ..< source.endIndex))
+        // A contact row's menu holds group submenus, so only the menu's own items are searched.
+        let click = try #require(source.range(of: "my findMenuItemByName(m, \"\(menuItem)\")", range: wants.upperBound ..< source.endIndex))
+        #expect(!source.contains("my findByRoleAndName(contactWin, \"AXMenuItem\""))
         let branch = try #require(source.range(of: "if wantsBlocked then", range: click.upperBound ..< source.endIndex))
         let dialog = try #require(source.range(of: "set confirmSheet to sheet 1 of contactWin", range: branch.upperBound ..< source.endIndex))
         let confirm = try #require(source.range(of: "my findButtonByLabel(confirmSheet, \"Block\", 0, 30)", range: dialog.upperBound ..< source.endIndex))
@@ -656,6 +664,14 @@ struct ScriptValidationTests {
         let fallback = try #require(source.range(of: "set noticeMessage to \"the window shows a notice\"", range: notice.upperBound ..< source.endIndex))
         let text = try #require(source.range(of: "set noticeMessage to (value of item 1 of (my collectStaticTexts(noticeElem, 0, 5))) as text", range: fallback.upperBound ..< source.endIndex))
         #expect(source.range(of: "return \"ERROR: \" & noticeMessage", range: text.upperBound ..< source.endIndex) != nil)
+    }
+
+    @Test(arguments: [[], ["bob@example.com"], ["--none"], ["bob@example.com", "--new"], ["bob@example.com", "--new", "   "], ["bob@example.com", "--none", "--add"], ["bob@example.com", "Work", "--from"]])
+    func `ducko-move-to-group rejects a missing contact, target or option value`(_ arguments: [String]) throws {
+        let captured = try ScriptRunner.capture("ducko-move-to-group.sh", arguments: arguments)
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("Usage:"))
+        #expect(captured.invocations.isEmpty)
     }
 
     @Test(arguments: [[], ["block"], ["mute", "bob@example.com"], ["block", "bob@example.com", "extra"]])
@@ -864,12 +880,12 @@ struct ScriptValidationTests {
         return CompiledSnippet(source: emitted.stdout, exitCode: compiled.exitCode, errors: compiled.stderr)
     }
 
-    private func emitContextMenuSnippet(mode: String) throws -> String {
+    func emitContextMenuSnippet(mode: String, scope: String = "") throws -> String {
         let helpers = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-helpers.sh").path
         let result = try ScriptRunner.bash([
             "-c",
-            "source \"$1\"; ducko_as_click_context_menu_item Reply targetElem targetWin \"\" \"$2\"",
-            "bash", helpers, mode
+            "source \"$1\"; ducko_as_click_context_menu_item Reply targetElem targetWin \"\" \"$2\" \"$3\"",
+            "bash", helpers, mode, scope
         ])
         return result.stdout
     }
@@ -1091,6 +1107,11 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-contact-info.sh", arguments: ["--account", scriptSpecialArgument, scriptSpecialArgument, "ask-to-see"], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, "ask-to-see", "contact-info-ask-to-see", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, scriptSpecialArgument]]),
     HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "edit", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "edit", "contact-info-edit", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
     HandlerScriptCase(script: "ducko-contact-info.sh", arguments: [scriptSpecialArgument, "edit", ""], appleScriptArguments: ["-", scriptSpecialArgument, "", "edit", "contact-info-edit", "", "", ""], invocations: ["osascript", "osascript"], earlierCallArguments: [["-", scriptSpecialArgument, ""]]),
+    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "group", scriptSpecialArgument, "", "false", ""], invocations: ["pgrep", "osascript"]),
+    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, "--new", scriptSpecialArgument, "--from", scriptSpecialArgument, "--add", "--account", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "new", scriptSpecialArgument, scriptSpecialArgument, "true", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
+    // The trimmed name is typed and expected, as the New Group window saves it.
+    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, "--new", "  Close Friends  "], appleScriptArguments: ["-", scriptSpecialArgument, "new", "Close Friends", "", "false", ""], invocations: ["pgrep", "osascript"]),
+    HandlerScriptCase(script: "ducko-move-to-group.sh", arguments: [scriptSpecialArgument, "--none"], appleScriptArguments: ["-", scriptSpecialArgument, "none", "", "", "false", ""], invocations: ["pgrep", "osascript"]),
     HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "history"], appleScriptArguments: ["-", scriptSpecialArgument, "history", "History"]),
     HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", scriptSpecialArgument, "remove", "Remove Contact…"], invocations: ["pgrep", "osascript"]),
     HandlerScriptCase(script: "ducko-contact-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], response: "REPORT:Matches: 0\n"),

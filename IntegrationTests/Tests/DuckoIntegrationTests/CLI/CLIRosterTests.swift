@@ -39,6 +39,41 @@ extension DuckoIntegrationTests.CLILayer {
             }
         }
 
+        @Test
+        @MainActor func `roster group sets, adds, moves and clears a contact's groups`() async throws {
+            try await CLIProcess.withProcess { cli in
+                let bob = TestCredentials.bob.jid
+                try await cli.seedAccount(TestCredentials.alice)
+                try await cli.restoreGroupsOnCleanup(of: bob)
+
+                let steps: [([String], Set<String>)] = [
+                    (["--set", "Friends", "--set", "Work"], ["Friends", "Work"]),
+                    (["--add", "Family"], ["Friends", "Work", "Family"]),
+                    (["--remove", "Friends", "--add", "Close Friends"], ["Work", "Family", "Close Friends"]),
+                    (["--clear"], [])
+                ]
+                for (options, expected) in steps {
+                    let changed = try await cli.run(["roster", "group", bob] + options + ["--output", "json"])
+                    #expect(changed.exitCode == 0, Comment(rawValue: changed.stdout + changed.stderr))
+                    try assertCompleted(changed.stdout, operation: "update", jid: bob)
+
+                    #expect(try await cli.rosterGroups(of: bob) == expected, "after \(options)")
+                }
+            }
+        }
+
+        @Test
+        @MainActor func `roster group without a change is a usage error that never connects`() async throws {
+            try await CLIProcess.withProcess { cli in
+                try await cli.seedAccount(TestCredentials.alice)
+                let started = ContinuousClock.now
+                let run = try await cli.run(["roster", "group", TestCredentials.bob.jid])
+                #expect(run.exitCode == 64)
+                #expect(run.stderr.contains("--set, --add, --remove or --clear"))
+                #expect(started.duration(to: .now) < .seconds(5))
+            }
+        }
+
         @Test(.enabled(if: TestCredentials.isDaveAvailable, TestCredentials.skipReason("The Dave credentials")))
         @MainActor func `roster add inserts a contact`() async throws {
             try await CLIProcess.withProcess { cli in

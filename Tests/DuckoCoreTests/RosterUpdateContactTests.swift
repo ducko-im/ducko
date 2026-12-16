@@ -122,7 +122,9 @@ extension RosterServiceTests {
                 try await fixture.roster.updateContact(contact, name: "Robert", groups: [], clearsAlias: true, accountID: fixture.accountID)
             }
 
-            expectNotSent(error, detail: "The contact was removed or replaced in the meantime. Start the change again")
+            // A removed contact and one added again under a new id are refused in their own words.
+            let detail = readd ? "The contact was removed or replaced in the meantime. Start the change again" : "The contact was removed in the meantime"
+            expectNotSent(error, detail: detail)
             #expect(await !sentStanzas(fixture).contains { $0.contains("type=\"set\"") })
             await fixture.close()
         }
@@ -265,6 +267,86 @@ extension RosterServiceTests {
 
             expectNotSent(error, detail: "Contacts could not be synchronized. Reconnect to sync them")
             #expect(await !sentStanzas(fixture).contains { $0.contains("type=\"set\"") })
+            await fixture.close()
+        }
+
+        @Test
+        func `an update sends nothing while another update of the same contact is still saving`() async throws {
+            let fixture = RosterCommandFixture()
+            try await fixture.connect(items: Self.bobItem + "<item jid='carol@example.com' subscription='both'/>")
+            let bob = try #require(fixture.roster.contact(jidString: "bob@example.com", accountID: fixture.accountID))
+            let carol = try #require(fixture.roster.contact(jidString: "carol@example.com", accountID: fixture.accountID))
+
+            let first = Task {
+                try await fixture.roster.updateContact(bob, name: "Bob", groups: ["Work"], clearsAlias: false, accountID: fixture.accountID)
+            }
+            let set = try await fixture.nextIQ(type: "set")
+
+            let error = await #expect(throws: RosterCommandError.self) {
+                try await fixture.roster.updateContact(bob, name: "Bob", groups: ["Family"], clearsAlias: false, accountID: fixture.accountID)
+            }
+            expectNotSent(error, detail: "A change to this contact is still saving. Try again in a moment")
+            // The refused update leaves the first one's claim in place.
+            let retryError = await #expect(throws: RosterCommandError.self) {
+                try await fixture.roster.updateContact(bob, name: "Bob", groups: ["Family"], clearsAlias: false, accountID: fixture.accountID)
+            }
+            expectNotSent(retryError, detail: "A change to this contact is still saving. Try again in a moment")
+            #expect(await sentStanzas(fixture).filter { $0.contains("type=\"set\"") }.count == 1)
+
+            // Another contact's update goes out meanwhile.
+            let other = Task {
+                try await fixture.roster.updateContact(carol, name: nil, groups: ["Work"], clearsAlias: false, accountID: fixture.accountID)
+            }
+            let otherSet = try await fixture.nextIQ(type: "set")
+            #expect(otherSet.contains("carol@example.com"))
+
+            await fixture.reply(to: set)
+            let readback = try await fixture.nextIQ(type: "get")
+            let updatedItems = "<item jid='bob@example.com' subscription='both' name='Bob'><group>Work</group></item><item jid='carol@example.com' subscription='both'><group>Work</group></item>"
+            await fixture.reply(to: readback, contents: "<query xmlns='jabber:iq:roster'>\(updatedItems)</query>")
+            _ = try await first.value
+            await fixture.reply(to: otherSet)
+            let otherReadback = try await fixture.nextIQ(type: "get")
+            await fixture.reply(to: otherReadback, contents: "<query xmlns='jabber:iq:roster'>\(updatedItems)</query>")
+            _ = try await other.value
+
+            // Once the first update is answered, the contact can change again.
+            let current = try #require(fixture.roster.contact(jidString: "bob@example.com", accountID: fixture.accountID))
+            let again = Task {
+                try await fixture.roster.updateContact(current, name: "Bob", groups: ["Family"], clearsAlias: false, accountID: fixture.accountID)
+            }
+            let againSet = try await fixture.nextIQ(type: "set")
+            #expect(againSet.contains("<group>Family</group>"))
+            await fixture.reply(to: againSet)
+            let againReadback = try await fixture.nextIQ(type: "get")
+            await fixture.reply(to: againReadback, contents: "<query xmlns='jabber:iq:roster'><item jid='bob@example.com' subscription='both' name='Bob'><group>Family</group></item></query>")
+            _ = try await again.value
+            await fixture.close()
+        }
+
+        @Test
+        func `a rejected update lets the next update of the contact go out`() async throws {
+            let fixture = RosterCommandFixture()
+            try await fixture.connect(items: Self.bobItem)
+            let bob = try #require(fixture.roster.contact(jidString: "bob@example.com", accountID: fixture.accountID))
+
+            let first = Task {
+                try await fixture.roster.updateContact(bob, name: "Bob", groups: ["Work"], clearsAlias: false, accountID: fixture.accountID)
+            }
+            let set = try await fixture.nextIQ(type: "set")
+            await fixture.reply(to: set, contents: "<error type='cancel'><not-allowed xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>", type: "error")
+            let error = await #expect(throws: RosterCommandError.self) { try await first.value }
+            #expect(error?.status == .rejected)
+
+            let again = Task {
+                try await fixture.roster.updateContact(bob, name: "Bob", groups: ["Family"], clearsAlias: false, accountID: fixture.accountID)
+            }
+            let againSet = try await fixture.nextIQ(type: "set")
+            #expect(againSet.contains("<group>Family</group>"))
+            await fixture.reply(to: againSet)
+            let readback = try await fixture.nextIQ(type: "get")
+            await fixture.reply(to: readback, contents: "<query xmlns='jabber:iq:roster'><item jid='bob@example.com' subscription='both' name='Bob'><group>Family</group></item></query>")
+            _ = try await again.value
             await fixture.close()
         }
 

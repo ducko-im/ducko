@@ -212,9 +212,7 @@ public final class ContactInfoWindowState {
     func endEditingIfContactRemoved() {
         guard isEditing, !isSaving, contact == nil else { return }
         endEditing()
-        presentFailure(RosterCommandError(
-            operation: .update, accountID: ref.accountID, jid: ref.jid, status: .notSent, detail: "The contact was removed in the meantime"
-        ))
+        presentFailure(RosterCommandError.contactRemoved(operation: .update, accountID: ref.accountID, jid: ref.jid))
     }
 
     /// Runs after any failed save, including a local failure after the server confirmed it, since the roster may hold

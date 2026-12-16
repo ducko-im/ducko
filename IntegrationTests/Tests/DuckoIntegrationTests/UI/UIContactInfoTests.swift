@@ -1,3 +1,4 @@
+import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
 import Testing
@@ -72,6 +73,30 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
+        @MainActor func `Contact Info shows the address of a contact without a name once`() async throws {
+            let contactJID = Self.unusedContactJID()
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+                try await CLIProcess.withProcess { cli in
+                    try await cli.seedAccount(TestCredentials.alice)
+                    await cli.addCleanup { _ = try? await cli.run(["roster", "remove", contactJID]) }
+                    try #require(try await cli.run(["roster", "add", contactJID]).exitCode == 0)
+
+                    let row = "contact-row-\(contactJID)"
+                    try await app.waitForElement(identifier: row, timeout: TestTimeout.event)
+                    try await app.rightClick(identifier: row)
+                    try await app.contextMenuItem(identifier: "contact-context-get-info")
+                    try await app.waitForElement(identifier: "contact-info-window", timeout: TestTimeout.uiElement)
+                    try await app.waitForDescendant(role: kAXStaticTextRole, withSubstring: contactJID, underIdentifier: "contact-info-window")
+                    #expect(try await app.countDescendants(role: kAXStaticTextRole, withText: contactJID, underIdentifier: "contact-info-window") == 1)
+                }
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
         @MainActor func `Rename opens Contact Info in edit mode and Done saves the name`() async throws {
             let contactJID = Self.unusedContactJID()
             let newName = "Renamed \(UUID().uuidString.prefix(4))"
@@ -96,8 +121,8 @@ extension DuckoIntegrationTests.UILayer {
                     // Editing ends once the server confirms the save.
                     try await app.waitForAbsence(identifier: "contact-info-name-field", timeout: TestTimeout.event)
 
-                    let record = try await Self.rosterRecord(of: contactJID, cli: cli)
-                    #expect(record?["name"] == newName)
+                    let record = try await cli.rosterRecord(of: contactJID)
+                    #expect(record["name"] == newName)
                 }
             }
         }
@@ -290,8 +315,7 @@ extension DuckoIntegrationTests.UILayer {
                     try await app.click(identifier: "add-contact-button")
                     try await app.waitForAbsence(identifier: "add-contact-window", timeout: TestTimeout.event)
 
-                    let record = try await Self.rosterRecord(of: contactJID, cli: cli)
-                    #expect(record?["groups"] == group)
+                    #expect(try await cli.rosterRecord(of: contactJID)["groups"] == group)
                 }
             }
         }
@@ -301,13 +325,6 @@ extension DuckoIntegrationTests.UILayer {
         /// An address on the test server that no account holds and no roster lists.
         private static func unusedContactJID() -> String {
             "inttest-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.testServerDomain)"
-        }
-
-        /// The roster entry for `jid`, as the account's client in `cli` reads it from the server.
-        @MainActor private static func rosterRecord(of jid: String, cli: CLIProcess) async throws -> [String: String]? {
-            let listed = try await cli.run(["roster", "list", "--output", "json"])
-            try #require(listed.exitCode == 0)
-            return try listed.jsonRecords().first { $0["type"] == "contact" && $0["jid"] == jid }
         }
 
         /// Waits until the window holding `identifier` sits top-aligned with Contacts, 12 points to its right or

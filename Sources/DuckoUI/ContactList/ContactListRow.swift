@@ -68,6 +68,15 @@ enum ContactListRow {
         components.map { "\($0.utf8.count):\($0)" }.joined()
     }
 
+    /// The section the row belongs to: the one a header heads, or the one a contact or room row is shown in.
+    var section: ContactListSection {
+        switch self {
+        case let .header(header): header.section
+        case let .contact(section, _, _): section
+        case let .room(section, _): section
+        }
+    }
+
     /// The contact or room a row shows, whatever its section, so a row that changes section can move there. `nil` for
     /// headers.
     var moveIdentity: String? {

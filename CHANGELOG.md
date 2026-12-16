@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Retry a failed file transfer or upload from its bubble, or remove a failed upload, and add `/retry` to `ducko interactive`
 - Show photos sent one after another as a grid in one bubble, each photo keeping its own menu
+- Move a contact to another group by dragging it onto that group, or add it to the group with Option held
+- Move or add a contact to a group from its context menu, including a new group you name
+- Change a contact's groups from the CLI with `ducko roster group`
 
 ### Changed
 
@@ -18,6 +21,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Draw files sent one after another as one bubble with one time
 - Make sent bubbles a darker blue so their text reads more clearly
 - Show the pointing hand over links and the jump to newest button
+
+### Fixed
+
+- Show the address of a contact without a name only once in Contact Info
+- Keep a long Block or Unblock title on one line in Contact Info, with the full title as a tooltip
+- Keep the rows of Contact Info in place when editing starts or ends
+- Keep a contact's name intact when it contains an ampersand or a line break
+- Refuse a second change to a contact while the first is still saving, instead of losing the first
+- Prevent pasted control characters from disconnecting the account
 
 ## [0.20.0] - 2026-12-10
 

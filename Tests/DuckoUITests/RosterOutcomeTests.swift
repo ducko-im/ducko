@@ -64,7 +64,7 @@ struct RosterOutcomeTests {
         let builder = ContactListMenuBuilder(
             openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in },
             requestRemoval: { windowState.requestRemoval(of: $0) }, requestBlock: { _ in }, unblock: { _ in }, requestRoomRemoval: { _ in },
-            runRoomAction: { _, _, _ in }, target: NSView(), action: Selector(("unused:"))
+            runRoomAction: { _, _, _ in }, regroup: { _, _ in }, openNewGroup: { _ in }, target: NSView(), action: Selector(("unused:"))
         )
         let menu = try #require(builder.menu(for: .contact(section: .group("Ungrouped"), contact: contact, conversationID: nil), pinnedMove: nil, environment: fixture.environment))
         let item = try #require(menu.items.first { $0.accessibilityIdentifier() == "contact-context-remove" })
@@ -92,6 +92,68 @@ struct RosterOutcomeTests {
         #expect(rosterSets.count == 1)
         await fixture.tearDown()
     }
+
+    private static let groupedBob = "<item jid='bob@example.com' subscription='both' name='Bob'><group>Friends</group><group>Work</group></item>"
+
+    @Test func `a move keeps the contact's roster name and private alias`() async throws {
+        let fixture = try await RosterUIFixture.connected(item: Self.groupedBob, alias: "Bobby")
+        let bob = try #require(fixture.bob)
+        let windowState = ContactListWindowState()
+
+        let action = Task {
+            await windowState.regroupReporting(bob, change: .edit(add: ["Family"], remove: ["Friends"]), environment: fixture.environment)
+        }
+        let set = try await fixture.completeMutation(
+            readingBack: "<item jid='bob@example.com' subscription='both' name='Bob'><group>Work</group><group>Family</group></item>"
+        )
+        await action.value
+
+        #expect(set.contains("name=\"Bob\""))
+        #expect(set.contains("<group>Work</group><group>Family</group>"))
+        #expect(!set.contains("<group>Friends</group>"))
+        #expect(windowState.rosterNotice == nil)
+        #expect(fixture.bob?.localAlias == "Bobby")
+        #expect(fixture.bob.map { Set($0.groups) } == ["Work", "Family"])
+        await fixture.tearDown()
+    }
+
+    @Test(arguments: [
+        (true, "The contact was removed or replaced in the meantime. Start the change again"),
+        (false, "The contact changed in the meantime. Check it and try again")
+    ])
+    func `a regroup of a contact that changed since the action began sends nothing and says so`(replaced: Bool, detail: String) async throws {
+        let fixture = try await RosterUIFixture.connected(item: Self.groupedBob)
+        var snapshot = try #require(fixture.bob)
+        if replaced {
+            snapshot.id = UUID()
+        } else {
+            snapshot.groups = ["Friends"]
+        }
+        let windowState = ContactListWindowState()
+
+        await windowState.regroupReporting(snapshot, change: .edit(add: ["Family"], remove: ["Friends"]), environment: fixture.environment)
+
+        #expect(windowState.rosterNotice?.hasPrefix("alice@example.com: bob@example.com: ") == true)
+        #expect(windowState.rosterNotice?.hasSuffix(detail) == true)
+        #expect(await fixture.sentRosterSets().isEmpty)
+        await fixture.tearDown()
+    }
+
+    @Test func `a regroup the read-back contradicts says so in the notice`() async throws {
+        let fixture = try await RosterUIFixture.connected(item: Self.groupedBob)
+        let bob = try #require(fixture.bob)
+        let windowState = ContactListWindowState()
+
+        let action = Task { await windowState.regroupReporting(bob, change: .clear, environment: fixture.environment) }
+        _ = try await fixture.completeMutation(readingBack: Self.groupedBob)
+        await action.value
+
+        let expected = RosterCommandOutcome(
+            operation: .update, accountID: fixture.accountID, jid: "bob@example.com", localStatus: .different, subscriptionStatus: .notRequested
+        )
+        #expect(windowState.rosterNotice == "alice@example.com: \(expected.message)")
+        await fixture.tearDown()
+    }
 }
 
 @MainActor
@@ -108,21 +170,45 @@ private final class RosterUIFixture {
         self.accountID = accountID
     }
 
-    static func connected() async throws -> RosterUIFixture {
+    /// Connects with a roster holding `item`, Bob, and gives him the private alias `alias` when one is passed.
+    static func connected(item: String = "<item jid='bob@example.com'/>", alias: String? = nil) async throws -> RosterUIFixture {
         let transport = MockTransport()
+        let store = MockPersistenceStore()
         let environment = AppEnvironment(
-            store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(),
+            store: store, transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(),
             clientFactory: MockXMPPClientFactory(transport: transport, modules: [RosterModule()])
         )
         let id = try await environment.accountService.createAccount(jidString: "alice@example.com")
         let server = MockServerSession(transport: transport)
         try await server.connect(environment, accountID: id) { server in
             let initial = try await server.next("jabber:iq:roster")
-            await server.reply(to: initial, contents: "<query xmlns='jabber:iq:roster'><item jid='bob@example.com'/></query>")
+            await server.reply(to: initial, contents: "<query xmlns='jabber:iq:roster'>\(item)</query>")
         }
         try await eventually { environment.rosterService.contact(jidString: "bob@example.com", accountID: id) != nil }
+        if let alias, let bob = environment.rosterService.contact(jidString: "bob@example.com", accountID: id) {
+            try await store.updateContactIfExists(bob.id, accountID: id, update: .alias(alias))
+            try await environment.rosterService.loadContacts(for: id)
+        }
         await transport.clearSentBytes()
         return RosterUIFixture(server: server, environment: environment, accountID: id)
+    }
+
+    var bob: Contact? {
+        environment.rosterService.contact(jidString: "bob@example.com", accountID: accountID)
+    }
+
+    /// Acknowledges the next roster set and answers its read-back with a roster holding `item`. Returns the set.
+    func completeMutation(readingBack item: String) async throws -> String {
+        let mutation = try await server.next("type=\"set\"")
+        await server.reply(to: mutation)
+        let readback = try await server.next("type=\"get\"")
+        await server.reply(to: readback, contents: "<query xmlns='jabber:iq:roster'>\(item)</query>")
+        return mutation
+    }
+
+    func sentRosterSets() async -> [String] {
+        await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            .filter { $0.contains("jabber:iq:roster") && $0.contains("type=\"set\"") }
     }
 
     /// Acknowledges the removal, then removes the contact by push while its readback is still pending, so the

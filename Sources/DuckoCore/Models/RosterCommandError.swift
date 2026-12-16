@@ -24,3 +24,19 @@ public struct RosterCommandError: Error, LocalizedError, Sendable {
         }
     }
 }
+
+public extension RosterCommandError {
+    /// The refusal of a change whose contact the roster no longer lists.
+    static func contactRemoved(operation: RosterCommandOutcome.Operation, accountID: UUID, jid: String) -> RosterCommandError {
+        RosterCommandError(operation: operation, accountID: accountID, jid: jid, status: .notSent, detail: "The contact was removed in the meantime")
+    }
+
+    /// The refusal of a change whose contact the roster now lists at its address under another id: removed and added
+    /// again since the change began.
+    static func contactReplaced(operation: RosterCommandOutcome.Operation, accountID: UUID, jid: String) -> RosterCommandError {
+        RosterCommandError(
+            operation: operation, accountID: accountID, jid: jid, status: .notSent,
+            detail: "The contact was removed or replaced in the meantime. Start the change again"
+        )
+    }
+}

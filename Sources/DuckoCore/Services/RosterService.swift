@@ -27,6 +27,9 @@ public final class RosterService {
     private var synchronization: [UUID: RosterSynchronization] = [:]
     private var loadRevisions: [UUID: UInt64] = [:]
     private var retiredTasks: [UUID: Task<Void, Never>] = [:]
+    /// The contacts, by `Contact.id`, whose update is still saving. A second update would otherwise be checked against
+    /// the roster before the first one lands, and overwrite it unseen.
+    private var updatingContactIDs: Set<UUID> = []
     private let synchronizationSleep: @Sendable (Duration) async throws -> Void
     private let synchronizationNow: @Sendable () -> ContinuousClock.Instant
     private let store: any PersistenceStore
@@ -97,8 +100,13 @@ public final class RosterService {
     /// The groups the account's contacts name, sorted. Read from the contacts rather than the sections, so a group a
     /// server actually calls "Ungrouped" is listed and the section for contacts without a group is not.
     public func groupNames(for accountID: UUID) -> [String] {
-        let contacts = groupsByAccount[accountID]?.flatMap(\.contacts) ?? []
-        return Set(contacts.flatMap(\.groups)).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        // A contact appears once per group it holds, so each is read once.
+        var seen = Set<UUID>()
+        var names = Set<String>()
+        for contact in (groupsByAccount[accountID] ?? []).lazy.flatMap(\.contacts) where seen.insert(contact.id).inserted {
+            names.formUnion(contact.groups)
+        }
+        return names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private static func contact(jidString: String, in groups: [ContactGroup]) -> Contact? {
@@ -168,9 +176,17 @@ public final class RosterService {
     /// Saves a roster contact's name and groups to the server without asking for their status. `contact` is the
     /// contact as the change began. Nothing is sent when the roster no longer lists that contact at its address, or
     /// while the roster is still syncing or could not be synchronized. Nothing is sent either when the roster's name
-    /// and groups, taken together, match neither `contact`'s nor the ones this update saves. With `clearsAlias`, the
-    /// private alias is cleared once the roster matches the change.
+    /// and groups, taken together, match neither `contact`'s nor the ones this update saves, or while another update of
+    /// the same contact is still saving. With `clearsAlias`, the private alias is cleared once the roster matches the
+    /// change.
     public func updateContact(_ contact: Contact, name: String?, groups: [String], clearsAlias: Bool, accountID: UUID) async throws -> RosterCommandOutcome {
+        guard updatingContactIDs.insert(contact.id).inserted else {
+            throw RosterCommandError(
+                operation: .update, accountID: accountID, jid: contact.jid.description, status: .notSent,
+                detail: "A change to this contact is still saving. Try again in a moment"
+            )
+        }
+        defer { updatingContactIDs.remove(contact.id) }
         let outcome = try await changeContact(operation: .update, jid: contact.jid, expected: contact, name: name, groups: groups, accountID: accountID)
         guard clearsAlias, outcome.localStatus == .synchronized else { return outcome }
         let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
@@ -179,6 +195,14 @@ public final class RosterService {
         guard generationUnchanged(generationBeforeAwait, for: accountID) else { return outcome }
         try await loadContacts(for: accountID)
         return outcome
+    }
+
+    /// Applies `change` to a contact's groups, keeping its roster name and private alias. `contact` is the contact as
+    /// the change began, and the change is refused as `updateContact` refuses it.
+    public func regroup(_ contact: Contact, change: RosterGroupChange) async throws -> RosterCommandOutcome {
+        try await updateContact(
+            contact, name: contact.name, groups: change.applied(to: contact.groups), clearsAlias: false, accountID: contact.accountID
+        )
     }
 
     /// `expected` is the contact an update was made for.
@@ -196,8 +220,11 @@ public final class RosterService {
             throw notSent("The action was cancelled")
         }
         if let expected {
-            guard let current = contact(jidString: jid.description, accountID: accountID), current.id == expected.id else {
-                throw notSent("The contact was removed or replaced in the meantime. Start the change again")
+            guard let current = contact(jidString: jid.description, accountID: accountID) else {
+                throw RosterCommandError.contactRemoved(operation: operation, accountID: accountID, jid: jid.description)
+            }
+            guard current.id == expected.id else {
+                throw RosterCommandError.contactReplaced(operation: operation, accountID: accountID, jid: jid.description)
             }
             // Another device may have edited the contact meanwhile. A changed subscription leaves the edit valid, and
             // so does a roster that already holds this update's values, since sending them overwrites nothing. Name

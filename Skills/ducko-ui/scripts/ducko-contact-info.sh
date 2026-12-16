@@ -100,7 +100,7 @@ on run argv
             set targetId to item 1 of rowIds
             set targetRow to my findByAttr(contactWin, "AXIdentifier", targetId, 0, 30)
             if targetRow is missing value then return "ERROR: contact row not found for " & contactJID
-            $(ducko_as_click_context_menu_item "Get Info" 'targetRow' 'contactWin' "Get Info menu item not found" continue)
+            $(ducko_as_click_context_menu_item "Get Info" 'targetRow' 'contactWin' "Get Info menu item not found" continue direct)
             if my isExactly(targetId, rowPrefix) then return "ok"
             return "ok" & (my idSuffix(rowPrefix, targetId))
         end tell

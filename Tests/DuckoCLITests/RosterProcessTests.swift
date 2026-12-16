@@ -18,6 +18,42 @@ struct RosterProcessTests {
         }
     }
 
+    @Test func `roster group moves a contact in one roster update and keeps their other groups`() async throws {
+        try await withLoopbackServer(responder: GroupRosterResponder(), profile: "roster-group") { server, profile in
+            let run = try await profile.run(["roster", "group", "bob@example.com", "--remove", "Friends", "--add", "Family", "--output", "json"], input: "")
+            #expect(run.reason == .exit, Comment(rawValue: run.errors))
+            #expect(run.exitCode == 0, Comment(rawValue: run.output + run.errors))
+            #expect(await server.currentResponder.setGroups == [["Work", "Family"]])
+            // The roster name goes back unchanged, ampersand included.
+            #expect(await server.currentResponder.setNames == ["Bob & Co"])
+            let objects = try run.output.split(separator: "\n").map { try #require(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]) }
+            let outcomes = objects.filter { $0["type"] as? String == "roster_command" }
+            #expect(outcomes.count == 1)
+            #expect(outcomes.first?["operation"] as? String == "update")
+            #expect(outcomes.first?["result"] as? String == "complete")
+        }
+    }
+
+    @Test func `roster group exits 1 when the server refuses the change`() async throws {
+        try await withLoopbackServer(responder: GroupRosterResponder(rejectsSets: true), profile: "roster-group-refused") { server, profile in
+            let run = try await profile.run(["roster", "group", "bob@example.com", "--clear", "--output", "json"], input: "")
+            #expect(run.reason == .exit, Comment(rawValue: run.errors))
+            #expect(run.exitCode == 1, Comment(rawValue: run.output + run.errors))
+            #expect(await server.currentResponder.setGroups == [[]])
+            #expect((run.output + run.errors).contains("The server rejected the contact change"), Comment(rawValue: run.output + run.errors))
+        }
+    }
+
+    @Test func `roster group exits 1 without a change for an address not in the roster`() async throws {
+        try await withLoopbackServer(responder: GroupRosterResponder(), profile: "roster-group-unknown") { server, profile in
+            let run = try await profile.run(["roster", "group", "carol@example.com", "--clear", "--output", "json"], input: "")
+            #expect(run.reason == .exit, Comment(rawValue: run.errors))
+            #expect(run.exitCode == 1, Comment(rawValue: run.output + run.errors))
+            #expect(await server.currentResponder.setGroups.isEmpty)
+            #expect((run.output + run.errors).contains("carol@example.com"), Comment(rawValue: run.output + run.errors))
+        }
+    }
+
     private func assertOutput(operation: String, text: String, errorText: String, exitCode: Int32) throws {
         if operation == "interactive" {
             #expect(exitCode == 0, Comment(rawValue: text + errorText))
@@ -47,5 +83,37 @@ private struct RosterResponder: LoopbackIQResponder {
         if XMPPIQ(element: element).type == "set" { mutated = true }
         let body = mutated ? "" : "<query xmlns='jabber:iq:roster' ver='initial'/>"
         return "<iq type='result' id='\(id)'>\(body)</iq>"
+    }
+}
+
+/// Serves a roster holding Bob, named "Bob & Co", in Friends and Work. A roster set is recorded, then refused with
+/// `rejectsSets`, or else acknowledged, pushed back and kept, so the read-back after it finds the change.
+private struct GroupRosterResponder: LoopbackIQResponder {
+    var rejectsSets = false
+    private(set) var setGroups: [[String]] = []
+    private(set) var setNames: [String?] = []
+    private var groups = ["Friends", "Work"]
+
+    init(rejectsSets: Bool = false) {
+        self.rejectsSets = rejectsSets
+    }
+
+    mutating func reply(to element: DuckoXMPP.XMLElement, id: String) -> String? {
+        guard let query = element.child(named: "query", namespace: XMPPNamespaces.roster) else { return nil }
+        guard XMPPIQ(element: element).type == "set" else {
+            return "<iq type='result' id='\(id)'><query xmlns='jabber:iq:roster' ver='v\(setGroups.count)'>\(item)</query></iq>"
+        }
+        let requested = query.child(named: "item")?.children(named: "group").compactMap(\.textContent) ?? []
+        setGroups.append(requested)
+        setNames.append(query.child(named: "item")?.attribute("name"))
+        if rejectsSets {
+            return "<iq type='error' id='\(id)'><error type='cancel'><not-allowed xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+        }
+        groups = requested
+        return "<iq type='result' id='\(id)'/><iq type='set' id='push\(setGroups.count)'><query xmlns='jabber:iq:roster' ver='v\(setGroups.count)'>\(item)</query></iq>"
+    }
+
+    private var item: String {
+        "<item jid='bob@example.com' subscription='both' name='Bob &amp; Co'>" + groups.map { "<group>\($0)</group>" }.joined() + "</item>"
     }
 }

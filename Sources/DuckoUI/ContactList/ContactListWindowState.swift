@@ -123,6 +123,17 @@ public final class ContactListWindowState {
         }
     }
 
+    /// Changes the groups of `snapshot`, the contact as the user saw them when the action began. A refusal, a failure
+    /// or an incomplete outcome shows in the notice banner.
+    func regroupReporting(_ snapshot: Contact, change: RosterGroupChange, environment: AppEnvironment) async {
+        do {
+            let outcome = try await environment.rosterService.regroup(snapshot, change: change)
+            if !outcome.isComplete { presentRosterNotice(outcome.message, accountID: snapshot.accountID, environment: environment) }
+        } catch {
+            presentFailure(error, subject: snapshot.jid.description, accountID: snapshot.accountID, environment: environment)
+        }
+    }
+
     func requestRoomRemoval(of room: Conversation) {
         pendingRoomRemoval = room
     }

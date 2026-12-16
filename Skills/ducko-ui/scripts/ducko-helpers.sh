@@ -124,6 +124,38 @@ on findByRoleAndName(el, roleWanted, nameWanted, depth, maxDepth)
     return missing value
 end findByRoleAndName
 
+-- The item of menu m named nameWanted, among its own items only, not those of its submenus.
+on findMenuItemByName(m, nameWanted)
+    tell application "System Events"
+        try
+            repeat with c in (menu items of m)
+                try
+                    if my isExactly(name of c, nameWanted) then return contents of c
+                end try
+            end repeat
+        end try
+    end tell
+    return missing value
+end findMenuItemByName
+
+-- The item named nameWanted among the own items of a menu open inside win, such as a context menu that hangs off a
+-- table, leaving out the menus of submenus.
+on findTopMenuItemInWindow(win, nameWanted)
+    tell application "System Events"
+        repeat with m in (my collectByRole(win, "AXMenu", 0, 30))
+            set parentRole to ""
+            try
+                set parentRole to role of (value of attribute "AXParent" of m)
+            end try
+            if parentRole is not "AXMenuItem" then
+                set found to my findMenuItemByName(m, nameWanted)
+                if found is not missing value then return found
+            end if
+        end repeat
+    end tell
+    return missing value
+end findTopMenuItemInWindow
+
 -- Matches a button by its title, falling back to AXDescription when the title is empty (confirmation dialog
 -- buttons carry their label only there).
 on findButtonByLabel(el, labelWanted, depth, maxDepth)
@@ -414,8 +446,9 @@ EOF
 # Both compare exactly (isExactly), so a JID that differs from another only in ways AppleScript ignores picks no other
 # window. The identifier sits near the top of its window, so the walk of each window stays shallow.
 # Sets the AppleScript variables $var_name to the window and $id_var to its identifier, both missing value when no
-# window matches, and contentIds to the distinct matching identifiers, more than one when windows for several accounts
-# match.
+# window matches. Sets contentIds to the matching identifier of each matching window. It holds more than one when
+# windows for several accounts match, or two windows for one contact share an identifier, as New Group windows
+# opened from different groups do.
 # Emit it inside `tell process`.
 # Args: prefix_expr account_expr [var_name] [id_var]
 ducko_as_find_content_window() {
@@ -428,14 +461,16 @@ ducko_as_find_content_window() {
                 set ${id_var} to missing value
                 set contentIds to {}
                 repeat with candidateWin in windows
+                    set windowContentId to missing value
                     repeat with foundId in (my collectIdentifiers(candidateWin, ${prefix_expr}, 0, 4))
                         set foundText to (contents of foundId) as text
-                        if (my isExactly(${account_expr}, "") or my isExactly(foundText, ${prefix_expr} & ${account_expr})) and (my countOf(foundText, contentIds)) is 0 then
-                            set end of contentIds to foundText
-                            set ${var_name} to contents of candidateWin
-                            set ${id_var} to foundText
-                        end if
+                        if windowContentId is missing value and (my isExactly(${account_expr}, "") or my isExactly(foundText, ${prefix_expr} & ${account_expr})) then set windowContentId to foundText
                     end repeat
+                    if windowContentId is not missing value then
+                        set end of contentIds to windowContentId
+                        set ${var_name} to contents of candidateWin
+                        set ${id_var} to windowContentId
+                    end if
                 end repeat
 EOF
 }
@@ -836,13 +871,21 @@ EOF
 # With the default on_success, `return`, the snippet ends the run handler with
 # "ok" right after the click, so no step written after it runs. Pass any other
 # value, such as `continue`, to go on after the click.
-# Args: menu_item_name source_var [window_var] [error_msg] [on_success]
+# With scope `direct`, both the lookup in the open menus and the fallback in the
+# window search only the menu's own items, not its submenus'. A contact row's
+# menu holds group submenus whose items are named after the account's groups, so
+# a command missing from the menu, such as Unpin on an unpinned contact, could
+# otherwise pick a group named like it.
+# Args: menu_item_name source_var [window_var] [error_msg] [on_success] [scope]
 ducko_as_click_context_menu_item() {
     local menu_item_name="$1"
     local source_var="${2:-targetElem}"
     local window_var="${3:-targetWin}"
     local error_msg="${4:-${menu_item_name} menu item not found}"
     local on_success="${5:-return}"
+    local scope="${6:-}"
+    local lookup="my findByRoleAndName(m, \"AXMenuItem\", \"${menu_item_name}\", 0, 8)"
+    [[ "$scope" == direct ]] && lookup="my findMenuItemByName(m, \"${menu_item_name}\")"
     cat << EOF
             if "AXShowMenu" is in (name of actions of ${source_var}) then
                 perform action "AXShowMenu" of ${source_var}
@@ -852,10 +895,14 @@ ducko_as_click_context_menu_item() {
             delay 0.5
             set menuItem to missing value
             repeat with m in menus
-                set menuItem to my findByRoleAndName(m, "AXMenuItem", "${menu_item_name}", 0, 8)
+                set menuItem to ${lookup}
                 if menuItem is not missing value then exit repeat
             end repeat
-            if menuItem is missing value then set menuItem to my findByRoleAndName(${window_var}, "AXMenuItem", "${menu_item_name}", 0, 30)
+EOF
+    local fallback="my findByRoleAndName(${window_var}, \"AXMenuItem\", \"${menu_item_name}\", 0, 30)"
+    [[ "$scope" == direct ]] && fallback="my findTopMenuItemInWindow(${window_var}, \"${menu_item_name}\")"
+    echo "            if menuItem is missing value then set menuItem to ${fallback}"
+    cat << EOF
             if menuItem is missing value then
                 if frontmost then key code 53
                 return "ERROR: ${error_msg}"

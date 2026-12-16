@@ -74,6 +74,10 @@ struct ContactListView: View {
             runRoomAction: { room, accountID, action in
                 Task { await windowState.runRoomAction(on: room, accountID: accountID, environment: environment, action) }
             },
+            regroup: { contact, change in
+                Task { await windowState.regroupReporting(contact, change: change, environment: environment) }
+            },
+            openNewGroup: { openWindow(id: "new-group", value: $0) },
             onSelectionChange: { windowState.selectedRow = $0 },
             selectedRowID: windowState.selectedRow?.id
         )

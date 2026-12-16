@@ -61,7 +61,7 @@ on run argv
             -- A leftover notice would otherwise read as the outcome of this step.
             if (my findByAttr(contactWin, "AXIdentifier", "roster-notice", 0, 30)) is not missing value then return "ERROR: the Contacts window already shows a notice; dismiss it with ducko-dismiss-roster-notice.sh"
             $(ducko_as_find_element_by_id 'targetId' 'contactWin' 'contact row not found for " & rowID & "' 'targetRow')
-            $(ducko_as_click_context_menu_item "$ITEM" 'targetRow' 'contactWin' "$ITEM menu item not found ($MISSING_ITEM)" continue)
+            $(ducko_as_click_context_menu_item "$ITEM" 'targetRow' 'contactWin' "$ITEM menu item not found ($MISSING_ITEM)" continue direct)
             if wantsBlocked then
 $(ducko_as_confirm_in_dialog contactWin "Block" "block")
             end if
