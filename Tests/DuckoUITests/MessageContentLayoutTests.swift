@@ -129,6 +129,20 @@ struct MessageContentLayoutTests {
         #expect(probe - alone >= metadata)
     }
 
+    /// The read mark's second check overlaps the first, so it adds no more to the reserve than a check's own width.
+    @Test func `a read mark reserves no more room than its second check takes`() {
+        let delivered = Self.message(isDelivered: true), read = Self.message(isDelivered: true, isDisplayed: true)
+        func reserve(_ message: ChatMessage) -> CGFloat {
+            Self.size(of: MessageMetadataView.reserveText(for: message).fixedSize()).width
+        }
+        func metadata(_ message: ChatMessage) -> CGFloat {
+            Self.size(of: MessageMetadataView(message: message, style: .bubble(isOutgoing: true)).fixedSize()).width
+        }
+
+        // The checks overlap by 4 points where they are drawn and not in the reserve.
+        #expect(reserve(read) - reserve(delivered) <= metadata(read) - metadata(delivered) + 4.5)
+    }
+
     @Test func `the time sits beside a last line it fits after, and below one it does not`() {
         let metadata = Color.clear.frame(width: 50, height: 10)
         let short = Text(verbatim: "Absolutely!")

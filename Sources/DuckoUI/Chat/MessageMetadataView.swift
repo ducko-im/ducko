@@ -93,10 +93,9 @@ struct MessageMetadataView: View {
             pieces.append(Text(Image(systemName: symbol)))
         }
         if message.isOutgoing, message.isDelivered {
-            pieces.append(Text(Image(systemName: "checkmark")))
-            if message.isDisplayed {
-                pieces.append(Text(Image(systemName: "checkmark")))
-            }
+            // The delivery mark draws its two checks overlapping, so they stay one piece without a separator.
+            let check = Text(Image(systemName: "checkmark"))
+            pieces.append(message.isDisplayed ? Text("\(check)\(check)") : check)
         }
         // An en space is wider than the stack's spacing at this size, and one also sets the reserve apart from the text.
         let separator = Text(verbatim: "\u{2002}")

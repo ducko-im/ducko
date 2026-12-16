@@ -20,7 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show a file's upload or transfer progress, with Stop, inside its bubble
 - Draw files sent one after another as one bubble with one time
 - Make sent bubbles a darker blue so their text reads more clearly
-- Show the pointing hand over links and the jump to newest button
+- Show the pointing hand over links
+
+### Fixed
+
+- Fix the text cursor showing over the jump to newest button
 
 ### Fixed
 
