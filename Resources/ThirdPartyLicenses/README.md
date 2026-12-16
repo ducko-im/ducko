@@ -4,14 +4,14 @@ These upstream licence and notice texts accompany the components linked into Duc
 
 | Package | Version | Revision |
 |---|---|---|
-| sparkle | 2.10.1 | ab7d71291238df6e0492143b120c9b696a35f603 |
+| sparkle | 2.11.0 | bef2743ccad93e1c04e70c44cd80252d90d2637f |
 | swift-argument-parser | 1.8.2 | 6a52f3251125d74daf04fcbd5e6f08a75d074382 |
 | swift-atomics | 1.3.1 | 0442cb5a3f98ab802acb777929fdb446bda11a34 |
 | swift-collections | 1.7.7 | 1fafba0208bc3daf47ecd707fc41d2f40c4337e7 |
 | swift-log | 1.18.0 | a8e21d20ba39cdcbd148faf0ea78c7c28206449c |
-| swift-nio | 2.105.1 | ae78c343cde1fad5aad88f0bf59cc7a91dfec0e5 |
-| swift-nio-ssl | 2.38.1 | ed3f2e75492a4a9349119cfab0a9d3d8121b18f2 |
-| swift-system | 1.9.0 | 640e5755b5826f4437eaeedd366fd776737db62c |
+| swift-nio | 2.106.1 | ba59188d8fe2b3ae302e70d8836c62a0d50fc38d |
+| swift-nio-ssl | 2.39.0 | 60ba4e90a958fdb873995f768304f698eb6b5709 |
+| swift-system | 1.9.1 | 97add3185a407c9c2a8b5a09578c49bda2706dba |
 
 SwiftNIO SSL vendors BoringSSL revision `f4fa657fc07c4a3741fc0bfd03905d7c84d147af`. Its aggregate licence is reproduced in `BoringSSL-LICENSE.txt`, taken from https://github.com/google/boringssl/tree/f4fa657fc07c4a3741fc0bfd03905d7c84d147af.
 
