@@ -33,6 +33,26 @@ enum XMLElementTests {
         }
 
         @Test
+        func `Line breaks and tabs survive in attribute values, and text keeps them as they are`() {
+            var element = XMLElement(name: "item", attributes: ["name": "A\nB\tC\rD"])
+            element.addText("x\ny\tz")
+            #expect(element.xmlString == "<item name=\"A&#xA;B&#x9;C&#xD;D\">x\ny\tz</item>")
+        }
+
+        @Test
+        func `A character XML forbids becomes a replacement character`() {
+            var element = XMLElement(name: "body", attributes: ["id": "a\u{1B}b\u{FFFF}"])
+            element.addText("\u{0}x\u{B}y\u{C}z\u{FFFE}")
+            #expect(element.xmlString == "<body id=\"a\u{FFFD}b\u{FFFD}\">\u{FFFD}x\u{FFFD}y\u{FFFD}z\u{FFFD}</body>")
+        }
+
+        @Test
+        func `A metacharacter followed by a combining mark is still escaped`() {
+            let element = XMLElement(name: "item", attributes: ["name": "&\u{301}<\u{301}\"\u{301}"])
+            #expect(element.xmlString == "<item name=\"&amp;\u{301}&lt;\u{301}&quot;\u{301}\"/>")
+        }
+
+        @Test
         func `Namespace rendered as xmlns`() {
             let element = XMLElement(name: "query", namespace: "jabber:iq:roster")
             #expect(element.xmlString == #"<query xmlns="jabber:iq:roster"/>"#)

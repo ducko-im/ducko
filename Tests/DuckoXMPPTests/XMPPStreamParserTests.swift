@@ -121,6 +121,28 @@ enum XMPPStreamParserTests {
             #expect(element.child(named: "body")?.textContent == "Hello & goodbye")
         }
 
+        @Test(arguments: [
+            ("A&amp;B", "A&B"),
+            ("A&#38;B", "A&B"),
+            ("A&amp;#38;B", "A&#38;B"),
+            ("&lt;&amp;&gt;&quot;&apos;", "<&>\"'"),
+            ("Caf&#233; &amp;&amp;", "Café &&"),
+            ("A&amp;\u{301}B", "A&\u{301}B"),
+            ("A&#10;B&#9;C&#13;D", "A\nB\tC\rD")
+        ])
+        func `Attribute value keeps its ampersands`(written: String, value: String) throws {
+            let events = parseChunks([
+                streamOpenTag,
+                "<iq type='set'><query xmlns='jabber:iq:roster'><item jid='a@b' name='\(written)'/></query></iq>"
+            ])
+            try #require(events.count == 2)
+            let item = try #require(events[1].stanzaElement?.child(named: "query")?.child(named: "item"))
+            #expect(item.attribute("name") == value)
+            // Sent back out and read again, the value stays the same.
+            let echoed = parseChunks([streamOpenTag, "<iq type='set'>\(item.xmlString)</iq>"])
+            #expect(echoed.last?.stanzaElement?.child(named: "item")?.attribute("name") == value)
+        }
+
         @Test
         func `Stanza with namespace`() throws {
             let events = parseChunks([

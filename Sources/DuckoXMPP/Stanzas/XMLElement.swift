@@ -96,11 +96,11 @@ public struct XMLElement: Hashable, Sendable {
         var result = "<\(name)"
 
         if let namespace {
-            result += " xmlns=\"\(Self.escape(namespace))\""
+            result += " xmlns=\"\(Self.escape(namespace, inAttribute: true))\""
         }
 
         for (key, value) in attributes.sorted(by: { $0.key < $1.key }) {
-            result += " \(key)=\"\(Self.escape(value))\""
+            result += " \(key)=\"\(Self.escape(value, inAttribute: true))\""
         }
 
         if children.isEmpty {
@@ -121,17 +121,27 @@ public struct XMLElement: Hashable, Sendable {
         return result
     }
 
-    public static func escape(_ string: String) -> String {
+    /// `string` escaped for XML text, or with `inAttribute` for an attribute value. Escapes per scalar, since a
+    /// metacharacter followed by a combining mark forms a single Character. A scalar XML forbids becomes U+FFFD, so the
+    /// stanza stays well-formed. In an attribute value, a tab, line feed or carriage return becomes a character
+    /// reference, since a parser turns a literal one into a space.
+    public static func escape(_ string: String, inAttribute: Bool = false) -> String {
         var result = ""
-        result.reserveCapacity(string.count)
-        for char in string {
-            switch char {
+        result.reserveCapacity(string.utf8.count)
+        for scalar in string.unicodeScalars {
+            switch scalar {
             case "&": result += "&amp;"
             case "<": result += "&lt;"
             case ">": result += "&gt;"
             case "\"": result += "&quot;"
             case "'": result += "&apos;"
-            default: result.append(char)
+            case "\t" where inAttribute: result += "&#x9;"
+            case "\n" where inAttribute: result += "&#xA;"
+            case "\r" where inAttribute: result += "&#xD;"
+            case "\t", "\n", "\r": result.unicodeScalars.append(scalar)
+            default:
+                let isForbidden = scalar.value < 0x20 || scalar.value == 0xFFFE || scalar.value == 0xFFFF
+                result.unicodeScalars.append(isForbidden ? "\u{FFFD}" : scalar)
             }
         }
         return result

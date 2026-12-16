@@ -184,12 +184,7 @@ private func saxStartElementNs(
                 key = String(cString: attrLocalname)
             }
             if let valueStart = attributes[base + 3], let valueEnd = attributes[base + 4] {
-                let length = valueEnd - valueStart
-                let value = String(
-                    decoding: UnsafeBufferPointer(start: valueStart, count: length),
-                    as: UTF8.self
-                )
-                attrs[key] = value
+                attrs[key] = decodedAttributeValue(UnsafeBufferPointer(start: valueStart, count: valueEnd - valueStart))
             }
         }
     }
@@ -200,6 +195,14 @@ private func saxStartElementNs(
         namespaceDeclarations: nsDecls,
         attributes: attrs
     )
+}
+
+/// The decoded value of an attribute. Without entity substitution, libxml2 decodes `&lt;`, `&gt;`, `&quot;`, `&apos;`
+/// and character references in an attribute value, but hands an ampersand over as `&#38;`, whether it was written
+/// `&amp;` or `&#38;`, so that sequence is turned back into `&`.
+private func decodedAttributeValue(_ bytes: UnsafeBufferPointer<UInt8>) -> String {
+    guard bytes.contains(UInt8(ascii: "&")) else { return String(decoding: bytes, as: UTF8.self) }
+    return String(decoding: Array(bytes).replacing(Array("&#38;".utf8), with: [UInt8(ascii: "&")]), as: UTF8.self)
 }
 
 // periphery:ignore:parameters localname,prefix,URI

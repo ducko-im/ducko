@@ -14,12 +14,12 @@ enum XMPPStreamWriter {
         xml += "<stream:stream"
         xml += " xmlns=\"jabber:client\""
         xml += " xmlns:stream=\"http://etherx.jabber.org/streams\""
-        xml += " to=\"\(XMLElement.escape(domain))\""
+        xml += " to=\"\(XMLElement.escape(domain, inAttribute: true))\""
         if let jid {
-            xml += " from=\"\(XMLElement.escape(jid))\""
+            xml += " from=\"\(XMLElement.escape(jid, inAttribute: true))\""
         }
-        xml += " version=\"\(XMLElement.escape(version))\""
-        xml += " xml:lang=\"\(XMLElement.escape(xmlLang))\""
+        xml += " version=\"\(XMLElement.escape(version, inAttribute: true))\""
+        xml += " xml:lang=\"\(XMLElement.escape(xmlLang, inAttribute: true))\""
         xml += ">"
         return Array(xml.utf8)
     }
