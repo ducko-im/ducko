@@ -345,6 +345,7 @@ A SwiftUI stack that is handed a height shares it out among its children by how 
 - Emulate a user scroll with `scrollWheel(with: NSEvent(cgEvent:))` on the backing `NSScrollView`, in small steps with short pauses. Find the scroll view only after the first layout. Setting the clip view's origin is not a user scroll: a bottom-anchored scroll view snaps back. Phased trackpad and momentum events posted to the process don't move it, so hand flings to a person.
 - Calling the scroll view directly skips hit-testing, and events sent with `NSApp.postEvent` reach no window, so neither shows which view under the pointer takes the wheel. Check that with `CGEvent` scroll events posted to the system event stream (`.cghidEventTap`) at the pointer, in the `/lume-vm` VM.
 - Measure with `onScrollGeometryChange` and a row's `onGeometryChange` in `.scrollView` space. Geometry reports can't prove that an intermediate state was drawn.
+- A scroll bar in a fixed-size window with a grouped `Form` usually means the content overflows, sometimes by only a few points. Read the window's `AXScrollBar` and compare its value indicator's height with the track's, before and after each change, instead of blaming the system scroll-bar setting. `contentMargins(.bottom, …, for: .scrollContent)` doesn't trim a grouped `Form`'s own bottom margin and can add overflow. Shrink fixed chrome around the `Form` instead, such as a header's padding.
 
 ## Summary Checklist
 

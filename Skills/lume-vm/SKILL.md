@@ -141,6 +141,8 @@ From the Mac, HTTP upload is out of reach: the interop host offers none, and `du
 
 `provision` copies Xcode in only when the VM has none, since any Xcode that builds Ducko will do. To move the VM to the host's newer Xcode, run `vm sh 'sudo rm -rf /Applications/Xcode.app'`, then `vm provision`.
 
+Until then, the VM's Swift can lag the host's, for example 6.4.0 against the host's 6.4.4. The older compiler can reject code the host accepts, such as a main-actor function sending a non-Sendable closure to an actor method. `vm itest` then fails while building, before any test runs: at app packaging for code under `Sources/`, or at the IntegrationTests build for that package. A VM build error on code the host builds is real, so change the code until both compilers accept it. Separately, the root `swift build` skips the IntegrationTests package, so build it on the host after editing it (`swift build --package-path IntegrationTests --build-tests`) to catch ordinary errors before a VM run.
+
 ## Creating the VM from scratch
 
 The VM has no baseline copy, so starting fresh means rebuilding it. That is needed when the VM is gone, when its state has drifted past what `provision` repairs, or when a new macOS build is wanted. Delete the old VM first with `lume delete ducko --storage home --force`.
