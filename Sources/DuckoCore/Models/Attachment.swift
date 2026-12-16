@@ -14,7 +14,7 @@ public struct Attachment: Sendable, Identifiable, Codable, Equatable {
         /// Supplied by a peer, or otherwise not written by this app.
         case remote
         /// A file on this Mac that the user put there: one this app wrote to the downloads folder after a transfer the
-        /// user accepted, or one the user chose to send directly.
+        /// user accepted, or one the user chose to send, directly or by upload.
         case locallySaved
     }
 
@@ -45,7 +45,8 @@ public struct Attachment: Sendable, Identifiable, Codable, Equatable {
         self.savedOrigin = .remote
     }
 
-    /// An attachment for a file this app itself saved to the downloads folder, or one the user chose to send directly.
+    /// An attachment for a file this app itself saved to the downloads folder, or one the user chose to send, directly
+    /// or by upload.
     /// The only way to reach `.locallySaved`, so provenance cannot be claimed by a caller parsing a peer's stanza.
     public static func locallySaved(
         id: UUID,
@@ -62,9 +63,9 @@ public struct Attachment: Sendable, Identifiable, Codable, Equatable {
     }
 
     /// The attachment's own file when it lives on disk, which is what makes Quick Look and Reveal in Finder possible.
-    /// Only a file this app saved, or one the user chose to send directly, qualifies: a peer that sends a `file:` URL is
-    /// naming a path on the recipient's machine, and honouring it would open the recipient's own documents inside the
-    /// sender's message.
+    /// Only a file this app saved, or one the user chose to send, directly or by upload, qualifies: a peer that sends a
+    /// `file:` URL is naming a path on the recipient's machine, and honouring it would open the recipient's own
+    /// documents inside the sender's message.
     public var localFileURL: URL? {
         guard origin == .locallySaved, let parsed = URL(string: url), parsed.isFileURL else { return nil }
         return parsed

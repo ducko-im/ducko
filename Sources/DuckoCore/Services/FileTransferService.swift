@@ -56,15 +56,29 @@ public final class FileTransferService {
         /// Who an incoming transfer comes from, as a bare JID, so the chat with them can show it.
         public let peerJIDString: String?
         /// The id this side gave a direct transfer's offer, which names its session apart from a later one reusing the
-        /// sid. A sent file's offer takes the row's id, so its session's events find the row before it has a sid.
+        /// sid. Each attempt to send a file gets one of its own, so its session's events find the row before it has a
+        /// sid and an earlier attempt's events never reach it.
         public let offerID: String?
-        /// How fast a direct transfer is moving, once that is known.
+        /// How fast a transfer is moving, once that is known.
         public var rate: TransferRate?
+        /// The conversation an upload belongs to.
+        public let conversationID: UUID?
+        /// The type of the file being uploaded, so its bubble previews an image as one.
+        public let mimeType: String?
+        /// The file being uploaded, which its bubble previews and Retry uploads again.
+        public let fileURL: URL?
+        /// When the row was made.
+        public let startedAt: Date
+        /// The id the message of an upload's current attempt is stored under.
+        public var messageID: UUID?
+        /// Set once an upload's message is on its way, from which point the upload can no longer be stopped.
+        public var isSendingMessage = false
 
         public init(
             id: UUID, accountID: UUID, fileName: String, fileSize: Int64,
             state: TransferState, method: TransferMethod = .httpUpload,
-            direction: TransferDirection = .outgoing, sid: String? = nil, peerJIDString: String? = nil, offerID: String? = nil
+            direction: TransferDirection = .outgoing, sid: String? = nil, peerJIDString: String? = nil, offerID: String? = nil,
+            conversationID: UUID? = nil, mimeType: String? = nil, fileURL: URL? = nil, startedAt: Date = Date()
         ) {
             self.id = id
             self.accountID = accountID
@@ -76,6 +90,15 @@ public final class FileTransferService {
             self.sid = sid
             self.peerJIDString = peerJIDString
             self.offerID = offerID
+            self.conversationID = conversationID
+            self.mimeType = mimeType
+            self.fileURL = fileURL
+            self.startedAt = startedAt
+        }
+
+        /// Whether this is a file this account uploads.
+        public var isUpload: Bool {
+            method == .httpUpload && direction == .outgoing
         }
 
         /// Whether this is a direct transfer still under way, which can be stopped: waiting for acceptance, connecting,
@@ -124,6 +147,8 @@ public final class FileTransferService {
         case noUploadModule
         case noJingleModule
         case uploadFailed(String)
+        /// An upload asked to start that is not waiting its turn: running already, ended, or unknown.
+        case uploadNotWaiting
         case directTransferUnavailable
         /// A direct transfer stopped because it had ended, for the reason its row reads.
         case transferEnded(String)
@@ -139,6 +164,7 @@ public final class FileTransferService {
             case .noUploadModule: "File upload is not available"
             case .noJingleModule: "Direct file transfer is not available"
             case let .uploadFailed(reason): "Upload failed: \(reason)"
+            case .uploadNotWaiting: "The upload is not waiting to start"
             case .directTransferUnavailable: "The contact has no device online that can receive files directly"
             case let .transferEnded(reason): "File transfer failed: \(reason)"
             }
@@ -204,10 +230,11 @@ public final class FileTransferService {
     public private(set) var incomingOffers: [PendingJingleOffer] = []
     public private(set) var incomingOOBOffers: [PendingOOBOffer] = []
     /// Jingle rows whose end is settled: reported by their session's completion or failure event, by a finished send, or
-    /// by this side's own end. Their session's later events, such as progress dispatched late, leave them alone.
+    /// by this side's own end. Their session's later events, such as progress dispatched late, leave them alone. A
+    /// retry clears the entry for the row's next attempt.
     var endedSessionRows: Set<UUID> = []
     /// How this side ended each direct transfer it ended, by row id. Nothing a transfer's own task or session reports
-    /// afterwards replaces that end.
+    /// afterwards replaces that end. A retry clears the entry for the row's next attempt.
     var localEnds: [UUID: LocalEnd] = [:]
 
     /// How this side ends a direct transfer.
@@ -278,13 +305,15 @@ public final class FileTransferService {
     /// Called when an offer starts waiting on the user.
     public var onIncomingOffer: ((IncomingFileOffer) -> Void)?
 
-    private weak var accountService: AccountService?
+    weak var accountService: AccountService?
     weak var chatService: ChatService?
     private let directTransfers = DirectTransferResolver()
     /// Fire-and-forget Jingle tasks that outlive the call that spawned them: receives, direct sends, and the writes that
     /// record how a transfer ended. Drained by `AppEnvironment.shutdown(within:)` so they can't race teardown; each task
     /// removes its own handle on completion via `defer`. A direct send is kept under its transfer's id.
     var pendingTasks: [UUID: Task<Void, Never>] = [:]
+    /// The running attempt of each upload, by its row's id. An attempt removes its own entry once it ends.
+    var uploadTasks: [UUID: Task<String, any Error>] = [:]
 
     /// How an encrypted file's bytes are fetched before they are decrypted.
     nonisolated let encryptedFileDownload: RemoteFileDownload
@@ -350,11 +379,17 @@ public final class FileTransferService {
 
     // MARK: - Shutdown
 
-    /// Returns the in-flight Jingle transfer task handles and clears the store, so
-    /// `AppEnvironment.shutdown(within:)` can cancel and bounded-await a captured snapshot.
+    /// Returns the in-flight Jingle transfer task handles and a handle awaiting each running upload, and clears both
+    /// stores, so `AppEnvironment.shutdown(within:)` can cancel and bounded-await a captured snapshot. Uploads are
+    /// cancelled here, since cancelling the handle that awaits one does not reach it.
     func takePendingTasks() -> [Task<Void, Never>] {
-        let tasks = Array(pendingTasks.values)
+        let uploads = uploadTasks.values.map { upload in
+            upload.cancel()
+            return Task<Void, Never> { _ = try? await upload.value }
+        }
+        let tasks = Array(pendingTasks.values) + uploads
         pendingTasks.removeAll()
+        uploadTasks.removeAll()
         return tasks
     }
 
@@ -383,15 +418,20 @@ public final class FileTransferService {
         peerJID: String? = nil,
         onProgress: (@MainActor @Sendable (Double) -> Void)? = nil
     ) async throws -> String {
-        let file = try FileInfo(readingAttributesAt: url)
         switch method {
         case .httpUpload:
-            return try await sendFileViaHTTP(file, in: conversation, accountID: accountID, onProgress: onProgress)
+            let id = try queueUpload(url: url, in: conversation, accountID: accountID)
+            return try await runUpload(id: id, onProgress: onProgress)
         case .jingle:
-            let transfer = try await recordDirectTransfer(of: file, in: conversation, accountID: accountID)
+            let transfer = try await recordDirectTransfer(of: FileInfo(readingAttributesAt: url), in: conversation, accountID: accountID)
             try await runDirectTransfer(transfer, peer: peerJID)
             return ""
         }
+    }
+
+    /// Whether an attempt to send the file of row `id` runs right now: an upload's, or a direct send's.
+    public func isTransferRunning(id: UUID) -> Bool {
+        uploadTasks[id] != nil || pendingTasks[id] != nil
     }
 
     /// Starts sending a file directly and returns once the file has its row in the chat. What goes wrong before that
@@ -736,11 +776,15 @@ public final class FileTransferService {
 
     // MARK: - Ending Direct Transfers
 
-    /// Stops a direct transfer still under way, sent or received, and tells the contact it was canceled. Its row reads
-    /// that the user canceled it, and nothing its session reports afterwards replaces that. Returns whether it stopped
-    /// the transfer, which it does not once the transfer ended.
+    /// Stops an upload until its message is on its way, or a direct transfer still under way, sent or received. A
+    /// stopped upload tells no one and its row reads that the user stopped it. A stopped direct transfer tells the
+    /// contact it was canceled, and its row reads that the user canceled it, which nothing its session reports
+    /// afterwards replaces. Returns whether it stopped the transfer, which it does not once the transfer ended.
     @discardableResult
     public func cancelTransfer(id: UUID) async -> Bool {
+        if let index = activeTransfers.firstIndex(where: { $0.id == id }), activeTransfers[index].isUpload {
+            return stopUpload(at: index)
+        }
         guard let index = activeTransfers.firstIndex(where: { $0.id == id }), isUnfinishedDirectTransfer(activeTransfers[index]) else {
             return false
         }
@@ -762,7 +806,7 @@ public final class FileTransferService {
 
     /// Ends a direct transfer's row by this side's own action, reading why, and records that end. Later events of its
     /// session leave the row alone.
-    private func endTransferLocally(at index: Int, as end: LocalEnd) {
+    func endTransferLocally(at index: Int, as end: LocalEnd) {
         let id = activeTransfers[index].id
         setTransferState(.failed(end.text), at: index)
         endedSessionRows.insert(id)
@@ -825,39 +869,6 @@ public final class FileTransferService {
         try await Self.saveReceivedFile(bytes, named: name, in: downloadsDirectory)
     }
 
-    // MARK: - Private: HTTP Upload
-
-    private func sendFileViaHTTP(
-        _ file: FileInfo, in conversation: Conversation, accountID: UUID,
-        onProgress: (@MainActor @Sendable (Double) -> Void)?
-    ) async throws -> String {
-        let transferID = UUID()
-        let transfer = ActiveTransfer(
-            id: transferID,
-            accountID: accountID,
-            fileName: file.name,
-            fileSize: file.size,
-            state: .requestingSlot,
-            method: .httpUpload,
-            direction: .outgoing
-        )
-        activeTransfers.append(transfer)
-
-        do {
-            let slot = try await requestUploadSlot(fileName: file.name, fileSize: file.size, mimeType: file.mimeType, accountID: accountID)
-            let downloadURL = try await performUpload(fileURL: file.url, slot: slot, mimeType: file.mimeType, transferID: transferID, onProgress: onProgress)
-            // Yield to drain any pending progress callbacks before setting terminal state
-            await Task.yield()
-            try await sendDownloadURL(downloadURL, of: file, in: conversation, accountID: accountID)
-            updateTransferState(id: transferID, state: .completed(downloadURL: downloadURL))
-            return downloadURL
-        } catch {
-            await Task.yield()
-            updateTransferState(id: transferID, state: .failed(error.localizedDescription))
-            throw error
-        }
-    }
-
     // MARK: - Private: Jingle Transfer
 
     /// What went wrong, without the summary label an error's description leads with: a transfer's row already reads
@@ -886,84 +897,6 @@ public final class FileTransferService {
     func failureText(ofTransfer id: UUID) -> String? {
         guard case let .failed(text) = activeTransfers.first(where: { $0.id == id })?.state else { return nil }
         return text
-    }
-
-    // MARK: - Private: HTTP Upload Helpers
-
-    private func requestUploadSlot(
-        fileName: String,
-        fileSize: Int64,
-        mimeType: String,
-        accountID: UUID
-    ) async throws -> HTTPUploadModule.UploadSlot {
-        guard let client = accountService?.connectedClient(for: accountID) else {
-            throw FileTransferError.noClient
-        }
-        guard let uploadModule = await client.module(ofType: HTTPUploadModule.self) else {
-            throw FileTransferError.noUploadModule
-        }
-        return try await uploadModule.requestSlot(filename: fileName, size: fileSize, contentType: mimeType)
-    }
-
-    private func performUpload(
-        fileURL: URL,
-        slot: HTTPUploadModule.UploadSlot,
-        mimeType: String,
-        transferID: UUID,
-        onProgress: (@MainActor @Sendable (Double) -> Void)? = nil
-    ) async throws -> String {
-        updateTransferState(id: transferID, state: .uploading(progress: 0))
-
-        guard let putURL = URL(string: slot.putURL) else {
-            throw FileTransferError.uploadFailed("The server provided an invalid upload address")
-        }
-
-        var request = URLRequest(url: putURL)
-        request.httpMethod = "PUT"
-        request.setValue(mimeType, forHTTPHeaderField: "Content-Type")
-        for (name, value) in slot.putHeaders {
-            request.setValue(value, forHTTPHeaderField: name)
-        }
-
-        let delegate = UploadProgressDelegate { progress in
-            Task { @MainActor in
-                self.updateTransferState(id: transferID, state: .uploading(progress: progress))
-                onProgress?(progress)
-            }
-        }
-        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-
-        let (_, response) = try await session.upload(for: request, fromFile: fileURL)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw FileTransferError.uploadFailed("The server sent an invalid response")
-        }
-        guard (200 ... 299).contains(httpResponse.statusCode) else {
-            throw FileTransferError.uploadFailed(Self.uploadStatusText(httpResponse.statusCode))
-        }
-
-        updateTransferState(id: transferID, state: .uploading(progress: 1.0))
-        return slot.getURL
-    }
-
-    /// The readable phrase for a failed upload's HTTP status, capitalized like the other upload failure details.
-    nonisolated static func uploadStatusText(_ statusCode: Int) -> String {
-        let phrase = HTTPURLResponse.localizedString(forStatusCode: statusCode)
-        return phrase.prefix(1).uppercased() + phrase.dropFirst()
-    }
-
-    private func sendDownloadURL(_ downloadURL: String, of file: FileInfo, in conversation: Conversation, accountID: UUID) async throws {
-        guard let chatService else {
-            throw FileTransferError.uploadFailed("The chat service is not available")
-        }
-        let attachment = Attachment(id: UUID(), url: downloadURL, mimeType: file.mimeType, fileName: file.name, fileSize: file.size)
-        let jid = conversation.jid
-        switch conversation.type {
-        case .chat:
-            try await chatService.sendMessage(to: jid, body: downloadURL, accountID: accountID, attachments: [attachment])
-        case .groupchat:
-            try await chatService.sendGroupMessage(to: jid, body: downloadURL, accountID: accountID, attachments: [attachment])
-        }
     }
 
     // MARK: - Private: Module Lookup
@@ -1004,7 +937,7 @@ public final class FileTransferService {
 
     /// A failed row stays failed: only another failure replaces its state. A received row likewise keeps the file it
     /// saved, which Quick Look and Reveal open.
-    private func setTransferState(_ state: TransferState, at index: Int) {
+    func setTransferState(_ state: TransferState, at index: Int) {
         if case .failed = activeTransfers[index].state {
             guard case .failed = state else { return }
         }
@@ -1021,24 +954,5 @@ public final class FileTransferService {
         guard let index = activeTransfers.firstIndex(where: { $0.id == id }) else { return }
         if error is JingleModule.JingleError, case .failed = activeTransfers[index].state { return }
         setTransferState(.failed(Self.failureDetail(of: error)), at: index)
-    }
-}
-
-// MARK: - Upload Progress Delegate
-
-private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, Sendable {
-    private let onProgress: @Sendable (Double) -> Void
-
-    init(onProgress: @escaping @Sendable (Double) -> Void) {
-        self.onProgress = onProgress
-    }
-
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask,
-        didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64
-    ) {
-        guard totalBytesExpectedToSend > 0 else { return }
-        let progress = Double(totalBytesSent) / Double(totalBytesExpectedToSend)
-        onProgress(progress)
     }
 }

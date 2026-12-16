@@ -18,6 +18,7 @@ private final class ListHarness {
     var restsShortContentAtEnd = true
     var bottomPadding: CGFloat = 0
     var showsJumpToNewest = true
+    var context = TranscriptRowContext.history
     private(set) var nearOldestCalls = 0
 
     init() {
@@ -26,7 +27,7 @@ private final class ListHarness {
 
     func show(_ rows: [TranscriptRow], scroller: TranscriptScroller) {
         coordinator.update(TranscriptListInputs(
-            rows: rows, scroller: scroller, context: .history, remoteImageConsent: consent, environment: environment,
+            rows: rows, scroller: scroller, context: context, remoteImageConsent: consent, environment: environment,
             accessibilityIdentifier: "message-list", restsShortContentAtEnd: restsShortContentAtEnd, bottomPadding: bottomPadding, showsJumpToNewest: showsJumpToNewest,
             onNearOldest: { [unowned self] in nearOldestCalls += 1 }
         ))
@@ -398,6 +399,26 @@ struct TranscriptListCoordinatorTests {
         #expect(harness.viewport.minY == before)
 
         scroller.reveal(rows[20].id)
+        let frame = harness.table.rect(ofRow: 20)
+        #expect(abs(frame.midY - harness.viewport.midY) < 1)
+    }
+
+    @Test func `revealing a message drawn as a tile of a grid centers the grid's row`() async throws {
+        var rows = rows(200)
+        let tiles = [rows[20].id, UUID()].compactMap { id -> TranscriptRow.ImageGrid.Tile? in
+            let image = Attachment(id: UUID(), url: "https://upload.example.com/\(id).png", mimeType: "image/png")
+            guard case let .message(message) = makeTranscriptRow(id: id, body: "", attachments: [image]).kind else { return nil }
+            return .message(message)
+        }
+        rows[20] = TranscriptRow(id: rows[20].id, kind: .imageGrid(TranscriptRow.ImageGrid(tiles: tiles)))
+        let harness = ListHarness()
+        // Only a chat draws grids.
+        harness.context = try await .chat(ChatWindowFixture.make().windowState)
+        let scroller = TranscriptScroller()
+        harness.show(rows, scroller: scroller)
+
+        scroller.reveal(tiles[1].id)
+
         let frame = harness.table.rect(ofRow: 20)
         #expect(abs(frame.midY - harness.viewport.midY) < 1)
     }

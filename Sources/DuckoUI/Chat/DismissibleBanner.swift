@@ -33,9 +33,10 @@ struct DismissibleBanner<Accessory: View>: View {
             Image(systemName: symbol)
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text(message)
+            Text(message.withUnhyphenatedBreaks)
                 .font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(message)
             accessory
             Button(action: onDismiss) {
                 Image(systemName: "xmark.circle.fill")

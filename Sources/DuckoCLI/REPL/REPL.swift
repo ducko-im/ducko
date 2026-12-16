@@ -93,6 +93,7 @@ private func dispatchREPLCommand(
     case .sendfile, .senddirect: await handleSendFileREPLCommand(arguments, context: context, currentRoom: currentRoom, directly: kind == .senddirect)
     case .accept, .decline: await handleOfferREPLCommand(arguments, context: context, declining: kind == .decline)
     case .cancel: await handleCancelREPLCommand(arguments, context: context)
+    case .retry: await handleRetryREPLCommand(arguments, context: context)
     case .transfers: await handleTransfersREPLCommand(context: context)
     case .savefile: await handleSaveFileREPLCommand(arguments, context: context)
     case .rooms: await handleRoomsREPLCommand(arguments, context: context)
@@ -133,7 +134,7 @@ private func dispatchRoomREPLCommand(
     case .affiliations: await handleAffiliationsREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .config: await handleConfigREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .moderate: await handleModerateREPLCommand(arguments, context: context, currentRoom: currentRoom)
-    case .send, .roster, .status, .who, .add, .remove, .group, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
+    case .send, .roster, .status, .who, .add, .remove, .group, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
     }
     return .unchanged
 }

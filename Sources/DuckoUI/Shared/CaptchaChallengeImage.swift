@@ -24,6 +24,7 @@ struct CaptchaChallengeImage: View {
             }
         case let .link(url):
             Link("Open the CAPTCHA image", destination: url)
+                .pointerStyle(.link)
                 .accessibilityIdentifier("registration-captcha-image-link")
         case .unavailable:
             unavailableNote

@@ -37,7 +37,7 @@ struct REPLCommandTests {
     @Test(arguments: [
         REPLCommand.Kind.status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic,
         .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline,
-        .cancel, .rooms, .avatar
+        .cancel, .retry, .rooms, .avatar
     ])
     func `optional arguments and operation usage errors remain recognized`(kind: REPLCommand.Kind) {
         #expect(REPLCommand(kind.rawValue).kind == kind)
@@ -166,6 +166,7 @@ Commands:
   /accept [id]             Accept incoming file transfer into Downloads
   /decline [id]            Decline incoming file transfer
   /cancel [sid]            Cancel a direct file transfer
+  /retry [jid|file]        Send a failed direct file transfer again
   /transfers               List active transfers
   /savefile <jid>          Save the last encrypted file from a chat to Downloads
   /rooms [service]         Discover available rooms

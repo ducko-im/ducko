@@ -125,6 +125,13 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
             || attachments.contains { SearchableText($0.displayFileName).contains(query) }
     }
 
+    /// The file this account sent directly from this device, or nil for any other message: only such a file is kept on
+    /// this device as the attachment's own.
+    public var directlySentFileURL: URL? {
+        guard isOutgoing else { return nil }
+        return attachments.lazy.compactMap(\.localFileURL).first
+    }
+
     /// Whether this message was received from the same sender as a message received from `fromJID` as `roomSender`.
     /// Both must share the nickname or address, and the occupant id where both carry one, since another of a room's
     /// occupants can take the nickname and reuse a message id.

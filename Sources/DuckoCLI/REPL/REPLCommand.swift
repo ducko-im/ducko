@@ -48,6 +48,7 @@ struct REPLCommand {
         case accept = "/accept"
         case decline = "/decline"
         case cancel = "/cancel"
+        case retry = "/retry"
         case transfers = "/transfers"
         case savefile = "/savefile"
         case rooms = "/rooms"
@@ -112,6 +113,7 @@ struct REPLCommand {
             case .accept: ["  /accept [id]             Accept incoming file transfer into Downloads"]
             case .decline: ["  /decline [id]            Decline incoming file transfer"]
             case .cancel: ["  /cancel [sid]            Cancel a direct file transfer"]
+            case .retry: ["  /retry [jid|file]        Send a failed direct file transfer again"]
             case .transfers: ["  /transfers               List active transfers"]
             case .savefile: ["  /savefile <jid>          Save the last encrypted file from a chat to Downloads"]
             case .rooms: ["  /rooms [service]         Discover available rooms"]
@@ -135,7 +137,7 @@ struct REPLCommand {
             switch self {
             case .send, .add, .remove, .group, .rename, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .directedPresence, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
             case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
-            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .rooms, .avatar: true
+            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .rooms, .avatar: true
             }
         }
     }

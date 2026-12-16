@@ -8,7 +8,8 @@ Usage: python3 seed_transcript.py <conversation dir> <variant> [--last-outgoing-
 
 Times are on presentation.date, or on a message's own date, in presentation.timeZone. Writes a day file per UTC
 date, as the app names them, and removes the folder's other day files. An edit's time is relative to now, so its
-"(edited …)" label reads the same on every run unless a minute rolls over before the capture.
+"Edited" accessibility label, such as "Edited 2 minutes ago", reads the same on every run unless a minute rolls over
+before the capture.
 """
 import argparse
 import datetime
@@ -98,7 +99,8 @@ for message in messages:
         lines.append({
             "action": "edit", "body": message["body"], "targetMessageID": message["id"], "timestamp": iso(edited), "type": "amend",
         })
-    # Retracted at the message's own time, so its "(retracted …)" label changes monthly rather than by the minute.
+    # Retracted at the message's own time, so the relative time its accessibility label reads changes monthly rather
+    # than by the minute.
     if message.get("retracted"):
         lines.append({"action": "retract", "targetMessageID": message["id"], "timestamp": iso(moment_of(message)), "type": "amend"})
 

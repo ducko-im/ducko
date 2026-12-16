@@ -31,7 +31,6 @@ struct ReceivingFileRow: View {
             MessageContentView(
                 message: placeholder,
                 isGroupchatIncoming: false,
-                isMetadataVisible: false,
                 actionSenderName: windowState.displayName,
                 loadsIncomingImagesOnSight: false,
                 transferStatus: file.status,

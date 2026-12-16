@@ -7,11 +7,6 @@ struct MessageBodySegmentsView: View {
     /// A search's text, whose occurrences in the message's text are highlighted.
     let highlight: String?
 
-    /// Derived from the text color so code stands apart on either bubble color.
-    private var codeTint: Color {
-        Palette.bubbleText(isOutgoing: isOutgoing).opacity(0.12)
-    }
-
     /// Derived from the text color, since the accent color would vanish on a sent message's bubble.
     private var quoteBar: Color {
         Palette.bubbleText(isOutgoing: isOutgoing).opacity(0.45)
@@ -21,9 +16,9 @@ struct MessageBodySegmentsView: View {
         ForEach(segments.enumerated(), id: \.offset) { _, segment in
             switch segment {
             case let .text(text):
-                Text(tintingCode(in: text), highlighting: highlight)
+                Self.text(text, isOutgoing: isOutgoing, highlight: highlight)
             case let .codeBlock(code):
-                CodeBlockView(code: code, tint: codeTint, highlight: highlight)
+                CodeBlockView(code: code, tint: Palette.codeTint(isOutgoing: isOutgoing), highlight: highlight)
             case let .quote(quoted):
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 1)
@@ -42,11 +37,12 @@ struct MessageBodySegmentsView: View {
         }
     }
 
-    private func tintingCode(in text: AttributedString) -> AttributedString {
+    /// A text segment with its code tinted.
+    static func text(_ text: AttributedString, isOutgoing: Bool, highlight: String?) -> Text {
         var text = text
         for range in MessageBodySegment.codeRanges(in: text) {
-            text[range].backgroundColor = codeTint
+            text[range].backgroundColor = Palette.codeTint(isOutgoing: isOutgoing)
         }
-        return text
+        return Text(text, highlighting: highlight)
     }
 }

@@ -184,3 +184,62 @@ private func lastSharedEncryptedFile(
         limit = min(2 * limit, maxSavedFileSearchCount)
     }
 }
+
+/// How many of each chat's newest messages are searched for a failed file to send again.
+private let failedTransferSearchCount = 200
+
+func handleRetryREPLCommand(_ arguments: String, context: REPLContext) async {
+    await print(retryREPLLine(arguments, context: context))
+}
+
+/// What `/retry` prints. It sends again the newest file this account sent directly whose failure is stored, or the one
+/// whose contact or file name is `arguments`. When several different files match, it names them instead; when they all
+/// share a file name and a contact, it sends the newest. With no match, it prints that none failed.
+func retryREPLLine(_ arguments: String, context: REPLContext) async -> String {
+    do {
+        let candidates = try await failedDirectSends(context: context)
+        let matching = arguments.isEmpty
+            ? Array(candidates.prefix(1))
+            : candidates.filter { $0.conversation.jid.description == arguments || $0.fileURL.lastPathComponent == arguments }
+        guard let chosen = matching.first else { throw CLIError.noFailedTransfers }
+        guard matching.allSatisfy({
+            $0.fileURL.lastPathComponent == chosen.fileURL.lastPathComponent && $0.conversation.id == chosen.conversation.id
+        }) else {
+            throw CLIError.ambiguousFailedTransfer(matching.map { "\($0.fileURL.lastPathComponent) (\($0.conversation.jid))" })
+        }
+        guard let offerID = await context.environment.fileTransferService.retryDirectTransfer(
+            messageID: chosen.messageID, fileURL: chosen.fileURL, in: chosen.conversation, accountID: context.accountID
+        ) else { throw CLIError.noFailedTransfers }
+        return context.formatter.formatCommandResult(.transferRetried(
+            offerID: offerID, fileName: chosen.fileURL.lastPathComponent, jid: chosen.conversation.jid.description
+        ))
+    } catch {
+        return context.formatter.formatError(error)
+    }
+}
+
+private struct FailedDirectSend {
+    let messageID: UUID
+    let fileURL: URL
+    let conversation: Conversation
+    let timestamp: Date
+}
+
+/// This account's files sent directly in one-to-one chats whose failure is stored and that no attempt sends right now,
+/// newest first.
+private func failedDirectSends(context: REPLContext) async throws -> [FailedDirectSend] {
+    let environment = context.environment
+    let conversations = try await environment.chatService.fetchAllConversations()
+        .filter { $0.accountID == context.accountID && $0.isDirectChat }
+    var failed: [FailedDirectSend] = []
+    for conversation in conversations {
+        let messages = try await environment.chatService.fetchMessageHistory(for: conversation.id, before: nil, limit: failedTransferSearchCount)
+        // Newest first, so the stable sort below keeps the message written last ahead of others from the same second.
+        for message in messages.reversed() where message.isOutgoing && message.errorText != nil {
+            guard let fileURL = message.directlySentFileURL,
+                  await !environment.fileTransferService.isTransferRunning(id: message.id) else { continue }
+            failed.append(FailedDirectSend(messageID: message.id, fileURL: fileURL, conversation: conversation, timestamp: message.timestamp))
+        }
+    }
+    return failed.sorted { $0.timestamp > $1.timestamp }
+}

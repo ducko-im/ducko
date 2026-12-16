@@ -262,8 +262,9 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
 
     // MARK: - Position
 
+    /// The row with `id`, or the grid row holding it as a tile.
     private func index(of id: UUID) -> Int? {
-        rows.firstIndex { $0.id == id }
+        rows.firstIndex { $0.holds(id) }
     }
 
     /// Where the view is now. The top slot is never what is being read: rows are inserted right below it.
@@ -390,8 +391,9 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
             noteHeights(ofRows: changed)
             isChanging = false
         }
-        let height = inputs.scroller.heights.height(of: id)
-        settle(at: .reading(id: id, offset: max(0, (clipView.bounds.height - height) / 2)))
+        let rowID = rows[index].id
+        let height = inputs.scroller.heights.height(of: rowID)
+        settle(at: .reading(id: rowID, offset: max(0, (clipView.bounds.height - height) / 2)))
     }
 
     // MARK: - TranscriptScrollerList

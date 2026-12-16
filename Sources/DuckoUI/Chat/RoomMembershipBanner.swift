@@ -15,9 +15,10 @@ struct RoomMembershipBanner: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .accessibilityHidden(true)
-                Text(Self.message(for: membership))
+                Text(Self.message(for: membership).withUnhyphenatedBreaks)
                     .font(.callout)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel(Self.message(for: membership))
                 rejoinButton(for: membership)
             }
             .padding(.horizontal, 12)

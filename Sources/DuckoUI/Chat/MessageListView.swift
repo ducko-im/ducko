@@ -45,8 +45,12 @@ struct MessageListView: View {
                 isLoadingOlder: windowState.isLoadingOlder,
                 editing: windowState.editingMessage.map { ($0.id, windowState.editText) }
             ),
-            transfers: environment.fileTransferService.activeTransfers,
-            receivingTransfers: windowState.receivingTransfers,
+            transfers: TranscriptRows.Transfers(
+                all: environment.fileTransferService.activeTransfers,
+                sending: windowState.sendingTransfers,
+                receiving: windowState.receivingTransfers,
+                isRunning: { environment.fileTransferService.isTransferRunning(id: $0) }
+            ),
             linkPreview: { windowState.linkPreview(for: $0) }
         )
     }

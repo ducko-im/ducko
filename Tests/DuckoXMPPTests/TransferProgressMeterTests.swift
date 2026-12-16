@@ -1,15 +1,15 @@
 import Testing
 @testable import DuckoXMPP
 
-enum JingleProgressMeterTests {
+enum TransferProgressMeterTests {
     private static let start = ContinuousClock.now
 
     /// Feeds the meter `bytesPerStep` every `step` from the start until `duration` has passed, and returns every emission.
     private static func run(
-        _ meter: inout JingleProgressMeter, from offset: Duration = .zero, for duration: Duration,
+        _ meter: inout TransferProgressMeter, from offset: Duration = .zero, for duration: Duration,
         step: Duration, bytesPerStep: Int64, startingAt bytes: Int64 = 0, totalBytes: Int64 = .max
-    ) -> (emissions: [JingleProgressMeter.Emission], bytes: Int64) {
-        var emissions: [JingleProgressMeter.Emission] = []
+    ) -> (emissions: [TransferProgressMeter.Emission], bytes: Int64) {
+        var emissions: [TransferProgressMeter.Emission] = []
         var transferred = bytes
         var elapsed = offset + step
         while elapsed <= offset + duration {
@@ -25,7 +25,7 @@ enum JingleProgressMeterTests {
     struct Throttle {
         @Test
         func `The first update is reported and later ones at most every 250 ms`() {
-            var meter = JingleProgressMeter(startedAt: start)
+            var meter = TransferProgressMeter(startedAt: start)
             let (emissions, _) = run(&meter, for: .seconds(2), step: .milliseconds(10), bytesPerStep: 4096)
 
             #expect(emissions.first?.bytesTransferred == 4096)
@@ -34,7 +34,7 @@ enum JingleProgressMeterTests {
 
         @Test
         func `The update that completes the transfer is always reported`() {
-            var meter = JingleProgressMeter(startedAt: start)
+            var meter = TransferProgressMeter(startedAt: start)
             #expect(meter.record(bytesTransferred: 10, totalBytes: 20, at: start + .milliseconds(10)) != nil)
             #expect(meter.record(bytesTransferred: 15, totalBytes: 20, at: start + .milliseconds(20)) == nil)
 
@@ -46,7 +46,7 @@ enum JingleProgressMeterTests {
     struct Rate {
         @Test
         func `No rate is reported during the first second`() {
-            var meter = JingleProgressMeter(startedAt: start)
+            var meter = TransferProgressMeter(startedAt: start)
             let (emissions, _) = run(&meter, for: .milliseconds(990), step: .milliseconds(10), bytesPerStep: 4096)
 
             #expect(!emissions.isEmpty)
@@ -55,7 +55,7 @@ enum JingleProgressMeterTests {
 
         @Test
         func `A constant rate is reported as that rate`() throws {
-            var meter = JingleProgressMeter(startedAt: start)
+            var meter = TransferProgressMeter(startedAt: start)
             let (emissions, _) = run(&meter, for: .seconds(5), step: .milliseconds(10), bytesPerStep: 1000)
 
             let rate = try #require(emissions.last?.bytesPerSecond)
@@ -64,7 +64,7 @@ enum JingleProgressMeterTests {
 
         @Test
         func `The rate follows a step change within three smoothing times`() throws {
-            var meter = JingleProgressMeter(startedAt: start)
+            var meter = TransferProgressMeter(startedAt: start)
             let (_, bytes) = run(&meter, for: .seconds(10), step: .milliseconds(10), bytesPerStep: 1000)
             let (emissions, _) = run(
                 &meter, from: .seconds(10), for: .seconds(9), step: .milliseconds(10), bytesPerStep: 4000, startingAt: bytes

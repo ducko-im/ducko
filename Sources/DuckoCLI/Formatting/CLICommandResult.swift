@@ -14,6 +14,7 @@ enum CLICommandResult {
     case transferAccepted(offerID: String, directory: String)
     case transferDeclined(offerID: String)
     case transferCanceled(fileName: String)
+    case transferRetried(offerID: String, fileName: String, jid: String)
     case encryptedFileSaved(path: String)
     case messageRetracted(id: String)
     case messageEdited(id: String)
@@ -62,6 +63,7 @@ enum CLICommandResult {
         case let .transferAccepted(offerID, directory): "Accepted file transfer: \(offerID), saving to \(directory)"
         case let .transferDeclined(offerID): "Declined file transfer: \(offerID)"
         case let .transferCanceled(fileName): "Canceled file transfer: \(fileName)"
+        case let .transferRetried(_, fileName, jid): "Sending \(fileName) to \(jid) directly again. Use /transfers to check progress."
         case let .encryptedFileSaved(path): "Saved encrypted file to \(path)"
         case let .messageRetracted(id): "Retracted message: \(id)"
         case let .messageEdited(id): "Edited message: \(id)"

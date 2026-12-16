@@ -789,13 +789,20 @@ struct ChatWindowStateTests {
             let fileURL = directory.appendingPathComponent("notes.txt")
             try "hello".write(to: fileURL, atomically: true, encoding: .utf8)
 
-            // Upload, the choice every batch starts with: this account is not connected, so the composer says so and
-            // the chat gets no row.
+            // Upload, the choice every batch starts with: this account is not connected, so the file's bubble says so,
+            // the composer does not, and nothing is stored.
             windowState.addAttachment(url: fileURL)
             #expect(!windowState.sendsAttachmentsDirectly)
             await windowState.sendAttachments()
-            #expect(windowState.lastSendError != nil)
+            #expect(windowState.lastSendError == nil)
+            let upload = try #require(windowState.sendingTransfers.first)
+            guard case let .failed(reason) = upload.state else {
+                Issue.record("Expected a failed upload, got \(upload.state)")
+                return
+            }
+            #expect(reason == FileTransferService.FileTransferError.noClient.localizedDescription)
             #expect(await fixture.transcripts.messages.isEmpty)
+            fixture.environment.fileTransferService.removeUpload(id: upload.id)
 
             // Directly: the file gets its row, which carries the reason once no device turns out to take it.
             windowState.addAttachment(url: fileURL)
@@ -839,6 +846,62 @@ struct ChatWindowStateTests {
         service.registerTransferForTesting(Self.incomingTransfer(from: Self.jidString, accountID: fixture.accountID, direction: .outgoing))
 
         #expect(fixture.windowState.receivingTransfers.map(\.id) == [receiving.id])
+    }
+
+    @Test func `a chat's uploads are the ones of its own conversation, not of another at the same address`() async throws {
+        let fixture = try await ChatWindowFixture.make(jidString: "room@conference.example.com", type: .groupchat)
+        let service = fixture.environment.fileTransferService
+        let ownConversation = try #require(fixture.windowState.conversation)
+        var privateChat = ownConversation
+        privateChat.id = UUID()
+        try await withTemporaryDirectory { directory in
+            let fileURL = directory.appendingPathComponent("notes.txt")
+            try "hello".write(to: fileURL, atomically: true, encoding: .utf8)
+
+            let own = try service.queueUpload(url: fileURL, in: ownConversation, accountID: fixture.accountID)
+            _ = try service.queueUpload(url: fileURL, in: privateChat, accountID: fixture.accountID)
+
+            #expect(fixture.windowState.sendingTransfers.map(\.id) == [own])
+        }
+    }
+
+    /// The stored outcome outranks a running transfer in the bubble, so the loaded copy must lose its failure at once:
+    /// a refresh reads only the newest messages again, so an older one keeps the copy it was loaded with.
+    @Test func `Retry on a failed direct send clears the loaded failure and starts the attempt in its bubble`() async throws {
+        let fixture = try await ChatWindowFixture.make(loads: false)
+        let start = Date(timeIntervalSinceNow: -3600)
+        var failed = ChatMessage(
+            id: UUID(), conversationID: fixture.conversationID, fromJID: Self.jidString, body: "", timestamp: start,
+            isOutgoing: true, isDelivered: false, isEdited: false, type: "chat",
+            attachments: [.locallySaved(id: UUID(), fileURL: URL(fileURLWithPath: "/tmp/notes.txt"))]
+        )
+        failed.errorText = "The contact declined the transfer"
+        try await fixture.transcripts.appendMessage(failed)
+        let newer = (1 ... MessageWindow.refreshDepth + 10).map { offset in
+            ChatMessage(
+                id: UUID(), conversationID: fixture.conversationID, fromJID: Self.jidString, body: "text",
+                timestamp: start.addingTimeInterval(TimeInterval(offset)), isOutgoing: false, isDelivered: true, isEdited: false, type: "chat"
+            )
+        }
+        try await fixture.transcripts.appendMessages(newer)
+        await fixture.windowState.load()
+        // Scrolled up, a refresh keeps the older pages.
+        let list = StandInTranscriptList(attachedTo: fixture.windowState.scroller)
+        list.arrive(at: .reading(id: UUID(), offset: 40))
+        for _ in 0 ..< 10 where !fixture.windowState.messages.contains(where: { $0.id == failed.id }) {
+            await fixture.windowState.loadOlderMessages()
+        }
+        try #require(fixture.windowState.messages.first { $0.id == failed.id }?.errorText != nil)
+
+        await fixture.windowState.retryTransfer(id: failed.id)
+        try await eventually {
+            await fixture.transcripts.amendments.contains { $0.amendment.targetMessageID == failed.id && $0.amendment.errorText == nil }
+        }
+        await fixture.windowState.refreshMessages()
+
+        let retried = try #require(fixture.windowState.messages.first { $0.id == failed.id })
+        #expect(retried.errorText == nil)
+        #expect(fixture.environment.fileTransferService.activeTransfers.contains { $0.id == failed.id })
     }
 
     @Test func `a room gets no receiving row for a file one of its occupants is sending`() async throws {

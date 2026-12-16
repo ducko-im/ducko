@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum Palette {
-    static let accent = Color(light: 0x5B9BD5, dark: 0x4A8BC2)
+    static let accent = Color(light: 0x307ABD, dark: 0x3C7BB1)
     static let separator = Color(light: 0xE0E0E0, dark: 0x3A3A3A)
     private static let outgoingBubble = accent
     private static let incomingBubble = Color(light: 0xE5E5EA, dark: 0x38383A)
@@ -20,8 +20,17 @@ enum Palette {
     /// `.secondary` is too faint on the accent-colored bubble, so a sent message's secondary text uses the bubble's
     /// text color at a higher opacity.
     static func bubbleSecondaryText(isOutgoing: Bool) -> AnyShapeStyle {
-        isOutgoing ? AnyShapeStyle(outgoingBubbleText.opacity(0.8)) : AnyShapeStyle(.secondary)
+        isOutgoing ? AnyShapeStyle(outgoingBubbleText.opacity(0.85)) : AnyShapeStyle(.secondary)
     }
+
+    /// The tint behind code. A sent message's code sits on a darkening tint, since a lightening one would take its white
+    /// text below a readable contrast.
+    static func codeTint(isOutgoing: Bool) -> Color {
+        isOutgoing ? .black.opacity(0.12) : incomingBubbleText.opacity(0.12)
+    }
+
+    /// The dark shade over an image that its time, or a transfer's state, is drawn on.
+    static let imageShade = Color.black.opacity(0.45)
 
     static func fileCard(isOutgoing: Bool) -> Color {
         isOutgoing ? .black.opacity(0.15) : Color(.textBackgroundColor)

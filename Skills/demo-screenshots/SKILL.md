@@ -340,9 +340,9 @@ After a rebuild of the copy from changed sources, or a change of `content.json`,
 
 Copy `out` to the host (`zsh Skills/lume-vm/scripts/vm.sh pull /Users/lume/work/out <host folder>`) and read every PNG. Accessibility asserts your own status, the badges and typing on tabs and on contact and room rows, the tab overflow control, the input text, the edited message's editor, the selected row, collapsed groups, the empty chat, the key window, the first tab's last message, the last outgoing message's delivery mark and the Dock badge. Only the PNGs show the rest:
 
-- hover effects: the status picker's fill, the traffic lights' glyphs, Marco's tab close button, the first grouped bubble's metadata
+- hover effects: the status picker's fill, the traffic lights' glyphs, Marco's tab close button
 - the accent selection in `contacts-selected-key`, `chat-text-selected-key` and `chat-text-selected-outgoing`, and the unemphasized one in `contacts-selected-inactive` and `chat-text-selected-inactive`
-- the "(edited 2 minutes ago)" label
+- the "Edited" label inside the edited bubble's corner
 - in `chat-editing`, the edit bubble's accent outline and size, and the other messages dimmed around it
 - no hover effect in any state that names none
 
@@ -382,7 +382,7 @@ The run sets the system appearance for each pass through System Events and confi
 
 The copy launches with `-NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 0`, which holds a focused field's caret on: five captures 0.3 s apart matched exactly with them, and differed by the caret without them.
 
-Run `swift scripts/compare.swift <a.png> <b.png> [diff.png]` to compare two runs. It prints the pixels differing by more than 2 in any channel and the largest difference. Given `diff.png`, it draws those pixels in red. Two runs of the same build, content and settings differ only in text anti-aliasing, and in the "(edited …)" label when its minute rolls over.
+Run `swift scripts/compare.swift <a.png> <b.png> [diff.png]` to compare two runs. It prints the pixels differing by more than 2 in any channel and the largest difference. Given `diff.png`, it draws those pixels in red. Two runs of the same build, content and settings differ only in text anti-aliasing.
 
 ### Adding a State
 

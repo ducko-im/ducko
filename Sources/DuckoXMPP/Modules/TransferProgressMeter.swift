@@ -1,11 +1,22 @@
 import Darwin
 
 /// Measures a transfer's throughput and limits how often its progress is reported.
-struct JingleProgressMeter {
-    struct Emission: Equatable {
-        let bytesTransferred: Int64
+public struct TransferProgressMeter: Sendable {
+    public struct Emission: Equatable, Sendable {
+        public let bytesTransferred: Int64
+        public let totalBytes: Int64
         /// The smoothed rate, or `nil` while the transfer is too young for one.
-        let bytesPerSecond: Double?
+        public let bytesPerSecond: Double?
+
+        public var fraction: Double {
+            totalBytes > 0 ? Double(bytesTransferred) / Double(totalBytes) : 0
+        }
+
+        public init(bytesTransferred: Int64, totalBytes: Int64, bytesPerSecond: Double?) {
+            self.bytesTransferred = bytesTransferred
+            self.totalBytes = totalBytes
+            self.bytesPerSecond = bytesPerSecond
+        }
     }
 
     private static let sampleInterval = Duration.milliseconds(100)
@@ -19,14 +30,14 @@ struct JingleProgressMeter {
     private var lastEmissionAt: ContinuousClock.Instant?
     private var rate: Double?
 
-    init(startedAt: ContinuousClock.Instant) {
+    public init(startedAt: ContinuousClock.Instant) {
         self.startedAt = startedAt
         self.lastSampleAt = startedAt
     }
 
     /// Takes the byte count reached at `now`, and returns the update to report: the first one, one at most every
     /// 250 ms after it, and always the one that completes the transfer.
-    mutating func record(bytesTransferred: Int64, totalBytes: Int64, at now: ContinuousClock.Instant) -> Emission? {
+    public mutating func record(bytesTransferred: Int64, totalBytes: Int64, at now: ContinuousClock.Instant) -> Emission? {
         let sinceSample = now - lastSampleAt
         if sinceSample >= Self.sampleInterval {
             let instantRate = Double(bytesTransferred - lastSampleBytes) / (sinceSample / .seconds(1))
@@ -42,7 +53,9 @@ struct JingleProgressMeter {
         let isDue = lastEmissionAt.map { now - $0 >= Self.emissionInterval } ?? true
         guard isDue || bytesTransferred == totalBytes else { return nil }
         lastEmissionAt = now
-        return Emission(bytesTransferred: bytesTransferred, bytesPerSecond: now - startedAt >= Self.warmUp ? rate : nil)
+        return Emission(
+            bytesTransferred: bytesTransferred, totalBytes: totalBytes, bytesPerSecond: now - startedAt >= Self.warmUp ? rate : nil
+        )
     }
 }
 
@@ -51,7 +64,7 @@ extension JingleModule {
     /// through.
     func recordProgress(sid: String, offerID: String, bytesTransferred: Int64, totalBytes: Int64, context: ModuleContext) {
         let now = ContinuousClock.now
-        let emission = state.withLock { state -> JingleProgressMeter.Emission? in
+        let emission = state.withLock { state -> TransferProgressMeter.Emission? in
             guard Self.session(sid, offerID: offerID, in: state) != nil else { return nil }
             return state.resources[sid]?.progressMeter?.record(bytesTransferred: bytesTransferred, totalBytes: totalBytes, at: now)
         }

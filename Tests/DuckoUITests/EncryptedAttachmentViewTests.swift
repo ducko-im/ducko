@@ -78,7 +78,7 @@ struct EncryptedAttachmentViewTests {
         )
         let consent = RemoteImageConsent()
         let content = MessageContentView(
-            message: message, isGroupchatIncoming: false, isMetadataVisible: false, actionSenderName: "",
+            message: message, isGroupchatIncoming: false, actionSenderName: "",
             loadsIncomingImagesOnSight: loadsOnSight, transferStatus: nil
         )
         let window = Self.show(content.environment(Self.environment(fixture)).environment(consent))

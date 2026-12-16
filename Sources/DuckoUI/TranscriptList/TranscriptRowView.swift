@@ -37,6 +37,29 @@ struct TranscriptRowView: View {
                 }
                 TimelineNoteView(note: note, contactName: contactName)
             }
+        case let .sendingFile(file):
+            switch context {
+            case let .chat(windowState):
+                SendingFileRow(id: row.id, file: file, windowState: windowState)
+                    .padding(.top, rowSpacing(fileGroup: file.fileGroup, startsGroup: file.startsGroup))
+                    .padding(.horizontal)
+            case .history:
+                EmptyView()
+            }
+        case let .imageGrid(grid):
+            switch context {
+            case let .chat(windowState):
+                VStack(spacing: 0) {
+                    if let first = grid.firstMessage, first.startsDay {
+                        DaySeparator(date: first.message.timestamp)
+                    }
+                    ImageGridRow(grid: grid, windowState: windowState)
+                        .padding(.top, rowSpacing(fileGroup: grid.fileGroup, startsGroup: grid.startsGroup))
+                        .padding(.horizontal)
+                }
+            case .history:
+                EmptyView()
+            }
         case let .receivingFile(file):
             switch context {
             case let .chat(windowState):
@@ -56,7 +79,6 @@ struct TranscriptRowView: View {
 private struct ChatMessageRow: View {
     let row: TranscriptRow.Message
     let windowState: ChatWindowState
-    @State private var isHovered = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -64,9 +86,8 @@ private struct ChatMessageRow: View {
                 DaySeparator(date: row.message.timestamp)
             }
 
-            MessageBubbleView(row: row, isHovered: isHovered, windowState: windowState)
+            MessageBubbleView(row: row, windowState: windowState)
                 .messageRowFrame(row)
-                .onHover { isHovered = $0 }
         }
     }
 }
@@ -84,11 +105,18 @@ private struct DaySeparator: View {
     }
 }
 
+/// The space above a row: none within a run of files drawn as one bubble, a little within a sender's group of messages,
+/// and more before a new group.
+private func rowSpacing(fileGroup: MessagePosition?, startsGroup: Bool) -> CGFloat {
+    if fileGroup?.isFirstInGroup == false { return 0 }
+    return startsGroup ? 8 : 2
+}
+
 extension View {
-    /// The space above and beside a message row, closer to the row before it within a group, and the tint of a search
-    /// result, stronger on the current one.
+    /// The space above and beside a message row, as `rowSpacing` gives it, and the tint of a search result, stronger on
+    /// the current one.
     func messageRowFrame(_ row: TranscriptRow.Message) -> some View {
-        padding(.top, row.position.isFirstInGroup ? 8 : 2)
+        padding(.top, rowSpacing(fileGroup: row.fileGroup, startsGroup: row.position.isFirstInGroup))
             .padding(.horizontal)
             .background(
                 row.searchMatch.map { Color.yellow.opacity($0.isCurrent ? 0.4 : 0.15) } ?? Color.clear,

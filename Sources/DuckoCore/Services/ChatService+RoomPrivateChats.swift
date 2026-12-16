@@ -6,7 +6,10 @@ import Foundation
 /// sent in a private chat is encrypted, so no message or correction is sent in one that has encryption switched on.
 extension ChatService {
     /// Sends `body` in the private chat `conversation`, as a reply to `quoted` when given.
-    func sendPrivateMessage(_ body: String, inPrivateChat conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID) async throws {
+    func sendPrivateMessage(
+        _ body: String, inPrivateChat conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID,
+        attachments: [Attachment] = [], messageID: UUID = UUID()
+    ) async throws {
         guard !conversation.encryptionEnabled else { throw ChatServiceError.encryptionFailed(Self.privateChatsUnencrypted) }
         let chat = try await privateChat(conversation, accountID: accountID)
         var reply: MessageReply?
@@ -18,7 +21,7 @@ extension ChatService {
         let stanzaID = chat.client.generateID()
 
         let message = ChatMessage(
-            id: UUID(),
+            id: messageID,
             conversationID: chat.conversation.id,
             stanzaID: stanzaID,
             fromJID: chat.nickname,
@@ -31,7 +34,8 @@ extension ChatService {
             type: "chat",
             replyToID: reply?.id,
             replyToJID: reply?.author.description,
-            replyFallbackRange: reply?.fallbackRange
+            replyFallbackRange: reply?.fallbackRange,
+            attachments: attachments
         )
         try await persistMessage(message, in: chat.conversation, accountID: accountID)
 
@@ -40,7 +44,8 @@ extension ChatService {
         let chatState = attachedChatState(for: .occupant(chat.occupant), accountID: accountID)
         do {
             try await chat.mucModule.sendPrivateMessage(
-                to: chat.room, nickname: chat.nickname, body: wireBody, id: stanzaID, additionalElements: (reply?.elements ?? []) + chatState
+                to: chat.room, nickname: chat.nickname, body: wireBody, id: stanzaID,
+                additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? []) + chatState
             )
         } catch {
             try? await recordLocalRetraction(of: message, stanzaID: stanzaID, in: chat.conversation.id)

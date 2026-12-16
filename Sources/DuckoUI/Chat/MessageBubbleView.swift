@@ -5,7 +5,6 @@ struct MessageBubbleView: View {
     /// Everything that decides the bubble's height. `windowState` is for the avatar, the menu, an edited bubble's
     /// state and the dimming of the other bubbles while one is edited, none of which changes it.
     let row: TranscriptRow.Message
-    let isHovered: Bool
     let windowState: ChatWindowState
 
     private var message: ChatMessage {
@@ -16,10 +15,11 @@ struct MessageBubbleView: View {
         message.type == "groupchat" && !message.isOutgoing
     }
 
-    /// Whether the bubble is one accessibility element. Attachments, link previews, code blocks and links keep theirs
-    /// apart, since a combined element would hide their controls and links from assistive tech.
+    /// Whether the bubble is one accessibility element. Attachments, link previews, code blocks, links and the mark of a
+    /// failed send keep theirs apart, since a combined element would hide their controls, links and reason from assistive
+    /// tech.
     private var combinesAccessibility: Bool {
-        guard message.attachments.isEmpty, row.linkPreview == nil else { return false }
+        guard message.attachments.isEmpty, row.linkPreview == nil, message.errorText == nil else { return false }
         guard let shownBody = message.shownBody else { return true }
         return !shownBody.containsCodeBlock && !shownBody.containsLink
     }
@@ -44,20 +44,17 @@ struct MessageBubbleView: View {
                 MessageContentView(
                     message: message,
                     isGroupchatIncoming: isGroupchatIncoming,
-                    isMetadataVisible: row.position.isLastInGroup || isHovered,
                     actionSenderName: row.actionSenderName,
                     loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
                     transferStatus: row.transferStatus,
+                    fileGroup: row.fileGroup,
+                    linkPreview: row.linkPreview,
                     stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
+                    retryTransfer: row.canRetry ? { Task { await windowState.retryTransfer(id: message.id) } } : nil,
                     highlight: row.searchMatch?.query,
                     header: {
                         if let replyQuote = row.replyQuote {
                             ReplyQuoteView(senderName: replyQuote.senderName, bodyPreview: replyQuote.previewText)
-                        }
-                    },
-                    footer: {
-                        if let linkPreview = row.linkPreview {
-                            LinkPreviewCard(preview: linkPreview)
                         }
                     }
                 )

@@ -21,11 +21,14 @@ struct TranscriptRowsTests {
         _ messages: [ChatMessage],
         chat: TranscriptRows.Details = TranscriptRows.Details(),
         transfers: [FileTransferService.ActiveTransfer] = [],
+        sending: [FileTransferService.ActiveTransfer] = [],
+        running: Set<UUID> = [],
         previews: [UUID: LinkPreview] = [:]
     ) -> [TranscriptRow] {
         TranscriptRows.chat(
             items: messages.map(TimelineItem.message), details: chat,
-            transfers: transfers, receivingTransfers: [], linkPreview: { previews[$0.id] }
+            transfers: TranscriptRows.Transfers(all: transfers, sending: sending, isRunning: { running.contains($0) }),
+            linkPreview: { previews[$0.id] }
         )
     }
 
@@ -146,7 +149,7 @@ struct TranscriptRowsTests {
 
         let rows = TranscriptRows.chat(
             items: items, details: TranscriptRows.Details(),
-            transfers: [], receivingTransfers: [], linkPreview: { _ in nil }
+            transfers: TranscriptRows.Transfers(all: [], receiving: []), linkPreview: { _ in nil }
         )
 
         guard case let .note(_, _, noteStartsDay) = rows[1].kind, case let .message(after) = rows[2].kind else {
@@ -191,7 +194,7 @@ struct TranscriptRowsTests {
 
         let rows = TranscriptRows.chat(
             items: [.message(sent)], details: TranscriptRows.Details(displayName: "Bob"),
-            transfers: [transfer(sent.id, .negotiating, .outgoing)], receivingTransfers: [receiving], linkPreview: { _ in nil }
+            transfers: TranscriptRows.Transfers(all: [transfer(sent.id, .negotiating, .outgoing)], receiving: [receiving]), linkPreview: { _ in nil }
         )
 
         guard case let .message(row) = rows[0].kind else {
@@ -215,7 +218,7 @@ struct TranscriptRowsTests {
         )
 
         let rows = TranscriptRows.chat(
-            items: [], details: TranscriptRows.Details(), transfers: [], receivingTransfers: [receiving], linkPreview: { _ in nil }
+            items: [], details: TranscriptRows.Details(), transfers: TranscriptRows.Transfers(all: [], receiving: [receiving]), linkPreview: { _ in nil }
         )
 
         guard case let .receivingFile(file) = rows.last?.kind else {
@@ -358,5 +361,192 @@ struct TranscriptRowsTests {
             return
         }
         #expect(row.transferStatus == .sending(progress: 0.4, rate: rate))
+    }
+
+    private func upload(
+        _ state: FileTransferService.TransferState, messageID: UUID? = nil, mimeType: String? = nil, at offset: TimeInterval = 100
+    ) -> FileTransferService.ActiveTransfer {
+        var transfer = FileTransferService.ActiveTransfer(
+            id: UUID(), accountID: accountID, fileName: "notes.txt", fileSize: 3, state: state,
+            conversationID: conversationID, mimeType: mimeType, startedAt: start.addingTimeInterval(offset)
+        )
+        transfer.messageID = messageID
+        return transfer
+    }
+
+    @Test func `an upload shows as its own row until its stored message is loaded`() {
+        let stored = message(at: 0, body: "https://upload.example.com/notes.txt", isOutgoing: true)
+        let running = upload(.uploading(progress: 0.5), messageID: stored.id)
+
+        #expect(rows([], sending: [running], running: [running.id]).map(\.id) == [running.id])
+        #expect(rows([stored], sending: [running], running: [running.id]).map(\.id) == [stored.id])
+    }
+
+    @Test func `an upload starts a group unless it follows your own message or upload within the grouping window`() {
+        let uploads = [60, 300, 360].map { upload(.uploading(progress: 0.5), at: $0) }
+        let startsGroup = { (last: ChatMessage) in
+            rows([last], sending: uploads).map { row -> Bool? in
+                guard case let .sendingFile(file) = row.kind else { return nil }
+                return file.startsGroup
+            }
+        }
+
+        #expect(startsGroup(message(at: 0, isOutgoing: true)) == [nil, false, true, false])
+        #expect(startsGroup(message(at: 0)) == [nil, true, true, false])
+        #expect(startsGroup(message(at: -200, isOutgoing: true)) == [nil, true, true, false])
+    }
+
+    @Test func `a grid whose first tile is an upload starts a group as that upload does`() {
+        let uploads = [60, 90].map { upload(.uploading(progress: 0.5), mimeType: "image/png", at: $0) }
+        let startsGroup = { (last: ChatMessage) -> Bool? in
+            guard case let .imageGrid(grid) = rows([last], sending: uploads).last?.kind else { return nil }
+            return grid.startsGroup
+        }
+
+        #expect(startsGroup(message(at: 0, isOutgoing: true)) == false)
+        #expect(startsGroup(message(at: 0)) == true)
+    }
+
+    @Test func `a completed upload never shows, its message loaded or not`() {
+        let completed = upload(.completed(downloadURL: "https://upload.example.com/notes.txt"), messageID: UUID())
+
+        #expect(rows([], sending: [completed]).isEmpty)
+    }
+
+    @Test func `a failed upload shows in place of the message its attempt took back`() {
+        var retracted = message(at: 0, body: "", isOutgoing: true)
+        retracted.isRetracted = true
+        let failed = upload(.failed("You stopped the upload"), messageID: retracted.id)
+
+        let rows = rows([retracted], sending: [failed])
+
+        #expect(rows.map(\.id) == [failed.id])
+        guard case let .sendingFile(file) = rows[0].kind else {
+            Issue.record("Expected a sending-file row")
+            return
+        }
+        #expect(file.status == .failed("You stopped the upload"))
+        #expect(file.canRetry && file.canRemove && !file.canStop)
+    }
+
+    @Test func `a waiting upload can be stopped, and not once its message is on its way`() {
+        var sending = upload(.uploading(progress: 1))
+        let waiting = upload(.requestingSlot)
+        sending.isSendingMessage = true
+
+        let stops = rows([], sending: [waiting, sending], running: [sending.id]).map { row -> Bool? in
+            guard case let .sendingFile(file) = row.kind else { return nil }
+            return file.canStop
+        }
+
+        #expect(stops == [true, false])
+    }
+
+    @Test func `a file sent directly can be retried once its failure is stored or its transfer failed again, and not while one runs`() {
+        var failed = message(at: 0, body: "", isOutgoing: true, localFile: true)
+        failed.errorText = "The contact declined the transfer"
+        let retriedCopy = message(at: 10, body: "", isOutgoing: true, localFile: true)
+        let failedAgain = FileTransferService.ActiveTransfer(
+            id: retriedCopy.id, accountID: accountID, fileName: "notes.txt", fileSize: 3, state: .failed("Declined"), method: .jingle
+        )
+        let retries = { (running: Set<UUID>) in
+            rows([failed, retriedCopy], transfers: [failedAgain], running: running).map { row -> Bool? in
+                guard case let .message(message) = row.kind else { return nil }
+                return message.canRetry
+            }
+        }
+
+        #expect(retries([]) == [true, true])
+        #expect(retries([failed.id, retriedCopy.id]) == [false, false])
+    }
+
+    @Test func `a direct send's retry changes exactly its message's row`() {
+        var messages = (0 ..< 4).map { message(at: TimeInterval($0 * 10)) }
+        messages[2] = message(at: 20, body: "", isOutgoing: true, localFile: true)
+        messages[2].errorText = "Declined"
+
+        #expect(changed(rows(messages), rows(messages, running: [messages[2].id])) == [2])
+    }
+
+    /// Files you sent 30 seconds apart, starting at the transcript's start, of the given types.
+    private func sentFiles(_ mimeTypes: [String]) -> [ChatMessage] {
+        mimeTypes.enumerated().map { offset, mimeType in
+            ChatMessage(
+                id: UUID(), conversationID: conversationID, fromJID: "bob@example.com", body: "", timestamp: start.addingTimeInterval(TimeInterval(offset * 30)),
+                isOutgoing: true, isDelivered: false, isEdited: false, type: "chat",
+                attachments: [Attachment(id: UUID(), url: "https://upload.example.com/\(offset)", mimeType: mimeType)]
+            )
+        }
+    }
+
+    @Test func `files sent one after another are drawn as one bubble, an upload continuing the run`() {
+        let stored = sentFiles(["application/pdf", "application/pdf"])
+        let running = upload(.uploading(progress: 0.5))
+
+        let groups = rows(stored, sending: [running], running: [running.id]).map { row -> MessagePosition? in
+            switch row.kind {
+            case let .message(message): message.fileGroup
+            case let .sendingFile(file): file.fileGroup
+            case .note, .imageGrid, .receivingFile, .topSlot: nil
+            }
+        }
+
+        #expect(groups == [
+            MessagePosition(isFirstInGroup: true, isLastInGroup: false), MessagePosition(isFirstInGroup: false, isLastInGroup: false),
+            MessagePosition(isFirstInGroup: false, isLastInGroup: true)
+        ])
+    }
+
+    @Test func `consecutive images of a run share one grid row, each still its own tile, an upload among them`() {
+        let stored = sentFiles(["image/png", "image/jpeg"])
+        let running = upload(.uploading(progress: 0.5), mimeType: "image/png")
+
+        let rows = rows(stored, sending: [running], running: [running.id])
+
+        #expect(rows.map(\.id) == [stored[0].id])
+        guard case let .imageGrid(grid) = rows[0].kind else {
+            Issue.record("Expected a grid row")
+            return
+        }
+        #expect(grid.tiles.map(\.id) == [stored[0].id, stored[1].id, running.id])
+        #expect(grid.fileGroup == MessagePosition(isFirstInGroup: true, isLastInGroup: true))
+        #expect([stored[1].id, running.id].allSatisfy(rows[0].holds))
+    }
+
+    @Test func `a run's other files keep rows of their own, and so does an image with no image beside it`() {
+        let stored = sentFiles(["image/png", "image/png", "application/pdf", "image/png"])
+
+        let rows = rows(stored)
+
+        #expect(rows.map(\.id) == [stored[0].id, stored[2].id, stored[3].id])
+        guard case let .imageGrid(grid) = rows[0].kind else {
+            Issue.record("Expected a grid row")
+            return
+        }
+        #expect(grid.fileGroup == MessagePosition(isFirstInGroup: true, isLastInGroup: false))
+    }
+
+    @Test func `a grid ends where its run does, though the next run's images follow at once`() {
+        let theirs = (0 ..< 2).map { offset in
+            ChatMessage(
+                id: UUID(), conversationID: conversationID, fromJID: "bob@example.com", body: "", timestamp: start.addingTimeInterval(TimeInterval(offset * 10)),
+                isOutgoing: false, isDelivered: false, isEdited: false, type: "chat",
+                attachments: [Attachment(id: UUID(), url: "https://upload.example.com/theirs-\(offset)", mimeType: "image/png")]
+            )
+        }
+        let own = sentFiles(["image/png", "image/png"]).map { message in
+            var message = message
+            message.timestamp = message.timestamp.addingTimeInterval(30)
+            return message
+        }
+
+        #expect(rows(theirs + own).map(\.id) == [theirs[0].id, own[0].id])
+    }
+
+    @Test func `an image whose send bounced keeps its own row beside the grid, where its mark shows`() {
+        var stored = sentFiles(["image/png", "image/png", "image/png"])
+        stored[2].errorText = "The server refused the message"
+
+        #expect(rows(stored).map(\.id) == [stored[0].id, stored[2].id])
     }
 }

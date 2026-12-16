@@ -12,6 +12,7 @@ public actor MockTranscriptStore: TranscriptStore {
     private var fetchNotesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var deleteTranscriptsError: (any Error)?
     private var findMessageByIDError: (any Error)?
+    private var failingAmendmentGate: (entered: AsyncSemaphore, release: AsyncSemaphore, error: any Error)?
 
     /// The file store keeps one file per GMT day.
     private static let dayCalendar: Calendar = {
@@ -44,6 +45,12 @@ public actor MockTranscriptStore: TranscriptStore {
         findMessageByIDError = error
     }
 
+    /// Holds the next `appendAmendment(_:conversationID:)` until `release` is signaled, signaling `entered` once it is
+    /// held, then throws `error`, appending nothing.
+    public func installFailingAmendmentGate(entered: AsyncSemaphore, release: AsyncSemaphore, error: any Error) {
+        failingAmendmentGate = (entered, release, error)
+    }
+
     public func addMessage(_ message: ChatMessage) {
         messages.append(message)
     }
@@ -59,6 +66,12 @@ public actor MockTranscriptStore: TranscriptStore {
     }
 
     public func appendAmendment(_ amendment: TranscriptAmendment, conversationID: UUID) async throws {
+        if let gate = failingAmendmentGate {
+            failingAmendmentGate = nil
+            await gate.entered.signal()
+            await gate.release.wait()
+            throw gate.error
+        }
         amendments.append((amendment, conversationID))
     }
 

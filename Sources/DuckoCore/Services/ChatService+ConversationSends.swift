@@ -12,13 +12,7 @@ public extension ChatService {
         if let quoted, quoted.conversationID != conversation.id {
             throw ChatServiceError.messageNotInConversation
         }
-        if conversation.type == .groupchat {
-            try await sendGroupMessage(body, inRoom: conversation, replyingTo: quoted, accountID: accountID)
-        } else if conversation.occupantNickname != nil {
-            try await sendPrivateMessage(body, inPrivateChat: conversation, replyingTo: quoted, accountID: accountID)
-        } else {
-            try await sendMessage(body, toContactIn: conversation, replyingTo: quoted, accountID: accountID)
-        }
+        try await send(body, in: conversation, replyingTo: quoted, accountID: accountID)
     }
 
     /// Sends the correction (XEP-0308) of the user's own `original` in `conversation` and stores it as the message's
@@ -75,9 +69,38 @@ public extension ChatService {
 }
 
 extension ChatService {
+    /// Sends the uploaded file `attachment`, its link as the body, in the conversation `conversationID`, stored under
+    /// `messageID`.
+    func sendUploadedFile(_ attachment: Attachment, inConversation conversationID: UUID, messageID: UUID, accountID: UUID) async throws {
+        let conversation = try await storedConversation(id: conversationID, accountID: accountID)
+        try await send(attachment.url, in: conversation, replyingTo: nil, accountID: accountID, attachments: [attachment], messageID: messageID)
+    }
+
+    /// Sends a message in the stored `conversation`: to the room, to the occupant of a private chat in one, or to the
+    /// contact of a 1:1 chat.
+    private func send(
+        _ body: String, in conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID,
+        attachments: [Attachment] = [], messageID: UUID = UUID()
+    ) async throws {
+        if conversation.type == .groupchat {
+            try await sendGroupMessage(body, inRoom: conversation, replyingTo: quoted, accountID: accountID, attachments: attachments, messageID: messageID)
+        } else if conversation.occupantNickname != nil {
+            try await sendPrivateMessage(
+                body, inPrivateChat: conversation, replyingTo: quoted, accountID: accountID, attachments: attachments, messageID: messageID
+            )
+        } else {
+            try await sendMessage(body, toContactIn: conversation, replyingTo: quoted, accountID: accountID, attachments: attachments, messageID: messageID)
+        }
+    }
+
     /// `conversation` as stored now, when it is one of the account's.
     private func storedConversation(_ conversation: Conversation, accountID: UUID) async throws -> Conversation {
-        guard let stored = try await store.fetchConversations(for: accountID).first(where: { $0.id == conversation.id }) else {
+        try await storedConversation(id: conversation.id, accountID: accountID)
+    }
+
+    /// The conversation `id` as stored now, when it is one of the account's.
+    private func storedConversation(id: UUID, accountID: UUID) async throws -> Conversation {
+        guard let stored = try await store.fetchConversations(for: accountID).first(where: { $0.id == id }) else {
             throw ChatServiceError.conversationNotInAccount
         }
         return stored

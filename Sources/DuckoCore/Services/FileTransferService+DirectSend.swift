@@ -10,11 +10,8 @@ extension FileTransferService {
         let file: FileInfo
         let contact: BareJID
         let accountID: UUID
-
-        /// The id of the file's offer, which its session's events carry from the moment the session exists.
-        var offerID: String {
-            id.uuidString
-        }
+        /// The id of this attempt's offer, which its session's events carry from the moment the session exists.
+        let offerID: String
     }
 
     /// Gives the file its row in the chat and its transfer row before anything about the transfer itself can fail, so
@@ -29,12 +26,73 @@ extension FileTransferService {
         let attachment = Attachment.locallySaved(id: UUID(), fileURL: file.url, mimeType: file.mimeType, fileSize: file.size)
         let conversationID = try await chatService.recordSentFile(attachment, id: transferID, to: conversation.jid, accountID: accountID)
         directTransferConversations[transferID] = conversationID
-        let transfer = DirectTransfer(id: transferID, file: file, contact: conversation.jid, accountID: accountID)
+        let transfer = DirectTransfer(id: transferID, file: file, contact: conversation.jid, accountID: accountID, offerID: UUID().uuidString)
         activeTransfers.append(ActiveTransfer(
             id: transferID, accountID: accountID, fileName: file.name, fileSize: file.size,
             state: .negotiating, method: .jingle, direction: .outgoing, offerID: transfer.offerID
         ))
         return transfer
+    }
+
+    /// Sends the stored file `messageID` directly again after its transfer failed, in the same row. Its stored failure is
+    /// cleared first, and the new attempt stores its own outcome. Returns the new attempt's offer id, or nil, doing
+    /// nothing, while an attempt for the file already runs.
+    @discardableResult
+    public func retryDirectTransfer(messageID: UUID, fileURL: URL, in conversation: Conversation, accountID: UUID) -> String? {
+        guard pendingTasks[messageID] == nil else { return nil }
+        endedSessionRows.remove(messageID)
+        localEnds[messageID] = nil
+        directTransferConversations[messageID] = conversation.id
+        let offerID = UUID().uuidString
+        let file = try? FileInfo(readingAttributesAt: fileURL)
+        activeTransfers.removeAll { $0.id == messageID }
+        // Appended at the end, so a stop of the newest transfer under way means this one.
+        activeTransfers.append(ActiveTransfer(
+            id: messageID, accountID: accountID, fileName: file?.name ?? fileURL.lastPathComponent, fileSize: file?.size ?? 0,
+            state: .negotiating, method: .jingle, direction: .outgoing, offerID: offerID
+        ))
+        pendingTasks[messageID] = Task { [weak self] in
+            defer { self?.pendingTasks[messageID] = nil }
+            await self?.runRetry(messageID: messageID, fileURL: fileURL, conversation: conversation, accountID: accountID, offerID: offerID)
+        }
+        return offerID
+    }
+
+    private func runRetry(messageID: UUID, fileURL: URL, conversation: Conversation, accountID: UUID, offerID: String) async {
+        var clearingError: (any Error)?
+        do {
+            try await chatService?.clearSentFileFailure(messageID: messageID, in: conversation.id)
+        } catch {
+            clearingError = error
+        }
+        // A stop or a requested disconnect during the clearing write may have stored its end before the clearing landed,
+        // so it is stored again to land after.
+        if let end = localEnds[messageID] {
+            await chatService?.recordSentFileOutcome(messageID: messageID, in: conversation.id, failure: end.text)
+            return
+        }
+        if let clearingError {
+            // The stored failure stays, so the file is not sent: once delivered, it would still read as failed.
+            recordJingleTransferFailure(clearingError, id: messageID)
+            endedSessionRows.insert(messageID)
+            return
+        }
+        guard !Task.isCancelled, let index = activeTransfers.firstIndex(where: { $0.id == messageID }) else { return }
+        guard accountService?.connectedClient(for: accountID) != nil else {
+            endTransferLocally(at: index, as: .wentOffline)
+            return
+        }
+        let file: FileInfo
+        do {
+            file = try FileInfo(readingAttributesAt: fileURL)
+        } catch {
+            recordJingleTransferFailure(error, id: messageID)
+            endedSessionRows.insert(messageID)
+            await recordSentOutcomeOnce(transferID: messageID, failure: Self.failureDetail(of: error))
+            return
+        }
+        let transfer = DirectTransfer(id: messageID, file: file, contact: conversation.jid, accountID: accountID, offerID: offerID)
+        try? await runDirectTransfer(transfer, peer: nil)
     }
 
     func runDirectTransfer(_ transfer: DirectTransfer, peer: String?) async throws {

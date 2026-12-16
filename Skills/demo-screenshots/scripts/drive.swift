@@ -387,18 +387,45 @@ case "select-text":
     guard end <= body.length else { fail("range past the body: \(body.length)") }
     guard let rect = frame(element) else { fail("no frame: \(arguments[0])") }
     guard let value = attribute(element, kAXValueAttribute) as? String else { fail("no value: \(arguments[0])") }
-    // The combined element's value is "<body>, <time>…".
+    // The combined element's value is "<body>, [Edited <how long ago>, ]<time>…".
     guard value.hasPrefix(arguments[2]) else { fail("\(arguments[0]) does not show that body") }
     // The bubble's character bounds all answer with its whole frame, so the drag is placed from the layout and the
     // body's default 13-point system font. An incoming element starts at MessageBubbleView's avatar
     // (AvatarView.defaultSize) and HStack spacing, then BubbleChrome's padding. An outgoing one ends at its bubble,
-    // since MessageContentView aligns it trailing, so a body that fits on one line starts its own width plus the
-    // 12-point padding left of the element's right edge.
+    // since MessageContentView aligns it trailing. Its time and marks sit after a one-line body when they fit, where
+    // MessageMetadataView's reserve measures them: an en space at the body's size, then "Edited", the time and each mark
+    // at the 10-point caption size, with an en space of that size between each two. The body then starts that far, plus its own width and the 12-point padding,
+    // left of the element's right edge.
     let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    func width(_ text: String) -> Double {
+    func width(_ text: String, in font: NSFont = font) -> Double {
         NSAttributedString(string: text, attributes: [.font: font]).size().width
     }
-    let textLeft = arguments[1] == "incoming" ? rect.minX + 32 + 8 + 12 : rect.maxX - 12 - width(arguments[2])
+    func reserveWidth(_ value: String, body: String) -> Double {
+        let caption = NSFont.systemFont(ofSize: 10)
+        let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .regular)
+        func symbol(_ name: String) -> Double {
+            NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(symbolConfiguration)?.size.width ?? 10
+        }
+        let separator = width("\u{2002}", in: caption)
+        let parts = value.dropFirst(body.count + 2).components(separatedBy: ", ")
+        let pieces = parts.map { part -> Double in
+            switch part {
+            case "Read": symbol("checkmark") + separator + symbol("checkmark")
+            case "Delivered": symbol("checkmark")
+            case _ where part == "Edited" || part.hasPrefix("Edited "):
+                width("Edited", in: NSFontManager.shared.convert(caption, toHaveTrait: .italicFontMask))
+            default: width(part, in: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular))
+            }
+        }
+        return width("\u{2002}") + pieces.reduce(0, +) + separator * Double(max(pieces.count - 1, 0))
+    }
+    let outgoingLeft: Double = {
+        let besideTime = width(arguments[2]) + reserveWidth(value, body: arguments[2])
+        // The row's spacer keeps 60 points and its spacing 8 beside the bubble, whose padding takes 24.
+        let fitsBeside = besideTime <= rect.width - 60 - 8 - 24
+        return rect.maxX - 12 - (fitsBeside ? besideTime : width(arguments[2]))
+    }()
+    let textLeft = arguments[1] == "incoming" ? rect.minX + 32 + 8 + 12 : outgoingLeft
     let textTop = 12 * 0.67
     func x(_ offset: Int) -> Double {
         textLeft + width(body.substring(to: offset))

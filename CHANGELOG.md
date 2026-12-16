@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Retry a failed file transfer or upload from its bubble, or remove a failed upload, and add `/retry` to `ducko interactive`
+- Show photos sent one after another as a grid in one bubble, each photo keeping its own menu
+
+### Changed
+
+- Show a message's time and marks inside its bubble, beside the last line when they fit
+- Show a file's upload or transfer progress, with Stop, inside its bubble
+- Draw files sent one after another as one bubble with one time
+- Make sent bubbles a darker blue so their text reads more clearly
+- Show the pointing hand over links and the jump to newest button
+
 ## [0.20.0] - 2026-12-10
 
 ### Added

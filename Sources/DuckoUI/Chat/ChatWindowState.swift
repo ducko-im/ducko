@@ -233,9 +233,39 @@ public final class ChatWindowState {
         await environment.fileTransferService.refreshDirectTransferSupport(forJIDString: jidString, accountID: accountID)
     }
 
-    /// Stops a direct transfer of this chat, sent or being received, by its row's id.
+    /// The files this chat is uploading, each with a bubble of its own until its message takes its place. Matched by
+    /// conversation, so a room's private chat and the room keep theirs apart.
+    var sendingTransfers: [FileTransferService.ActiveTransfer] {
+        guard let conversationID = conversation?.id else { return [] }
+        return environment.fileTransferService.activeTransfers.filter { $0.isUpload && $0.conversationID == conversationID }
+    }
+
+    /// Stops a transfer of this chat, uploaded, sent directly or being received, by its row's id.
     func cancelTransfer(id: UUID) async {
         await environment.fileTransferService.cancelTransfer(id: id)
+    }
+
+    /// Sends a failed file again in its bubble: an upload by its row's id, a file sent directly by its message's.
+    func retryTransfer(id: UUID) async {
+        let service = environment.fileTransferService
+        if service.activeTransfers.contains(where: { $0.id == id && $0.isUpload }) {
+            await service.retryUpload(id: id)
+            return
+        }
+        guard let accountID = resolvedAccountID, let conversation, conversation.isDirectChat,
+              let index = messages.firstIndex(where: { $0.id == id }),
+              let fileURL = messages[index].directlySentFileURL else { return }
+        service.retryDirectTransfer(messageID: id, fileURL: fileURL, in: conversation, accountID: accountID)
+        // A refresh reads only the newest messages again, so an older message's loaded copy would go on showing the
+        // cleared failure over the new attempt's state.
+        var window = messages
+        window[index].errorText = nil
+        publish(messages: window, fetchedNotes: notes)
+    }
+
+    /// Takes a failed upload's bubble out of the chat.
+    func removeTransfer(id: UUID) {
+        environment.fileTransferService.removeUpload(id: id)
     }
 
     // MARK: - Groupchat
@@ -888,43 +918,79 @@ public final class ChatWindowState {
         clearAttachments()
         lastSendError = nil
 
-        let fileTransferService = environment.fileTransferService
-        // Puts the files from `index` on back in the queue, ahead of any added meanwhile.
-        func requeue(from index: Int) {
-            pendingAttachments = Array(attachmentsToSend[index...]) + pendingAttachments
+        if directly {
+            await sendDirectly(attachmentsToSend, in: conversation, accountID: accountID)
+        } else {
+            await upload(attachmentsToSend, in: conversation, accountID: accountID)
         }
-        for (index, attachment) in attachmentsToSend.enumerated() {
-            // The room may put the user out while the files send. The rest wait in the queue.
-            guard !blocksRoomSend else {
-                requeue(from: index)
-                return
-            }
+    }
+
+    /// Only a chat with one contact sends directly, so no room can refuse the files.
+    private func sendDirectly(_ attachments: [DraftAttachment], in conversation: Conversation, accountID: UUID) async {
+        for attachment in attachments {
             do {
-                if directly {
-                    // Returns once the file has its row in the chat, which reports how the transfer goes from there.
-                    try await fileTransferService.startDirectTransfer(url: attachment.url, in: conversation, accountID: accountID)
-                } else {
-                    try await fileTransferService.sendFile(url: attachment.url, in: conversation, accountID: accountID)
-                }
-            } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
-                // The request came in while the files were sending. The rest would be refused the same way.
-                requeue(from: index)
-                showPlaintextRequestBlockingFiles(requester: requester, reason: reason)
-                return
-            } catch ChatService.ChatServiceError.notInRoom {
-                // The room put the user out while this file uploaded. It and the rest wait in the queue.
-                requeue(from: index)
-                return
+                // Returns once the file has its row in the chat, which reports how the transfer goes from there.
+                try await environment.fileTransferService.startDirectTransfer(url: attachment.url, in: conversation, accountID: accountID)
             } catch {
-                // Being put out of the room can fail the file in other ways too, such as a member list the room no longer
-                // gives out. It and the rest wait in the queue then as well.
-                guard !blocksRoomSend else {
-                    requeue(from: index)
-                    return
-                }
                 lastSendError = error.localizedDescription
             }
         }
+    }
+
+    /// Every file gets its bubble at once, in the order chosen, and then they upload one after another. A file that
+    /// cannot be read gets no bubble and shows as a send error. A failure stays
+    /// in its file's bubble. What refuses the rest, the room putting the user out or the contact's request for
+    /// unencrypted messages, puts the file and the ones still waiting back in the queue instead.
+    private func upload(_ attachments: [DraftAttachment], in conversation: Conversation, accountID: UUID) async {
+        let service = environment.fileTransferService
+        var queued: [(attachment: DraftAttachment, id: UUID)] = []
+        for attachment in attachments {
+            do {
+                try queued.append((attachment, service.queueUpload(url: attachment.url, in: conversation, accountID: accountID)))
+            } catch {
+                lastSendError = error.localizedDescription
+            }
+        }
+        // The file at `index`, unless the user stopped it, and the files after it still waiting their turn go back in the
+        // queue without bubbles.
+        func putBack(from index: Int) {
+            let returned = queued[index...].enumerated().filter { offset, entry in
+                offset == 0 ? !service.wasUploadStopped(id: entry.id) : service.isUploadWaiting(id: entry.id)
+            }.map(\.element)
+            for entry in returned {
+                service.removeUpload(id: entry.id)
+            }
+            requeue(returned.map(\.attachment))
+        }
+        for (index, entry) in queued.enumerated() {
+            // One the user stopped, retried or removed meanwhile is left as it is.
+            guard service.isUploadWaiting(id: entry.id) else { continue }
+            // The room may put the user out while the files upload.
+            guard !blocksRoomSend else {
+                putBack(from: index)
+                return
+            }
+            do {
+                try await service.runUpload(id: entry.id)
+            } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
+                putBack(from: index)
+                showPlaintextRequestBlockingFiles(requester: requester, reason: reason)
+                return
+            } catch {
+                // Being put out of the room fails the file as not in the room, or in other ways, such as a member list
+                // the room no longer gives out.
+                let isNotInRoom = if case ChatService.ChatServiceError.notInRoom = error { true } else { false }
+                if isNotInRoom || blocksRoomSend {
+                    putBack(from: index)
+                    return
+                }
+            }
+        }
+    }
+
+    /// Puts files back in the queue, ahead of any added meanwhile.
+    private func requeue(_ attachments: [DraftAttachment]) {
+        pendingAttachments = attachments + pendingAttachments
     }
 
     /// Send Unencrypted resends only text, so the banner does not offer it for files.

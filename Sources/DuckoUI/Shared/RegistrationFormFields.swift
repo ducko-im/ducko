@@ -22,6 +22,7 @@ struct RegistrationFormFields: View {
                     Link(destination: redirectLink) {
                         Text(redirectLink.absoluteString).singleLine()
                     }
+                    .pointerStyle(.link)
                     .accessibilityIdentifier("registration-redirect-link")
                 } else {
                     Text(redirectURL.absoluteString)
@@ -81,6 +82,7 @@ struct RegistrationFormFields: View {
                 }
                 .font(.callout)
                 .help(fallbackLink.absoluteString)
+                .pointerStyle(.link)
                 .accessibilityIdentifier("registration-captcha-fallback-link")
             } else {
                 if let fallbackText = captcha.fallbackText {

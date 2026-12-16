@@ -28,6 +28,10 @@ enum CLIError: Error, LocalizedError {
     case noIncomingOffers
     case transferNotFound(String)
     case noDirectTransfers
+    /// No file sent directly has a stored failure to send it again for, or none matching the argument.
+    case noFailedTransfers
+    /// Several failed files match the argument, each named with its contact.
+    case ambiguousFailedTransfer([String])
     /// A chat whose recent messages hold no file a contact shared in an encrypted message.
     case noEncryptedFile(String)
     case malformedQuotedArgument(String)
@@ -93,6 +97,10 @@ enum CLIError: Error, LocalizedError {
             "Transfer not found: \(sid)"
         case .noDirectTransfers:
             "No direct file transfers under way."
+        case .noFailedTransfers:
+            "No failed direct file transfer to retry."
+        case let .ambiguousFailedTransfer(candidates):
+            "Several failed files match. Name one of them: \(candidates.joined(separator: ", "))"
         case let .noEncryptedFile(address):
             "No encrypted file received from \(address)."
         case let .malformedQuotedArgument(detail):

@@ -14,6 +14,7 @@ struct LinkPreviewCard: View {
             card
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .accessibilityIdentifier("link-preview")
     }
 

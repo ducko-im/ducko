@@ -17,7 +17,6 @@ struct TranscriptBubbleView: View {
             MessageContentView(
                 message: message,
                 isGroupchatIncoming: row.isGroupchat && !message.isOutgoing,
-                isMetadataVisible: row.position.isLastInGroup,
                 actionSenderName: row.actionSenderName,
                 loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
                 transferStatus: row.transferStatus,

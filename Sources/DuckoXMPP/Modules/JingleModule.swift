@@ -234,7 +234,7 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
         var send: SendState?
         /// Abandons a send the peer accepted once no transport became ready in time.
         var transportDeadline: Task<Void, Never>?
-        var progressMeter: JingleProgressMeter?
+        var progressMeter: TransferProgressMeter?
         /// Ends the session once its peer went unavailable and stayed silent for the grace period.
         var peerGoneTask: Task<Void, Never>?
 
@@ -1299,7 +1299,7 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
         case reusedSequence(sid: String, offerID: String)
         case badRequest(sid: String, offerID: String)
         case brokenStream(sid: String, offerID: String)
-        case appended(sid: String, offerID: String, total: Int64, progress: JingleProgressMeter.Emission?)
+        case appended(sid: String, offerID: String, total: Int64, progress: TransferProgressMeter.Emission?)
     }
 
     private func handleIBBData(_ iq: XMPPIQ, data element: XMLElement, context: ModuleContext) {
@@ -1352,7 +1352,7 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
                 armEndOfStream(sid: sid, offerID: offerID, receive: &receive)
             }
             state.resources[sid]?.receive = receive
-            var meter = state.resources[sid]?.progressMeter ?? JingleProgressMeter(startedAt: now)
+            var meter = state.resources[sid]?.progressMeter ?? TransferProgressMeter(startedAt: now)
             let progress = meter.record(bytesTransferred: transferred, totalBytes: receive.expectedSize, at: now)
             state.resources[sid]?.progressMeter = meter
             return .appended(sid: sid, offerID: offerID, total: receive.expectedSize, progress: progress)
@@ -1798,7 +1798,7 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
             let ibbState = state.resources[sid]?.ibb
             // Recording starts before the first byte, so a confirmation that arrives mid-write is kept.
             state.resources[sid]?.send = SendState(transport: connection == nil ? .ibb : .socks5)
-            state.resources[sid]?.progressMeter = JingleProgressMeter(startedAt: .now)
+            state.resources[sid]?.progressMeter = TransferProgressMeter(startedAt: .now)
             return .started(SendStart(
                 context: context, offerID: session.offerID, peer: session.peer, connection: connection, ibbState: ibbState
             ))
@@ -1914,7 +1914,7 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
             let expiryTask = receive.expiryTask
             receive.expiryTask = nil
             if case .socks5 = transport {
-                state.resources[sid]?.progressMeter = JingleProgressMeter(startedAt: .now)
+                state.resources[sid]?.progressMeter = TransferProgressMeter(startedAt: .now)
                 if receive.peerEnd == .terminatedSuccess {
                     armEndOfStream(sid: sid, offerID: session.offerID, receive: &receive)
                 }

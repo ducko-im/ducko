@@ -49,8 +49,6 @@ struct ChatView: View {
 
                     MessageListView(windowState: windowState)
 
-                    TransferProgressView(accountID: windowState.resolvedAccountID)
-
                     Divider()
 
                     MessageInputView(windowState: windowState, reference: messageField)

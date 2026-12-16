@@ -76,6 +76,7 @@ struct ServerInfoView: View {
     private func addressRow(_ address: ContactAddress) -> some View {
         if let url = URL(string: address.address) {
             Link(address.address, destination: url)
+                .pointerStyle(.link)
         } else {
             Text(address.address)
         }

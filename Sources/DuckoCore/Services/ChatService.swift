@@ -251,7 +251,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     /// Sends `body` to the contact of the 1:1 `conversation`, as a reply to `quoted` when given.
     func sendMessage(
-        _ body: String, toContactIn conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID, attachments: [Attachment] = []
+        _ body: String, toContactIn conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID,
+        attachments: [Attachment] = [], messageID: UUID = UUID()
     ) async throws {
         guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
         guard let chatModule = await client.module(ofType: ChatModule.self) else { return }
@@ -271,7 +272,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         // via isDuplicate and is correctly skipped. Without this, handleCarbon
         // can persist a duplicate before persistMessage runs.
         let message = ChatMessage(
-            id: UUID(), conversationID: conversation.id, stanzaID: stanzaID,
+            id: messageID, conversationID: conversation.id, stanzaID: stanzaID,
             fromJID: jid.description, body: wireBody, htmlBody: filtered.htmlBody,
             timestamp: Date(), isOutgoing: true, isDelivered: false, isEdited: false,
             type: "chat", replyToID: reply?.id, replyToJID: reply?.author.description, replyFallbackRange: reply?.fallbackRange,
@@ -615,7 +616,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     /// Sends `body` to the room `conversation`, as a reply to `quoted` when given.
     func sendGroupMessage(
-        _ body: String, inRoom conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID, attachments: [Attachment] = []
+        _ body: String, inRoom conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID,
+        attachments: [Attachment] = [], messageID: UUID = UUID()
     ) async throws {
         guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
         guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
@@ -641,7 +643,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         try requireJoined(room, accountID: accountID)
 
         let message = ChatMessage(
-            id: UUID(),
+            id: messageID,
             conversationID: conversation.id,
             stanzaID: stanzaID,
             fromJID: room.description,
@@ -1314,6 +1316,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             TranscriptAmendment(action: .delivery, targetMessageID: messageID)
         }
         try? await transcripts.appendAmendment(amendment, conversationID: conversationID)
+        await messagesChanged(in: conversationID)
+    }
+
+    /// Clears the stored failure of a directly sent file whose transfer starts again.
+    func clearSentFileFailure(messageID: UUID, in conversationID: UUID) async throws {
+        try await transcripts.appendAmendment(
+            TranscriptAmendment(action: .error, targetMessageID: messageID, errorText: nil), conversationID: conversationID
+        )
         await messagesChanged(in: conversationID)
     }
 

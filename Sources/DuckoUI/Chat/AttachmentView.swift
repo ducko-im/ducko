@@ -10,6 +10,8 @@ struct AttachmentView: View {
     let isOutgoing: Bool
     /// Whether a received remote image is fetched without the viewer asking for it.
     let loadsIncomingImageOnSight: Bool
+    /// Whether an image fills the frame it is given, cropped, as a tile of a grid does, rather than being shown whole.
+    private let fillsFrame: Bool
     /// The encrypted file the attachment shares (XEP-0454), which is decrypted here and never handed to a browser.
     private let encryptedFile: EncryptedFileLink?
     @State private var showQuickLook = false
@@ -22,10 +24,13 @@ struct AttachmentView: View {
 
     /// `isInEncryptedMessage` says whether the message holding the attachment came encrypted. Only such a message can
     /// share an encrypted file: the same link sent in the clear is inert, since the server could read its key.
-    init(attachment: Attachment, isOutgoing: Bool, loadsIncomingImageOnSight: Bool, isInEncryptedMessage: Bool) {
+    init(
+        attachment: Attachment, isOutgoing: Bool, loadsIncomingImageOnSight: Bool, isInEncryptedMessage: Bool, fillsFrame: Bool = false
+    ) {
         self.attachment = attachment
         self.isOutgoing = isOutgoing
         self.loadsIncomingImageOnSight = loadsIncomingImageOnSight
+        self.fillsFrame = fillsFrame
         self.encryptedFile = isInEncryptedMessage ? EncryptedFileLink(link: attachment.url) : nil
     }
 
@@ -34,7 +39,7 @@ struct AttachmentView: View {
         isOutgoing || loadsIncomingImageOnSight || remoteImageConsent.isRequested(attachment.id)
     }
 
-    private static let maxImageSize: CGFloat = 240
+    nonisolated static let maxImageSize: CGFloat = 240
 
     var body: some View {
         Group {
@@ -79,7 +84,20 @@ struct AttachmentView: View {
 
     private var imageAttachment: some View {
         Group {
-            if let localFileURL {
+            if fillsFrame {
+                Color.clear
+                    .overlay {
+                        if let localFileURL {
+                            filledLocalImage(localFileURL)
+                        } else {
+                            remoteImage
+                        }
+                    }
+                    .clipped()
+                    // A cropped image still takes clicks where it spills over, which would land on the next tile.
+                    .contentShape(.rect)
+                    .task(id: showsRemoteImage) { await loadEncryptedImageIfShown() }
+            } else if let localFileURL {
                 localImage(localFileURL)
                     // Aligned to the message's own side: the cap is a maximum, so a smaller image would otherwise
                     // float in the middle of the capped frame.
@@ -91,15 +109,13 @@ struct AttachmentView: View {
                     .aspectRatio(4 / 3, contentMode: .fit)
                     .frame(maxWidth: Self.maxImageSize)
                     .overlay { remoteImage }
-                    .task(id: showsRemoteImage) {
-                        guard showsRemoteImage, let encryptedFile else { return }
-                        await loadEncryptedImage(encryptedFile)
-                    }
+                    .task(id: showsRemoteImage) { await loadEncryptedImageIfShown() }
             }
         }
-        .clipShape(.rect(cornerRadius: 8))
+        // A grid rounds its own outer corners.
+        .clipShape(.rect(cornerRadius: fillsFrame ? 0 : 8))
         .onTapGesture { openPreview() }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .topTrailing) {
             if let localFileURL, isHovering {
                 revealButton(localFileURL)
                     .padding(6)
@@ -121,6 +137,7 @@ struct AttachmentView: View {
                         image
                             .resizable()
                             .scaledToFill()
+                            .accessibilityLabel(attachment.displayFileName)
                     case .failure:
                         imagePlaceholder(systemName: "photo.badge.exclamationmark")
                     case .empty:
@@ -167,6 +184,11 @@ struct AttachmentView: View {
         return decrypted
     }
 
+    private func loadEncryptedImageIfShown() async {
+        guard showsRemoteImage, let encryptedFile else { return }
+        await loadEncryptedImage(encryptedFile)
+    }
+
     private func loadEncryptedImage(_ file: EncryptedFileLink) async {
         let service = environment.fileTransferService
         await remoteImageConsent.loadEncryptedImage(attachment.id) { try await service.decryptEncryptedFile(file) }
@@ -180,6 +202,7 @@ struct AttachmentView: View {
             Image(nsImage: image)
                 .resizable()
                 .scaledToFit()
+                .accessibilityLabel(attachment.displayFileName)
                 // Bounded by the image's own size as well as the cap, so a small one is shown as it is rather than
                 // blown up to fill the frame. A remote image has no size to read until it loads, so it only gets the cap.
                 .frame(maxWidth: min(image.size.width, Self.maxImageSize), maxHeight: min(image.size.height, Self.maxImageSize))
@@ -191,9 +214,21 @@ struct AttachmentView: View {
         }
     }
 
-    /// Drawn as a bubble of its own: an image-only message has none around it, and a bare icon would float on the chat
-    /// background. The file's name is all that says what the image is while it is not shown. Fills the frame it is
-    /// given.
+    @ViewBuilder
+    private func filledLocalImage(_ url: URL) -> some View {
+        if let image = NSImage(contentsOf: url) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .accessibilityLabel(attachment.displayFileName)
+        } else {
+            imagePlaceholder(systemName: "photo.badge.exclamationmark")
+        }
+    }
+
+    /// Drawn as a bubble of its own, since an image-only message has none around it and a bare icon would float on the
+    /// chat background. A tile takes a file card's fill instead. The file's name is all that says what the image is
+    /// while it is not shown. Fills the frame it is given.
     private func imagePlaceholder(systemName: String) -> some View {
         VStack(spacing: 6) {
             Image(systemName: systemName)
@@ -207,7 +242,8 @@ struct AttachmentView: View {
         .foregroundStyle(Palette.bubbleText(isOutgoing: isOutgoing).opacity(0.6))
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.bubble(isOutgoing: isOutgoing), in: .rect(cornerRadius: 8))
+        // A tile sits inside the bubble, so it takes a file card's fill to stand apart from it.
+        .background(fillsFrame ? Palette.fileCard(isOutgoing: isOutgoing) : Palette.bubble(isOutgoing: isOutgoing), in: .rect(cornerRadius: fillsFrame ? 0 : 8))
     }
 
     private var fileAttachment: some View {

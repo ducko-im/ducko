@@ -44,7 +44,7 @@ struct TranscriptHeightsTests {
     private let long = String(repeating: "A message long enough to wrap onto several lines. ", count: 8)
 
     private func row(
-        isOutgoing: Bool, isDelivered: Bool = false, attachments: [DuckoCore.Attachment] = [], transferStatus: DirectTransferStatus? = nil,
+        isOutgoing: Bool, isDelivered: Bool = false, attachments: [DuckoCore.Attachment] = [], transferStatus: TransferStatus? = nil,
         isFirstInGroup: Bool = true, startsDay: Bool = false
     ) -> TranscriptRow {
         let message = ChatMessage(
@@ -120,13 +120,17 @@ struct TranscriptHeightsTests {
         #expect(fixture.height(of: row(isOutgoing: true)) == fixture.height(of: row(isOutgoing: true, isDelivered: true)))
     }
 
-    @Test func `a file sent directly keeps its row's height from waiting to sent, in a chat with its stop button as in History`() {
+    @Test func `a file keeps its row's height in every transfer state, in a chat with its buttons as in History`() {
         let fixture = HeightsFixture()
         let file = DuckoCore.Attachment.locallySaved(id: UUID(), fileURL: URL(fileURLWithPath: "/tmp/notes.txt"))
-        // A name too long for one line of a narrow list, which the waiting line must not wrap over.
+        // A name and a reason too long for one line of a narrow list, which no state may wrap over.
         let longName = String(repeating: "a-long-name-", count: 10)
+        let reason = String(repeating: "The contact's device did not take the file. ", count: 6)
         let rate = TransferRate(bytesPerSecond: 38000, bytesTransferred: 0, totalBytes: 315_000_000)
-        let statuses = [DirectTransferStatus.waiting(recipient: longName), .sending(progress: 0, rate: nil), .sending(progress: 0.4, rate: rate), .sent]
+        let statuses: [TransferStatus] = [
+            .waitingToUpload, .uploading(progress: 0.4, rate: rate), .waiting(recipient: longName), .sending(progress: 0, rate: nil),
+            .sending(progress: 0.4, rate: rate), .failed(reason), .sent
+        ]
         let heights = {
             statuses.map { fixture.height(of: row(isOutgoing: true, attachments: [file], transferStatus: $0), width: 300) }
         }
@@ -136,16 +140,20 @@ struct TranscriptHeightsTests {
         #expect(Set(heights()).count == 1)
     }
 
-    @Test func `the reason a direct transfer failed runs over as many lines as it needs`() {
+    @Test func `an uploading file's bubble is as tall as the message that takes its place`() {
         let fixture = HeightsFixture()
-        let file = DuckoCore.Attachment.locallySaved(id: UUID(), fileURL: URL(fileURLWithPath: "/tmp/notes.txt"))
-        let reason = String(repeating: "The contact's device did not take the file. ", count: 6)
-        let height = { (status: DirectTransferStatus) in
-            fixture.height(of: row(isOutgoing: true, attachments: [file], transferStatus: status), width: 300)
-        }
+        fixture.drawAsChat()
+        let fileURL = URL(fileURLWithPath: "/tmp/notes.txt")
+        let id = UUID()
+        let sending = TranscriptRow(id: id, kind: .sendingFile(TranscriptRow.SendingFile(
+            fileName: "notes.txt", fileSize: 3, fileURL: fileURL, mimeType: "text/plain", startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            status: .uploading(progress: 0.4, rate: nil), canStop: true, canRetry: false, canRemove: false
+        )))
+        let stored = row(isOutgoing: true, attachments: [
+            DuckoCore.Attachment(id: UUID(), url: "https://upload.example.com/notes.txt", mimeType: "text/plain", fileName: "notes.txt", fileSize: 3)
+        ])
 
-        // At least two lines more than a state that takes one.
-        #expect(height(.failed(reason)) - height(.sent) > 20)
+        #expect(fixture.height(of: sending) == fixture.height(of: stored))
     }
 
     @Test func `a row that continues a group sits closer to the one before it than a row that starts one`() {

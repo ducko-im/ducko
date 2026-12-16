@@ -23,22 +23,35 @@ enum TranscriptRows {
         var editing: (id: UUID, text: String)?
     }
 
-    /// The top slot, one row per timeline item, then the files being received.
+    /// What a chat's rows draw from its transfers.
+    struct Transfers {
+        /// Every transfer, among which a file sent directly finds its own by its message's id.
+        var all: [FileTransferService.ActiveTransfer] = []
+        /// The chat's uploads.
+        var sending: [FileTransferService.ActiveTransfer] = []
+        /// The files the chat's contact is sending right now.
+        var receiving: [FileTransferService.ActiveTransfer] = []
+        /// Whether an attempt to send a file runs, by its row's id.
+        var isRunning: (UUID) -> Bool = { _ in false }
+    }
+
+    /// The top slot, one row per timeline item, then the files being uploaded, then the files being received.
+    /// Consecutive images in a run of files share one row.
     static func chat(
         items: [TimelineItem],
         details chat: Details,
-        transfers: [FileTransferService.ActiveTransfer],
-        receivingTransfers: [FileTransferService.ActiveTransfer],
+        transfers: Transfers,
         linkPreview: (ChatMessage) -> LinkPreview?
     ) -> [TranscriptRow] {
-        let positions = computeMessagePositions(items)
-        var messagesByReference: [String: [ChatMessage]] = [:]
-        for case let .message(message) in items {
-            if let reference = message.replyReference {
-                messagesByReference[reference, default: []].append(message)
-            }
+        let (sending, replacedIDs) = shownUploads(transfers.sending, loadedIn: items)
+        let items = items.filter { item in
+            guard case let .message(message) = item else { return true }
+            return !replacedIDs.contains(message.id)
         }
-        let transfersByID = Dictionary(transfers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let positions = computeMessagePositions(items)
+        let fileGroups = fileGroupPositions(items, sending: sending)
+        let messagesByReference = messagesByReference(in: items)
+        let transfersByID = Dictionary(transfers.all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // In a one-to-one chat with someone in your contact list, their photos load on sight. Anyone else's wait for a
         // click, so a stranger's image is not fetched merely by being shown.
         let loadsIncomingImagesOnSight = !chat.isGroupchat && chat.contactName != nil
@@ -69,21 +82,117 @@ enum TranscriptRows {
                     actionSenderName: actionSenderName(of: message, chat: chat),
                     loadsIncomingImagesOnSight: loadsIncomingImagesOnSight,
                     searchMatch: searchMatch(of: message, details: chat),
-                    editText: chat.editing.flatMap { $0.id == message.id ? $0.text : nil }
+                    editText: chat.editing.flatMap { $0.id == message.id ? $0.text : nil },
+                    canRetry: canRetry(message, transfer: transfersByID[message.id], isRunning: transfers.isRunning(message.id)),
+                    fileGroup: fileGroups[message.id]
                 ))))
             case let .note(note):
                 rows.append(TranscriptRow(id: note.id, kind: .note(note, contactName: chat.displayName, startsDay: isFirstOfDay)))
             }
         }
-        for transfer in receivingTransfers {
-            rows.append(TranscriptRow(id: transfer.id, kind: .receivingFile(TranscriptRow.ReceivingFile(
-                fileName: transfer.fileName,
-                fileSize: transfer.fileSize,
-                status: .receiving(transfer),
-                canStop: transfer.isUnderwayDirectTransfer
-            ))))
+        let startingGroups = uploadsStartingGroups(sending, after: items.last)
+        rows += sending.map {
+            sendingRow($0, isRunning: transfers.isRunning($0.id), startsGroup: startingGroups.contains($0.id), fileGroup: fileGroups[$0.id])
         }
-        return rows
+        return gridImages(in: rows) + transfers.receiving.map(receivingRow)
+    }
+
+    /// Draws two or more consecutive images of one run of files as a grid row.
+    private static func gridImages(in rows: [TranscriptRow]) -> [TranscriptRow] {
+        var result: [TranscriptRow] = []
+        var tiles: [TranscriptRow.ImageGrid.Tile] = []
+        var tileRows: [TranscriptRow] = []
+        func flush() {
+            if tiles.count > 1 {
+                result.append(TranscriptRow(id: tiles[0].id, kind: .imageGrid(TranscriptRow.ImageGrid(tiles: tiles))))
+            } else {
+                result += tileRows
+            }
+            tiles = []
+            tileRows = []
+        }
+        for row in rows {
+            guard let tile = gridTile(row) else {
+                flush()
+                result.append(row)
+                continue
+            }
+            // A tile that starts a run starts a grid.
+            if tile.fileGroup?.isFirstInGroup == true {
+                flush()
+            }
+            tiles.append(tile)
+            tileRows.append(row)
+        }
+        flush()
+        return result
+    }
+
+    /// The row as a grid's tile: a lone image in a run of files, with nothing to report beside it that a tile could not
+    /// show over itself.
+    private static func gridTile(_ row: TranscriptRow) -> TranscriptRow.ImageGrid.Tile? {
+        switch row.kind {
+        case let .message(message):
+            let attachments = message.message.attachments
+            guard message.fileGroup != nil, attachments.count == 1, attachments[0].isImage else { return nil }
+            // A tile has no room beside it for the mark of a failed send.
+            if TransferStatus.marksFailureBeside(message.message, status: message.transferStatus) { return nil }
+            return .message(message)
+        case let .sendingFile(file):
+            guard file.fileGroup != nil, file.attachment(id: row.id).isImage else { return nil }
+            return .sendingFile(id: row.id, file)
+        case .note, .imageGrid, .receivingFile, .topSlot:
+            return nil
+        }
+    }
+
+    private static func sendingRow(
+        _ transfer: FileTransferService.ActiveTransfer, isRunning: Bool, startsGroup: Bool, fileGroup: MessagePosition?
+    ) -> TranscriptRow {
+        let hasFailed = if case .failed = transfer.state { true } else { false }
+        return TranscriptRow(id: transfer.id, kind: .sendingFile(TranscriptRow.SendingFile(
+            fileName: transfer.fileName,
+            fileSize: transfer.fileSize,
+            fileURL: transfer.fileURL,
+            mimeType: transfer.mimeType,
+            startedAt: transfer.startedAt,
+            status: .sending(transfer, isRunning: isRunning),
+            canStop: !hasFailed && !transfer.isSendingMessage,
+            canRetry: hasFailed && !isRunning,
+            canRemove: hasFailed && !isRunning,
+            startsGroup: startsGroup,
+            fileGroup: fileGroup
+        )))
+    }
+
+    private static func receivingRow(_ transfer: FileTransferService.ActiveTransfer) -> TranscriptRow {
+        TranscriptRow(id: transfer.id, kind: .receivingFile(TranscriptRow.ReceivingFile(
+            fileName: transfer.fileName,
+            fileSize: transfer.fileSize,
+            status: .receiving(transfer),
+            canStop: transfer.isUnderwayDirectTransfer
+        )))
+    }
+
+    /// Runs of files drawn as one bubble, the uploads after the timeline.
+    private static func fileGroupPositions(_ items: [TimelineItem], sending: [FileTransferService.ActiveTransfer]) -> [UUID: MessagePosition] {
+        computeFileGroupPositions(items.map { item in
+            switch item {
+            case let .message(message): .message(message)
+            case .note: .note
+            }
+        } + sending.map { .sendingFile(id: $0.id, startedAt: $0.startedAt) })
+    }
+
+    /// The loaded messages by the id a reply names them by.
+    private static func messagesByReference(in items: [TimelineItem]) -> [String: [ChatMessage]] {
+        var messagesByReference: [String: [ChatMessage]] = [:]
+        for case let .message(message) in items {
+            if let reference = message.replyReference {
+                messagesByReference[reference, default: []].append(message)
+            }
+        }
+        return messagesByReference
     }
 
     /// One row per timeline item of a day in the History window, which shows no reply quotes and no link previews.
@@ -114,6 +223,45 @@ enum TranscriptRows {
                 TranscriptRow(id: note.id, kind: .note(note, contactName: details.displayName, startsDay: false))
             }
         }
+    }
+
+    /// The uploads that show as rows of their own, and the ids of the loaded messages their rows stand in for: a
+    /// running upload shows until its stored message is loaded, a completed one never, and a failed one always, in place
+    /// of the message its attempt stored and took back.
+    private static func shownUploads(
+        _ transfers: [FileTransferService.ActiveTransfer], loadedIn items: [TimelineItem]
+    ) -> (shown: [FileTransferService.ActiveTransfer], replacedIDs: Set<UUID>) {
+        var loadedIDs: Set<UUID> = []
+        for case let .message(message) in items {
+            loadedIDs.insert(message.id)
+        }
+        var shown: [FileTransferService.ActiveTransfer] = []
+        var replacedIDs: Set<UUID> = []
+        for transfer in transfers {
+            switch transfer.state {
+            case .requestingSlot, .uploading:
+                if transfer.messageID.map({ !loadedIDs.contains($0) }) ?? true {
+                    shown.append(transfer)
+                }
+            case .failed:
+                shown.append(transfer)
+                if let messageID = transfer.messageID {
+                    replacedIDs.insert(messageID)
+                }
+            case .completed, .negotiating, .connectingTransport, .transferring, .awaitingAcceptance, .completedTransfer, .received:
+                break
+            }
+        }
+        return (shown, replacedIDs)
+    }
+
+    /// A file this account sent directly can be sent again while no attempt for it runs: once its failure is stored and
+    /// no transfer is under way, or once its transfer failed, since a retried message's loaded copy may no longer carry
+    /// the failure.
+    private static func canRetry(_ message: ChatMessage, transfer: FileTransferService.ActiveTransfer?, isRunning: Bool) -> Bool {
+        guard !isRunning, message.directlySentFileURL != nil else { return false }
+        if case .failed = transfer?.state { return true }
+        return message.errorText != nil && transfer?.isUnderwayDirectTransfer != true
     }
 
     /// Only a row a search found carries the query, so a new keyword leaves every other row's value as it was.

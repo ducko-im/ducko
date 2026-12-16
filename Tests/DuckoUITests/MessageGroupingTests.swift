@@ -117,4 +117,123 @@ struct MessageGroupingTests {
         #expect(pos2.isFirstInGroup)
         #expect(pos2.isLastInGroup)
     }
+
+    // MARK: - Files drawn as one bubble
+
+    private func file(
+        fromJID: String = "alice@example.com", occupantID: String? = nil, isOutgoing: Bool = false, at timestamp: Date,
+        configure: (inout ChatMessage) -> Void = { _ in }
+    ) -> ChatMessage {
+        var message = ChatMessage(
+            id: UUID(), conversationID: UUID(), fromJID: fromJID,
+            roomSender: occupantID.map { RoomSenderIdentity(occupantID: $0) },
+            body: "", timestamp: timestamp, isOutgoing: isOutgoing, isDelivered: false, isEdited: false, type: "groupchat",
+            attachments: [Attachment(id: UUID(), url: "https://upload.example.com/a.png", mimeType: "image/png")]
+        )
+        configure(&message)
+        return message
+    }
+
+    private func positions(_ messages: [ChatMessage]) -> [MessagePosition?] {
+        let positions = computeFileGroupPositions(messages.map { .message($0) })
+        return messages.map { positions[$0.id] }
+    }
+
+    private let first = MessagePosition(isFirstInGroup: true, isLastInGroup: false)
+    private let middle = MessagePosition(isFirstInGroup: false, isLastInGroup: false)
+    private let last = MessagePosition(isFirstInGroup: false, isLastInGroup: true)
+    /// Midday, so that a run never crosses midnight in any time zone.
+    private let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date(timeIntervalSince1970: 1_700_000_000))!
+
+    @Test func `consecutive files from one sender within the window form one run`() {
+        let files = (0 ..< 3).map { file(at: noon.addingTimeInterval(TimeInterval($0 * 60))) }
+
+        #expect(positions(files) == [first, middle, last])
+    }
+
+    @Test(arguments: [(120.0, true), (120.001, false)])
+    func `the window holds up to its last second`(gap: TimeInterval, groups: Bool) {
+        let files = [file(at: noon), file(at: noon.addingTimeInterval(gap))]
+
+        #expect(positions(files) == (groups ? [first, last] : [nil, nil]))
+    }
+
+    @Test(arguments: ["text", "reply", "edited", "retracted", "sender"])
+    func `text, a reply, an edit, a retraction or another sender ends a run`(breaker: String) {
+        let middleFile = file(fromJID: breaker == "sender" ? "bob@example.com" : "alice@example.com", at: noon.addingTimeInterval(10)) { message in
+            switch breaker {
+            case "text": message.body = "Look"
+            case "reply": message.replyToID = "m1"
+            case "edited": message.isEdited = true
+            case "retracted": message.isRetracted = true
+            default: break
+            }
+        }
+
+        #expect(positions([file(at: noon), middleFile, file(at: noon.addingTimeInterval(20))]) == [nil, nil, nil])
+    }
+
+    @Test func `a new day ends a run`() throws {
+        let lateEvening = try #require(Calendar.current.date(bySettingHour: 23, minute: 59, second: 30, of: noon))
+
+        #expect(positions([file(at: lateEvening), file(at: lateEvening.addingTimeInterval(60))]) == [nil, nil])
+    }
+
+    @Test func `two occupants sharing a nickname stay apart`() {
+        #expect(positions([file(occupantID: "a", at: noon), file(occupantID: "b", at: noon.addingTimeInterval(10))]) == [nil, nil])
+    }
+
+    /// Occupants A and B never share a run, whatever stands between them.
+    @Test(arguments: [
+        ["a", nil, "b"], [nil, "a", "b"], ["a", "b", nil]
+    ] as [[String?]])
+    func `a run keeps the first occupant id it meets`(occupantIDs: [String?]) {
+        let files = occupantIDs.enumerated().map { offset, id in file(occupantID: id, at: noon.addingTimeInterval(TimeInterval(offset * 10))) }
+        let expected: [MessagePosition?] = occupantIDs[0] != nil && occupantIDs[1] == "b" ? [nil, first, last] : [first, last, nil]
+
+        #expect(positions(files) == expected)
+    }
+
+    @Test func `a sender identity without an occupant id leaves the run to the first occupant id`() {
+        let files = [
+            file(at: noon) { $0.roomSender = RoomSenderIdentity(presenceSession: "s1") },
+            file(occupantID: "a", at: noon.addingTimeInterval(10)),
+            file(occupantID: "b", at: noon.addingTimeInterval(20))
+        ]
+
+        #expect(positions(files) == [first, last, nil])
+    }
+
+    /// A run shows one set of marks, so a file from a device the user has not trusted never hides among trusted ones.
+    @Test func `files whose encryption marks differ stay apart`() {
+        let untrusted = file(at: noon) { message in
+            message.isEncrypted = true
+            message.isFromUntrustedDevice = true
+        }
+        let trusted = file(at: noon.addingTimeInterval(10)) { $0.isEncrypted = true }
+
+        #expect(positions([untrusted, trusted]) == [nil, nil])
+    }
+
+    @Test func `a contact's file after the user's own ends the user's run`() {
+        let files = [file(isOutgoing: true, at: noon), file(isOutgoing: true, at: noon.addingTimeInterval(10)), file(at: noon.addingTimeInterval(20))]
+
+        #expect(positions(files) == [first, last, nil])
+    }
+
+    @Test func `a note ends a run`() {
+        let positions = computeFileGroupPositions([.message(file(at: noon)), .note, .message(file(at: noon.addingTimeInterval(10)))])
+
+        #expect(positions.isEmpty)
+    }
+
+    @Test func `an upload continues a run of the user's own files`() {
+        let own = file(isOutgoing: true, at: noon)
+        let uploadID = UUID()
+
+        let positions = computeFileGroupPositions([.message(own), .sendingFile(id: uploadID, startedAt: noon.addingTimeInterval(30))])
+
+        #expect(positions[own.id] == first)
+        #expect(positions[uploadID] == last)
+    }
 }
