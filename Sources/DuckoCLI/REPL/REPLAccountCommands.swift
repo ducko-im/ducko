@@ -76,10 +76,14 @@ func handleAvatarREPLCommand(_ arguments: String, context: REPLContext) async {
 }
 
 func handleProfileREPLCommand(context: REPLContext) async {
-    let output = await fetchAndFormatProfile(
-        environment: context.environment, accountID: context.accountID, formatter: context.formatter
-    )
-    print(output)
+    do {
+        let output = try await fetchAndFormatProfile(
+            environment: context.environment, accountID: context.accountID, formatter: context.formatter
+        )
+        print(output)
+    } catch {
+        print(context.formatter.formatError(error))
+    }
 }
 
 func handleConnectionInfoREPLCommand(context: REPLContext) async {

@@ -19,12 +19,22 @@ public struct AuthenticationFailure: Sendable, Equatable {
     public let serverCondition: String?
     /// The error challenge a server sent before refusing an OAUTHBEARER sign-in (RFC 7628 §3.2.2).
     public let bearerChallenge: String?
+    /// Whether the server refused an access token rather than a password.
+    public let rejectedBearerToken: Bool
 
-    public init(kind: Kind, message: String, serverCondition: String? = nil, bearerChallenge: String? = nil) {
+    /// Whether a SCRAM server said the account doesn't exist (`unknown-user`, RFC 5802 §7).
+    public var isUnknownAccount: Bool {
+        serverCondition == SASLAuthError.SCRAMErrorValue.unknownUser.rawValue
+    }
+
+    public init(
+        kind: Kind, message: String, serverCondition: String? = nil, bearerChallenge: String? = nil, rejectedBearerToken: Bool = false
+    ) {
         self.kind = kind
         self.message = message
         self.serverCondition = serverCondition
         self.bearerChallenge = bearerChallenge
+        self.rejectedBearerToken = rejectedBearerToken
     }
 
     /// Classified from the condition alone, never from the server's text.
@@ -32,6 +42,7 @@ public struct AuthenticationFailure: Sendable, Equatable {
         let condition: String?
         let saslCondition: SASLAuthError.Condition?
         var bearerChallenge: String?
+        var rejectedBearerToken = false
         switch error {
         case let .serverFailure(failureCondition, _):
             condition = failureCondition
@@ -40,6 +51,7 @@ public struct AuthenticationFailure: Sendable, Equatable {
             condition = failureCondition
             saslCondition = SASLAuthError.Condition(rawValue: failureCondition)
             bearerChallenge = challenge
+            rejectedBearerToken = true
         case let .scramServerError(value):
             condition = value
             saslCondition = SASLAuthError.SCRAMErrorValue(serverValue: value).condition
@@ -63,7 +75,10 @@ public struct AuthenticationFailure: Sendable, Equatable {
         case .aborted, .accountDisabled, .credentialsExpired, .encryptionRequired, .incorrectEncoding, .invalidAuthzid,
              .invalidMechanism, .malformedRequest, .mechanismTooWeak, nil: .other
         }
-        self.init(kind: kind, message: error.displayText, serverCondition: condition, bearerChallenge: bearerChallenge)
+        self.init(
+            kind: kind, message: error.displayText, serverCondition: condition, bearerChallenge: bearerChallenge,
+            rejectedBearerToken: rejectedBearerToken
+        )
     }
 }
 

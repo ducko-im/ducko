@@ -1,5 +1,6 @@
 import DuckoCore
 import DuckoTestSupport
+import DuckoXMPP
 import Foundation
 import Testing
 @testable import DuckoCLI
@@ -76,6 +77,23 @@ struct SignInHintsTests {
         #expect(browserSignInFailureHints(for: AccountService.AccountServiceError.alreadyBrowserAccount("alice@example.com"), jid: "alice@example.com")
             == [browserSignInAgainHint(jid: "alice@example.com")])
         #expect(browserSignInFailureHints(for: SSOError.cancelled, jid: "alice@example.com").isEmpty)
+    }
+
+    @Test
+    func `A refused password ends the command naming the account`() {
+        let refused = XMPPClientError.authenticationFailed(
+            AuthenticationFailure(kind: .credentialsRejected, message: "Incorrect username or password", serverCondition: "not-authorized")
+        )
+        #expect(signInFailure(refused, jid: "alice@example.com").localizedDescription == "The password is wrong for alice@example.com.")
+    }
+
+    @Test(arguments: [
+        XMPPClientError.authenticationFailed(AuthenticationFailure(kind: .credentialsRejected, message: "Token expired", rejectedBearerToken: true)),
+        .authenticationFailed(AuthenticationFailure(kind: .temporary, message: "later")),
+        .plainSignInRefused(browserSignInOffered: false)
+    ])
+    func `Any other failure ends the command as it was`(error: XMPPClientError) {
+        #expect(signInFailure(error, jid: "alice@example.com") is XMPPClientError)
     }
 
     @MainActor

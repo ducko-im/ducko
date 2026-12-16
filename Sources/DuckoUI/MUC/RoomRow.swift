@@ -58,7 +58,7 @@ struct RoomRow: View {
                         .foregroundStyle(.secondary)
                         .singleLine()
                 case let .participants(count):
-                    Text("\(count) participants")
+                    Text(count.counted("participant", "participants"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .singleLine()

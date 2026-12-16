@@ -420,6 +420,7 @@ struct SASLFailureTests {
         #expect(failure.kind == kind)
         #expect(failure.message == message)
         #expect(failure.serverCondition == condition)
+        #expect(!failure.rejectedBearerToken)
     }
 
     @Test
@@ -458,5 +459,6 @@ struct SCRAMServerErrorTests {
         #expect(failure.kind == kind)
         #expect(failure.message == message)
         #expect(failure.serverCondition == value)
+        #expect(!failure.rejectedBearerToken)
     }
 }

@@ -16,7 +16,8 @@ struct EmptyResultFormatterTests {
         (.channels, ["type": "searched_channels_empty"]),
         (.messages, ["type": "messages_empty"]),
         (.omemoIdentity(accountID: accountID), ["type": "omemo_identity_empty", "account": accountID.uuidString]),
-        (.omemoDevices(jid: "bob@example.com", accountID: accountID), ["type": "omemo_devices_empty", "account": accountID.uuidString, "jid": "bob@example.com"]),
+        (.omemoDevices(jid: "bob@example.com", accountID: accountID, isListed: true), ["type": "omemo_devices_empty", "account": accountID.uuidString, "jid": "bob@example.com", "listed": "true"]),
+        (.omemoDevices(jid: "bob@example.com", accountID: accountID, isListed: false), ["type": "omemo_devices_empty", "account": accountID.uuidString, "jid": "bob@example.com", "listed": "false"]),
         (.onlineContacts, ["type": "online_contacts_empty"]),
         (.transfers, ["type": "transfers_empty"]),
         (.affiliations(.admin, room: "chat@conference.example.com"), ["type": "affiliations_empty", "affiliation": "admin", "room": "chat@conference.example.com"]),
@@ -37,7 +38,8 @@ struct EmptyResultFormatterTests {
     }
 
     @Test(arguments: [
-        (CLIEmptyResult.omemoDevices(jid: "bob@example.com", accountID: accountID), "No known OMEMO devices for bob@example.com."),
+        (CLIEmptyResult.omemoDevices(jid: "bob@example.com", accountID: accountID, isListed: true), "No known OMEMO devices for bob@example.com."),
+        (.omemoDevices(jid: "bob@example.com", accountID: accountID, isListed: false), "The OMEMO devices of bob@example.com can't be listed right now."),
         (.onlineContacts, "No contacts online."),
         (.pins(accountID: accountID), "No pinned contacts or rooms."),
         (.transfers, "No active transfers."),

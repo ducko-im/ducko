@@ -5,24 +5,32 @@ import Foundation
 /// caller forever. Safe at process exit; callers that must observe `work`'s completion must not rely on it
 /// past the deadline.
 func runBounded(within deadline: Duration, _ work: @escaping @Sendable () async -> Void) async {
-    let workTask = Task { await work() }
-    let timeout = Task<Void, Never> {
+    await runBounded(within: deadline, orElse: ()) { await work() }
+}
+
+/// Runs `work` as `runBounded(within:_:)` does, and returns its result, or `fallback` when the deadline elapses first.
+func runBounded<Value: Sendable>(
+    within deadline: Duration,
+    orElse fallback: Value,
+    _ work: @escaping @Sendable () async -> Value
+) async -> Value {
+    // The first outcome wins, and finishing the stream drops the later one.
+    let (outcomes, continuation) = AsyncStream<Value>.makeStream()
+    let workTask = Task {
+        await continuation.yield(work())
+        continuation.finish()
+    }
+    let timeout = Task {
         try? await Task.sleep(for: deadline)
-    }
-    let (stream, continuation) = AsyncStream<Void>.makeStream()
-    Task {
-        _ = await workTask.value
-        continuation.yield()
+        continuation.yield(fallback)
         continuation.finish()
     }
-    Task {
-        _ = await timeout.value
-        continuation.yield()
-        continuation.finish()
-    }
-    for await _ in stream {
+    var result = fallback
+    for await outcome in outcomes {
+        result = outcome
         break
     }
     timeout.cancel()
     workTask.cancel()
+    return result
 }

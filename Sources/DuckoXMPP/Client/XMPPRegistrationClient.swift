@@ -21,16 +21,21 @@ public enum XMPPRegistrationClient {
         return "The username is already taken"
     }
 
+    /// Opens the stream and secures it, returning the features the server lists once TLS is active. `from` goes only in
+    /// a header TLS protects (RFC 6120 §4.7.1).
+    @discardableResult
     static func negotiateStream(
         connection: XMPPConnection,
         reader: EventReader,
         domain: String,
-        serverName: String
-    ) async throws {
-        try await connection.send(XMPPStreamWriter.streamOpening(to: domain))
+        serverName: String,
+        from: String? = nil
+    ) async throws -> XMLElement {
+        let isDirectTLS = await connection.isDirectTLS
+        try await connection.send(XMPPStreamWriter.streamOpening(to: domain, from: isDirectTLS ? from : nil))
         let features = try await awaitFeatures(reader)
 
-        if await connection.isDirectTLS { return }
+        if isDirectTLS { return features }
 
         // STARTTLS if available
         if features.child(named: "starttls", namespace: XMPPNamespaces.tls) != nil {
@@ -45,8 +50,8 @@ public enum XMPPRegistrationClient {
             try await connection.upgradeTLS(serverName: serverName)
 
             // Reopen stream after TLS
-            try await connection.send(XMPPStreamWriter.streamOpening(to: domain))
-            _ = try await awaitFeatures(reader)
+            try await connection.send(XMPPStreamWriter.streamOpening(to: domain, from: from))
+            return try await awaitFeatures(reader)
         } else {
             throw RegistrationClientError.tlsNegotiationFailed
         }

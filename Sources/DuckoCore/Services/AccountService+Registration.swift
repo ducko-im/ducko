@@ -51,7 +51,7 @@ public extension AccountService {
     func retrieveRegistrationForm(
         domain: String, host: String? = nil, port: UInt16 = 5222
     ) async throws -> RegistrationFormInfo {
-        let session = try await openRegistrationSession(domain, host, port)
+        let session = try await openRegistrationSession(domain, host, port, nil)
         do {
             let form = try await session.fetchForm()
             await session.close()
@@ -122,7 +122,7 @@ extension AccountService {
     private func openPendingRegistration(
         _ registration: RegistrationRequest, carrying rejected: RegistrationFormInfo?, rejection: (any Error)?
     ) async throws -> PendingRegistration {
-        let session = try await openRegistrationSession(registration.domain, registration.host, registration.port)
+        let session = try await openRegistrationSession(registration.domain, registration.host, registration.port, nil)
         var form: RegistrationFormInfo
         do {
             let fetched = try await session.fetchForm()

@@ -9,7 +9,9 @@ public enum AdiumAccountDiscovery {
 
     /// Discovers XMPP accounts from Adium's Accounts.plist and AccountPrefs.plist.
     ///
-    /// Only returns Jabber and GTalk accounts (services that use valid XMPP JIDs).
+    /// Only returns Jabber and GTalk accounts (services that use valid XMPP JIDs). An account whose `ObjectID` another
+    /// account shares is left out, since its settings, password and selection are keyed by that id and could attach
+    /// to the other account. Adium never repeats one.
     public static func discoverAccounts(at userDirectoryURL: URL = defaultUserURL) -> [AdiumAccount] {
         let accountsURL = userDirectoryURL.appendingPathComponent("Accounts.plist")
         guard let data = try? Data(contentsOf: accountsURL),
@@ -20,9 +22,12 @@ public enum AdiumAccountDiscovery {
         }
 
         let prefs = loadAccountPrefs(at: userDirectoryURL)
+        let objectIDCounts = accounts.reduce(into: [String: Int]()) { counts, dict in
+            if let objectID = dict["ObjectID"] as? String { counts[objectID, default: 0] += 1 }
+        }
 
         return accounts.compactMap { dict -> AdiumAccount? in
-            guard let objectID = dict["ObjectID"] as? String,
+            guard let objectID = dict["ObjectID"] as? String, objectIDCounts[objectID] == 1,
                   let service = dict["Service"] as? String,
                   let uid = dict["UID"] as? String
             else {
@@ -52,6 +57,23 @@ public enum AdiumAccountDiscovery {
                 autoConnect: autoConnect
             )
         }.sorted { $0.uid < $1.uid }
+    }
+
+    /// Whether the Adium user folder lists an XMPP account or holds an account's logs. It reads only the account plists
+    /// and lists the `Logs` folder, so it neither reads the Keychain nor walks the logs.
+    public static func hasImportableData(at userDirectoryURL: URL = defaultUserURL) -> Bool {
+        !discoverAccounts(at: userDirectoryURL).isEmpty || holdsAccountLogs(userDirectoryURL.appendingPathComponent("Logs"))
+    }
+
+    /// Whether `logsURL` holds a folder named like an account's logs, as `AdiumLogDiscovery` reads them.
+    private static func holdsAccountLogs(_ logsURL: URL) -> Bool {
+        let entries = (try? FileManager.default.contentsOfDirectory(
+            at: logsURL, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        )) ?? []
+        return entries.contains { entry in
+            AdiumLogDiscovery.serviceAccount(fromFolderName: entry.lastPathComponent) != nil
+                && (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }
     }
 
     private static func loadAccountPrefs(at userDirectoryURL: URL) -> [String: Any] {

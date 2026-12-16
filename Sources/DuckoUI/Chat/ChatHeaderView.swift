@@ -51,6 +51,16 @@ struct ChatHeaderView: View {
         return environment.rosterService.contact(jidString: conversation.jid.description, accountID: accountID)
     }
 
+    /// The contact as the header shows it. Unlike the presence, the name and photo stay while the account is disconnected.
+    private var knownContact: Contact? {
+        windowState?.knownContact ?? contact
+    }
+
+    /// The name the header shows for a one-to-one chat.
+    private var peerName: String {
+        knownContact?.displayName ?? conversation.displayName ?? conversation.jid.description
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -89,7 +99,7 @@ struct ChatHeaderView: View {
                     .accessibilityIdentifier("room-membership-state")
             } else if participantCount > 0 {
                 HStack(spacing: 4) {
-                    Text("\(participantCount) participants")
+                    Text(participantCount.counted("participant", "participants"))
                     if roomFlags.contains(.nonAnonymous) {
                         Text("·")
                         Text("non-anonymous")
@@ -136,8 +146,6 @@ struct ChatHeaderView: View {
             environment.presenceService.statusMessage(for: conversation.jid)
         }
 
-        // Unlike the presence above, the name and photo stay while the account is disconnected.
-        let knownContact = windowState?.knownContact ?? contact
         return HStack(spacing: 8) {
             if let knownContact {
                 AvatarView(contact: knownContact, size: 32)
@@ -147,7 +155,7 @@ struct ChatHeaderView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 title(
-                    knownContact?.displayName ?? conversation.displayName ?? conversation.jid.description,
+                    peerName,
                     marks: ConversationMarks(isBlocked: knownContact?.isBlocked == true, isMuted: conversation.isMuted)
                 )
 
@@ -218,13 +226,6 @@ struct ChatHeaderView: View {
                         showDeviceFingerprints = true
                     }
                 }
-                if !isGroupchat, !isMUCPrivateMessage, let windowState {
-                    Button("Reset Encryption Sessions") {
-                        Task { await windowState.resetEncryptionSessions() }
-                    }
-                    .disabled(isOffline)
-                    .accessibilityIdentifier("reset-sessions-button")
-                }
             } label: {
                 Image(systemName: conversation.encryptionEnabled ? "lock.fill" : "lock.open")
                     .foregroundStyle(conversation.encryptionEnabled ? Color.green : .secondary)
@@ -235,6 +236,8 @@ struct ChatHeaderView: View {
             .sheet(isPresented: $showDeviceFingerprints) {
                 DeviceFingerprintsSheet(
                     peerJID: conversation.jid.description,
+                    peerName: isGroupchat ? conversation.displayTitle : peerName,
+                    isRoom: isGroupchat,
                     accountID: accountID
                 )
             }

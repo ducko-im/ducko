@@ -142,7 +142,7 @@ struct ANSIFormatter: CLIFormatter {
         case let .connected(jid): "\(Color.green)connected as \(jid)\(Color.reset)"
         case let .streamResumed(jid): "\(Color.green)stream resumed as \(jid)\(Color.reset)"
         case let .disconnected(reason): formatDisconnect(reason)
-        case let .authenticationFailed(failure): "\(Color.red)authentication failed: \(failure.message.collapsedToOneLine ?? "")\(Color.reset)"
+        case let .authenticationFailed(failure): "\(Color.red)\(authenticationFailedLine(failure))\(Color.reset)"
         case .plainSignInRefused: "\(Color.red)\(plainSignInRefusedLine)\(Color.reset)"
         case let .messageReceived(message): formatIncomingMessage(message)
         case let .messageCarbonReceived(forwarded): formatCarbonEvent(forwarded, isOutgoing: false)
@@ -307,7 +307,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     private func formatRoomJoinedMUC(room: BareJID, occupancy: RoomOccupancy, isNewlyCreated: Bool) -> String {
-        var line = "\(Color.green)Joined \(Color.bold)\(room)\(Color.reset)\(Color.green) as \(occupancy.nickname) (\(occupancy.occupants.count) participants)\(Color.reset)"
+        var line = "\(Color.green)Joined \(Color.bold)\(room)\(Color.reset)\(Color.green) as \(occupancy.nickname) (\(occupancy.occupants.count.counted("participant", "participants")))\(Color.reset)"
         if isNewlyCreated {
             line += " \(Color.yellow)[new room]\(Color.reset)"
         }

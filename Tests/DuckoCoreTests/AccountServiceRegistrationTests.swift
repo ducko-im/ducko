@@ -51,7 +51,7 @@ struct AccountServiceRegistrationTests {
 
     init() {
         self.service = AccountService(store: MockPersistenceStore(), credentialStore: MockCredentialStore(), clientFactory: SignInRecorder(destinations: destinations))
-        service.openRegistrationSession = { [transports, destinations] domain, host, port in
+        service.openRegistrationSession = { [transports, destinations] domain, host, port, _ in
             let index = await destinations.recordRegistration(host: host, port: port)
             return try await RegistrationSession.open(domain: domain, host: host ?? domain, port: port, transport: transports[index])
         }

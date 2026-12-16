@@ -469,6 +469,25 @@ extension OMEMOServiceTests {
             await harness.disconnect()
         }
 
+        @Test func `A contact's list that was read is reported as listed`() async throws {
+            let harness = try await PeerListing.connect(listing: [2])
+
+            let listing = await harness.service.deviceInfoListing(for: peer.description, accountID: harness.accountID)
+
+            #expect(listing.isListed)
+            await harness.disconnect()
+        }
+
+        @Test func `A contact's list that cannot be read, with nothing stored, is reported as not listed`() async throws {
+            let harness = try await PeerListing.connect(listing: nil)
+
+            let listing = await harness.service.deviceInfoListing(for: peer.description, accountID: harness.accountID)
+
+            #expect(listing.devices.isEmpty)
+            #expect(!listing.isListed)
+            await harness.disconnect()
+        }
+
         @Test func `Every stored device is shown without a connection`() async throws {
             let store = MockOMEMOStore()
             let process = try await ServiceProcess(store: store)

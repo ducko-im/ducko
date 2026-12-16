@@ -134,13 +134,12 @@ func connectStored(_ environment: AppEnvironment, accountID: UUID, password: Str
             try await environment.accountService.connect(accountID: accountID)
         }
     } catch {
-        if let jid = environment.accountService.accounts.first(where: { $0.id == accountID })?.jid.description {
-            let needed = environment.accountService.browserSignInNeeded.contains(accountID)
-            for hint in signInFailureHints(for: error, .storedAccount, jid: jid, browserSignInNeeded: needed) {
-                printToStandardError(hint)
-            }
+        guard let jid = environment.accountService.accounts.first(where: { $0.id == accountID })?.jid.description else { throw error }
+        let needed = environment.accountService.browserSignInNeeded.contains(accountID)
+        for hint in signInFailureHints(for: error, .storedAccount, jid: jid, browserSignInNeeded: needed) {
+            printToStandardError(hint)
         }
-        throw error
+        throw signInFailure(error, jid: jid)
     }
 }
 

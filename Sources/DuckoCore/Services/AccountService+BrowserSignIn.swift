@@ -109,6 +109,20 @@ public extension AccountService {
         }
     }
 
+    /// Connects to the server of `address` without signing in, and returns whether its features after TLS offer sign-in
+    /// through the browser. An address that names no account returns false without connecting. A check that fails, is
+    /// cancelled, or gets no answer within `browserSignInCheckDeadline` returns false too. The connection closes in the
+    /// background, so a slow close can't turn an offer already found into a timeout.
+    func checkBrowserSignInOffered(address: String) async -> Bool {
+        guard let jid = BareJID.parse(address), jid.localPart != nil else { return false }
+        let open = openRegistrationSession
+        return await runBounded(within: browserSignInCheckDeadline, orElse: false) {
+            guard let session = try? await open(jid.domainPart, nil, 5222, jid.description) else { return false }
+            Task { await session.close() }
+            return session.offersBrowserSignIn
+        }
+    }
+
     /// Hides the alert asking to sign in again. The next connect that finds the grant rejected shows it again.
     func dismissBrowserSignInAlert(for accountID: UUID) {
         browserSignInNeeded.remove(accountID)

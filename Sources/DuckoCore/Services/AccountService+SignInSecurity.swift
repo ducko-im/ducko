@@ -41,6 +41,16 @@ public extension AccountService {
         return true
     }
 
+    /// The text for a failed sign-in to `address`. A refused password or an unknown account says so, and anything else
+    /// keeps its own text.
+    nonisolated static func signInFailureMessage(_ error: any Error, address: String) -> String {
+        switch passwordRejection(error) {
+        case .wrongPassword: "The password is wrong for \(address)."
+        case .unknownAccount: "There's no account \(address) on this server."
+        case nil: error.localizedDescription
+        }
+    }
+
     /// An account in its first sign-in gets no warning: the account is rolled back when that sign-in fails, so the form
     /// that added it reports the refusal.
     internal func publishSignInSecurityWarning(accountID: UUID) {

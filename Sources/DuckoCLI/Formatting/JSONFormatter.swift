@@ -110,8 +110,8 @@ struct JSONFormatter: CLIFormatter {
             encode(["type": "messages_empty"])
         case let .omemoIdentity(accountID):
             encode(["type": "omemo_identity_empty", "account": accountID.uuidString])
-        case let .omemoDevices(jid, accountID):
-            encode(["type": "omemo_devices_empty", "account": accountID.uuidString, "jid": jid])
+        case let .omemoDevices(jid, accountID, isListed):
+            encode(["type": "omemo_devices_empty", "account": accountID.uuidString, "jid": jid, "listed": isListed ? "true" : "false"])
         case .onlineContacts:
             encode(["type": "online_contacts_empty"])
         case .transfers:

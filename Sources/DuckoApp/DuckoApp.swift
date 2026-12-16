@@ -19,12 +19,12 @@ struct DuckoApp: App {
     @State private var contactList = ContactListWindowState()
     @State private var updateManager = UpdateManager()
     @State private var notificationManager = NotificationManager()
+    @State private var importActivity = ImportActivity()
     @FocusedValue(\.chatWindowState) private var focusedChatWindowState
     @FocusedValue(\.contactListWindowState) private var focusedContactListWindowState
     @FocusedValue(\.transcriptViewerState) private var focusedTranscriptViewerState
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    @State private var isShowingAdiumImport = false
 
     init() {
         LoggingConfiguration.bootstrap()
@@ -65,20 +65,22 @@ struct DuckoApp: App {
         openWindow(id: "chat")
     }
 
-    /// Raises Contacts, which presents the profile sheet.
     private func editProfile(of account: Account) {
-        openWindow(id: "contacts")
-        contactList.editProfile(of: account)
+        openWindow(id: "profile", value: ProfileWindowRef(accountID: account.id))
     }
 
     var body: some Scene {
         Window("Welcome", id: "welcome") {
             WelcomeView()
                 .environment(environment)
+                .environment(importActivity)
         }
-        .defaultSize(width: 520, height: 620)
+        .defaultSize(width: 400, height: 520)
+        .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
+        // Opened only while no account exists, so the Window menu doesn't list it.
+        .commandsRemoved()
 
         Window("Contacts", id: "contacts") {
             ContentView()
@@ -94,10 +96,6 @@ struct DuckoApp: App {
                 }
                 .onChange(of: totalUnread) { _, newValue in
                     notificationManager.updateDockBadge(totalUnread: newValue)
-                }
-                .sheet(isPresented: $isShowingAdiumImport) {
-                    AdiumImportView()
-                        .environment(environment)
                 }
         }
         .defaultSize(width: 280, height: 320)
@@ -127,6 +125,30 @@ struct DuckoApp: App {
         }
         .defaultSize(width: 400, height: 640)
         // Opened only for a contact, so File ▸ New offers no empty Contact Info window.
+        .commandsRemoved()
+
+        Window("Import from Adium", id: "import-adium") {
+            ImportFromAdiumWindow()
+                .environment(environment)
+                .environment(importActivity)
+                .opensBesideContacts()
+        }
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        // Opened only from the File menu, so the Window menu doesn't list it.
+        .commandsRemoved()
+
+        WindowGroup("My Profile", id: "profile", for: ProfileWindowRef.self) { $ref in
+            if let ref {
+                ProfileWindow(ref: ref)
+                    .environment(environment)
+                    .opensBesideContacts()
+            }
+        }
+        .defaultSize(width: 400, height: 600)
+        .windowResizability(.contentSize)
+        .restorationBehavior(.disabled)
+        // Opened only for an account, so File ▸ New offers no empty My Profile window.
         .commandsRemoved()
 
         // Add Contact, Join Room and Bookmarks open from the File and Contact menus, which turn them off without an
@@ -243,8 +265,8 @@ struct DuckoApp: App {
 
                 Divider()
 
-                Button("Import Adium Logs…") {
-                    isShowingAdiumImport = true
+                Button("Import from Adium…") {
+                    openWindow(id: "import-adium")
                 }
             }
 
@@ -310,7 +332,7 @@ struct DuckoApp: App {
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .accessibilityIdentifier("contact-menu-remove")
-                .disabled(!(focusedContactListWindowState?.canRemoveSelectedContact ?? false) || isShowingAdiumImport)
+                .disabled(!(focusedContactListWindowState?.canRemoveSelectedContact ?? false))
 
                 Divider()
 

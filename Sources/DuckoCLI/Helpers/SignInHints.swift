@@ -55,6 +55,13 @@ func signInFailureHints(for error: any Error, _ context: SignInHintContext, jid:
     return hints
 }
 
+/// The error a failed sign-in of `jid` ends the command with: a refused password or an unknown account names the
+/// account, and anything else stays as it was.
+func signInFailure(_ error: any Error, jid: String) -> any Error {
+    guard AccountService.isPasswordRejection(error) else { return error }
+    return CLIError.connectionFailed(AccountService.signInFailureMessage(error, address: jid))
+}
+
 /// The hints for a failed `account add --sso` or `account browser-sign-in`: the invocation that matches how the account
 /// signs in, or the provider and the redirect addresses an administrator's client must allow when the provider needs
 /// one.

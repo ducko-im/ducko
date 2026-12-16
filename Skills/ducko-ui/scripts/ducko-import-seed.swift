@@ -1,7 +1,8 @@
 import Foundation
 
-// Writes or removes the account data the Welcome window's Import mode discovers, for a run in the Lume VM only, since
-// it writes the current user's real Application Support and defaults.
+// Writes or removes the account data and the chat logs that the Welcome window's Import tab and the Import from Adium
+// window discover, for a run in the Lume VM only, since it writes the current user's real Application Support and
+// defaults. Each seeded account gets one chat log with one message, so an imported history can be recognized.
 // Usage: swift ducko-import-seed.swift seed PROFILE ACCOUNT...
 //        swift ducko-import-seed.swift clean PROFILE
 //   ACCOUNT: UID, or UID,SERVER,PORT to give the account a connect server
@@ -46,6 +47,34 @@ struct SeedAccount {
         server = parts[1]
         port = number
     }
+}
+
+let seedContact = "seed-contact@ducko.test"
+
+func seedMessage(for uid: String) -> String {
+    "Seeded chat history for \(uid)"
+}
+
+func xmlEscaped(_ text: String) -> String {
+    text.replacingOccurrences(of: "&", with: "&amp;")
+        .replacingOccurrences(of: "<", with: "&lt;")
+        .replacingOccurrences(of: ">", with: "&gt;")
+        .replacingOccurrences(of: "\"", with: "&quot;")
+}
+
+// One message from the account to seedContact, where log discovery looks: Logs/Jabber.UID/CONTACT/*.chatlog/*.xml.
+func writeLog(for uid: String, in logsFolder: URL) throws {
+    let name = "\(seedContact) (2026-01-15T12.00.00+0000)"
+    let chatlog = logsFolder.appending(path: "Jabber.\(uid)/\(seedContact)/\(name).chatlog")
+    try FileManager.default.createDirectory(at: chatlog, withIntermediateDirectories: true)
+    let log = """
+    <?xml version="1.0" encoding="UTF-8" ?>
+    <chat xmlns="http://purl.org/net/ulf/ns/0.4-02" account="\(xmlEscaped(uid))" service="Jabber">
+    <message sender="\(xmlEscaped(uid))" time="2026-01-15T12:00:00Z"><div>\(xmlEscaped(seedMessage(for: uid)))</div></message>
+    </chat>
+
+    """
+    try Data(log.utf8).write(to: chatlog.appending(path: "\(name).xml"))
 }
 
 // Every check of the arguments comes before the VM check. With DUCKO_IMPORT_SEED_CHECK_ONLY=1 the helper stops after
@@ -121,6 +150,9 @@ do {
     try accountsData.write(to: userFolder.appending(path: "Accounts.plist"))
     let prefsData = try PropertyListSerialization.data(fromPropertyList: accountPrefs, format: .xml, options: 0)
     try prefsData.write(to: userFolder.appending(path: "AccountPrefs.plist"))
+    for account in accounts {
+        try writeLog(for: account.uid, in: userFolder.appending(path: "Logs"))
+    }
 } catch {
     // The folder did not exist before this run, so removing it lets a retry start clean.
     try? fileManager.removeItem(at: seedFolder)
@@ -130,3 +162,4 @@ do {
 for (index, account) in accounts.enumerated() {
     print("\(index + 1) \(account.uid)")
 }
+print("Each account has a chat log with \(seedContact) holding the message \"\(seedMessage(for: "<UID>"))\"")

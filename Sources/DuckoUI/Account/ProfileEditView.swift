@@ -1,200 +1,65 @@
-import AppKit
 import DuckoCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Edits the account's own profile. Save publishes it and closes the window, while a photo change publishes at once.
+/// A publication can fetch and republish the whole vCard, so two at once could overwrite each other. The window
+/// therefore can't close while one runs, which also keeps each result in the opening that started it.
 struct ProfileEditView: View {
-    @Environment(AppEnvironment.self) private var environment
-    @Environment(\.dismiss) private var dismiss
-    let account: Account
-    @State private var profile = ProfileInfo()
-    @State private var isLoading = true
-    @State private var isSaving = false
-    @State private var errorMessage: String?
-    @State private var isSelectingPhoto = false
-    @State private var isPublishingAvatar = false
-    @State private var avatarErrorMessage: String?
-    @State private var avatarImage: NSImage?
-
-    var body: some View {
-        Group {
-            if isLoading {
-                ProgressView("Loading profile…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                profileForm
-            }
-        }
-        .frame(minWidth: 450, minHeight: 500)
-        .containerAccessibilityIdentifier("profile-edit-view")
-        .task {
-            await loadProfile()
-        }
+    private enum Publication {
+        case profile
+        case photo
+        case photoRemoval
     }
 
-    // MARK: - Form
+    /// One per save, so saving the same profile again closes the window again.
+    private struct SavedProfile: Equatable {
+        let id = UUID()
+        let profile: ProfileInfo
+    }
 
-    private var profileForm: some View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismissWindow) private var dismissWindow
+    let account: Account
+    @State private var profile = ProfileInfo()
+    /// One token per opening, so a load that finishes after the window closed leaves a later opening alone.
+    @State private var loads = SubmissionOpenings()
+    /// Whether this opening's load succeeded. Until it does, nothing can be published, so a draft that never loaded
+    /// can't replace the profile on the server.
+    @State private var isLoaded = false
+    @State private var errorMessage: String?
+    @State private var publication: Publication?
+    @State private var photoErrorMessage: String?
+    @State private var isSelectingPhoto = false
+    @State private var showsMoreDetails = false
+    /// The last profile Save published, until another publication starts. The window closes once closing is allowed
+    /// again, unless the draft changed since.
+    @State private var savedProfile: SavedProfile?
+
+    private var isPublishing: Bool {
+        publication != nil
+    }
+
+    private var canPublish: Bool {
+        isLoaded && !isPublishing
+    }
+
+    var body: some View {
         VStack(spacing: 0) {
-            if environment.accountService.enabledAccounts.count > 1 {
-                Text(account.displayTitle)
-                    .font(.headline)
-                    .singleLine()
-                    .padding([.horizontal, .top])
-                    .accessibilityIdentifier("profile-account-label")
-            }
-
             Form {
-                nameSection
-                contactSection
-                addressSection
-                organizationSection
-                otherSection
                 photoSection
+                mainSection
+                DisclosureGroup("More Details", isExpanded: $showsMoreDetails) {
+                    ProfileMoreDetails(profile: $profile)
+                        // The fields here and in the main card stay editable while Save publishes. Disabling them takes
+                        // the focus from a More Details field, and the window then refuses to close.
+                        .disabled(!isLoaded)
+                }
+                .containerAccessibilityIdentifier("profile-more-details")
             }
             .formStyle(.grouped)
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.callout)
-                    .padding(.horizontal)
-                    .accessibilityIdentifier("profile-error")
-            }
-
-            footerButtons
-        }
-    }
-
-    // MARK: - Name Section
-
-    private var nameSection: some View {
-        Section("Name") {
-            TextField("Full Name", text: binding(for: \.fullName))
-                .accessibilityIdentifier("profile-fullname-field")
-            TextField("Nickname", text: binding(for: \.nickname))
-                .accessibilityIdentifier("profile-nickname-field")
-            TextField("Given Name", text: binding(for: \.givenName))
-                .accessibilityIdentifier("profile-given-name-field")
-            TextField("Family Name", text: binding(for: \.familyName))
-                .accessibilityIdentifier("profile-family-name-field")
-            TextField("Middle Name", text: binding(for: \.middleName))
-            TextField("Prefix", text: binding(for: \.namePrefix))
-            TextField("Suffix", text: binding(for: \.nameSuffix))
-        }
-    }
-
-    // MARK: - Contact Section
-
-    @ViewBuilder
-    private var contactSection: some View {
-        Section("Email") {
-            ForEach($profile.emails) { $email in
-                let index = profile.emails.firstIndex(where: { $0.id == email.id }) ?? 0
-                HStack {
-                    TextField("Email", text: $email.address)
-                        .accessibilityIdentifier("profile-email-field-\(index)")
-                    entryTypePicker($email.types)
-                    removeButton { profile.emails.removeAll { $0.id == email.id } }
-                }
-            }
-            addButton("Add Email") { profile.emails.append(ProfileInfo.EmailEntry()) }
-        }
-
-        Section("Telephone") {
-            ForEach($profile.telephones) { $tel in
-                let index = profile.telephones.firstIndex(where: { $0.id == tel.id }) ?? 0
-                HStack {
-                    TextField("Phone", text: $tel.number)
-                        .accessibilityIdentifier("profile-phone-field-\(index)")
-                    entryTypePicker($tel.types)
-                    removeButton { profile.telephones.removeAll { $0.id == tel.id } }
-                }
-            }
-            addButton("Add Phone") { profile.telephones.append(ProfileInfo.TelephoneEntry()) }
-        }
-    }
-
-    // MARK: - Address Section
-
-    private var addressSection: some View {
-        Section("Addresses") {
-            ForEach($profile.addresses) { $adr in
-                VStack(alignment: .leading) {
-                    HStack {
-                        entryTypePicker($adr.types)
-                        Spacer()
-                        removeButton { profile.addresses.removeAll { $0.id == adr.id } }
-                    }
-                    TextField("Street", text: optionalBinding($adr.street))
-                    TextField("City", text: optionalBinding($adr.locality))
-                    TextField("Region", text: optionalBinding($adr.region))
-                    TextField("Postal Code", text: optionalBinding($adr.postalCode))
-                    TextField("Country", text: optionalBinding($adr.country))
-                }
-            }
-            addButton("Add Address") { profile.addresses.append(ProfileInfo.AddressEntry()) }
-        }
-    }
-
-    // MARK: - Organization Section
-
-    private var organizationSection: some View {
-        Section("Organization") {
-            TextField("Organization", text: binding(for: \.organization))
-                .accessibilityIdentifier("profile-org-field")
-            TextField("Title", text: binding(for: \.title))
-                .accessibilityIdentifier("profile-title-field")
-            TextField("Role", text: binding(for: \.role))
-        }
-    }
-
-    // MARK: - Other Section
-
-    private var otherSection: some View {
-        Section("Other") {
-            TextField("URL", text: binding(for: \.url))
-            TextField("Birthday", text: binding(for: \.birthday))
-            TextField("Note", text: binding(for: \.note))
-        }
-    }
-
-    // MARK: - Photo Section
-
-    private var photoSection: some View {
-        Section("Photo") {
-            VStack(spacing: 12) {
-                avatarPreview
-                    .accessibilityIdentifier("profile-avatar-preview")
-
-                if let avatarErrorMessage {
-                    Text(avatarErrorMessage)
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                }
-
-                HStack(spacing: 12) {
-                    Button("Change Photo") {
-                        isSelectingPhoto = true
-                    }
-                    .disabled(isPublishingAvatar)
-                    .accessibilityIdentifier("profile-change-photo-button")
-
-                    if profile.photoData != nil {
-                        Button("Remove Photo", role: .destructive) {
-                            Task { await removePhoto() }
-                        }
-                        .disabled(isPublishingAvatar)
-                        .accessibilityIdentifier("profile-remove-photo-button")
-                    }
-                }
-
-                if isPublishingAvatar {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-            .frame(maxWidth: .infinity)
+            bottomRow
         }
         .fileImporter(
             isPresented: $isSelectingPhoto,
@@ -203,174 +68,279 @@ struct ProfileEditView: View {
         ) { result in
             Task { await handlePhotoSelected(result) }
         }
-        .onChange(of: profile.photoData) {
-            avatarImage = profile.photoData.flatMap { AvatarImageDecoder.decode($0, maxPixelSize: 256) }
-        }
-    }
-
-    @ViewBuilder
-    private var avatarPreview: some View {
-        let size: CGFloat = 80
-
-        if let avatarImage {
-            Image(nsImage: avatarImage)
-                .resizable()
-                .scaledToFill()
-                .frame(width: size, height: size)
-                .clipShape(.circle)
-        } else {
-            Text(profileInitials)
-                .font(.system(size: size * 0.4, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: size, height: size)
-                .background(
-                    LinearGradient(
-                        colors: [.blue, .blue.opacity(0.7)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    in: .circle
-                )
-        }
-    }
-
-    private var profileInitials: String {
-        let name = profile.fullName ?? ""
-        let parts = name.split(separator: " ")
-        if parts.count >= 2 {
-            return String(parts[0].prefix(1) + parts[1].prefix(1)).uppercased()
-        }
-        if !name.isEmpty {
-            return String(name.prefix(2)).uppercased()
-        }
-        return "?"
-    }
-
-    // MARK: - Footer
-
-    private var footerButtons: some View {
-        HStack {
-            Button("Cancel") {
-                dismiss()
+        .windowDismissBehavior(isPublishing ? .disabled : .enabled)
+        // A window whose closing is disabled drops a close from code. It learns that closing is allowed again only some
+        // time after the update that ends the publication, so Save's close repeats every 100 ms for up to 2 s, until the
+        // window is gone. An edit, another publication or the photo picker meanwhile keeps it open.
+        .task(id: savedProfile) {
+            guard let saved = savedProfile else { return }
+            for _ in 0 ..< 20 {
+                guard !Task.isCancelled, savedProfile == saved, profile == saved.profile else { return }
+                closeWindow()
+                try? await Task.sleep(for: .milliseconds(100))
             }
-            .keyboardShortcut(.cancelAction)
-            .accessibilityIdentifier("profile-cancel-button")
-
-            Spacer()
-
-            Button("Save") {
-                Task { await saveProfile() }
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(isSaving)
-            .accessibilityIdentifier("profile-save-button")
         }
-        .padding()
+        .task {
+            await loadProfile()
+        }
+        // Closing happens only while nothing publishes, so no result lands after this reset. The next opening loads again.
+        .onDisappear {
+            loads.close()
+            profile = ProfileInfo()
+            isLoaded = false
+            errorMessage = nil
+            photoErrorMessage = nil
+            showsMoreDetails = false
+            savedProfile = nil
+        }
+    }
+
+    // MARK: - Photo
+
+    private var photoSection: some View {
+        Section {
+            VStack(spacing: 12) {
+                AvatarView(imageData: profile.photoData, name: profile.fullName ?? account.displayTitle, size: 80)
+                    .accessibilityIdentifier("profile-avatar-preview")
+
+                if environment.accountService.enabledAccounts.count > 1 {
+                    Text(account.displayTitle)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .singleLine()
+                        .accessibilityIdentifier("profile-account-label")
+                }
+
+                HStack(spacing: 12) {
+                    ProgressButton(
+                        title: "Change Photo…",
+                        identifier: "profile-change-photo-button",
+                        isDisabled: !canPublish,
+                        isInProgress: publication == .photo
+                    ) {
+                        savedProfile = nil
+                        isSelectingPhoto = true
+                    }
+
+                    if profile.photoData != nil {
+                        ProgressButton(
+                            title: "Remove",
+                            identifier: "profile-remove-photo-button",
+                            isDisabled: !canPublish,
+                            isInProgress: publication == .photoRemoval
+                        ) {
+                            Task { await removePhoto() }
+                        }
+                        // Red marks Remove as destructive. A push button also draws its bezel in a light shade of
+                        // its label's color.
+                        .foregroundStyle(.red)
+                    }
+                }
+
+                if let photoErrorMessage {
+                    Text(photoErrorMessage)
+                        .foregroundStyle(.red)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        } footer: {
+            // The vCard is world-readable: any address can fetch it (XEP-0054).
+            Text("Anyone who knows your address can see this information.")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    // MARK: - Main Card
+
+    private var mainSection: some View {
+        Section {
+            TextField("Full Name", text: $profile.fullName.orEmpty, prompt: Text("Optional"))
+                .accessibilityIdentifier("profile-fullname-field")
+            TextField("Nickname", text: $profile.nickname.orEmpty, prompt: Text("Optional"))
+                .accessibilityIdentifier("profile-nickname-field")
+            TextField("Email", text: firstEmailAddress, prompt: Text("Optional"))
+                .accessibilityIdentifier("profile-email-field-0")
+            TextField("Phone", text: firstPhoneNumber, prompt: Text("Optional"))
+                .accessibilityIdentifier("profile-phone-field-0")
+        }
+        .disabled(!isLoaded)
+    }
+
+    /// The first email's address. Typing into it while there is none adds one.
+    private var firstEmailAddress: Binding<String> {
+        Binding {
+            profile.emails.first?.address ?? ""
+        } set: { address in
+            if profile.emails.isEmpty {
+                profile.emails.append(ProfileInfo.EmailEntry(address: address))
+            } else {
+                profile.emails[0].address = address
+            }
+        }
+    }
+
+    /// The first phone's number. Typing into it while there is none adds one.
+    private var firstPhoneNumber: Binding<String> {
+        Binding {
+            profile.telephones.first?.number ?? ""
+        } set: { number in
+            if profile.telephones.isEmpty {
+                profile.telephones.append(ProfileInfo.TelephoneEntry(number: number))
+            } else {
+                profile.telephones[0].number = number
+            }
+        }
+    }
+
+    // MARK: - Bottom Row
+
+    private var bottomRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let errorMessage {
+                Text(errorMessage)
+                    .foregroundStyle(.red)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("profile-error")
+            }
+
+            HStack {
+                if loads.isInProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Loading profile")
+                } else if !isLoaded {
+                    Button("Try Again") {
+                        Task { await loadProfile() }
+                    }
+                    .accessibilityIdentifier("profile-retry-button")
+                }
+
+                Spacer()
+
+                Button("Cancel") {
+                    closeWindow()
+                }
+                .keyboardShortcut(.cancelAction)
+                .disabled(isPublishing)
+                .accessibilityIdentifier("profile-cancel-button")
+
+                ProgressButton(
+                    title: "Save",
+                    identifier: "profile-save-button",
+                    isDisabled: !canPublish,
+                    isInProgress: publication == .profile
+                ) {
+                    Task { await saveProfile() }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .taskButtonRowPadding()
     }
 
     // MARK: - Actions
 
     private func loadProfile() async {
-        await environment.profileService.fetchOwnProfile(accountID: account.id)
-        if let fetched = environment.profileService.ownProfile(for: account.id) {
-            profile = fetched
-            avatarImage = fetched.photoData.flatMap { AvatarImageDecoder.decode($0, maxPixelSize: 256) }
+        let token = loads.begin()
+        defer { loads.finish(token) }
+        errorMessage = nil
+        if let stored = environment.profileService.ownProfile(for: account.id) {
+            profile = stored
         }
-        isLoading = false
-    }
-
-    private func handlePhotoSelected(_ result: Result<[URL], Error>) async {
-        guard case let .success(urls) = result, let url = urls.first, url.startAccessingSecurityScopedResource() else { return }
-        defer { url.stopAccessingSecurityScopedResource() }
-
-        guard let imageData = try? Data(contentsOf: url) else { return }
-
-        isPublishingAvatar = true
-        avatarErrorMessage = nil
-        defer { isPublishingAvatar = false }
 
         do {
-            let avatar = try await environment.avatarService.publishAvatar(imageData: imageData, accountID: account.id)
-            profile.photoData = avatar.data
-            profile.photoType = avatar.mimeType
-            avatarImage = AvatarImageDecoder.decode(avatar.data, maxPixelSize: 256)
+            try await environment.profileService.fetchOwnProfile(accountID: account.id)
+            guard loads.isCurrent(token) else { return }
+            profile = environment.profileService.ownProfile(for: account.id) ?? ProfileInfo()
+            isLoaded = true
         } catch {
-            avatarErrorMessage = error.localizedDescription
-        }
-    }
-
-    private func removePhoto() async {
-        isPublishingAvatar = true
-        avatarErrorMessage = nil
-        defer { isPublishingAvatar = false }
-
-        do {
-            try await environment.avatarService.removeAvatar(accountID: account.id)
-            profile.photoData = nil
-            profile.photoType = nil
-            avatarImage = nil
-        } catch {
-            avatarErrorMessage = error.localizedDescription
+            guard loads.isCurrent(token) else { return }
+            errorMessage = error.localizedDescription
         }
     }
 
     private func saveProfile() async {
-        isSaving = true
+        guard canPublish else { return }
+        begin(.profile)
         errorMessage = nil
-        defer { isSaving = false }
+        defer { publication = nil }
 
+        let submitted = profile
         do {
-            try await environment.profileService.publishProfile(profile, accountID: account.id)
-            dismiss()
+            try await environment.profileService.publishProfile(Self.publishable(submitted), accountID: account.id)
+            savedProfile = SavedProfile(profile: submitted)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func binding(for keyPath: WritableKeyPath<ProfileInfo, String?>) -> Binding<String> {
-        Binding(
-            get: { profile[keyPath: keyPath] ?? "" },
-            set: { newValue in
-                profile[keyPath: keyPath] = newValue.isEmpty ? nil : newValue
-            }
-        )
-    }
+    private func handlePhotoSelected(_ result: Result<[URL], Error>) async {
+        guard canPublish, case let .success(urls) = result, let url = urls.first, url.startAccessingSecurityScopedResource() else { return }
+        defer { url.stopAccessingSecurityScopedResource() }
 
-    private func optionalBinding(_ binding: Binding<String?>) -> Binding<String> {
-        Binding(
-            get: { binding.wrappedValue ?? "" },
-            set: { newValue in
-                binding.wrappedValue = newValue.isEmpty ? nil : newValue
-            }
-        )
-    }
+        guard let imageData = try? Data(contentsOf: url) else { return }
 
-    private func entryTypePicker(_ types: Binding<[ProfileInfo.EntryType]>) -> some View {
-        Picker("", selection: Binding(
-            get: { types.wrappedValue.first },
-            set: { newValue in
-                types.wrappedValue = newValue.map { [$0] } ?? []
-            }
-        )) {
-            Text("").tag(ProfileInfo.EntryType?.none)
-            Text("Home").tag(ProfileInfo.EntryType?.some(.home))
-            Text("Work").tag(ProfileInfo.EntryType?.some(.work))
+        begin(.photo)
+        photoErrorMessage = nil
+        defer { publication = nil }
+
+        do {
+            let avatar = try await environment.avatarService.publishAvatar(imageData: imageData, accountID: account.id)
+            profile.photoData = avatar.data
+            profile.photoType = avatar.mimeType
+        } catch {
+            photoErrorMessage = error.localizedDescription
         }
-        .frame(width: 80)
     }
 
-    private func removeButton(action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Image(systemName: "minus.circle")
+    private func removePhoto() async {
+        guard canPublish else { return }
+        begin(.photoRemoval)
+        photoErrorMessage = nil
+        defer { publication = nil }
+
+        do {
+            try await environment.avatarService.removeAvatar(accountID: account.id)
+            profile.photoData = nil
+            profile.photoType = nil
+        } catch {
+            photoErrorMessage = error.localizedDescription
         }
-        .buttonStyle(.borderless)
     }
 
-    private func addButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: "plus.circle")
+    /// Starts a publication, and stops any close an earlier Save still repeats, so the window stays open even if this
+    /// one fails.
+    private func begin(_ kind: Publication) {
+        savedProfile = nil
+        publication = kind
+    }
+
+    private func closeWindow() {
+        dismissWindow(id: "profile", value: ProfileWindowRef(accountID: account.id))
+    }
+
+    /// The profile as Save publishes it. The vCard keeps every email and phone as it is, so blank ones are left out.
+    nonisolated static func publishable(_ profile: ProfileInfo) -> ProfileInfo {
+        var profile = profile
+        profile.emails.removeAll { $0.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        profile.telephones.removeAll { $0.number.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return profile
+    }
+}
+
+extension Binding<String?> {
+    /// The optional text as a field's text. An empty field stores `nil`.
+    var orEmpty: Binding<String> {
+        Binding<String> {
+            wrappedValue ?? ""
+        } set: { newValue in
+            wrappedValue = newValue.isEmpty ? nil : newValue
         }
-        .buttonStyle(.borderless)
     }
 }

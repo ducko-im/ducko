@@ -304,6 +304,100 @@ enum AdiumImportServiceTests {
                 #expect(conversation.importSourceJID == nil)
             }
         }
+
+        @Test
+        func `Imports into the existing chat of an account whose address differs in case`() async throws {
+            let store = MockPersistenceStore()
+            let transcripts = MockTranscriptStore()
+            let service = AdiumImportService(store: store, transcripts: transcripts)
+
+            let account = try Account(
+                id: UUID(),
+                jid: #require(DuckoXMPP.BareJID.parse("alice@example.com")),
+                isEnabled: true,
+                connectOnLaunch: false,
+                createdAt: Date()
+            )
+            await store.addAccount(account)
+            let chat = try Conversation(
+                id: UUID(), accountID: account.id, jid: #require(DuckoXMPP.BareJID.parse("bob@example.com")), type: .chat,
+                isMuted: false, unreadCount: 0, createdAt: Date()
+            )
+            try await store.upsertConversation(chat)
+
+            let xml = """
+            <?xml version="1.0" encoding="UTF-8" ?>
+            <chat xmlns="http://purl.org/net/ulf/ns/0.4-02" account="Alice@Example.com" service="Jabber">
+            <message sender="Alice@Example.com" time="2016-01-12T00:31:17+0100"><div>hello</div></message>
+            </chat>
+            """
+
+            try await withTemporaryDirectory { tmpDir in
+                let serviceDir = tmpDir.appendingPathComponent("Jabber.Alice@Example.com")
+                let contactDir = serviceDir.appendingPathComponent("Bob@Example.com")
+                let chatlogDir = contactDir.appendingPathComponent("test.chatlog")
+                try FileManager.default.createDirectory(at: chatlogDir, withIntermediateDirectories: true)
+                try xml.write(to: chatlogDir.appendingPathComponent("test.xml"), atomically: true, encoding: .utf8)
+
+                let sources = try AdiumLogDiscovery.discoverSources(at: tmpDir)
+                _ = try await service.importLogs(from: sources) { _ in }
+
+                let conversations = await store.conversations
+                #expect(conversations.map(\.id) == [chat.id])
+                let messages = try await transcripts.fetchMessages(for: chat.id, before: nil, limit: Int.max)
+                #expect(messages.map(\.body) == ["hello"])
+            }
+        }
+
+        @Test
+        @MainActor
+        func `A re-import attaches history imported before the account was added in another case`() async throws {
+            let store = MockPersistenceStore()
+            let transcripts = MockTranscriptStore()
+            let service = AdiumImportService(store: store, transcripts: transcripts)
+
+            let xml = """
+            <?xml version="1.0" encoding="UTF-8" ?>
+            <chat xmlns="http://purl.org/net/ulf/ns/0.4-02" account="Alice@Example.com" service="Jabber">
+            <message sender="Alice@Example.com" time="2016-01-12T00:31:17+0100"><div>hello</div></message>
+            </chat>
+            """
+
+            try await withTemporaryDirectory { tmpDir in
+                let serviceDir = tmpDir.appendingPathComponent("Jabber.Alice@Example.com")
+                let contactDir = serviceDir.appendingPathComponent("bob@example.com")
+                let chatlogDir = contactDir.appendingPathComponent("test.chatlog")
+                try FileManager.default.createDirectory(at: chatlogDir, withIntermediateDirectories: true)
+                try xml.write(to: chatlogDir.appendingPathComponent("test.xml"), atomically: true, encoding: .utf8)
+                let sources = try AdiumLogDiscovery.discoverSources(at: tmpDir)
+
+                _ = try await service.importLogs(from: sources) { _ in }
+                let account = try Account(
+                    id: UUID(),
+                    jid: #require(DuckoXMPP.BareJID.parse("alice@example.com")),
+                    isEnabled: true,
+                    connectOnLaunch: false,
+                    createdAt: Date()
+                )
+                await store.addAccount(account)
+                let reimport = try await service.importLogs(from: sources) { _ in }
+
+                let conversations = await store.conversations
+                let conversation = try #require(conversations.first)
+                #expect(conversations.count == 1)
+                #expect(conversation.accountID == account.id)
+                #expect(conversation.importSourceJID == nil)
+                #expect(reimport.skippedDuplicates == 1)
+
+                let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
+                let chat = try await chatService.findOrCreateDirectConversation(
+                    for: #require(DuckoXMPP.BareJID.parse("bob@example.com")), accountID: account.id
+                )
+                #expect(chat.id == conversation.id)
+                let messages = try await transcripts.fetchMessages(for: chat.id, before: nil, limit: Int.max)
+                #expect(messages.map(\.body) == ["hello"])
+            }
+        }
     }
 
     struct ProgressReporting {

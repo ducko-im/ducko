@@ -197,25 +197,24 @@ public actor AdiumImportService {
         context: ContactContext,
         entries: [AdiumLogEntry]
     ) async throws -> (conversation: Conversation, knownStanzaIDs: Set<String>)? {
+        guard let contactJID = BareJID.parse(context.contactJID) else { return nil }
         let isGroupchat = detectGroupchat(entries: entries, accountUID: context.source.accountUID)
         let chatType: Conversation.ConversationType = isGroupchat ? .groupchat : .chat
-        let matchingAccount = context.existingAccounts.first { $0.jid.description == context.accountJID }
+        let matchingAccount = BareJID.parse(context.accountJID).flatMap { accountJID in
+            context.existingAccounts.first { $0.jid == accountJID }
+        }
 
-        let lookupAccountID = matchingAccount?.id
-        let lookupImportSourceJID: String? = matchingAccount == nil ? context.accountJID : nil
-
-        if let existing = try await store.fetchConversation(jid: context.contactJID, type: chatType, accountID: lookupAccountID, importSourceJID: lookupImportSourceJID) {
+        if let existing = try await existingConversation(jid: contactJID, type: chatType, account: matchingAccount, importSourceJID: context.accountJID) {
             // Seed stanzaID cache so a re-import dedups against already-stored messages.
             let existingMessages = try await transcripts.fetchMessages(for: existing.id, before: nil, limit: Int.max)
             return (existing, Set(existingMessages.compactMap(\.stanzaID)))
         }
 
-        guard let bareJID = BareJID.parse(context.contactJID) else { return nil }
         let conv = Conversation(
             id: UUID(),
-            accountID: lookupAccountID,
-            importSourceJID: lookupImportSourceJID,
-            jid: bareJID,
+            accountID: matchingAccount?.id,
+            importSourceJID: matchingAccount == nil ? context.accountJID : nil,
+            jid: contactJID,
             type: chatType,
             displayName: context.contactUID,
             isMuted: false,
@@ -224,6 +223,28 @@ public actor AdiumImportService {
         )
         try await store.upsertConversation(conv)
         return (conv, [])
+    }
+
+    /// The conversation stored for the contact under `account`, or under the import's source address when no account
+    /// matches. A conversation an earlier import stored before the account existed is attached to the account here.
+    /// Adding an account links only conversations whose source address is spelled exactly as the account was entered.
+    private func existingConversation(
+        jid: BareJID,
+        type: Conversation.ConversationType,
+        account: Account?,
+        importSourceJID: String
+    ) async throws -> Conversation? {
+        if let account, let linked = try await store.fetchConversation(jid: jid.description, type: type, accountID: account.id, importSourceJID: nil) {
+            return linked
+        }
+        guard let unlinked = try await store.fetchConversation(jid: jid.description, type: type, accountID: nil, importSourceJID: importSourceJID) else {
+            return nil
+        }
+        guard let accountID = account?.id else { return unlinked }
+        return try await store.updateConversation(unlinked.id) {
+            $0.accountID = accountID
+            $0.importSourceJID = nil
+        }
     }
 
     private func writeContactMetadata(conversation conv: Conversation, context: ContactContext) async throws {

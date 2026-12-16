@@ -1,8 +1,5 @@
 import DuckoXMPP
 import Foundation
-import Logging
-
-private let log = Logger(label: "im.ducko.core.profile")
 
 @MainActor @Observable
 public final class ProfileService {
@@ -60,18 +57,24 @@ public final class ProfileService {
 
     // MARK: - Public API
 
-    public func fetchOwnProfile(accountID: UUID) async {
-        guard let client = accountService?.connectedClient(for: accountID), let vcardModule = await client.module(ofType: VCardModule.self) else { return }
+    /// Refreshes the account's own profile from the server. Having no vCard keeps the stored profile. Throws
+    /// `notConnected` when the account isn't connected or disconnects during the fetch, and any other fetch error as is.
+    public func fetchOwnProfile(accountID: UUID) async throws {
+        guard let client = accountService?.connectedClient(for: accountID), let vcardModule = await client.module(ofType: VCardModule.self) else {
+            throw ProfileServiceError.notConnected(accountID)
+        }
 
+        let vcard: VCardModule.VCard?
         do {
-            let vcard = try await vcardModule.fetchOwnVCard(forceRefresh: true)
-            // A disconnect during the await ended this connection, and a delete may have dropped the profile since.
-            guard accountService?.connectedClient(for: accountID) === client else { return }
-            if let vcard {
-                ownProfilesByAccount[accountID] = mapVCardToProfileInfo(vcard)
-            }
+            vcard = try await vcardModule.fetchOwnVCard(forceRefresh: true)
         } catch {
-            log.warning("Failed to fetch own vCard: \(error)")
+            guard accountService?.connectedClient(for: accountID) === client else { throw ProfileServiceError.notConnected(accountID) }
+            throw error
+        }
+        // A disconnect during the await ended this connection, and a delete may have dropped the profile since.
+        guard accountService?.connectedClient(for: accountID) === client else { throw ProfileServiceError.notConnected(accountID) }
+        if let vcard {
+            ownProfilesByAccount[accountID] = mapVCardToProfileInfo(vcard)
         }
     }
 

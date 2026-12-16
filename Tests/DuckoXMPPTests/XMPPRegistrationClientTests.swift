@@ -232,15 +232,41 @@ struct XMPPRegistrationClientTests {
         await session.close()
     }
 
+    @Test(arguments: [(offer(["PLAIN", "OAUTHBEARER"]), true), (offer(["PLAIN"]), false)])
+    func `A session reports whether the features after STARTTLS offer browser sign-in`(features: String, offered: Bool) async throws {
+        let transport = MockTransport()
+        let session = try await negotiatedSession(on: transport, postTLSFeatures: features)
+        #expect(session.offersBrowserSignIn == offered)
+        await session.close()
+    }
+
+    @Test
+    func `Cancelling a session still connecting ends it with CancellationError and leaves the transport disconnected`() async throws {
+        let transport = MockTransport()
+        let entered = AsyncSemaphore()
+        await transport.installConnectGate(entered: entered, release: AsyncSemaphore())
+        let opening = Task { try await openSession(on: transport) }
+        try #require(try await boundedOutcome { await entered.wait() } != nil)
+
+        opening.cancel()
+
+        let error = try await boundedFailure(of: opening)
+        #expect(error is CancellationError)
+        #expect(await transport.isConnected == false)
+        #expect(await transport.disconnectCount == 1)
+    }
+
     private func openSession(on transport: MockTransport, domain: String = "example.com") async throws -> RegistrationSession {
         try await RegistrationSession.open(domain: domain, host: "example.com", port: 5222, transport: transport)
     }
 
     /// A session on `transport` that has finished STARTTLS, ready for its first request.
-    private func negotiatedSession(on transport: MockTransport) async throws -> RegistrationSession {
+    private func negotiatedSession(
+        on transport: MockTransport, postTLSFeatures: String = testFeaturesNoTLS
+    ) async throws -> RegistrationSession {
         let opening = Task { try await openSession(on: transport) }
         do {
-            try await negotiate(transport)
+            try await negotiate(transport, postTLSFeatures: postTLSFeatures)
         } catch {
             opening.cancel()
             await transport.disconnect()
@@ -288,7 +314,7 @@ struct XMPPRegistrationClientTests {
         }
     }
 
-    private func negotiate(_ transport: MockTransport) async throws {
+    private func negotiate(_ transport: MockTransport, postTLSFeatures: String = testFeaturesNoTLS) async throws {
         try await awaitSent(on: transport) { $0.hasPrefix("<?xml") || $0.hasPrefix("<stream:stream") }
         await transport.simulateReceive(testServerStreamOpen)
         await transport.simulateReceive(testFeaturesWithTLS)
@@ -298,7 +324,7 @@ struct XMPPRegistrationClientTests {
         await transport.simulateReceive(testProceed)
         try await awaitSent(on: transport) { $0.hasPrefix("<?xml") || $0.hasPrefix("<stream:stream") }
         await transport.simulateReceive(testServerStreamOpen)
-        await transport.simulateReceive(testFeaturesNoTLS)
+        await transport.simulateReceive(postTLSFeatures)
     }
 
     @Test
@@ -366,7 +392,7 @@ struct XMPPRegistrationClientTests {
         await mock.simulateReceive(testServerStreamOpen)
         await mock.simulateReceive(testFeaturesNoTLS)
 
-        try await negotiation.value
+        _ = try await negotiation.value
         let isTLS = await mock.isTLSUpgraded
         #expect(isTLS)
 
@@ -398,12 +424,63 @@ struct XMPPRegistrationClientTests {
         await connection.disconnect()
     }
 
-    private func startNegotiation(on connection: XMPPConnection) async throws -> Task<Void, any Error> {
+    @Test(arguments: [String?.none, "alice@example.com"])
+    func `Registration names the account only in the header after STARTTLS, and returns that stream's features`(from: String?) async throws {
+        let mock = MockTransport()
+        let connection = XMPPConnection(transport: mock)
+        let negotiation = try await startNegotiation(on: connection, from: from)
+
+        await mock.waitForSent(count: 1) // stream opening
+        await mock.simulateReceive(testServerStreamOpen)
+        await mock.simulateReceive(testFeaturesWithTLS)
+        await mock.waitForSent(count: 2) // starttls element
+        await mock.simulateReceive(testProceed)
+        await mock.waitForSent(count: 3) // post-TLS stream opening
+        await mock.simulateReceive(testServerStreamOpen)
+        await mock.simulateReceive(offer(["OAUTHBEARER"]))
+
+        let features = try await negotiation.value
+        let sent = await mock.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+        #expect(!sent[0].contains("from="))
+        #expect(sent[2].contains("from=") == (from != nil))
+        if let from {
+            #expect(sent[2].contains("from=\"\(from)\""))
+        }
+        #expect(features.child(named: "starttls", namespace: XMPPNamespaces.tls) == nil)
+        #expect(SASLAuthenticator.parseMechanisms(features).contains("OAUTHBEARER"))
+
+        await connection.disconnect()
+    }
+
+    @Test
+    func `Registration over direct TLS names the account in its first header and returns its features`() async throws {
+        let mock = MockTransport()
+        let connection = XMPPConnection(transport: mock)
+        try await connection.connectWithTLS(host: "example.com", port: 5223, serverName: "example.com")
+        let reader = EventReader(connection.events)
+        let negotiation = Task {
+            try await XMPPRegistrationClient.negotiateStream(
+                connection: connection, reader: reader, domain: "example.com", serverName: "example.com", from: "alice@example.com"
+            )
+        }
+
+        await mock.waitForSent(count: 1) // stream opening
+        await mock.simulateReceive(testServerStreamOpen)
+        await mock.simulateReceive(offer(["OAUTHBEARER"]))
+
+        let features = try await negotiation.value
+        #expect(await String(decoding: mock.sentBytes[0], as: UTF8.self).contains("from=\"alice@example.com\""))
+        #expect(SASLAuthenticator.parseMechanisms(features).contains("OAUTHBEARER"))
+
+        await connection.disconnect()
+    }
+
+    private func startNegotiation(on connection: XMPPConnection, from: String? = nil) async throws -> Task<XMLElement, any Error> {
         try await connection.connect(host: "example.com", port: 5222)
         let reader = EventReader(connection.events)
         return Task {
             try await XMPPRegistrationClient.negotiateStream(
-                connection: connection, reader: reader, domain: "example.com", serverName: "example.com"
+                connection: connection, reader: reader, domain: "example.com", serverName: "example.com", from: from
             )
         }
     }

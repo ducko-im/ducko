@@ -387,20 +387,35 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
     /// A password signs in over SASL2 whenever TLS is active and SASL2 comes with Bind 2. A bearer token does so only
     /// when that SASL2 also offers OAUTHBEARER, and otherwise over SASL1 when that offers it.
     private func signInProfile(_ features: XMLElement, tlsActive: Bool) throws -> SignInProfile {
-        let sasl2Features = tlsActive ? SASL2Authenticator.parseFeatures(features).flatMap { $0.supportsBind2 ? $0 : nil } : nil
-        let sasl2OffersBearer = sasl2Features?.mechanisms.contains(SASLOAuthBearer.mechanismName) == true
-        let sasl1OffersBearer = SASLAuthenticator.parseMechanisms(features).contains(SASLOAuthBearer.mechanismName)
-        browserSignInOffered = tlsActive && (sasl2OffersBearer || sasl1OffersBearer)
+        browserSignInOffered = Self.offersBrowserSignIn(features: features, tlsActive: tlsActive)
         switch credentials.secret {
         case .password:
-            if let sasl2Features { return .sasl2(sasl2Features) }
+            if tlsActive, let sasl2Features = Self.sasl2WithBind2(features) { return .sasl2(sasl2Features) }
             return .sasl1
         case .bearerToken:
             guard tlsActive else { throw authenticationFailure(.browserSignInNeedsTLS) }
-            if let sasl2Features, sasl2OffersBearer { return .sasl2(sasl2Features) }
-            guard sasl1OffersBearer else { throw authenticationFailure(.browserSignInUnavailable) }
-            return .sasl1
+            guard let profile = Self.bearerSignInProfile(features) else { throw authenticationFailure(.browserSignInUnavailable) }
+            return profile
         }
+    }
+
+    /// Whether the server offers sign-in through a browser: OAUTHBEARER over SASL2 with Bind 2, or over SASL1, and only
+    /// once TLS is active.
+    static func offersBrowserSignIn(features: XMLElement, tlsActive: Bool) -> Bool {
+        tlsActive && bearerSignInProfile(features) != nil
+    }
+
+    /// How a bearer token signs in once TLS is active: over SASL2 with Bind 2 when that offers OAUTHBEARER, otherwise over
+    /// SASL1 when that does, and not at all when neither does.
+    private static func bearerSignInProfile(_ features: XMLElement) -> SignInProfile? {
+        if let sasl2Features = sasl2WithBind2(features), sasl2Features.mechanisms.contains(SASLOAuthBearer.mechanismName) {
+            return .sasl2(sasl2Features)
+        }
+        return SASLAuthenticator.parseMechanisms(features).contains(SASLOAuthBearer.mechanismName) ? .sasl1 : nil
+    }
+
+    private static func sasl2WithBind2(_ features: XMLElement) -> SASL2Features? {
+        SASL2Authenticator.parseFeatures(features).flatMap { $0.supportsBind2 ? $0 : nil }
     }
 
     /// A browser sign-in must bind the account that was entered. The token decides whom the server signs in, so a

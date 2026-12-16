@@ -117,7 +117,7 @@ extension DuckoCLI {
                         for hint in signInFailureHints(for: error, .accountAdd(host: endpoint.host, port: endpoint.port), jid: jid) {
                             printToStandardError(hint)
                         }
-                        throw error
+                        throw signInFailure(error, jid: jid)
                     }
                     await env.accountService.disconnect(accountID: accountID)
                 }

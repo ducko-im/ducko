@@ -114,8 +114,8 @@ final class ResumeGate: XMPPModule {
 
 // MARK: - Registration
 
-/// Negotiates a registration's stream on `transport`: STARTTLS, then features without TLS.
-func negotiateRegistrationStream(on transport: MockTransport) async {
+/// Negotiates a registration's stream on `transport`: STARTTLS, then `postTLSFeatures`.
+func negotiateRegistrationStream(on transport: MockTransport, postTLSFeatures: String = testFeaturesNoTLS) async {
     await transport.waitForSent(count: 1) // stream opening
     await transport.simulateReceive(testServerStreamOpen)
     await transport.simulateReceive("<stream:features><starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/></stream:features>")
@@ -123,7 +123,7 @@ func negotiateRegistrationStream(on transport: MockTransport) async {
     await transport.simulateReceive("<proceed xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>")
     await transport.waitForSent(count: 3) // post-TLS stream opening
     await transport.simulateReceive(testServerStreamOpen)
-    await transport.simulateReceive(testFeaturesNoTLS)
+    await transport.simulateReceive(postTLSFeatures)
 }
 
 /// The registration form request `transport` sent, and its id.

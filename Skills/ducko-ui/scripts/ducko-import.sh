@@ -1,45 +1,56 @@
 #!/bin/bash
-# Switch to Import mode on the Welcome screen, click Import, and wait for the outcome.
+# Click Import in the Welcome window's Import tab, or in the Import from Adium window, and wait for the outcome.
 # Tick an account and type its password with ducko-import-account.sh fill first, since Import stays disabled while a
 # ticked account has no password.
 # Succeeds with "Import Complete", followed by the connected-account count when the import included accounts.
 # Fails with the failed accounts for "No Accounts Connected", with an account's error for a rejected password, and
 # when an account's server offers only PLAIN.
 #
-# Walks the Welcome window's UI-element tree via findByAttr rather than
-# `entire contents`, which collapses on the deeply-nested SwiftUI hierarchy on
-# macOS 26. The segmented Picker exposes the Import label via AXDescription.
-# import-button exists only in the data-found branch of the Import view; the
-# no-data branch instead exposes choose-adium-folder-button.
-# Usage: ducko-import.sh
+# Walks the window's UI-element tree via findByAttr rather than `entire contents`, which collapses on the
+# deeply-nested SwiftUI hierarchy on macOS 26. The segmented Picker exposes the Import label via AXDescription.
+# Usage: ducko-import.sh [--window welcome|menu]
+#   welcome: the Welcome window, switching it to its Import tab, which it lists only when it found Adium data (default)
+#   menu:    the Import from Adium window, which ducko-import-from-menu.sh opens
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/ducko-helpers.sh"
 ducko_require_vm_or_host_opt_in
 
-RESULT=$(osascript << APPLESCRIPT
+USAGE="Usage: ducko-import.sh [--window welcome|menu]"
+SCENE="welcome"
+if (( $# > 0 )); then
+    if (( $# != 2 )) || [[ "$1" != --window ]]; then echo "$USAGE" >&2; exit 1; fi
+    case "$2" in
+        welcome) SCENE="welcome" ;;
+        menu)    SCENE="import-adium" ;;
+        *)       echo "$USAGE" >&2; exit 1 ;;
+    esac
+fi
+
+RESULT=$(osascript - "$SCENE" << APPLESCRIPT
 $(ducko_as_handlers)
-on run
+on run argv
+    set sceneId to item 1 of argv
     tell application "System Events"
         if not (exists process "DuckoUITest") then return "ERROR: DuckoUITest is not running"
         set frontmost of process "DuckoUITest" to true
         delay 1
         tell process "DuckoUITest"
-            $(ducko_as_raise_scene_window "welcome" "Welcome window not found" "win")
+            $(ducko_as_raise_scene_window "$SCENE" "the $SCENE window not found" "win")
 
-            -- Ensure the Import segment is selected.
-            set picker to my findByAttr(win, "AXIdentifier", "setup-mode-picker", 0, 30)
-            if picker is missing value then return "ERROR: setup-mode-picker not found"
-            set seg to my findByAttr(picker, "AXDescription", "Import", 0, 6)
-            if seg is missing value then return "ERROR: Import segment not found"
-            click seg
-            delay 0.5
+            if sceneId is "welcome" then
+                set picker to my findByAttr(win, "AXIdentifier", "setup-mode-picker", 0, 30)
+                if picker is missing value then return "ERROR: setup-mode-picker not found"
+                set seg to my findByAttr(picker, "AXDescription", "Import", 0, 6)
+                if seg is missing value then return "ERROR: Import segment not found (Welcome lists it only when it finds Adium data)"
+                click seg
+                delay 0.5
+            end if
 
-            -- Present only when discovery found accounts or logs.
             set importBtn to my findByAttr(win, "AXIdentifier", "import-button", 0, 30)
-            if importBtn is missing value then return "ERROR: import-button not found (no Adium data discovered?)"
-            if not (enabled of importBtn) then return "ERROR: import-button is disabled (an account is ticked without a password?)"
+            if importBtn is missing value then return "ERROR: import-button not found"
+            if not (enabled of importBtn) then return "ERROR: import-button is disabled (no Adium data found, a ticked account without a password, or another import running?)"
             click importBtn
 
             set deadline to (current date) + 60

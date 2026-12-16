@@ -22,6 +22,8 @@ DuckoApp ships separate windows:
 - **Custom Status** (`id: "custom-status"`) — singleton window opened by the header pull-down's Custom…, and from any window by the Status menu's Custom… or Custom Away…, without opening Contacts. It is placed like Add Contact. It starts from the status the item asked for. Set applies the status to every enabled account and closes the window. Its content carries `custom-status-window`.
 - **Invite** (`id: "invite"`, keyed by `RoomInviteRef`) — one window per room, opened by a room row's Invite User… and placed like Add Contact. Choosing Invite User… again for the same room brings its window forward. Its window name is "Invite to" followed by the room's name. Its content carries `invite-window-{room-jid}|{account-jid}`, so find it by that identifier.
 - **New Group** (`id: "new-group"`, keyed by `NewGroupRef`) — one window per contact and change, opened by a contact row's Move to Group ▸ New Group… or Add to Group ▸ New Group…, and placed like Add Contact. Its window name is "New Group for" followed by the contact's name, else their address. Its content carries `new-group-window-{move|add}-{jid}|{account-jid}`, so find it by that identifier.
+- **My Profile** (`id: "profile"`, keyed by `ProfileWindowRef`) — one window per account, opened by Contact ▸ My Profile… and placed like Add Contact. Choosing it again for the same account brings its window forward. Every one is titled "My Profile", so find it by its content's account-qualified identifier, `profile-window|{account-jid}`. Save publishes and closes it, and it cannot be closed while a save or a photo change is being published.
+- **Import from Adium** (`id: "import-adium"`) — singleton window opened by File ▸ Import from Adium…, placed like Add Contact. It shows the same import view as Welcome's Import tab, with Choose Folder… at the bottom left, and discovers the Adium data each time it opens. It cannot be closed while an import runs. Only one import runs at a time across Welcome and this window. Its content carries `import-adium-window`.
 - **Chat History** (`id: "transcripts"`) — singleton history window. File ▸ Chat History (⌥⌘T) opens it with the first account selected. The header clock, a contact's "History" context item, and Contact ▸ History (⌘L) retarget it to that conversation. While it shows a conversation, its window name is the conversation's name followed by " – " and its JID, and while it shows none, "Chat History", so find it by the window's own accessibility identifier, `transcripts`.
 - **MenuBarExtra** — quick status, Show Contact List, Quit.
 
@@ -33,7 +35,7 @@ The Chat window's tabs survive a relaunch, in their order and with the same tab 
 
 A room joined through the Join Room window, the room menu's Join, an accepted invitation or the REPL's `/join` is joined again on every connect until Leave Room, Remove from List…, `/leave` or `/remove-room`, or until the room puts you out or refuses you as banned or members-only. One-shot CLI room commands (`room join`, `room members`, `room send`) are visits: they add no row, leave the app's rejoin nickname alone, and are not joined again on connect. A profile that ended a run inside a room therefore starts the next one in it. To end a run clean, run `ducko-leave-room.sh` for each joined room and `ducko-chat-tabs.sh close-all` before `ducko-stop.sh`.
 
-The Contacts window has **no toolbar**. Its actions live in the app menu bar. File holds New Chat (⌘N), Join Room… (⌘⇧N), Bookmarks… (⌘⇧B) and Close All Chats (⌥⌘W). The Contact menu holds Add Contact… (⌘D) and My Profile…. With more than one account enabled, My Profile is a submenu with one item per account. Its Get Info (⌘⇧I), History (⌘L) and Send File… (⌘⇧F) act on the selected Contacts row or the active chat, while Remove Contact… (⌘⌫) acts only on the selected Contacts row. The Status menu sets presence (⌘⇧Y Available, ⌘Y toggle, Custom…). View holds sort order and Hide Offline (⌘⇧H). Window holds Show/Hide Contact List (⌘/) and chat tab cycling (⌃⇥/⌃⇧⇥). `⌘F` reveals the roster search field (`contact-search-field`). Scripts drive these via keyboard shortcuts or menu-bar clicks (`menu bar item ... of menu bar 1`), not window buttons.
+The Contacts window has **no toolbar**. Its actions live in the app menu bar. File holds New Chat (⌘N), Join Room… (⌘⇧N), Bookmarks… (⌘⇧B), Import from Adium… and Close All Chats (⌥⌘W). The Contact menu holds Add Contact… (⌘D) and My Profile…. With more than one account enabled, My Profile is a submenu with one item per account. Its Get Info (⌘⇧I), History (⌘L) and Send File… (⌘⇧F) act on the selected Contacts row or the active chat, while Remove Contact… (⌘⌫) acts only on the selected Contacts row. The Status menu sets presence (⌘⇧Y Available, ⌘Y toggle, Custom…). View holds sort order and Hide Offline (⌘⇧H). Window holds Show/Hide Contact List (⌘/) and chat tab cycling (⌃⇥/⌃⇧⇥). `⌘F` reveals the roster search field (`contact-search-field`). Scripts drive these via keyboard shortcuts or menu-bar clicks (`menu bar item ... of menu bar 1`), not window buttons.
 
 ## Prerequisites
 
@@ -107,9 +109,9 @@ A row whose window is "Menu bar" names a menu-bar item. Find such an item by its
 | `new-group-field` | Group Name field, which has the keyboard when the window opens | New Group |
 | `new-group-button` | Move or Add button (Return), disabled while the name is blank. It shows a spinner while the change runs, like `add-contact-button` | New Group |
 | `new-group-error` | Error kept in the window: a name that is already one of the contact's groups, or a refused or failed change. A change that only partly completes closes the window and shows `roster-notice` on Contacts. One that fails after the window closed shows there too | New Group |
-| `jid-field` | JID field in account setup | Contacts |
-| `password-field` | Password field in account setup | Contacts |
-| `connect-button` | Connect button in account setup | Contacts |
+| `jid-field` | Address field of the Login tab, the first row of its form. Editing it clears the last sign-in error | Account Setup |
+| `password-field` | Password field of the Login tab, the row under Address | Account Setup |
+| `connect-button` | Connect button (Return) at the bottom right of the Login tab. While it signs in it keeps its title, and reads as a disabled button with the value "In progress", not as an `AXBusyIndicator`. Register and Import do the same | Account Setup |
 | `reply-compose-bar` | Reply compose bar above input. Its cancel button has no identifier, and System Events finds no button inside the bar. It is labelled "Close", and `vm ax press DuckoUITest Close` presses the first "Close" in any DuckoUITest window, which can be a hovered chat tab's close button, the Contacts search field's clear button or an image preview's dismiss button. Use it while none of those shows, then confirm that `reply-compose-bar` is gone | Chat |
 | `message-search-bar` | Cmd+F find bar above the messages. With matches it shows Previous Match and Next Match buttons and a match count. The count reads `2/7`, the current match's number and the total, or the total alone while no match is current. The chat window's search starts at the newest match and its next match is the next older one, so there the upward button is Next Match. Escape closes it | Chat, Chat History |
 | `message-search-field` | Search field of the find bar. It takes the keyboard when Cmd+F opens the bar. Return goes to the next match and Shift+Return to the previous one. The chat window does not search while the text is typed, so after a change either key runs the search instead of stepping | Chat, Chat History |
@@ -191,22 +193,24 @@ A row whose window is "Menu bar" names a menu-bar item. Find such an item by its
 | `change-nickname-field` | Nickname field of the Change Nickname sheet, a sheet of the chat window. It has the keyboard when the sheet opens | Chat (Change Nickname sheet) |
 | `change-nickname-button` | Change button (Return). It shows a spinner while the sheet waits for the room's answer, for up to 5 seconds. The sheet closes once the room confirms the rename, or when the wait ends without an answer, so a closed sheet does not prove the rename | Chat (Change Nickname sheet) |
 | `change-nickname-error` | Error kept in the sheet: an invalid nickname, a lost connection, or the room's refusal, such as a nickname another occupant holds. An error that arrives after the sheet closed shows in the chat's send-error banner, which has no identifier | Chat (Change Nickname sheet) |
-| `profile-edit-view` | Profile editing sheet | Contacts |
-| `profile-account-label` | Account the profile sheet edits, shown only when more than one account is enabled | Profile |
-| `profile-fullname-field` | Full Name text field | Profile |
-| `profile-nickname-field` | Nickname text field | Profile |
-| `profile-given-name-field` | Given Name text field | Profile |
-| `profile-family-name-field` | Family Name text field | Profile |
-| `profile-email-field-{index}` | Email text field (0-indexed) | Profile |
-| `profile-phone-field-{index}` | Phone text field (0-indexed) | Profile |
-| `profile-org-field` | Organization text field | Profile |
-| `profile-title-field` | Title text field | Profile |
-| `profile-avatar-preview` | Avatar preview image/initials | Profile |
-| `profile-change-photo-button` | Change Photo button | Profile |
-| `profile-remove-photo-button` | Remove Photo button | Profile |
-| `profile-save-button` | Save button | Profile |
-| `profile-cancel-button` | Cancel button | Profile |
-| `profile-error` | Error under the profile form after a refused save | Profile |
+| `profile-window\|{account-jid}` | Content of the account's My Profile window, always account-qualified | My Profile |
+| `profile-account-label` | Account the window edits, shown only when more than one account is enabled | My Profile |
+| `profile-fullname-field` | Full Name text field. It and the other fields stay disabled until the profile has loaded | My Profile |
+| `profile-nickname-field` | Nickname text field | My Profile |
+| `profile-email-field-{index}` | Email text field (0-indexed). The first sits in the main card, the others under More Details | My Profile |
+| `profile-phone-field-{index}` | Phone text field (0-indexed). The first sits in the main card, the others under More Details | My Profile |
+| `profile-more-details` | More Details disclosure group, closed whenever the window opens. It holds the rest of the vCard, every email and phone with its type, Add Email and Add Phone, and the addresses. Its fields are in the tree only while it is expanded. Its first child is an `AXDisclosureTriangle` described "More Details", with the value `0` or `1`. It advertises no action, and AXPress, a System Events `click` or a click on its label leave it closed. Only a mouse click posted on the chevron at its leading end opens it, which `ducko-profile-details.swift` does for `ducko-edit-profile.sh`. System Events reads no title or description on its Add Email, Add Phone, Add Address and Remove buttons. Swift AX finds them by description | My Profile |
+| `profile-given-name-field` | Given Name text field, under More Details | My Profile |
+| `profile-family-name-field` | Family Name text field, under More Details | My Profile |
+| `profile-org-field` | Organization text field, under More Details | My Profile |
+| `profile-title-field` | Title text field, under More Details | My Profile |
+| `profile-avatar-preview` | Avatar preview image/initials | My Profile |
+| `profile-change-photo-button` | Change Photo… button. It publishes the photo at once, and is disabled until the profile has loaded and while a publication runs | My Profile |
+| `profile-remove-photo-button` | Remove button (red), shown only while the profile has a photo. It publishes the removal at once | My Profile |
+| `profile-save-button` | Save button (Return). Disabled until the profile has loaded and while a publication runs. It publishes the profile, leaving out blank emails and phones, then closes the window | My Profile |
+| `profile-cancel-button` | Cancel button (Escape). Closes the window without publishing | My Profile |
+| `profile-retry-button` | Try Again at the bottom left, under `profile-error`, shown after the profile could not be loaded, such as while the account is offline. It loads it again | My Profile |
+| `profile-error` | Error over the bottom row: why the profile could not be loaded, or why a save was refused | My Profile |
 | `bookmarks-window` | Content of the Bookmarks window. Its list has the keyboard when it opens, with its first row selected while it has the keyboard, or `bookmarks-empty-add-button` when there are no bookmarks | Bookmarks |
 | `bookmarks-empty-add-button` | Add Bookmark button under "No Bookmarks", shown while there are none. Unlike the toolbar button, it can take the keyboard | Bookmarks |
 | `bookmark-row-{jid}` | Individual bookmark row (account-qualified as `bookmark-row-{jid}\|{account-jid}` when the room is bookmarked on more than one account). With more than one account enabled, rows are grouped under a section per account | Bookmarks |
@@ -243,19 +247,21 @@ A row whose window is "Menu bar" names a menu-bar item. Find such an item by its
 | `message-bubble-{id}` | Individual message bubble (id is ChatMessage.id). Consecutive file-only messages from one sender, each sent within two minutes of the one before, are drawn as one bubble. Two or more consecutive images in such a run form a grid of square tiles, two to a line, the first spanning its line when the count is odd. Each tile is still the `message-bubble-{id}` of its own message, with its own context menu. A tile of an upload is a `sending-file-row` | Chat |
 | `retracted-message` | Retracted message tombstone | Chat |
 | `undecryptable-message` | Stand-in bubble for an encrypted message that could not be decrypted. Its text says why, in the words the `/ducko-cli` skill's Plain output lists | Chat |
-| `setup-mode-picker` | Import/Login/Register segmented control | Account Setup |
-| `import-button` | Import from Adium button (Import mode) | Account Setup |
-| `import-done-button` | Done button after import completes | Account Setup |
-| `import-result-title` | Headline of the completion step: "Import Complete", or "No Accounts Connected" when every account it tried failed | Account Setup |
-| `import-result-accounts` | "Accounts connected: N/M" on the completion step, shown only when the import included accounts | Account Setup |
-| `import-account-failure-{jid}` | Failure line of an account that could not connect, on the completion step | Account Setup |
-| `choose-adium-folder-button` | Browse for Adium folder (shown when no data found) | Account Setup |
-| `account-toggle-{id}` | Toggle checkbox for each discovered Adium account | Account Setup |
-| `account-password-{id}` | Password field for each discovered Adium account | Account Setup |
-| `account-error-{id}` | Error under an account whose password the server rejected. The import then returns to the account list and clears the password | Account Setup |
-| `import-allow-plain-{id}` | Allow Sending Password checkbox, shown under an account whose import sign-in was refused because its server offers only PLAIN. Once it is checked, the next Import sends that account's password. No script stages it: the import signs in with TLS required, and the plaintext stub cannot get that far | Account Setup |
+| `setup-mode-picker` | Login/Register segmented control, which opens on Login. When Welcome finds Adium data (an XMPP account in Adium's account list, or an account's folder in its Logs folder), it reads Import/Login/Register and opens on Import | Account Setup |
+| `import-adium-window` | Content of the Import from Adium window, which holds the same import view as Welcome's Import tab, with the identifiers below | Import from Adium |
+| `import-button` | Import button at the bottom right of the import view. Disabled while a ticked account has no password, while nothing is ticked and the chat-history switch is off, and while the other window's import runs ("Another import is running." under the list). After some accounts connected, it stays enabled to finish. While its import runs it keeps its title, and reads as a disabled button with the value "In progress" | Account Setup, Import from Adium |
+| `import-done-button` | Done button after import completes. The Import from Adium window closes. Welcome moves on to Contacts when an account exists, and otherwise stays on the completion step | Account Setup, Import from Adium |
+| `import-result-title` | Headline of the completion step: "Import Complete", or "No Accounts Connected" when every account it tried failed | Account Setup, Import from Adium |
+| `import-result-accounts` | "Accounts connected: N/M" on the completion step, shown only when the import included accounts | Account Setup, Import from Adium |
+| `import-account-failure-{jid}` | Failure line of an account that could not connect, on the completion step | Account Setup, Import from Adium |
+| `choose-adium-folder-button` | Choose Folder… at the bottom left of the Import from Adium window, disabled while an import runs and on the completion step. Choosing a folder drops everything the previous folder supplied. When nothing is found, the window shows "No Adium data found." above it. Welcome has no Choose Folder… | Import from Adium |
+| `account-toggle-{id}` | Switch of each discovered Adium account, titled with its address. An account already in Ducko shows "Added" under it, off and disabled, and one this import connected stays disabled too | Account Setup, Import from Adium |
+| `import-history-toggle` | "Chat history (N conversations)" switch under the accounts, shown when discovery found log files. Off, the import adds the accounts and skips the logs, and the completion step says "Chat history skipped" | Account Setup, Import from Adium |
+| `account-password-{id}` | Password field of a ticked account whose keychain entry is missing or empty | Account Setup, Import from Adium |
+| `account-error-{id}` | Error under an account the server rejected, such as "The password is wrong for {jid}.". The import then returns to the account list and clears the password | Account Setup, Import from Adium |
+| `import-allow-plain-{id}` | Allow Sending Password checkbox, shown under an account whose import sign-in was refused because its server offers only PLAIN. Once it is checked, the next Import sends that account's password. No script stages it: the import signs in with TLS required, and the plaintext stub cannot get that far | Account Setup, Import from Adium |
 | `plain-refusal-allow` | "Allow Sending Password and Sign In" under the error of the Login form or Preferences ▸ Add Account, after a first sign-in was refused because the server offers only PLAIN. It adds the account again with PLAIN allowed. No script, for the same reason as `import-allow-plain-{id}` | Account Setup, Add Account |
-| `sso-sign-in-button` | Sign In with Browser… beside Connect on the Login tab and beside Add in Preferences ▸ Add Account, enabled once the address is valid. It opens the web authentication prompt for the provider's login. `ducko-browser-sign-in.sh login` / `add` | Account Setup, Add Account |
+| `sso-sign-in-button` | Sign In with Browser… at the bottom left of the Login tab, and beside Add in Preferences ▸ Add Account. On the Login tab it shows only once a check of the address finds that its server offers browser sign-in. The check runs when the address field loses focus or Return is pressed in it, so a script moves the focus on after typing the address. Editing the address hides it until the edited address is committed and its check finds the offer. It also hides while `sso-sign-in-offer` shows. Add Account shows it whenever the address is valid. It opens the web authentication prompt for the provider's login. `ducko-browser-sign-in.sh login` / `add` | Account Setup, Add Account |
 | `sso-sign-in-offer` | Sign In with Browser… under the error of the Login form or Add Account. It shows after a password sign-in failed because the server offers sign-in through a browser but no password mechanism the account may use. Same action as `sso-sign-in-button`. No script: the test server also offers SCRAM, so the offer does not show there | Account Setup, Add Account |
 | `sso-client-id-field` | Client ID field. It shows after a browser sign-in needed a client ID from the server's administrator, and then it names the redirect addresses to allow. It also shows as an optional override after a sign-in was cancelled, timed out or denied. No script: the test server allows registration | Account Setup, Add Account, Account Detail, Account Edit |
 | `register-server-field` | Server domain field (Register mode) | Account Setup |
@@ -267,7 +273,7 @@ A row whose window is "Menu bar" names a menu-bar item. Find such an item by its
 | `register-server-form-submit` | Register in the server form's sheet, disabled until each of its legacy fields and required data-form fields has a value and its CAPTCHA is answered | Account Setup |
 | `register-server-form-error` | Error in the server form's sheet: the server's refusal, shown over a fresh form that keeps what was typed | Account Setup |
 | `register-cancel-button` | Cancel in the server form's sheet. It closes the sheet and the connection and returns to the four Register fields | Account Setup |
-| `setup-error` | Error under the Login or Register fields. When the server form's sheet fails for any reason other than the server's refusal, the sheet closes and the error shows here | Account Setup |
+| `setup-error` | Error under the Login or Register fields, such as "The password is wrong for {jid}." or "There's no account {jid} on this server.". When the server form's sheet fails for any reason other than the server's refusal, the sheet closes and the error shows here | Account Setup |
 | `channel-search-field` | Search field over the room list, which has the keyboard when the window opens. Typing filters the loaded rooms by name or address. Return searches the room directory (whether Join's Return shortcut wins it while Address is filled is unverified). Editing the query after a search ends it and returns to filtering | Join Room |
 | `channel-search-status` | State of the submitted directory search under the list: "Searching…", "N rooms" (or "1 room"), "No rooms found", or the search's error. Absent while the list filters the loaded rooms, so typing a query takes it away until Return starts the next search | Join Room |
 | `channel-search-wait` | "The server is limiting channel searches, try again in N s", counting down after the service rate-limited a search, in place of `channel-search-status`. Searching and paging stay off until it goes | Join Room |
@@ -285,17 +291,16 @@ A row whose window is "Menu bar" names a menu-bar item. Find such an item by its
 | `read-indicator` | Two checkmarks on a sent message the contact has read, shown instead of `delivered-indicator` | Chat |
 | `timeline-note` | Note between messages, such as encryption having been switched on by a contact's encrypted message, a contact asking for unencrypted messages or resuming encryption, or what a session reset did with each device, or a file a contact was sending directly that did not arrive | Chat, Chat History |
 | `encryption-menu` | Encryption menu button in chat header. A room's private chat has one only while its encryption is on, offering just Disable Encryption | Chat |
-| `reset-sessions-button` | "Reset Encryption Sessions" in the encryption menu of a one-to-one chat, disabled while offline. Find it by its title, as `ducko-omemo-reset.sh all` does | Chat |
 | `send-unencrypted-button` | "Send Unencrypted" in the banner above the message field, shown while a contact's request for unencrypted messages blocks the last text send. It switches encryption off and sends the blocked message. Blocked files show the banner without it, and a blocked edit shows its reason in `message-edit-error` instead | Chat |
 | `omemo-setup-banner` | Banner under the chat header, or under a room's subject, shown in a chat with encryption on while this Mac's encryption setup for the account is incomplete or refused, unless dismissed in that chat since the last failed attempt. Its text says which, and its "Dismiss notice" button hides it | Chat |
 | `omemo-setup-retry-button` | "Try Again" in `omemo-setup-banner`. It reads "Trying…" with a spinner while the retry runs, and is disabled then and while the account is not connected | Chat |
-| `device-fingerprints-sheet` | Device fingerprints sheet | Chat |
-| `device-row-{deviceID}` | Individual device row, under Contact's Devices or, for the account's other devices, under Your Other Devices (shown only when the account has other devices). Both sections carry the same buttons. The row is an accessibility container, so its buttons are found by their own identifiers | Device Fingerprints |
-| `trust-button-{deviceID}` | Trust device button | Device Fingerprints |
-| `untrust-button-{deviceID}` | Untrust device button | Device Fingerprints |
-| `verify-button-{deviceID}` | Verify device button, shown for a trusted device once its fingerprint is known | Device Fingerprints |
-| `reset-session-button-{deviceID}` | Reset Session button, on every device row. A device marked untrusted only has its session discarded. Resetting one of the account's other devices adds no `timeline-note` | Device Fingerprints |
-| `device-status-{deviceID}` | Caption saying what a device's last Reset Session did, or why its last Reset Session, Trust, Untrust or Verify failed. It is orange for a failure, or when the reset device needs attention. It sits under the device's row, or above the sections when the device is no longer listed. Cleared by the next action in the sheet | Device Fingerprints |
+| `device-fingerprints-sheet` | Device Fingerprints sheet, opened by the encryption menu's Device Fingerprints…. In a one-to-one chat its header reads "Encryption with {name}", with the name the chat header shows, and in a room "Encryption in {room}". Its sections are This Mac, then "{name}'s Devices" (left out in a room and in a chat with your own address), then Your Other Devices (shown only when the account has other devices). Device numbers show without grouping separators | Chat |
+| `device-row-{deviceID}` | Individual device row, in any section. The row is an accessibility container, so its pop-up is found by its own identifier. The This Mac row has no pop-up | Device Fingerprints |
+| `trust-popup-{deviceID}` | Trust pop-up of a device other than This Mac, labelled "Trust for Device {deviceID}". Its value is Verified, Trusted or Not Trusted, and its menu lists those, a divider and Reset Session. Choosing a trust stores it. Verified cannot be chosen while the device has no fingerprint. Reset Session resets that device alone and leaves the value as it was. A device set to Not Trusted only has its session discarded, while an undecided one, which shows Not Trusted when Trust On First Use is off, gets a new session. Resetting one of the account's other devices adds no `timeline-note`. Every pop-up is disabled while a trust change or reset runs, and until the reload after it is done. `ducko-device-trust.sh` and `ducko-omemo-reset.sh device` pick from it | Device Fingerprints |
+| `device-status-{deviceID}` | Caption saying what a device's last Reset Session did, or why its last trust change or Reset Session failed. It is orange for a failure, or when the reset device needs attention. It sits under the device's row, or above the buttons when the device is no longer listed. Cleared by the next action in the sheet | Device Fingerprints |
+| `reset-all-sessions-button` | Reset All Sessions… at the bottom left, absent in a room. Disabled while offline, while an action runs, and when no device besides This Mac is listed. It asks first in a confirmation whose destructive button is "Reset Sessions", then resets the sessions with the contact's devices and with your other devices, or only your other devices in a chat with your own address. While it runs it keeps its title, with the value "In progress". `ducko-omemo-reset.sh all` | Device Fingerprints |
+| `reset-all-sessions-error` | Red lines over the bottom row after Reset All Sessions…: an error for each half that failed, and a line for each device whose reset failed, whose key changed, or that offered another key, which Ducko refused. A device that is marked untrusted or still needs trusting gets no line here | Device Fingerprints |
+| `device-fingerprints-done-button` | Done (Return) at the bottom right, closing the sheet. Disabled, and the sheet held open, while an action runs | Device Fingerprints |
 | `encryptByDefaultToggle` | Encrypt by default preference toggle | Preferences (Chat) |
 | `tofuToggle` | Trust on first use preference toggle | Preferences (Chat) |
 | `file-transfer-banner` | Incoming file offer banner, one row per offer | Chat |
@@ -441,10 +446,11 @@ Right-click an account row in Preferences ▸ Accounts:
 | Script | Purpose | Arguments |
 |---|---|---|
 | `ducko-launch.sh` | Stop an earlier copy, package the debug app as `.build/ducko-ui/DuckoUITest.app` (executable `DuckoUITest`, bundle ID `im.ducko.uitest`, automatic update checks off), launch it under `DUCKO_PROFILE`, or under the profile `uitest` without one, output window ID | none |
-| `ducko-import.sh` | Switch to Import mode, click Import and wait for the outcome. Succeeds with "Import Complete", followed by `Accounts connected: N/M` when the import included accounts. Fails with the failure lines for "No Accounts Connected", with the account's error for a rejected password, and when an account's server offers only PLAIN | none |
-| `ducko-import-account.sh` | Stage Import mode in the VM. `seed` writes the account data discovery reads for each ACCOUNT (`UID` or `UID,SERVER,PORT`) and prints the ID each got. It needs a fresh `DUCKO_PROFILE` other than `uitest`. It refuses when the profile's folder or the `Adium 2.0` folder already exists, or when the profile's defaults hold values. `fill` types an account's password in the running Welcome window, ticking the account first when it is unticked. `clean` stops the copy, removes the seeded folder and the profile folder, and empties the profile's defaults. After the app has run under that profile, `defaults read` shows the emptied domain as `{}`. Runs only in the VM, even with `DUCKO_UI_HOST=1`. `ducko-import-seed.swift` does the writing and refuses outside the VM on its own | `seed ACCOUNT...`, `fill ID PASSWORD` or `clean` |
-| `ducko-select-mode.sh` | Select a setup mode segment on the Welcome screen | `<Import\|Login\|Register>` |
-| `ducko-login.sh` | Fill JID + password, click Connect. Succeeds once the Welcome window has closed, and fails with the window's error | `JID PASSWORD` |
+| `ducko-import.sh` | Click Import in Welcome's Import tab, switching to it first, or with `--window menu` in the Import from Adium window, and wait for the outcome. Succeeds with "Import Complete", followed by `Accounts connected: N/M` when the import included accounts. Fails with the failure lines for "No Accounts Connected", with the account's error for a rejected password, when an account's server offers only PLAIN, and while Import is disabled | `[--window welcome\|menu]` |
+| `ducko-import-account.sh` | Stage the import in the VM. `seed` writes the account data discovery reads for each ACCOUNT (`UID` or `UID,SERVER,PORT`) with one chat log per account, holding the message "Seeded chat history for {UID}" with `seed-contact@ducko.test`, and prints the ID each got. It needs a fresh `DUCKO_PROFILE` other than `uitest`. It refuses when the profile's folder or the `Adium 2.0` folder already exists, or when the profile's defaults hold values. In the running Welcome window, or with `--window menu` the Import from Adium window: `fill` types an account's password, ticking the account first when it is unticked, `untick` turns an account off, `history` sets the chat-history switch, and `list` prints each account's ID, whether it is ticked and whether its switch can be changed (not for an account already in Ducko, or one this import connected), then the chat-history switch. `clean` stops the copy, removes the seeded folder and the profile folder, and empties the profile's defaults. After the app has run under that profile, `defaults read` shows the emptied domain as `{}`. Runs only in the VM, even with `DUCKO_UI_HOST=1`. `ducko-import-seed.swift` does the writing and refuses outside the VM on its own | `seed ACCOUNT...`, `clean`, or `[--window welcome\|menu]` followed by `fill ID PASSWORD`, `untick ID`, `history on\|off` or `list` |
+| `ducko-import-from-menu.sh` | Open the Import from Adium window from File ▸ Import from Adium… and wait for it. Its discovery reads the Adium folder and keychain, so the script runs only in the VM, even with `DUCKO_UI_HOST=1` | none |
+| `ducko-select-mode.sh` | Select a setup mode segment on the Welcome screen. Import is listed only when Welcome found Adium data | `<Import\|Login\|Register>` |
+| `ducko-login.sh` | Fill JID + password on the Login tab, click Connect. Succeeds once the Welcome window has closed, and fails with the window's error | `JID PASSWORD` |
 | `ducko-new-chat.sh` | Open the New Chat sheet (⌘N, on the chat window), fill JID, optionally pick the sending account, start chat. Succeeds once the sheet has closed and the chat window has a tab for the JID, and fails with the sheet's error when it shows one | `JID [ACCOUNT]` |
 | `ducko-add-contact.sh` | Open the Add Contact window with ⌘D from whichever window is in front, fill JID, optionally pick the account and the group, submit. `--group` picks an existing group by its exact name, and `--new-group` types a new one after choosing New Group…. `--group None` and `--group "New Group…"` always stop the script, since those names match a built-in item of the Group pop-up. Succeeds once the window has closed, and fails with the window's error when it shows one. A change the server left unconfirmed also closes the window, with a `roster-notice` on Contacts, so success does not mean the server confirmed the contact | `[--group NAME \| --new-group NAME] JID [ACCOUNT]` |
 | `ducko-send.sh` | Raise the chat window, type a message into its active tab and send it. Succeeds only once the message list shows one more message holding the text, so it fails while offline, where the app refuses the send. Also fails when the chat window cannot be brought to the front | `MESSAGE` |
@@ -464,9 +470,9 @@ Right-click an account row in Preferences ▸ Accounts:
 | `ducko-focus-contacts.sh` | Raise the Contacts window to the front, and fail unless it ends up there | none |
 | `ducko-room-settings.sh` | Open Room Settings sheet via context menu. Succeeds once the sheet shows, and refuses while a Room Settings sheet is open already (Escape it first) | `ROOM_JID` |
 | `ducko-connect.sh` | Reconnect by restarting the app | none |
-| `ducko-profile.sh` | Raise Contacts and open the My Profile sheet from the Contact menu. With more than one account enabled, it picks the submenu item named ACCOUNT, else the one item containing it, or the first without ACCOUNT. With one account enabled, passing ACCOUNT fails. Succeeds once the sheet shows, or at once when it is already open: for any account without ACCOUNT, and only for that account with it. A sheet open for another account fails | `[ACCOUNT]` |
-| `ducko-avatar.sh` | Upload an avatar image via profile sheet. Fills the Open panel like `ducko-attach.sh` and fails when it stays open. Its success line means only that the panel closed: the publish runs afterwards, and a refused or failed one shows as red text under the avatar in the sheet's Photo section, below the fold | `IMAGE_PATH` |
-| `ducko-avatar-remove.sh` | Remove current avatar via profile sheet. Its success line does not check the outcome: a failed removal shows the same red text under the avatar | none |
+| `ducko-profile.sh` | Open the account's My Profile window from the Contact menu, or bring it forward when it is open, and wait until `profile-window\|{ACCOUNT_JID}` is the front window. Menu-bar items expose no identifier (each reads `menuAction:`), so it presses the one item with one account enabled, and the submenu item titled ACCOUNT_JID with more, which fails for an account shown by its display name. `retry` then presses Try Again (`profile-retry-button`), which shows after the profile could not be loaded | `ACCOUNT_JID [retry]` |
+| `ducko-avatar.sh` | Upload an avatar image through the account's My Profile window, once the profile has loaded. Fills the Open panel like `ducko-attach.sh` and fails when it stays open. Its success line means only that the panel closed: the publish runs afterwards, and a refused or failed one shows as red text under the avatar in the photo section | `ACCOUNT_JID IMAGE_PATH` |
+| `ducko-avatar-remove.sh` | Remove the current avatar through the account's My Profile window, once the profile has loaded. Fails when the profile has no photo. Its success line does not check the outcome: a failed removal shows the same red text under the avatar | `ACCOUNT_JID` |
 | `ducko-preferences.sh` | Open Preferences (Settings) window via Cmd+, and raise it, failing unless it ends up in front | none |
 | `ducko-preferences-tab.sh` | Switch to a specific tab in the Preferences window | `<General\|Accounts\|Chat\|Status\|Appearance\|Advanced>` |
 | `ducko-status.sh` | Set presence status and optional status message from the header's status pull-down, typing the message into the Custom Status window its Custom… opens. The message step types with keystrokes, so the instance has to stay frontmost. Succeeds once the Custom Status window has closed and the pull-down shows the message, trimmed as the app trims it, or the status when no message is left. `offline` always shows Offline | `STATUS [MESSAGE]` (`STATUS`: available\|away\|xa\|dnd\|offline) |
@@ -486,8 +492,8 @@ Right-click an account row in Preferences ▸ Accounts:
 | `ducko-reveal.sh` | Reveal a message's saved files in Finder via context menu | `[TEXT]` (optional, matches message containing TEXT; default: last message) |
 | `ducko-copy-code-block.sh` | Copy a code block through its "Copy Code" accessibility action and print what the clipboard then holds. Fails when the clipboard does not change. Targets `DUCKO_PID` when set, else the running `DuckoUITest` | `[TEXT]` (optional, matches the first code block whose code contains TEXT; default: last code block) |
 | `ducko-encrypt.sh` | Open encryption menu, optionally toggle or open fingerprints | `[on\|off\|fingerprints]` (optional) |
-| `ducko-device-trust.sh` | Trust/untrust/verify an OMEMO device in the open fingerprints sheet | `DEVICE_ID ACTION` (`ACTION`: trust\|untrust\|verify) |
-| `ducko-omemo-reset.sh` | Reset OMEMO sessions. `all` chooses Reset Encryption Sessions in the encryption menu of the active one-to-one chat and fails while the item is disabled (offline). `device` presses a row's Reset Session in the open fingerprints sheet, under Contact's Devices or Your Other Devices. A reset with the contact's devices adds a `timeline-note` saying what it did, and a reset of one of the account's other devices adds none. `all` for a contact with no OMEMO devices shows "… has no encryption devices to reset" in the send-error banner instead | `<all\|device> [DEVICE_ID]` (`DEVICE_ID` only, and required, for `device`) |
+| `ducko-device-trust.sh` | Choose a device's trust from its pop-up (`trust-popup-{DEVICE_ID}`) in the open Device Fingerprints sheet, through `ducko_as_pick_popup_item`. Succeeds once the pop-up shows that trust, and fails with the device's `device-status-{DEVICE_ID}` caption, such as for a Verified whose fingerprint no longer matches the key | `DEVICE_ID TRUST` (`TRUST`: Verified\|Trusted\|"Not Trusted") |
+| `ducko-omemo-reset.sh` | Reset OMEMO sessions. `all` opens Device Fingerprints… through `ducko-encrypt.sh`, so the sheet must be closed, presses Reset All Sessions…, confirms Reset Sessions, waits for the reset and closes the sheet with Done. It fails while the button is disabled (offline, or no device besides This Mac) or absent (a room). When `reset-all-sessions-error` shows, it fails with that text and leaves the sheet open. `device` chooses Reset Session in the device's pop-up in the open sheet, in any section, and prints the device's status caption. A reset with the contact's devices adds a `timeline-note` saying what it did, and a reset of one of the account's other devices adds none | `<all\|device> [DEVICE_ID]` (`DEVICE_ID` only, and required, for `device`) |
 | `ducko-send-unencrypted.sh` | Press Send Unencrypted (`send-unencrypted-button`) in the active chat. Ducko never sends a request for unencrypted messages, and reads one only from a decrypted OMEMO 2 message, which no client available to the VM fixture sends, so leave scenarios that need the button to unit tests | none |
 | `ducko-omemo-setup-retry.sh` | Press Try Again (`omemo-setup-retry-button`) in the active chat's encryption setup banner. Fails while the button is disabled (offline, or a retry already runs). Its success line means only that the press landed: the banner goes away once the attempt completes setup. When it fails again, the banner stays and "Trying…" turns back into Try Again. Staging the banner takes a chat with encryption on and a server that leaves the account's PubSub publishes unanswered or refuses them, such as a copy of the `/demo-screenshots` stub changed as the ducko-cli skill's [Stage a Session-Setup Failure](../ducko-cli/references/stub-server-smoke-testing.md) describes | none |
 | `ducko-attach.sh` | Attach a file via the attachment button in chat. `ducko-file-panel.swift` fills the Open panel by posting key events to the panel's service process. The script succeeds only once the panel has closed. A panel still open after the wait is cancelled, and the script fails | `FILE_PATH` |
@@ -503,7 +509,7 @@ Right-click an account row in Preferences ▸ Accounts:
 | `ducko-channel-search.sh` | Search the room directory from the Join Room window, opening or raising it with ⌘⇧N: type the query into `channel-search-field` and press Return. Prints the JID of each room found, or `0 results`, once `channel-search-status` has settled. Fails with the rate-limit notice or the search's error, and when Return started no search | `QUERY` |
 | `ducko-connection-info.sh` | Open Connection Info from Preferences > Accounts (needs a connected account), or close it with the shared PID-targeted Swift AX helper | `[open\|close]`; close targets `DUCKO_PID` when set, else the running `DuckoUITest` |
 | `ducko-sign-in-security.sh` | Answer the Sign-In Refused alert on Contacts: `dont-allow` presses Don't Allow, `allow` presses Allow Sending Password… and then Allow and Sign In. Succeeds once Contacts shows no dialog. An allowance that fails to save leaves the Could Not Allow Sending the Password alert open, with the reason and an OK button. The script then reports that a dialog is still shown. To stage the alert, add the `/ducko-cli` stub server's account as that skill's stub reference shows, but leave PLAIN off with `ducko account set <jid> --no-require-tls --no-allow-plain` | `<dont-allow\|allow>` |
-| `ducko-browser-sign-in.sh` | Press a sign-in-through-the-browser control and wait for the system's "Wants to Use … to Sign In" alert, which `UserNotificationCenter` shows. The script leaves the alert open, so answer it with `vm ax press UserNotificationCenter Cancel`. `login JID` enters the address on the Login tab, which `ducko-select-mode.sh Login` must select first. `add JID` enters it in Add Account. `detail [JID]` uses the account detail of a browser account, and `switch [JID]` uses the Account Edit sheet of a password account and its confirmation. `start` and `later` answer the Sign In Again alert on Contacts, and `later` succeeds once Contacts shows no dialog. The provider's login is not scripted. To stage the alert, revoke the account's grant at the provider. Then set `expires_at` in the account's `secret:sso-grant:<jid>` entry (base64-encoded JSON) in the profile's `credentials.json` to the past, and reconnect | `<login\|add\|detail\|switch\|later\|start> [JID]` |
+| `ducko-browser-sign-in.sh` | Press a sign-in-through-the-browser control and wait for the system's "Wants to Use … to Sign In" alert, which `UserNotificationCenter` shows. The script leaves the alert open, so answer it with `vm ax press UserNotificationCenter Cancel`. `login JID` enters the address on the Login tab, which `ducko-select-mode.sh Login` must select first when Welcome opened on Import. It then waits up to 15 seconds for the button, which shows only once the app's check finds that the server offers browser sign-in, and fails with "server does not offer browser sign-in" when it never shows. `add JID` enters it in Add Account, which shows the button whether or not the server offers browser sign-in. `detail [JID]` uses the account detail of a browser account, and `switch [JID]` uses the Account Edit sheet of a password account and its confirmation. `start` and `later` answer the Sign In Again alert on Contacts, and `later` succeeds once Contacts shows no dialog. The provider's login is not scripted. To stage the alert, revoke the account's grant at the provider. Then set `expires_at` in the account's `secret:sso-grant:<jid>` entry (base64-encoded JSON) in the profile's `credentials.json` to the past, and reconnect | `<login\|add\|detail\|switch\|later\|start> [JID]` |
 | `ducko-register.sh` | Register a new account via in-band registration and wait for the outcome: registered and signed in, the server's own form shown, because it asks for more or refused the registration (it then names `ducko-register-fields.sh`), or the window's error | `SERVER USERNAME PASSWORD [EMAIL]` |
 | `ducko-register-fields.sh` | Use after `ducko-register.sh` reported the server's form. `fill` types each value into the field of that name (`registration-{name}-field`, else `data-form-field-{name}`), presses the sheet's Register and waits for the account, the server's refusal over a fresh form, or the window's error. `redirect` prints the address of the page the server sends the user to. `captcha` prints whether each CAPTCHA element is shown, with its vertical position. The elements are `registration-captcha-image`, `registration-captcha-image-link`, `registration-captcha-fallback-link`, `registration-captcha-unanswerable` and the `data-form-field-{VAR}` row (default `ocr`). It then prints the image's role, description and title (System Events reports the description as none on macOS 27) | `fill [NAME VALUE]...`, `redirect` or `captcha [VAR]` |
 | `ducko-blocked-contacts.sh` | `open` opens the Blocked Contacts sheet from the first account's Actions pull-down in Preferences > Accounts and waits for its list (needs a connected account). On the open sheet, `list` prints its entries, `add` blocks an address and waits for its row, and `remove` presses the entry's Unblock and waits for the row to go. A failed change reports the sheet's error | `<open\|list\|add\|remove> [JID]` (`JID` only, and required, for `add` and `remove`) |
@@ -512,7 +518,7 @@ Right-click an account row in Preferences ▸ Accounts:
 | `ducko-move-account.sh` | Move an account one place up or down in Preferences ▸ Accounts through its row's context menu. Succeeds once the list shows the account at its new place, and prints the accounts in their new order. Fails when the item is greyed out, as Move Up is on the first account and Move Down on the last | `ACCOUNT_JID <up\|down>` |
 | `ducko-toggle-preference.sh` | Toggle any preference checkbox by identifier. `requireTLSToggle` and `allowPlainToggle` need the Account Edit sheet open first (`ducko-edit-account.sh`) | `IDENTIFIER` (e.g., chatStatesToggle, encryptByDefaultToggle, tofuToggle, contacts-compact-toggle, allowPlainToggle) |
 | `ducko-menu-bar.sh` | Toggle menu bar icon visibility in General preferences | none |
-| `ducko-edit-profile.sh` | Edit profile fields once the sheet has loaded, and optionally save. An empty value clears its field. With `--save`, succeeds once the sheet has closed, and fails with the sheet's error | `[--fullname NAME] [--nickname NICK] [--email EMAIL] [--save]` |
+| `ducko-edit-profile.sh` | Open the account's My Profile window with `ducko-profile.sh`, wait for the profile to load, edit fields, and optionally save. An empty value clears its field. `--email` and `--phone` set the first entry, in the main card. `--given`, `--family`, `--org`, `--title` and `--add-email` need More Details, which the script expands first through `ducko-profile-details.swift`, with a click posted on its chevron that moves the pointer. `--add-email` presses Add Email there and leaves the new entry blank, which Save leaves out. With no email stored, that blank entry is the main card's Email, so a blank second entry needs `--email` first. Fails with the window's error when the profile could not be loaded. With `--save`, succeeds once the window has closed, and fails with the window's error | `ACCOUNT_JID [--fullname NAME] [--nickname NICK] [--email EMAIL] [--phone PHONE] [--given NAME] [--family NAME] [--org ORG] [--title TITLE] [--add-email] [--save]` |
 | `ducko-dismiss-roster-notice.sh` | Dismiss a persistent roster outcome notice using the Swift AX helper; targets `DUCKO_PID` when set, else the running `DuckoUITest` | `[contacts\|info]` |
 | `ducko-remove-contact.sh` | Remove a contact via context menu and confirm | `JID` |
 | `ducko-block-contact.sh` | Block or unblock a contact through its row's context menu. `block` picks Block… (`contact-context-block`) and confirms Block in the dialog, and `unblock` picks Unblock (`contact-context-unblock`), which acts at once. Succeeds once the row's value starts with "Blocked", or no longer does, which happens after the server confirms. Fails with the text of `roster-notice` when one appears. Refuses while the Contacts window already shows a `roster-notice` or a dialog. `ID` is the row's JID, or `{jid}\|{account-jid}` for a contact on more than one account, matched exactly. A contact shown in two groups uses its first row | `block\|unblock ID` |
@@ -546,9 +552,9 @@ Each workflow runs its scripts in the VM through `vm ui`. Define `vm` in every B
 
 For first-time setup when no account exists:
 
-**Complete the Welcome screen first.** On a fresh profile the first-run Welcome onboarding window holds key/first-responder status. Contact-list actions like Remove Contact… are gated behind a focus check (Contacts must be the key window), and synthetic automation can't force that focus while Welcome is up — so contact/chat steps silently fail until Welcome is gone. Welcome can't simply be dismissed; you must *complete* it by logging in through it, or keep it from appearing by seeding the profile's account from the CLI (see Notes). The Welcome screen defaults to **Import** mode, and `ducko-login.sh` assumes **Login** mode is already selected, so select the Login segment of the `setup-mode-picker` segmented control *before* running it.
+**Complete the Welcome screen first.** On a fresh profile the first-run Welcome onboarding window holds key/first-responder status. Contact-list actions like Remove Contact… are gated behind a focus check (Contacts must be the key window), and synthetic automation can't force that focus while Welcome is up — so contact/chat steps silently fail until Welcome is gone. Welcome can't simply be dismissed; you must *complete* it by logging in through it, or keep it from appearing by seeding the profile's account from the CLI (see Notes). The Welcome screen opens on **Login**, which `ducko-login.sh` assumes. It opens on **Import** instead, with an Import segment, whenever the VM holds Adium data, such as a seed `ducko-import-account.sh seed` left behind. Then select Login with `ducko-select-mode.sh Login` first.
 
-The Welcome scripts (`ducko-login.sh`, `ducko-register.sh`, `ducko-register-fields.sh`, `ducko-import.sh`) walk the Welcome window via the recursive `findByAttr` handler (like `ducko-select-mode.sh`) and wait for the outcome, so a missing field or a refused sign-in reports an error instead of false success. `UILoginTests` covers the login screen's identifiers, through the test harness's Swift AX helpers rather than these scripts. The register and import segments have no integration test, so nothing but the scripts' own construction checks their traversal and outcome waits.
+The Welcome scripts (`ducko-login.sh`, `ducko-register.sh`, `ducko-register-fields.sh`, `ducko-import.sh`) walk the Welcome window via the recursive `findByAttr` handler (like `ducko-select-mode.sh`) and wait for the outcome, so a missing field or a refused sign-in reports an error instead of false success. `UILoginTests` covers the login screen's identifiers, that it opens on Login, and the wrong-password error, through the test harness's Swift AX helpers rather than these scripts. The register and import segments and the Import from Adium window have no integration test, so nothing but the scripts' own construction checks their traversal and outcome waits.
 
 ```bash
 vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
@@ -556,26 +562,23 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 # 1. Launch
 vm ui ducko-launch.sh
 
-# 2. Select Login mode (Welcome defaults to Import)
-vm ui ducko-select-mode.sh Login
-
-# 3. Log in through Welcome (fresh install only)
+# 2. Log in through Welcome (fresh install only). With Adium data in the VM, select Login first (see above).
 vm ui ducko-login.sh "alice@ducko.test" "ALICE_FIXTURE_PASSWORD"
 
-# 4. Screenshot to verify contact list
+# 3. Screenshot to verify contact list
 vm ui ducko-screenshot.sh "after-login.png"
 
-# 5. Start a conversation (opens a chat window)
+# 4. Start a conversation (opens a chat window)
 vm ui ducko-new-chat.sh "bob@ducko.test"
 
-# 6. Send messages in the chat window
+# 5. Send messages in the chat window
 vm ui ducko-send.sh "Hello from Ducko!"
 vm ui ducko-send.sh "Testing 1-2-3"
 
-# 7. Screenshot to verify
+# 6. Screenshot to verify
 vm ui ducko-screenshot.sh "after-messages.png"
 
-# 8. Cleanup
+# 7. Cleanup
 vm ui ducko-stop.sh
 ```
 
@@ -767,7 +770,7 @@ vm ui ducko-stop.sh
 
 ### Profile editing test
 
-Tests the vCard profile editing flow — open profile sheet, verify fields:
+Tests the vCard profile editing flow — open the My Profile window, edit, save, reopen:
 
 ```bash
 vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
@@ -775,35 +778,41 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 # 1. Launch (account must exist)
 vm ui ducko-launch.sh
 
-# 2. Open My Profile sheet from the Contact menu
-vm ui ducko-profile.sh
-
-# 3. Screenshot to verify profile fields loaded
+# 2. Open the account's My Profile window from the Contact menu. More Details starts closed.
+vm ui ducko-profile.sh "alice@ducko.test"
 vm ui ducko-screenshot.sh "profile-edit.png"
 
-# 4. Cleanup
+# 3. Edit main-card fields and one under More Details, add a blank second email, and save. Save closes the window.
+#    The fixture's alice has no email, so --email gives the blank entry a first one to follow.
+vm ui ducko-edit-profile.sh "alice@ducko.test" --fullname "Alice Example" --email "alice@example.org" --org "Ducko" --add-email --save
+
+# 4. Reopen to check the saved values. The blank email was left out.
+vm ui ducko-profile.sh "alice@ducko.test"
+vm ui ducko-screenshot.sh "profile-saved.png"
+
+# 5. Cleanup
 vm ui ducko-stop.sh
 ```
 
+With the account offline, the window shows why the profile could not be loaded in `profile-error`, Save stays disabled, and `ducko-edit-profile.sh` fails with that error. After reconnecting, `ducko-profile.sh "alice@ducko.test" retry` presses Try Again.
+
 ### Avatar upload/remove test
 
-Tests avatar upload and removal via the profile sheet:
+Tests avatar upload and removal via the My Profile window:
 
 ```bash
 vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 
-# 1. Launch and open profile
+# 1. Launch
 vm ui ducko-launch.sh
-vm ui ducko-profile.sh
 
-# 2. Upload avatar. The sheet opens at its top, so scroll it to the Photo section (or read its text through AX)
-#    before the screenshot. Once the progress indicator under the buttons is gone, check that the preview shows
-#    the picture and no error shows under it.
-vm ui ducko-avatar.sh "/path/to/test-image.png"
+# 2. Upload avatar. Once the progress indicator in Change Photo… is gone, check that the preview shows the picture
+#    and no error shows under the buttons.
+vm ui ducko-avatar.sh "alice@ducko.test" "/path/to/test-image.png"
 vm ui ducko-screenshot.sh "avatar-uploaded.png"
 
-# 3. Remove avatar, then check the Photo section the same way: the placeholder again and no error.
-vm ui ducko-avatar-remove.sh
+# 3. Remove avatar, then check the photo section the same way: the placeholder again and no error.
+vm ui ducko-avatar-remove.sh "alice@ducko.test"
 vm ui ducko-screenshot.sh "avatar-removed.png"
 
 # 4. Cleanup
@@ -828,8 +837,7 @@ vm ui ducko-screenshot.sh "encryption-menu.png"
 vm ui ducko-encrypt.sh fingerprints
 vm ui ducko-screenshot.sh "device-fingerprints.png"
 
-# 4. Verify device rows show trust status
-# Each device row has trust-button-{deviceID} or untrust-button-{deviceID}
+# 4. Each device row other than This Mac has a trust-popup-{deviceID} showing Verified, Trusted or Not Trusted
 vm ui ducko-screenshot.sh "device-trust-status.png"
 
 # 5. Test encryption preference toggles
@@ -937,15 +945,19 @@ vm ui ducko-screenshot.sh "encryption-enabled.png"
 vm ui ducko-encrypt.sh fingerprints
 vm ui ducko-screenshot.sh "device-fingerprints.png"
 
-# 4. Verify a device (replace DEVICE_ID with actual ID from screenshot). With Trust On First Use on, the
-#    default, a new device already shows as Trusted with Untrust. Verify appears once its fingerprint is known,
-#    after a session with it. Trust appears only after Untrust, or with `tofuToggle` off.
-# vm ui ducko-device-trust.sh 12345 verify
+# 4. Set a device's trust (replace DEVICE_ID with actual ID from screenshot). With Trust On First Use on, the
+#    default, a new device already shows as Trusted. Verified can be chosen once its fingerprint is known, after a
+#    session with it. The pop-up shows the effective trust, so an undecided device reads Trusted under Trust On First
+#    Use. `ducko omemo devices` in the CLI shows the stored level.
+# vm ui ducko-device-trust.sh 12345 "Not Trusted"
+# vm ui ducko-device-trust.sh 12345 Trusted
+# vm ui ducko-device-trust.sh 12345 Verified
 # vm ui ducko-screenshot.sh "device-verified.png"
 
-# 5. Close the fingerprints sheet (Done, or Escape), then reset the sessions with every device of the contact
-#    (needs the account connected). The chat then shows a timeline note with what the reset did. To reset one
-#    device instead, run `ducko-omemo-reset.sh device DEVICE_ID` while the fingerprints sheet is still open.
+# 5. Close the fingerprints sheet (Done, or Escape), then reset the sessions with the contact's devices and the
+#    account's other devices (needs the account connected): the script opens the sheet again, presses Reset All
+#    Sessions…, confirms and closes the sheet. The chat then shows a timeline note with what the reset did. To reset
+#    one device instead, run `ducko-omemo-reset.sh device DEVICE_ID` while the fingerprints sheet is still open.
 vm gui 'osascript -e "tell application \"System Events\" to tell process \"DuckoUITest\" to key code 53"'
 vm ui ducko-omemo-reset.sh all
 vm ui ducko-screenshot.sh "sessions-reset.png"
@@ -1138,8 +1150,9 @@ To allow these scripts in `settings.local.json` without prompts:
 - Pass script arguments in the form the app stores them: JIDs, room JIDs included, lowercase and precomposed (NFC), and nicknames and room names precomposed. A decomposed or fullwidth argument finds no row, and the script fails rather than acting on another target. A room name without `@` may be in any case, since `ducko-join-room.sh` lowercases it as the app does, through `ducko_as_lowercase_handler`.
 - On macOS 27, other SwiftUI buttons in a sheet, such as Room Settings' Save, expose neither a title nor `AXDescription` to System Events, although Swift AX reads their description. Drive those by identifier or through Swift AX.
 - The loop variable of `repeat with w in windows` names a window by its position, so raising a window re-points such a variable to another one. The scene-window helpers keep `contents of` the variable instead, which names the window by its title. Raise a window with `ducko_as_raise_scene_window`, which finds it again by its scene id after `AXRaise`. It stops the script unless the window then is the main window of the frontmost app. `ducko_as_fill_element` likewise stops it unless the field takes the keyboard focus within 2 seconds. Together they keep a script built on them from typing into another window.
-- A window's scene id (`contacts`, `chat`, `transcripts`, `welcome`, `add-contact`, `join-room`, `bookmarks`, `custom-status`, and `com_apple_SwiftUI_Settings_window` for Settings, held in `$DUCKO_SETTINGS_SCENE`) is its own `AXIdentifier`, so `ducko_as_find_scene_window` finds it with one Apple event per window. Prefer it inside a polling loop. To check a sheet inside such a loop, the `findInSheets` handler searches only the window's sheets. To wait for an element or a window to appear, use `ducko_as_await_element` or `ducko_as_await_scene_window` rather than a loop of the script's own. A window held by its title is lost once the title changes. The chat window is titled after its selected tab, and that title changes again once a new chat's conversation has loaded. Chat History is titled after the conversation it shows, and Settings after its selected tab. For a wait in such a window, give `ducko_as_await_element` the scene id, so it finds the window again on each pass.
+- A window's scene id (`contacts`, `chat`, `transcripts`, `welcome`, `add-contact`, `join-room`, `bookmarks`, `custom-status`, `import-adium`, and `com_apple_SwiftUI_Settings_window` for Settings, held in `$DUCKO_SETTINGS_SCENE`) is its own `AXIdentifier`, so `ducko_as_find_scene_window` finds it with one Apple event per window. Prefer it inside a polling loop. To check a sheet inside such a loop, the `findInSheets` handler searches only the window's sheets. To wait for an element or a window to appear, use `ducko_as_await_element` or `ducko_as_await_scene_window` rather than a loop of the script's own. A window held by its title is lost once the title changes. The chat window is titled after its selected tab, and that title changes again once a new chat's conversation has loaded. Chat History is titled after the conversation it shows, and Settings after its selected tab. For a wait in such a window, give `ducko_as_await_element` the scene id, so it finds the window again on each pass.
 - Contact Info, a room's Invite window and the New Group window are `WindowGroup`s keyed by a value (`ContactInfoRef`, `RoomInviteRef`, `NewGroupRef`), so they have no scene id of their own. `ducko_as_find_content_window` finds one by the account-qualified identifier on its content (`contact-info-window-{jid}|{account-jid}`, `invite-window-{room-jid}|{account-jid}`, `new-group-window-{move|add}-{jid}|{account-jid}`), given that identifier's prefix and its account, or `""` for any. It walks each window's contents four levels deep, so a pass costs more than a scene-id lookup. `ducko_as_await_content_window` waits for such a window and stops when several match, and `ducko_as_await_window_closed` given `content` waits for one to close.
+- My Profile is a `WindowGroup` keyed by `ProfileWindowRef` too, with its content at `profile-window|{account-jid}`, but every one of its windows is titled "My Profile". A window that `ducko_as_find_content_window` finds is held by its title, which can name another account's window. So `ducko-profile.sh` raises the window by its position while it walks the window list, then takes `window 1` and checks its identifier. `ducko-edit-profile.sh`, `ducko-avatar.sh` and `ducko-avatar-remove.sh` run it first and then work in `window 1`.
 - Scripts that confirm a removal or a block refuse while more than one `DuckoUITest` runs, for example copies from two checkouts, because System Events could press the confirmation in the wrong process. They also refuse while a dialog is already open in the target window, so a leftover dialog is never the one they act on. `ducko-block-contact.sh` and `ducko-contact-info.sh` press the confirmation with `ducko_as_confirm_in_dialog`, which looks only inside the dialog. They end their outcome wait with `ducko_as_return_notice`, which returns the text of a roster notice. `ducko-contact-menu.sh` applies the open-dialog check to every action.
 - To verify a destructive confirm step without confirming, open the dialog and resolve its confirm button inside the dialog sheet with `findButtonByLabel(<sheetVar>, "<label>", 0, 30)` (from `$(ducko_as_handlers)`) without clicking it. Scope the lookup to the sheet, because a window can hold a same-named button outside the dialog. Then dismiss the dialog with the generated `ducko_as_click_button_by_label "Cancel" <sheetVar>` snippet, which exercises the same lookup and click path end to end.
 - Keep apostrophes out of osascript heredoc bodies. `/bin/bash` 3.2, which the scripts' shebang selects, rejects a `$(… << EOF …)` body with an odd apostrophe count, while Homebrew bash 5 accepts it, so check with `/bin/bash -n` rather than a bare `bash -n`. This holds for a quoted delimiter (`<< 'APPLESCRIPT'`) as much as for a bare one. Apostrophes inside a double-quoted bash argument are safe, and so are those in a `ducko-helpers.sh` generator's heredoc, which sits in a function rather than inside `$( … )`. That is where AppleScriptObjC calls, which need `'s`, belong, as in `ducko_as_lowercase_handler`. Reproduce a failure by running the script through its shebang (`./script.sh`), since `bash script.sh` picks up Homebrew bash 5 from PATH. Reasoning from modern bash calls these bodies safe.
@@ -1169,7 +1182,7 @@ To allow these scripts in `settings.local.json` without prompts:
   Two connected accounts take two copies of the stub. Give each its own free port, its own work folder and its own `content.json` copy whose `account.jid` differs, passed as the stub's third argument. Add each account under its copy's `account.jid`, with `--host 127.0.0.1 --port <its stub's port> --no-connect`. Run R2.2's store `UPDATE` once both accounts exist: it has no `WHERE`, so it covers both, but it gives both the same display name, so then set each with `UPDATE ZACCOUNTRECORD SET ZDISPLAYNAME='<name>' WHERE ZJID='<jid>'`. Clean up both stubs and both work folders.
 
   The "Changing the Content" section of that skill covers a room row, a room invitation (`room-invite-banner`), a file offer, a code block, reply quotes and file cards. Afterwards stop the copy, kill the stub by the PID listening on its port, and remove `Ducko-Dev-<profile>`, the `im.ducko.dev.<profile>` defaults and the work folder.
-- Stage the Welcome screen's Import mode only in the VM, with `ducko-import-account.sh`. Its discovery reads `~/Library/Application Support/Adium 2.0/Users/Default` whatever the profile, so on the Mac it would list the user's real accounts. Welcome shows only for a profile with no account, which is why `seed` needs a fresh one. Seed before the launch, because Welcome keeps the result of its first discovery. Set the profile once for every step, so `clean` removes what `seed` wrote. The block stops before `clean` when `seed` refuses, so a refusal never deletes the folder that caused it:
+- Stage the import only in the VM, with `ducko-import-account.sh`: Welcome's Import tab, and the Import from Adium window that `ducko-import-from-menu.sh` opens. Their discovery reads `~/Library/Application Support/Adium 2.0/Users/Default` whatever the profile, so on the Mac it would list the user's real accounts. Welcome shows only for a profile with no account, which is why `seed` needs a fresh one. Seed before the launch, because Welcome keeps the result of its first discovery. The Import from Adium window discovers again each time it opens. Set the profile once for every step, so `clean` removes what `seed` wrote. The block stops before `clean` when `seed` refuses, so a refusal never deletes the folder that caused it:
 
   ```bash
   vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
@@ -1184,9 +1197,12 @@ To allow these scripts in `settings.local.json` without prompts:
   )
   ```
 
-  - Every discovered account starts ticked. An account whose keychain entry is missing, as in the VM, or empty shows its password field. Import stays disabled until a password is typed there or the account is unticked.
-  - To reach the completion step with a failed account, seed it with a `127.0.0.1` server and a closed port, like `other@example.com` (ID 2) above. A rejected password returns to the account list instead.
-  - `seed` writes no chat logs, so Import mode shows no log-file count. To stage logs, write them in the VM after `seed` and before the launch as `~/Library/Application Support/Adium 2.0/Users/Default/Logs/<Service>.<accountUID>/<contactUID>/<name>.chatlog/<name>.xml`. Discovery counts the `.xml`, `.html` and `.adiumhtmllog` files under each contact folder, including folders for accounts the list doesn't show. `clean` removes them with the rest of the seeded folder.
+  For the menu window, sign in first so Welcome is gone, then run `ducko-import-from-menu.sh`, and pass `--window menu` to `ducko-import-account.sh` and `ducko-import.sh`. `ducko-import-account.sh --window menu list` shows an account already in Ducko as `cannot be changed`. Done closes the window.
+
+  - Every discovered account starts ticked, except one already in Ducko. An account whose keychain entry is missing, as in the VM, or empty shows its password field. Import stays disabled until a password is typed there or the account is unticked.
+  - To reach the completion step with a failed account, seed it with a `127.0.0.1` server and a closed port, like `other@example.com` (ID 2) above. A rejected password returns to the account list instead, with "The password is wrong for {jid}." in `account-error-{id}`.
+  - `seed` writes one chat log per account, with `seed-contact@ducko.test`, holding the message "Seeded chat history for {UID}", so the Import list shows the chat-history switch. After an import with the switch on, Chat History lists that conversation under the account. With `ducko-import-account.sh history off` before Import, the account is added and the message stays out. Discovery counts the `.xml`, `.html` and `.adiumhtmllog` files under each contact folder, including folders for accounts the list doesn't show. `clean` removes them with the rest of the seeded folder.
+  - A seeded `Adium 2.0` folder makes Welcome open on Import, since it lists an XMPP account and holds that account's logs. Run `clean` before a run that checks that Welcome opens on Login.
   - An account that imports successfully needs a TLS server, such as the VM's `ducko.test` (`alice@ducko.test`, ID 1, above): the import always requires TLS, and the `/demo-screenshots` stub offers only a plaintext stream.
 - A throwaway profile folder (`~/Library/Application Support/Ducko-Dev-<profile>/`) holds file-based credentials and OMEMO keys. `rm` may be aliased to `trash` in the shell profile, so remove the folder with `/bin/rm -rf` to keep it out of the Trash.
 - A packaged bundle's app menu is "Ducko" (Ducko ▸ Quit Ducko); a bare debug binary's is "DuckoApp" (DuckoApp ▸ Quit DuckoApp). A script that quits or opens app-menu items by title must use the title matching how the instance was launched.

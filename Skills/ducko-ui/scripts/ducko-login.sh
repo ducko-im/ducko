@@ -1,6 +1,7 @@
 #!/bin/bash
 # Fill JID and password on the account setup screen, then click Connect.
-# Uses accessibility identifiers for reliable element targeting.
+# Uses accessibility identifiers for reliable element targeting. Welcome opens on Login unless it finds Adium data; then
+# select Login first with ducko-select-mode.sh Login.
 #
 # Walks the Welcome window's UI-element tree via findByAttr rather than
 # `entire contents`, which collapses on the Welcome window's deeply-nested

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Select a setup mode on the Welcome screen's segmented control.
+# Select a setup mode on the Welcome screen's segmented control. Welcome opens on Login, or on Import when it finds
+# Adium data, and lists the Import segment only then.
 # Usage: ducko-select-mode.sh <Import|Login|Register>
 #
 # Walks the window's UI-element tree directly rather than via
@@ -38,7 +39,10 @@ on run argv
             -- The SwiftUI segmented Picker exposes each segment label via
             -- AXDescription; AXTitle/name is empty on macOS 26, so match on that.
             set seg to my findByAttr(picker, "AXDescription", targetMode, 0, 6)
-            if seg is missing value then return "ERROR: " & targetMode & " segment not found"
+            if seg is missing value then
+                if targetMode is "Import" then return "ERROR: Import segment not found (Welcome lists it only when it finds Adium data)"
+                return "ERROR: " & targetMode & " segment not found"
+            end if
 
             click seg
             return "ok"

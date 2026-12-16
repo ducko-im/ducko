@@ -1,10 +1,13 @@
 import DuckoCore
 import Foundation
 
-/// The lines listing the devices of `jid`, one per device, or the empty result when it has none.
+/// The lines listing the devices of `jid`, one per device, or the empty result when it has none, which says whether
+/// the device lists could be read.
 func omemoDeviceLines(jid: String, accountID: UUID, environment: AppEnvironment, formatter: any CLIFormatter) async -> [String] {
-    let devices = await environment.omemoService.deviceInfoList(for: jid, accountID: accountID)
-    guard !devices.isEmpty else { return [formatter.formatEmptyResult(.omemoDevices(jid: jid, accountID: accountID))] }
+    let (devices, isListed) = await environment.omemoService.deviceInfoListing(for: jid, accountID: accountID)
+    guard !devices.isEmpty else {
+        return [formatter.formatEmptyResult(.omemoDevices(jid: jid, accountID: accountID, isListed: isListed))]
+    }
     return devices.map(formatter.formatOMEMODevice)
 }
 

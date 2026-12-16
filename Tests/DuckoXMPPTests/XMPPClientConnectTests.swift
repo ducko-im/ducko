@@ -421,5 +421,35 @@ enum XMPPClientConnectTests {
             #expect(offered == browserOffered)
             #expect(await sentElements(on: mock).isEmpty)
         }
+
+        @Test(arguments: [
+            (offer(["PLAIN"], sasl2Mechanisms: ["PLAIN", "OAUTHBEARER"]), true, true),
+            (offer(["PLAIN"]), true, false),
+            (sasl2WithoutBind2(offering: ["OAUTHBEARER"]), true, false),
+            (sasl1Only(offering: ["PLAIN", "OAUTHBEARER"]), true, true),
+            (sasl1Only(offering: ["PLAIN"]), true, false),
+            (offer(["OAUTHBEARER"]), false, false)
+        ])
+        func `Browser sign-in is offered by OAUTHBEARER over SASL2 with Bind 2 or over SASL1, once TLS is active`(
+            features: String, tlsActive: Bool, offered: Bool
+        ) throws {
+            #expect(try XMPPClient.offersBrowserSignIn(features: stanza(features), tlsActive: tlsActive) == offered)
+        }
     }
+}
+
+private func sasl1Only(offering mechanisms: [String]) -> String {
+    let names = mechanisms.map { "<mechanism>\($0)</mechanism>" }.joined()
+    return "<features xmlns='http://etherx.jabber.org/streams'><mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>\(names)</mechanisms></features>"
+}
+
+/// SASL1 offering PLAIN, and SASL2 offering `mechanisms` without Bind 2.
+private func sasl2WithoutBind2(offering mechanisms: [String]) -> String {
+    let names = mechanisms.map { "<mechanism>\($0)</mechanism>" }.joined()
+    return """
+    <features xmlns='http://etherx.jabber.org/streams'>\
+    <mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><mechanism>PLAIN</mechanism></mechanisms>\
+    <authentication xmlns='urn:xmpp:sasl:2'>\(names)</authentication>\
+    </features>
+    """
 }

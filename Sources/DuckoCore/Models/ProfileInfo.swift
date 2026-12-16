@@ -1,7 +1,7 @@
 import Foundation
 
 /// DuckoCore-level representation of a vCard profile, consumable by DuckoUI without importing DuckoXMPP.
-public struct ProfileInfo: Sendable {
+public struct ProfileInfo: Sendable, Equatable {
     // MARK: - Name Fields
 
     public var fullName: String?
@@ -37,11 +37,11 @@ public struct ProfileInfo: Sendable {
 
     // MARK: - Nested Types
 
-    public enum EntryType: String, Sendable {
+    public enum EntryType: String, Sendable, Equatable {
         case home, work
     }
 
-    public struct EmailEntry: Sendable, Identifiable {
+    public struct EmailEntry: Sendable, Equatable, Identifiable {
         public let id: UUID
         public var address: String
         public var types: [EntryType]
@@ -53,7 +53,7 @@ public struct ProfileInfo: Sendable {
         }
     }
 
-    public struct TelephoneEntry: Sendable, Identifiable {
+    public struct TelephoneEntry: Sendable, Equatable, Identifiable {
         public let id: UUID
         public var number: String
         public var types: [EntryType]
@@ -65,7 +65,7 @@ public struct ProfileInfo: Sendable {
         }
     }
 
-    public struct AddressEntry: Sendable, Identifiable {
+    public struct AddressEntry: Sendable, Equatable, Identifiable {
         public let id: UUID
         public var street: String?
         public var locality: String?

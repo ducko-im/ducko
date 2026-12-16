@@ -4,20 +4,32 @@ import SwiftUI
 
 private let log = Logger(label: "im.ducko.ui.devicefingerprints")
 
+/// The fingerprints of this Mac, of the chat's contact's devices and of the account's other devices, with a pop-up per
+/// device for its trust. One trust change or reset runs at a time, and the sheet stays open until it and the reload
+/// after it are done.
 struct DeviceFingerprintsSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     let peerJID: String
+    /// The name the chat's header shows: the contact's, or the room's.
+    let peerName: String
+    let isRoom: Bool
     let accountID: UUID
 
     @State private var devices: [OMEMODeviceInfo] = []
+    /// Whether `devices` was read from the server, rather than taken from what is stored because it couldn't be.
+    @State private var isListed = false
     @State private var ownDevice: OMEMODeviceInfo?
     @State private var otherOwnDevices: [OMEMODeviceInfo] = []
     @State private var isLoading = true
+    @State private var isBusy = false
+    @State private var isResettingAll = false
+    @State private var isConfirmingResetAll = false
     @State private var deviceStatus: DeviceStatus?
+    @State private var resetAllProblems: [String] = []
 
     /// What the last reset did, or why the last reset or trust change failed, shown under the device's row until the
-    /// next action. A device that is no longer listed has no row, so its status shows above the sections instead.
+    /// next action. A device that is no longer listed has no row, so its status shows above the buttons instead.
     private struct DeviceStatus {
         let deviceInfoID: String
         let deviceID: UInt32
@@ -33,8 +45,23 @@ struct DeviceFingerprintsSheet: View {
 
         /// The status away from the device's row, which has to say which device it is about.
         var standaloneText: String {
-            namesDevice ? text : "Device \(deviceID): \(text)"
+            namesDevice ? text : "Device \(String(deviceID)): \(text)"
         }
+    }
+
+    private var ownJID: String? {
+        environment.accountService.accounts.first { $0.id == accountID }?.jid.description
+    }
+
+    private var layout: DeviceFingerprintsLayout {
+        DeviceFingerprintsLayout(isRoom: isRoom, peerJID: peerJID, ownJID: ownJID)
+    }
+
+    private var controls: DeviceFingerprintsLayout.Controls {
+        let isConnected = if case .connected = environment.accountService.connectionStates[accountID] { true } else { false }
+        return DeviceFingerprintsLayout.controls(
+            isBusy: isBusy, isConnected: isConnected, hasResettableDevice: !(devices + otherOwnDevices).isEmpty
+        )
     }
 
     /// The last action's status when its device has no row to show it under.
@@ -44,25 +71,43 @@ struct DeviceFingerprintsSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             header
-            Divider()
             content
+            bottomRow
         }
-        .frame(minWidth: 450, minHeight: 350)
-        .accessibilityIdentifier("device-fingerprints-sheet")
+        .frame(width: 520)
+        .frame(minHeight: 360, idealHeight: 560)
+        .interactiveDismissDisabled(isBusy)
+        .containerAccessibilityIdentifier("device-fingerprints-sheet")
         .task { await loadDevices() }
+        .confirmationDialog(resetAllTitle, isPresented: $isConfirmingResetAll, titleVisibility: .visible) {
+            Button("Reset Sessions", role: .destructive) {
+                Task { await resetAll() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(resetAllMessage)
+        }
     }
 
+    // MARK: - Subviews
+
+    /// Lines up with the section headings and row text, which the grouped form insets by 20 points and its rows by 10
+    /// more.
     private var header: some View {
-        HStack {
-            Text("Encryption — \(peerJID)")
+        VStack(alignment: .leading, spacing: 4) {
+            Text(isRoom ? "Encryption in \(peerName)" : "Encryption with \(peerName)")
                 .font(.headline)
-            Spacer()
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.cancelAction)
+            if layout.showsContactDevices {
+                Text("Compare these fingerprints with \(peerName), in person or on a call, then mark the devices that match as verified.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding()
+        .padding(.horizontal, 30)
+        .padding(.top, 20)
     }
 
     @ViewBuilder
@@ -71,58 +116,40 @@ struct DeviceFingerprintsSheet: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let unlistedDeviceStatus {
-                        deviceStatusCaption(unlistedDeviceStatus, text: unlistedDeviceStatus.standaloneText)
+            Form {
+                ForEach(layout.sections(hasThisMac: ownDevice != nil, hasOtherOwnDevices: !otherOwnDevices.isEmpty), id: \.self) { section in
+                    switch section {
+                    case .thisMac:
+                        thisMacSection
+                    case .contactDevices:
+                        contactDevicesSection
+                    case .otherOwnDevices:
+                        Section("Your Other Devices") {
+                            deviceRows(otherOwnDevices)
+                        }
                     }
-                    ownFingerprintSection
-                    otherOwnDevicesSection
-                    peerDevicesSection
                 }
-                .padding()
             }
+            .formStyle(.grouped)
         }
     }
 
     @ViewBuilder
-    private var ownFingerprintSection: some View {
+    private var thisMacSection: some View {
         if let ownDevice {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Your Device")
-                        .font(.subheadline.bold())
-                    Text("Device ID: \(ownDevice.deviceID)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(formatFingerprint(ownDevice.fingerprint))
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                }
+            Section("This Mac") {
+                deviceDetails(ownDevice)
+                    .containerAccessibilityIdentifier("device-row-\(ownDevice.deviceID)")
             }
         }
     }
 
-    @ViewBuilder
-    private var otherOwnDevicesSection: some View {
-        if !otherOwnDevices.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Your Other Devices")
-                    .font(.subheadline.bold())
-                deviceRows(otherOwnDevices)
-            }
-        }
-    }
-
-    private var peerDevicesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Contact's Devices")
-                .font(.subheadline.bold())
-
+    private var contactDevicesSection: some View {
+        Section("\(peerName)'s Devices") {
             if devices.isEmpty {
-                Text("No known devices")
-                    .font(.caption)
+                Text(DeviceFingerprintsLayout.emptyContactDevicesText(peerName: peerName, isListed: isListed))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 deviceRows(devices)
             }
@@ -131,180 +158,222 @@ struct DeviceFingerprintsSheet: View {
 
     private func deviceRows(_ devices: [OMEMODeviceInfo]) -> some View {
         ForEach(devices) { device in
-            deviceRow(device)
-                .containerAccessibilityIdentifier("device-row-\(device.deviceID)")
-        }
-    }
-
-    private func effectiveTrustLevel(of device: OMEMODeviceInfo) -> OMEMOTrustLevel {
-        device.trustLevel.effective(trustOnFirstUse: OMEMOPreferences.shared.trustOnFirstUse)
-    }
-
-    private func deviceRow(_ device: OMEMODeviceInfo) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("Device \(device.deviceID)")
-                        .font(.caption.bold())
-                    trustBadge(effectiveTrustLevel(of: device))
-                }
-                if !device.fingerprint.isEmpty {
-                    Text(formatFingerprint(device.fingerprint))
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                if let deviceStatus, deviceStatus.deviceInfoID == device.id {
-                    deviceStatusCaption(deviceStatus, text: deviceStatus.text)
-                }
+            HStack(alignment: .firstTextBaseline) {
+                deviceDetails(device)
+                Spacer()
+                trustPopUp(device)
             }
-
-            Spacer()
-
-            trustActions(device)
+            .containerAccessibilityIdentifier("device-row-\(device.deviceID)")
         }
-        .padding(8)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func deviceDetails(_ device: OMEMODeviceInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Device \(String(device.deviceID))")
+            if !device.fingerprint.isEmpty {
+                Text(DeviceFingerprintsLayout.fingerprintLines(device.fingerprint))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            if let deviceStatus, deviceStatus.deviceInfoID == device.id {
+                deviceStatusCaption(deviceStatus, text: deviceStatus.text)
+            }
+        }
+    }
+
+    private func trustPopUp(_ device: OMEMODeviceInfo) -> some View {
+        Picker("Trust for Device \(String(device.deviceID))", selection: trustSelection(of: device)) {
+            ForEach(DeviceTrustChoice.trustStates, id: \.self) { choice in
+                trustLabel(choice)
+                    .tag(choice)
+                    .selectionDisabled(choice.isDisabled(forFingerprint: device.fingerprint))
+            }
+            Divider()
+            Text(DeviceTrustChoice.resetSession.title).tag(DeviceTrustChoice.resetSession)
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+        .disabled(controls.isTrustPopUpDisabled)
+        .accessibilityIdentifier("trust-popup-\(device.deviceID)")
+    }
+
+    @ViewBuilder
+    private func trustLabel(_ choice: DeviceTrustChoice) -> some View {
+        if let systemImage = choice.systemImage {
+            Label(choice.title, systemImage: systemImage)
+        } else {
+            Text(choice.title)
+        }
+    }
+
+    /// Shows the device's trust. Choosing another state changes it, and choosing Reset Session resets the device while
+    /// the pop-up keeps showing its trust.
+    private func trustSelection(of device: OMEMODeviceInfo) -> Binding<DeviceTrustChoice> {
+        let current = DeviceTrustChoice(device.trustLevel, trustOnFirstUse: OMEMOPreferences.shared.trustOnFirstUse)
+        return Binding {
+            current
+        } set: { choice in
+            guard choice != current else { return }
+            Task { await choose(choice, for: device) }
+        }
     }
 
     private func deviceStatusCaption(_ status: DeviceStatus, text: String) -> some View {
         Text(text)
             .font(.caption)
             .foregroundStyle(status.isProblem ? Color.orange : Color.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("device-status-\(status.deviceID)")
     }
 
-    private func trustBadge(_ level: OMEMOTrustLevel) -> some View {
-        Text(level.rawValue.capitalized)
-            .font(.caption2)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(trustColor(level).opacity(0.2), in: Capsule())
-            .foregroundStyle(trustColor(level))
-    }
+    private var bottomRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let unlistedDeviceStatus {
+                deviceStatusCaption(unlistedDeviceStatus, text: unlistedDeviceStatus.standaloneText)
+            }
+            if !resetAllProblems.isEmpty {
+                Text(resetAllProblems.joined(separator: "\n"))
+                    .foregroundStyle(.red)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("reset-all-sessions-error")
+            }
 
-    private func trustColor(_ level: OMEMOTrustLevel) -> Color {
-        switch level {
-        case .verified: .green
-        case .trusted: .blue
-        case .undecided: .gray
-        case .untrusted: .red
-        }
-    }
-
-    private func trustActions(_ device: OMEMODeviceInfo) -> some View {
-        HStack(spacing: 4) {
-            switch effectiveTrustLevel(of: device) {
-            case .undecided, .untrusted:
-                Button("Trust") {
-                    Task { await trust(device) }
-                }
-                .accessibilityIdentifier("trust-button-\(device.deviceID)")
-            case .trusted:
-                // Verifying compares a fingerprint, so it waits until one is known.
-                if !device.fingerprint.isEmpty {
-                    Button("Verify") {
-                        Task { await verify(device) }
+            HStack {
+                if layout.offersResetAll {
+                    ProgressButton(
+                        title: "Reset All Sessions…",
+                        identifier: "reset-all-sessions-button",
+                        isDisabled: controls.isResetAllDisabled,
+                        isInProgress: isResettingAll
+                    ) {
+                        isConfirmingResetAll = true
                     }
-                    .accessibilityIdentifier("verify-button-\(device.deviceID)")
                 }
-                Button("Untrust") {
-                    Task { await untrust(device) }
-                }
-                .accessibilityIdentifier("untrust-button-\(device.deviceID)")
-            case .verified:
-                Button("Untrust") {
-                    Task { await untrust(device) }
-                }
-                .accessibilityIdentifier("untrust-button-\(device.deviceID)")
+
+                Spacer()
+
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(controls.isDoneDisabled)
+                    .accessibilityIdentifier("device-fingerprints-done-button")
             }
-            Button("Reset Session") {
-                Task { await resetSession(device) }
-            }
-            .accessibilityIdentifier("reset-session-button-\(device.deviceID)")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .fixedSize()
+        .taskButtonRowPadding()
+    }
+
+    private var resetAllTitle: String {
+        layout.isSelfChat ? "Reset all encryption sessions with your other devices?" : "Reset all encryption sessions with \(peerName)?"
+    }
+
+    private var resetAllMessage: String {
+        layout.isSelfChat
+            ? "This resets the sessions with your other devices. Messages already on the way to them may not decrypt."
+            : "This resets the sessions with \(peerName)'s devices and your other devices. Messages already on the way to them may not decrypt."
     }
 
     // MARK: - Actions
 
     private func loadDevices() async {
-        let ownDevice = await environment.omemoService.ownDeviceInfo(accountID: accountID)
+        let omemoService = environment.omemoService
+        let ownDevice = await omemoService.ownDeviceInfo(accountID: accountID)
         self.ownDevice = ownDevice
         if let ownDevice {
-            otherOwnDevices = await environment.omemoService.deviceInfoList(for: ownDevice.peerJID, accountID: accountID)
+            otherOwnDevices = await omemoService.deviceInfoList(for: ownDevice.peerJID, accountID: accountID)
                 .filter { $0.deviceID != ownDevice.deviceID }
         } else {
             otherOwnDevices = []
         }
-        devices = await environment.omemoService.deviceInfoList(for: peerJID, accountID: accountID)
+        if layout.showsContactDevices {
+            (devices, isListed) = await omemoService.deviceInfoListing(for: peerJID, accountID: accountID)
+        } else {
+            devices = []
+        }
         isLoading = false
     }
 
-    private func trust(_ device: OMEMODeviceInfo) async {
-        await changeTrust(of: device) {
-            try await environment.omemoService.trustDevice(
-                accountID: accountID, peerJID: device.peerJID,
-                deviceID: device.deviceID, fingerprint: device.fingerprint
-            )
-        }
+    /// Runs `operation`, then reloads the devices, with every control disabled and the sheet held open until both are
+    /// done, so no two operations overlap and no older reload replaces a newer one.
+    private func perform(_ operation: () async -> Void) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        deviceStatus = nil
+        resetAllProblems = []
+        await operation()
+        await loadDevices()
     }
 
-    private func untrust(_ device: OMEMODeviceInfo) async {
-        await changeTrust(of: device) {
-            try await environment.omemoService.untrustDevice(
-                accountID: accountID, peerJID: device.peerJID, deviceID: device.deviceID
-            )
-        }
-    }
-
-    private func verify(_ device: OMEMODeviceInfo) async {
-        await changeTrust(of: device) {
-            try await environment.omemoService.verifyDevice(
-                accountID: accountID, peerJID: device.peerJID,
-                deviceID: device.deviceID, fingerprint: device.fingerprint
-            )
+    private func choose(_ choice: DeviceTrustChoice, for device: OMEMODeviceInfo) async {
+        let omemoService = environment.omemoService
+        switch choice {
+        case .verified:
+            await changeTrust(of: device) {
+                try await omemoService.verifyDevice(
+                    accountID: accountID, peerJID: device.peerJID, deviceID: device.deviceID, fingerprint: device.fingerprint
+                )
+            }
+        case .trusted:
+            await changeTrust(of: device) {
+                try await omemoService.trustDevice(
+                    accountID: accountID, peerJID: device.peerJID, deviceID: device.deviceID, fingerprint: device.fingerprint
+                )
+            }
+        case .notTrusted:
+            await changeTrust(of: device) {
+                try await omemoService.untrustDevice(accountID: accountID, peerJID: device.peerJID, deviceID: device.deviceID)
+            }
+        case .resetSession:
+            await resetSession(device)
         }
     }
 
     /// The row says why a trust change failed, such as a fingerprint that no longer matches the device's key.
     private func changeTrust(of device: OMEMODeviceInfo, _ change: () async throws -> Void) async {
-        deviceStatus = nil
-        do {
-            try await change()
-        } catch {
-            deviceStatus = .failure(of: device, error)
-            log.warning("A device's trust could not be changed")
-            log.debug("Changing the trust of device \(device.deviceID) failed with: \(error)")
+        await perform {
+            do {
+                try await change()
+            } catch {
+                deviceStatus = .failure(of: device, error)
+                log.warning("A device's trust could not be changed")
+                log.debug("Changing the trust of device \(device.deviceID) failed with: \(error)")
+            }
         }
-        await loadDevices()
     }
 
     /// The row shows what the reset did, since only the chat with a contact notes it and the account's other devices
     /// have no chat.
     private func resetSession(_ device: OMEMODeviceInfo) async {
-        deviceStatus = nil
-        do {
-            // A reset of one device reports that device alone.
-            let report = try await environment.omemoService.resetSessions(peerJID: device.peerJID, deviceID: device.deviceID, accountID: accountID)
-            if let reset = report.devices.first {
-                deviceStatus = DeviceStatus(
-                    deviceInfoID: device.id, deviceID: device.deviceID, text: reset.summary, isProblem: reset.needsAttention, namesDevice: true
-                )
+        await perform {
+            do {
+                // A reset of one device reports that device alone.
+                let report = try await environment.omemoService.resetSessions(peerJID: device.peerJID, deviceID: device.deviceID, accountID: accountID)
+                if let reset = report.devices.first {
+                    deviceStatus = DeviceStatus(
+                        deviceInfoID: device.id, deviceID: device.deviceID, text: reset.summary, isProblem: reset.needsAttention, namesDevice: true
+                    )
+                }
+            } catch {
+                deviceStatus = .failure(of: device, error)
+                log.warning("An encryption session could not be reset")
+                log.debug("Resetting the session with device \(device.deviceID) failed with: \(error)")
             }
-        } catch {
-            deviceStatus = .failure(of: device, error)
-            log.warning("An encryption session could not be reset")
-            log.debug("Resetting the session with device \(device.deviceID) failed with: \(error)")
         }
-        await loadDevices()
     }
 
-    // MARK: - Formatting
-
-    private func formatFingerprint(_ hex: String) -> String {
-        OMEMODeviceInfo.formatFingerprint(hex)
+    private func resetAll() async {
+        guard let ownJID else { return }
+        let omemoService = environment.omemoService
+        await perform {
+            isResettingAll = true
+            defer { isResettingAll = false }
+            let result = await Self.resetAllSessions(peerJID: peerJID, ownJID: ownJID, accountID: accountID) { jid, accountID in
+                try await omemoService.resetSessions(peerJID: jid, deviceID: nil, accountID: accountID)
+            }
+            resetAllProblems = result.problems(peerName: peerName)
+        }
     }
 }

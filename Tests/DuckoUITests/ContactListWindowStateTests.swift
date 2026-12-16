@@ -191,7 +191,7 @@ struct ContactListWindowStateTests {
     }
 
     enum RemovalBlocker: CaseIterable {
-        case search, inviteNickname, profile, rowSheet, pendingRemoval, pendingBlock
+        case search, inviteNickname, rowSheet, pendingRemoval, pendingBlock
     }
 
     @Test(arguments: RemovalBlocker.allCases)
@@ -202,7 +202,6 @@ struct ContactListWindowStateTests {
 
         switch blocker {
         case .search: state.isSearching = true
-        case .profile: try state.editProfile(of: #require(fixture.environment.accountService.accounts.first))
         case .inviteNickname: state.isEditingInviteNickname = true
         case .rowSheet: state.activeRowSheet = .roomSettings(fixture.room)
         case .pendingRemoval: state.pendingRemoval = fixture.contact

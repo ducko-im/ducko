@@ -64,16 +64,16 @@ struct PlainRoomFormatterTests {
 
     // MARK: - MUC Events
 
-    @Test func `format event room joined`() throws {
+    @Test(arguments: [PlainFormatter() as any CLIFormatter, ANSIFormatter()], [(occupants: 1, count: "(1 participant)"), (occupants: 3, count: "(3 participants)")] as [(occupants: Int, count: String)])
+    func `format event room joined`(formatter: any CLIFormatter, participants: (occupants: Int, count: String)) throws {
         let room = try #require(BareJID.parse("chat@conference.example.com"))
-        let occupancy = RoomOccupancy(nickname: "alice", occupants: [
-            RoomOccupant(nickname: "alice", affiliation: .member, role: .participant),
-            RoomOccupant(nickname: "bob", affiliation: .member, role: .participant)
-        ], subject: "Hello")
+        let occupancy = RoomOccupancy(nickname: "alice", occupants: (0 ..< participants.occupants).map {
+            RoomOccupant(nickname: "occupant\($0)", affiliation: .member, role: .participant)
+        }, subject: "Hello")
         let output = try #require(formatter.formatEvent(.roomJoined(room: room, occupancy: occupancy, isNewlyCreated: false), accountID: UUID()))
         #expect(output.contains("Joined"))
         #expect(output.contains("alice"))
-        #expect(output.contains("2 participants"))
+        #expect(output.contains(participants.count))
         #expect(output.contains("Hello"))
     }
 

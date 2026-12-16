@@ -115,7 +115,7 @@ struct PlainFormatter: CLIFormatter {
         case let .connected(jid): "connected as \(jid)"
         case let .streamResumed(jid): "stream resumed as \(jid)"
         case let .disconnected(reason): formatDisconnect(reason)
-        case let .authenticationFailed(failure): "authentication failed: \(failure.message.collapsedToOneLine ?? "")"
+        case let .authenticationFailed(failure): authenticationFailedLine(failure)
         case .plainSignInRefused: plainSignInRefusedLine
         case let .messageReceived(message): formatIncomingMessage(message)
         case let .messageCarbonReceived(forwarded): formatCarbonEvent(forwarded, isOutgoing: false)
@@ -220,7 +220,7 @@ struct PlainFormatter: CLIFormatter {
     }
 
     private func formatRoomJoinedMUC(room: BareJID, occupancy: RoomOccupancy, isNewlyCreated: Bool) -> String {
-        var line = "Joined \(room) as \(occupancy.nickname) (\(occupancy.occupants.count) participants)"
+        var line = "Joined \(room) as \(occupancy.nickname) (\(occupancy.occupants.count.counted("participant", "participants")))"
         if isNewlyCreated {
             line += " [new room]"
         }

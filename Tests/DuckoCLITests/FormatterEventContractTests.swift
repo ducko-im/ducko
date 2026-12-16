@@ -18,11 +18,6 @@ struct FormatterEventContractTests {
         let cases: [EventExpectation] = [
             .init(.streamResumed(full), "stream resumed as alice@example.com/laptop", "\u{001B}[32mstream resumed as alice@example.com/laptop\(reset)",
                   ["type": "stream_resumed", "jid": full.description, "account": account]),
-            .init(
-                .authenticationFailed(AuthenticationFailure(kind: .credentialsRejected, message: "denied", serverCondition: "not-authorized")),
-                "authentication failed: denied", "\u{001B}[31mauthentication failed: denied\(reset)",
-                ["type": "authentication_failed", "kind": "credentials_rejected", "condition": "not-authorized", "message": "denied", "account": account]
-            ),
             .init(.authenticationFailed(AuthenticationFailure(kind: .temporary, message: "later")),
                   "authentication failed: later", "\u{001B}[31mauthentication failed: later\(reset)",
                   ["type": "authentication_failed", "kind": "temporary", "message": "later", "account": account]),
@@ -239,6 +234,31 @@ struct FormatterEventContractTests {
                   "OMEMO session established with alice@example.com device 56 (legacy)",
                   "\u{001B}[32mOMEMO session established with alice@example.com device 56 (legacy)\(reset)",
                   ["type": "omemo_session_established", "jid": peer.description, "device_id": "56", "version": "legacy", "fingerprint": "05ab", "account": account])
+        ])
+    }
+
+    @Test func `a refused password reads as such while a refused token keeps the server's text`() throws {
+        let account = accountID.uuidString
+        let reset = "\u{001B}[0m"
+        try expectFormats([
+            .init(
+                .authenticationFailed(AuthenticationFailure(kind: .credentialsRejected, message: "denied", serverCondition: "not-authorized")),
+                "authentication failed: the password is wrong", "\u{001B}[31mauthentication failed: the password is wrong\(reset)",
+                ["type": "authentication_failed", "kind": "credentials_rejected", "condition": "not-authorized", "message": "denied", "account": account]
+            ),
+            .init(
+                .authenticationFailed(AuthenticationFailure(kind: .credentialsRejected, message: "unknown-user", serverCondition: "unknown-user")),
+                "authentication failed: there's no such account on this server",
+                "\u{001B}[31mauthentication failed: there's no such account on this server\(reset)",
+                ["type": "authentication_failed", "kind": "credentials_rejected", "condition": "unknown-user", "message": "unknown-user", "account": account]
+            ),
+            .init(
+                .authenticationFailed(
+                    AuthenticationFailure(kind: .credentialsRejected, message: "Token expired", serverCondition: "not-authorized", rejectedBearerToken: true)
+                ),
+                "authentication failed: Token expired", "\u{001B}[31mauthentication failed: Token expired\(reset)",
+                ["type": "authentication_failed", "kind": "credentials_rejected", "condition": "not-authorized", "message": "Token expired", "account": account]
+            )
         ])
     }
 

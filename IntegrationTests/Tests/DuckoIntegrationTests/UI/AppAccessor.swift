@@ -660,6 +660,18 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
+    /// The label of the selected segment of the segmented picker `identifier`, read like `clickSegment(title:identifier:)`
+    /// reads labels. A segment is a radio button whose value is 1 while it is selected.
+    func selectedSegment(identifier: String) async throws -> String? {
+        try await retryOnStaleElement(identifier: identifier) {
+            let picker = try self.axDriver.resolveElement(identifier: identifier)
+            let selected = self.axDriver.findDescendant(in: picker, roles: [kAXRadioButtonRole, kAXButtonRole]) { candidate in
+                (self.axDriver.readAttribute(candidate, kAXValueAttribute) as? NSNumber)?.intValue == 1
+            }
+            return selected.flatMap { self.axDriver.segmentLabel(of: $0) }
+        }
+    }
+
     /// Resolves `identifier`, normalizes to the nearest `kAXTabGroupRole`
     /// element, and presses the tab whose label matches `title`. NSTabView
     /// exposes its tab buttons via the dedicated `kAXTabsAttribute` rather

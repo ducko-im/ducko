@@ -107,6 +107,65 @@ enum ProfileServiceTests {
         }
     }
 
+    struct OwnProfileFetch {
+        @Test
+        @MainActor
+        func `fetchOwnProfile throws not-connected for a disconnected account`() async throws {
+            let connected = try await connectProfileService()
+            await connected.accountService.disconnect(accountID: connected.accountID)
+
+            let error = await #expect(throws: ProfileService.ProfileServiceError.self) {
+                try await connected.service.fetchOwnProfile(accountID: connected.accountID)
+            }
+            guard case .notConnected = error else {
+                Issue.record("Expected notConnected, got \(String(describing: error))")
+                return
+            }
+        }
+
+        @Test
+        @MainActor
+        func `fetchOwnProfile throws the fetch error and keeps the stored profile`() async throws {
+            let connected = try await connectProfileService()
+            connected.service.setOwnProfileForTesting(ProfileInfo(fullName: "Alice"), accountID: connected.accountID)
+
+            let fetchTask = Task { @MainActor in
+                try await connected.service.fetchOwnProfile(accountID: connected.accountID)
+            }
+            try await respondToVCardFetchWithError(connected.transport, sentIndex: 4, condition: "service-unavailable")
+
+            let error = await #expect(throws: XMPPStanzaError.self) {
+                try await fetchTask.value
+            }
+            #expect(error?.condition == .serviceUnavailable)
+            #expect(connected.service.ownProfile(for: connected.accountID)?.fullName == "Alice")
+
+            await connected.accountService.disconnect(accountID: connected.accountID)
+        }
+
+        /// A disconnect fails the pending fetch with the client's own error, which says nothing about the account.
+        @Test
+        @MainActor
+        func `fetchOwnProfile throws not-connected when the account disconnects during the fetch`() async throws {
+            let connected = try await connectProfileService()
+            connected.service.setOwnProfileForTesting(ProfileInfo(fullName: "Alice"), accountID: connected.accountID)
+
+            let fetchTask = Task { @MainActor in
+                try await connected.service.fetchOwnProfile(accountID: connected.accountID)
+            }
+            await connected.transport.waitForSent(count: 5) // the vCard get
+            await connected.accountService.disconnect(accountID: connected.accountID)
+
+            let failure = try await boundedFailure(of: fetchTask)
+            let error = try #require(failure)
+            guard case .notConnected? = error as? ProfileService.ProfileServiceError else {
+                Issue.record("Expected notConnected, got \(error)")
+                return
+            }
+            #expect(connected.service.ownProfile(for: connected.accountID)?.fullName == "Alice")
+        }
+    }
+
     struct PeerProfileFetch {
         private static let peerJID = "peer@example.com"
 

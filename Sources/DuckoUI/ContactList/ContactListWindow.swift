@@ -101,9 +101,6 @@ struct ContactListWindow: View {
             state.endSearch()
             state.isEditingInviteNickname = false
         }
-        .sheet(item: $state.profileAccount) { account in
-            ProfileEditView(account: account)
-        }
         .confirmationDialog(
             "Remove \(state.pendingRemoval?.displayName ?? "")?",
             isPresented: Binding(

@@ -223,7 +223,7 @@ struct AccountServiceSignInSecurityTests {
         let signInTransport = MockTransport()
         let registrationTransport = MockTransport()
         let service = try await makeService(store: store, transport: signInTransport)
-        service.openRegistrationSession = { domain, host, port in
+        service.openRegistrationSession = { domain, host, port, _ in
             try await RegistrationSession.open(domain: domain, host: host ?? domain, port: port, transport: registrationTransport)
         }
 
@@ -250,5 +250,57 @@ struct AccountServiceSignInSecurityTests {
         #expect(AccountService.isPLAINRefusal(XMPPClientError.plainSignInRefused(browserSignInOffered: false)))
         #expect(!AccountService.isPLAINRefusal(XMPPClientError.tlsRequired))
         #expect(!AccountService.isPLAINRefusal(XMPPClientError.authenticationFailed(AuthenticationFailure(kind: .credentialsRejected, message: "denied"))))
+    }
+
+    // MARK: - Failure Text
+
+    @Test(arguments: [
+        (SASLAuthError.serverFailure(condition: "not-authorized", text: "Bad credentials"), "The password is wrong for alice@example.com."),
+        (.scramServerError("invalid-proof"), "The password is wrong for alice@example.com."),
+        (.scramServerError("unknown-user"), "There's no account alice@example.com on this server.")
+    ])
+    func `A refused password names the account`(refusal: SASLAuthError, expected: String) {
+        let error = XMPPClientError.authenticationFailed(AuthenticationFailure(refusal))
+        #expect(AccountService.isPasswordRejection(error))
+        #expect(AccountService.signInFailureMessage(error, address: testJIDString) == expected)
+    }
+
+    @Test(arguments: [
+        SASLAuthError.serverFailure(condition: "temporary-auth-failure", text: nil),
+        .bearerTokenRejected(challenge: nil, condition: "not-authorized", text: "Token expired")
+    ])
+    func `Any other refusal keeps its own text`(refusal: SASLAuthError) {
+        let error = XMPPClientError.authenticationFailed(AuthenticationFailure(refusal))
+        #expect(!AccountService.isPasswordRejection(error))
+        #expect(AccountService.signInFailureMessage(error, address: testJIDString) == error.localizedDescription)
+    }
+
+    @Test
+    func `A failure other than a refusal keeps its own text`() {
+        let error = XMPPClientError.connectionFailed("unreachable")
+        #expect(!AccountService.isPasswordRejection(error))
+        #expect(AccountService.signInFailureMessage(error, address: testJIDString) == error.localizedDescription)
+    }
+
+    @Test
+    func `A refused password leaves the account's error naming the account`() async throws {
+        let store = MockPersistenceStore()
+        let account = try makeAccount(allowsPLAIN: true)
+        try await store.saveAccount(account)
+        let transport = MockTransport()
+        let service = try await makeService(store: store, transport: transport)
+
+        let refused = Task { try await service.connect(accountID: account.id, password: "wrong") }
+        await offerOnlyPLAIN(on: transport)
+        await transport.waitForSent(count: 2) // auth element
+        await transport.simulateReceive("<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/></failure>")
+        let error = try #require(await boundedFailure(of: refused))
+
+        #expect(AccountService.isPasswordRejection(error))
+        guard case let .error(message) = service.connectionStates[account.id] else {
+            Issue.record("Expected an error, got \(String(describing: service.connectionStates[account.id]))")
+            return
+        }
+        #expect(message == "The password is wrong for alice@example.com.")
     }
 }

@@ -312,21 +312,31 @@ public final class OMEMOService {
     /// device lists as last fetched or notified, as sends use, or every stored one when the lists cannot be read, as
     /// without a connection. For the account's own JID this device is included when it has a row.
     public func deviceInfoList(for peerJID: String, accountID: UUID) async -> [OMEMODeviceInfo] {
-        guard let accountJID = accountJIDString(for: accountID), let peer = BareJID.parse(peerJID) else { return [] }
+        await deviceInfoListing(for: peerJID, accountID: accountID).devices
+    }
+
+    /// The devices `deviceInfoList` shows, and whether the lists were read. When they were not, an empty result says
+    /// nothing about whether the peer uses encryption.
+    public func deviceInfoListing(for peerJID: String, accountID: UUID) async -> (devices: [OMEMODeviceInfo], isListed: Bool) {
+        guard let accountJID = accountJIDString(for: accountID), let peer = BareJID.parse(peerJID) else { return ([], false) }
         let devices: [OMEMOTrust]
+        let isListed: Bool
         do {
             devices = try await listedDevices(of: peer, accountID: accountID, accountJID: accountJID)
+            isListed = true
         } catch {
             log.debug("OMEMO device list of \(peer) could not be read; showing every stored device: \(error)")
             devices = await loadAllDevicesMergingTrust(for: peer.description, accountJID: accountJID)
+            isListed = false
         }
         let versions = await listedVersions(of: peer, accountID: accountID)
-        return devices.map {
+        let infos = devices.map {
             OMEMODeviceInfo(
                 peerJID: $0.peerJID, deviceID: $0.deviceID,
                 fingerprint: $0.fingerprint, trustLevel: $0.trustLevel, versions: versions[$0.deviceID] ?? []
             )
         }
+        return (infos, isListed)
     }
 
     /// Returns own device info (device ID + fingerprint) for side-by-side verification.

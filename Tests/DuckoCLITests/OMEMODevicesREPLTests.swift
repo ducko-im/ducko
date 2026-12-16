@@ -54,12 +54,13 @@ struct OMEMODevicesREPLTests {
         ])
     }
 
-    @Test func `an address without devices prints the empty result`() async throws {
+    /// The account isn't connected, so the device lists can't be read, and the empty result says so.
+    @Test func `an address without stored devices prints the empty result, saying the lists weren't read`() async throws {
         let context = try await Self.context(formatter: JSONFormatter(), storing: [])
 
         let lines = await omemoDevicesREPLLines("bob@example.com", context: context)
 
-        #expect(lines == [JSONFormatter().formatEmptyResult(.omemoDevices(jid: "bob@example.com", accountID: context.accountID))])
+        #expect(lines == [JSONFormatter().formatEmptyResult(.omemoDevices(jid: "bob@example.com", accountID: context.accountID, isListed: false))])
     }
 
     @Test(arguments: ["bob@example.com 7", "bob@example.com  extra"])

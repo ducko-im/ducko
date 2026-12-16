@@ -2,9 +2,9 @@ import DuckoCore
 import SwiftUI
 
 /// State for the Contacts window. The app owns it and it outlives the window, so other
-/// windows can leave a notice in it and commands such as Edit Profile reach it while
-/// Contacts is closed. It is also published as a focused scene value for commands that
-/// act on the focused Contacts window, such as revealing the search field.
+/// windows can leave a notice in it while Contacts is closed. It is also published as a
+/// focused scene value for commands that act on the focused Contacts window, such as
+/// revealing the search field.
 @MainActor @Observable
 public final class ContactListWindowState {
     let preferences = ContactListPreferences()
@@ -17,7 +17,6 @@ public final class ContactListWindowState {
 
     var selectedRow: ContactListRow?
 
-    var profileAccount: Account?
     var activeRowSheet: ContactListRowSheet?
     /// A contact whose Contact Info should open in edit mode, asked for by the contact's Rename….
     var pendingEdit: ContactInfoRef?
@@ -38,10 +37,6 @@ public final class ContactListWindowState {
     public func endSearch() {
         isSearching = false
         searchText = ""
-    }
-
-    public func editProfile(of account: Account) {
-        profileAccount = account
     }
 
     // MARK: - Contact Commands
@@ -80,7 +75,7 @@ public final class ContactListWindowState {
     public var canRemoveSelectedContact: Bool {
         guard case .contact? = selectedRow else { return false }
         return !isSearching && !isEditingInviteNickname
-            && profileAccount == nil && activeRowSheet == nil && pendingRemoval == nil && pendingBlock == nil
+            && activeRowSheet == nil && pendingRemoval == nil && pendingBlock == nil
             && pendingRoomRemoval == nil
     }
 

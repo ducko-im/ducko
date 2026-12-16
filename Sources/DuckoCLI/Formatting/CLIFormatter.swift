@@ -61,7 +61,9 @@ enum CLIEmptyResult {
     case channels
     case messages
     case omemoIdentity(accountID: UUID)
-    case omemoDevices(jid: String, accountID: UUID)
+    /// `isListed` is false when the device lists couldn't be read and nothing is stored, which says nothing about
+    /// whether the contact uses encryption.
+    case omemoDevices(jid: String, accountID: UUID, isListed: Bool)
     case onlineContacts
     case transfers
     case affiliations(RoomAffiliation, room: String)
@@ -89,7 +91,8 @@ enum CLIEmptyResult {
         case .channels: "No channels found."
         case .messages: "No messages found."
         case .omemoIdentity: "No OMEMO identity found."
-        case let .omemoDevices(jid, _): "No known OMEMO devices for \(jid)."
+        case let .omemoDevices(jid, _, isListed):
+            isListed ? "No known OMEMO devices for \(jid)." : "The OMEMO devices of \(jid) can't be listed right now."
         case .onlineContacts: "No contacts online."
         case .transfers: "No active transfers."
         case let .affiliations(affiliation, _): "No \(affiliation.displayName.lowercased())s."
@@ -109,6 +112,17 @@ enum CLIEmptyResult {
 /// What the human-readable formatters print when a sign-in is refused because the server offered only PLAIN. A command
 /// whose own connect is refused follows it with a hint on standard error.
 let plainSignInRefusedLine = XMPPClientError.plainSignInRefusedDescription
+
+/// Names a refused password or an unknown account instead of echoing the server's text, as the error a failed connect
+/// ends with does.
+func authenticationFailedLine(_ failure: AuthenticationFailure) -> String {
+    let reason = switch AccountService.passwordRejection(XMPPClientError.authenticationFailed(failure)) {
+    case .wrongPassword: "the password is wrong"
+    case .unknownAccount: "there's no such account on this server"
+    case nil: failure.message.collapsedToOneLine ?? ""
+    }
+    return "authentication failed: \(reason)"
+}
 
 /// The markers the human-readable formatters print after a contact or a listed room, without their brackets.
 func conversationMarkers(isPinned: Bool, isMuted: Bool, isBlocked: Bool) -> [String] {

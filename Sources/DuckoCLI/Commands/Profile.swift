@@ -16,7 +16,7 @@ extension DuckoCLI {
             let formatter = global.formatter
 
             try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
-                let output = await fetchAndFormatProfile(
+                let output = try await fetchAndFormatProfile(
                     environment: env, accountID: selectedAccount.id, formatter: formatter
                 )
                 print(output)

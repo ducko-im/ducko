@@ -524,22 +524,6 @@ public final class ChatWindowState {
         blockedSendReplyTarget = nil
     }
 
-    /// Resets the encryption sessions with the chat's contact. The chat notes what the reset did with each device. A
-    /// reset that cannot run at all, or finds no device to reset, says so in the send error banner.
-    func resetEncryptionSessions() async {
-        guard let accountID = resolvedAccountID else { return }
-        do {
-            let report = try await environment.omemoService.resetSessions(peerJID: jidString, deviceID: nil, accountID: accountID)
-            if report.devices.isEmpty {
-                lastSendError = "\(displayName) has no encryption devices to reset"
-            }
-        } catch {
-            lastSendError = error.localizedDescription
-            log.warning("Encryption sessions could not be reset")
-            log.debug("Resetting the encryption sessions failed with: \(error)")
-        }
-    }
-
     /// Sets this Mac's encryption up again for the chat's account, at once.
     func retryOMEMOSetup() async {
         guard let accountID = resolvedAccountID else { return }

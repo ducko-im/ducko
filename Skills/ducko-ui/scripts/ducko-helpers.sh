@@ -739,6 +739,81 @@ $(ducko_as_find_element_by_id "$id_expr" "$window_var" "group picker not found" 
 EOF
 }
 
+# Choose the item of a pop-up button, such as a SwiftUI menu Picker, whose title is exactly item_expr (an AppleScript
+# expression), compared code point by code point (isExactly). A pressed pop-up item can stay highlighted without
+# committing the choice, so the item is picked with AXPick where it offers that action. A missing or disabled item
+# closes the menu again and stops the script. The caller checks the outcome, such as the pop-up's new value.
+# Args: id_expr window_var item_expr
+ducko_as_pick_popup_item() {
+    local id_expr="$1"
+    local window_var="$2"
+    local item_expr="$3"
+    cat << EOF
+$(ducko_as_find_element_by_id "$id_expr" "$window_var" "pop-up not found" "popUpButton")
+                click popUpButton
+                delay 0.3
+                set popUpItem to missing value
+                try
+                    repeat with candidateItem in (menu items of menu 1 of popUpButton)
+                        set candidateName to missing value
+                        try
+                            set candidateName to name of candidateItem
+                        end try
+                        if my isExactly(candidateName, ${item_expr}) then
+                            set popUpItem to contents of candidateItem
+                            exit repeat
+                        end if
+                    end repeat
+                end try
+                if popUpItem is missing value then
+                    key code 53
+                    return "ERROR: the pop-up has no item " & ${item_expr}
+                end if
+                if not (enabled of popUpItem) then
+                    key code 53
+                    return "ERROR: " & ${item_expr} & " cannot be chosen in the pop-up"
+                end if
+                if "AXPick" is in (name of actions of popUpItem) then
+                    try
+                        perform action "AXPick" of popUpItem
+                    end try
+                else
+                    click popUpItem
+                end if
+                delay 0.3
+EOF
+}
+
+# Set profileWin to the front window and require it to be the My Profile window of the account whose JID the
+# AppleScript variable accountJid holds. Emit it inside `tell process`.
+ducko_as_require_profile_window() {
+    cat << EOF
+            set profileWin to window 1
+            if (my countOf("profile-window|" & accountJid, my collectIdentifiers(profileWin, "profile-window|", 0, 4))) is 0 then return "ERROR: the My Profile window for " & accountJid & " is not in front"
+$(ducko_as_require_front_window "profileWin" "the My Profile window")
+EOF
+}
+
+# Wait until the profile in profileWin has loaded, which enables the button with the given identifier, and set
+# loadedButton to it. A load error ends the wait with that error. Emit it inside `tell process`.
+# Args: button_id_expr
+ducko_as_await_profile_loaded() {
+    local id_expr="$1"
+    cat << EOF
+            set loadDeadline to (current date) + 30
+            repeat
+                set loadedButton to my findByAttr(profileWin, "AXIdentifier", ${id_expr}, 0, 30)
+                if loadedButton is not missing value then
+                    if enabled of loadedButton then exit repeat
+                end if
+                set loadError to my findByAttr(profileWin, "AXIdentifier", "profile-error", 0, 30)
+                if loadError is not missing value then return "ERROR: " & (value of loadError)
+                if (current date) > loadDeadline then return "ERROR: the profile did not load"
+                delay 0.5
+            end repeat
+EOF
+}
+
 # Wait up to 2 seconds until a text field element holds exactly the typed value, compared code point by code point
 # (isExactly), so a field holding text AppleScript merely equates with it, such as katakana for typed hiragana, does
 # not count. Not for secure fields, whose value is hidden.

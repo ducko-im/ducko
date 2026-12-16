@@ -124,14 +124,6 @@ struct ChatWindowStateTests {
         #expect(fixture.windowState.lastFailedSendBody == typed)
     }
 
-    @Test func `a reset of the encryption sessions that cannot run shows as a send error`() async throws {
-        let fixture = try await ChatWindowFixture.make()
-
-        await fixture.windowState.resetEncryptionSessions()
-
-        #expect(fixture.windowState.lastSendError != nil)
-    }
-
     /// A chat tab whose account is connected over a transport that fails the next stanza carrying a body.
     private static func failingNextSend() async throws -> (ChatWindowFixture, XMPPClientError) {
         let transport = MockTransport()

@@ -136,6 +136,32 @@ struct ScriptValidationTests {
         #expect(result.stderr.contains("Usage:"))
     }
 
+    @Test func `ducko-omemo-reset prints what a device reset did`() throws {
+        let captured = try ScriptRunner.capture("ducko-omemo-reset.sh", arguments: ["device", "123"], response: "REPORT:Device 123: new session")
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.result.stdout == "Reset the session with device 123: Device 123: new session\n")
+    }
+
+    @Test(arguments: [
+        ("ducko-profile.sh", []),
+        ("ducko-profile.sh", ["alice@example.com", "reload"]),
+        ("ducko-edit-profile.sh", []),
+        ("ducko-edit-profile.sh", ["--save"]),
+        ("ducko-edit-profile.sh", ["alice@example.com", "--fullname"]),
+        ("ducko-device-trust.sh", ["123", "trust"]),
+        ("ducko-device-trust.sh", ["123"]),
+        ("ducko-import.sh", ["--window", "sheet"]),
+        ("ducko-import.sh", ["menu"])
+    ] as [(String, [String])])
+    func `profile, trust and import scripts reject a missing account, an unknown option or a stray argument`(
+        _ script: String, _ arguments: [String]
+    ) throws {
+        let captured = try ScriptRunner.capture(script, arguments: arguments)
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("Usage:"))
+        #expect(captured.invocations.isEmpty)
+    }
+
     @Test(arguments: [[], ["keep"]])
     func `ducko-sign-in-security rejects a missing or unknown action`(_ arguments: [String]) throws {
         let result = try ScriptRunner.run("ducko-sign-in-security.sh", arguments: arguments)
@@ -276,84 +302,33 @@ struct ScriptValidationTests {
         #expect(captured.invocations == ["osascript", "swift"])
     }
 
+    @Test(arguments: [(["--given", "Alice"], "expand"), (["--add-email"], "add-email")])
+    func `ducko-edit-profile opens More Details through the Swift helper`(_ options: [String], _ lastAction: String) throws {
+        let captured = try ScriptRunner.capture(
+            "ducko-edit-profile.sh", arguments: ["alice@example.com"] + options, environment: ["DUCKO_PID": "4242"]
+        )
+        #expect(captured.result.exitCode == 0, "Wrapper failed: \(captured.result.stderr)")
+        #expect(captured.invocations.filter { $0 == "swift" }.count == (lastAction == "expand" ? 1 : 2))
+        let helper = try URL(fileURLWithPath: #require(captured.swiftArguments.first))
+        #expect(helper.lastPathComponent == "ducko-profile-details.swift")
+        #expect(Array(captured.swiftArguments.dropFirst()) == ["4242", "alice@example.com", lastAction])
+    }
+
+    @Test func `ducko-edit-profile stops before editing when the More Details helper fails`() throws {
+        let captured = try ScriptRunner.capture(
+            "ducko-edit-profile.sh", arguments: ["alice@example.com", "--org", "Ducko", "--save"],
+            environment: ["DUCKO_PID": "4242", "CAPTURE_FAILING": "swift"]
+        )
+        #expect(captured.result.exitCode != 0)
+        #expect(!captured.result.stdout.contains("Profile updated"))
+        #expect(captured.invocations == ["ducko-profile.sh", "osascript", "swift"])
+    }
+
     @Test func `ducko-room-topic refuses a topic with a line break before typing`() throws {
         let captured = try ScriptRunner.capture("ducko-room-topic.sh", arguments: ["two\nlines"])
         #expect(captured.result.exitCode == 1)
         #expect(captured.result.stderr.contains("Usage:"))
         #expect(captured.invocations.isEmpty)
-    }
-
-    @Test func `ducko-import-account refuses to seed outside the VM even with the host opt-in`() throws {
-        let captured = try ScriptRunner.capture(
-            "ducko-import-account.sh", arguments: ["seed", "alice@example.com"], environment: ["DUCKO_PROFILE": "import-smoke"]
-        )
-        #expect(captured.result.exitCode == 1)
-        #expect(captured.result.stderr.contains("vm.sh ui"))
-        #expect(captured.invocations.isEmpty)
-    }
-
-    @Test(arguments: [["seed", "alice@example.com"], ["clean"]], [nil, "uitest", "UITEST", "UiTest", "../x"] as [String?])
-    func `ducko-import-account refuses to seed or clean without a fresh profile of its own`(_ arguments: [String], _ profile: String?) throws {
-        var environment: [String: String] = [:]
-        environment["DUCKO_PROFILE"] = profile
-        let captured = try ScriptRunner.capture("ducko-import-account.sh", arguments: arguments, vmPresent: true, environment: environment)
-        #expect(captured.result.exitCode == 1)
-        #expect(captured.result.stderr.contains("DUCKO_PROFILE"))
-        #expect(captured.invocations.isEmpty)
-    }
-
-    /// Runs the real seed helper in its check-only mode, which stops after the argument checks.
-    @Test(arguments: [
-        (["seed", "UITEST", "alice@example.com"], "PROFILE must be"),
-        (["clean", "uitest"], "PROFILE must be"),
-        (["clean", "UiTest"], "PROFILE must be"),
-        (["seed", "../x", "alice@example.com"], "PROFILE must be"),
-        (["seed", checkOnlyProfile], "usage:"),
-        (["clean", checkOnlyProfile, "extra"], "usage:"),
-        (["seed", checkOnlyProfile, "alice@example.com,host"], "UID or UID,SERVER,PORT"),
-        (["seed", checkOnlyProfile, ",example.com,5222"], "UID or UID,SERVER,PORT"),
-        (["seed", checkOnlyProfile, "alice@example.com,1234,5222"], "SERVER must be"),
-        (["seed", checkOnlyProfile, "alice@example.com,example.com,0"], "PORT must be"),
-        (["seed", checkOnlyProfile, "alice@example.com,example.com,65536"], "PORT must be")
-    ] as [([String], String)])
-    func `ducko-import-seed refuses bad arguments before it checks for the VM`(_ arguments: [String], _ message: String) throws {
-        let result = try runSeedHelperCheckOnly(arguments)
-        #expect(result.exitCode == 1)
-        #expect(result.stderr.contains(message), "Unexpected refusal: \(result.stderr)")
-        #expect(!result.stdout.contains("arguments accepted"))
-    }
-
-    @Test(arguments: [["seed", checkOnlyProfile, "alice@example.com", "other@example.com,127.0.0.1,1"], ["clean", checkOnlyProfile]])
-    func `ducko-import-seed accepts valid arguments in its check-only mode`(_ arguments: [String]) throws {
-        let result = try runSeedHelperCheckOnly(arguments)
-        #expect(result.exitCode == 0, "Helper refused: \(result.stderr)")
-        #expect(result.stdout == "arguments accepted\n")
-    }
-
-    @Test func `ducko-import-account seeds through the Swift helper alone`() throws {
-        let accounts = ["alice@example.com", "other@example.com,127.0.0.1,1"]
-        let captured = try ScriptRunner.capture(
-            "ducko-import-account.sh", arguments: ["seed"] + accounts, vmPresent: true, environment: ["DUCKO_PROFILE": "import-smoke"]
-        )
-        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
-        #expect(captured.invocations == ["swift"])
-        // The fixture runs the wrapper from its own folder, so the helper must sit beside the wrapper, as it does in the repo.
-        let helper = try URL(fileURLWithPath: #require(captured.swiftArguments.first))
-        #expect(helper.lastPathComponent == "ducko-import-seed.swift")
-        #expect(helper.deletingLastPathComponent().path == captured.scriptDirectory.path)
-        #expect(FileManager.default.fileExists(atPath: ScriptRunner.scriptsDirectory.appendingPathComponent(helper.lastPathComponent).path))
-        #expect(Array(captured.swiftArguments.dropFirst()) == ["seed", "import-smoke"] + accounts)
-    }
-
-    @Test func `ducko-import-account stops the app before cleaning`() throws {
-        let captured = try ScriptRunner.capture(
-            "ducko-import-account.sh", arguments: ["clean"], vmPresent: true, environment: ["DUCKO_PROFILE": "import-smoke"]
-        )
-        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
-        #expect(captured.invocations == ["ducko-stop.sh", "swift"])
-        let helper = try #require(captured.swiftArguments.first)
-        #expect(helper.hasSuffix("/ducko-import-seed.swift"))
-        #expect(Array(captured.swiftArguments.dropFirst()) == ["clean", "import-smoke"])
     }
 
     @Test(arguments: ["contacts", "\"$DUCKO_SETTINGS_SCENE\""])
@@ -839,20 +814,6 @@ struct ScriptValidationTests {
         #expect(captured.result.stdout == "Matches: 0\n")
     }
 
-    /// On a host that is a VM, as CI runners are, a helper whose check-only exit regressed gets past its VM check. So
-    /// this points Foundation's home folder at an empty temporary one, where such a run writes its folders. That leaves
-    /// the defaults domain where it is, which is why the cases that pass the profile check use `checkOnlyProfile`.
-    private func runSeedHelperCheckOnly(_ arguments: [String]) throws -> ScriptResult {
-        let helper = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-import-seed.swift").path
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("Ducko seed home \(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: home) }
-        var environment = ProcessInfo.processInfo.environment
-        environment["DUCKO_IMPORT_SEED_CHECK_ONLY"] = "1"
-        environment["CFFIXED_USER_HOME"] = home.path
-        return try ScriptRunner.bash(["-c", "exec swift \"$@\"", "bash", helper] + arguments, environment: environment)
-    }
-
     /// Runs body in a run handler after the shared handlers, which needs no app, with the lowercasing handler first when
     /// lowercase is set.
     private func runHandlers(_ body: String, lowercase: Bool = false) throws -> ScriptResult {
@@ -1069,9 +1030,6 @@ private func automationScripts() throws -> [String] {
         .sorted()
 }
 
-/// A profile name no workflow uses, for the seed helper's check-only runs.
-private let checkOnlyProfile = "import-check-only"
-
 private let scriptSpecialArgument = "quote\" and ' newline\n dollar$ backtick` backslash\\ $(not-a-command)"
 
 /// The same characters on one line, for a script that types its argument and refuses a line break.
@@ -1086,8 +1044,8 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", scriptSpecialArgument, ""]),
     HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--new-group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-attach.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
-    HandlerScriptCase(script: "ducko-avatar.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["ducko-profile.sh", "osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
-    HandlerScriptCase(script: "ducko-avatar-remove.sh", arguments: [], appleScriptArguments: [], invocations: ["ducko-profile.sh", "osascript"]),
+    HandlerScriptCase(script: "ducko-avatar.sh", arguments: [scriptSpecialArgument, "/etc/hosts"], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-profile.sh", "osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
+    HandlerScriptCase(script: "ducko-avatar-remove.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-profile.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-bookmarks.sh", arguments: [], appleScriptArguments: []),
     HandlerScriptCase(script: "ducko-block-contact.sh", arguments: ["block", scriptSpecialArgument], appleScriptArguments: ["-", "block", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
     HandlerScriptCase(script: "ducko-block-contact.sh", arguments: ["unblock", scriptSpecialArgument], appleScriptArguments: ["-", "unblock", scriptSpecialArgument], invocations: ["pgrep", "osascript"]),
@@ -1116,14 +1074,39 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", scriptSpecialArgument, "remove", "Remove Contact…"], invocations: ["pgrep", "osascript"]),
     HandlerScriptCase(script: "ducko-contact-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], response: "REPORT:Matches: 0\n"),
     HandlerScriptCase(script: "ducko-destroy-room.sh", arguments: [scriptSpecialArgument], appleScriptArguments: [], invocations: ["ducko-room-settings.sh", "osascript"]),
-    HandlerScriptCase(script: "ducko-device-trust.sh", arguments: [scriptSpecialArgument, "trust"], appleScriptArguments: ["-", scriptSpecialArgument, "trust"]),
+    HandlerScriptCase(script: "ducko-device-trust.sh", arguments: [scriptSpecialArgument, "Not Trusted"], appleScriptArguments: ["-", scriptSpecialArgument, "Not Trusted"]),
     HandlerScriptCase(script: "ducko-edit-account.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]),
-    HandlerScriptCase(script: "ducko-edit-profile.sh", arguments: ["--fullname", scriptSpecialArgument, "--nickname", scriptSpecialArgument, "--email", scriptSpecialArgument, "--save"], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, "yes"], invocations: ["ducko-profile.sh", "osascript"]),
+    HandlerScriptCase(
+        script: "ducko-edit-profile.sh",
+        arguments: [scriptSpecialArgument, "--fullname", scriptSpecialArgument, "--nickname", "", "--email", scriptSpecialArgument, "--org", scriptSpecialArgument, "--add-email", "--save"],
+        appleScriptArguments: ["-", scriptSpecialArgument],
+        invocations: ["ducko-profile.sh", "osascript", "swift", "osascript", "swift", "osascript"],
+        earlierCallArguments: [
+            ["-", scriptSpecialArgument],
+            [
+                "-", scriptSpecialArgument,
+                "profile-fullname-field", scriptSpecialArgument, "profile-nickname-field", "", "profile-email-field-0", scriptSpecialArgument, "profile-org-field", scriptSpecialArgument
+            ]
+        ],
+        environment: ["DUCKO_PID": "4242"]
+    ),
+    HandlerScriptCase(
+        script: "ducko-edit-profile.sh",
+        arguments: [scriptSpecialArgument],
+        appleScriptArguments: ["-", scriptSpecialArgument],
+        invocations: ["ducko-profile.sh", "osascript", "osascript"],
+        earlierCallArguments: [["-", scriptSpecialArgument]]
+    ),
     HandlerScriptCase(script: "ducko-encrypt.sh", arguments: ["fingerprints"], appleScriptArguments: ["-", "fingerprints"], response: "ok"),
     HandlerScriptCase(script: "ducko-focus-contacts.sh", arguments: [], appleScriptArguments: []),
     HandlerScriptCase(script: "ducko-history-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-import.sh", arguments: [], appleScriptArguments: [], response: "DONE:Import Complete"),
-    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["fill", "1", scriptSpecialArgument], appleScriptArguments: ["-", "1", scriptSpecialArgument], vmPresent: true),
+    HandlerScriptCase(script: "ducko-import.sh", arguments: [], appleScriptArguments: ["-", "welcome"], response: "DONE:Import Complete"),
+    HandlerScriptCase(script: "ducko-import.sh", arguments: ["--window", "menu"], appleScriptArguments: ["-", "import-adium"], response: "DONE:Import Complete"),
+    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["fill", "1", scriptSpecialArgument], appleScriptArguments: ["-", "fill", "1", scriptSpecialArgument], vmPresent: true),
+    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["--window", "menu", "untick", "2"], appleScriptArguments: ["-", "untick", "2", ""], vmPresent: true),
+    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["history", "off"], appleScriptArguments: ["-", "history", "off", ""], vmPresent: true),
+    HandlerScriptCase(script: "ducko-import-account.sh", arguments: ["--window", "menu", "list"], appleScriptArguments: ["-", "list", "", ""], response: "LIST:1 ticked\nhistory on\n", vmPresent: true),
+    HandlerScriptCase(script: "ducko-import-from-menu.sh", arguments: [], appleScriptArguments: [], vmPresent: true),
     HandlerScriptCase(script: "ducko-invite-user.sh", arguments: ["room@example.com", scriptSpecialArgument], appleScriptArguments: ["-", "room@example.com", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-join-room.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"), scriptSpecialArgument, "room-row-\(scriptSpecialArgument.replacingOccurrences(of: " ", with: "-"))@", "false", scriptSpecialArgument], response: "JOINED:room@example.com"),
     HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  My  Room  ", ""], appleScriptArguments: ["-", "My--Room", "", "room-row-My--Room@", "false", ""], response: "JOINED:my--room@muc.example.com"),
@@ -1141,8 +1124,8 @@ private let handlerScriptCases: [HandlerScriptCase] = [
         response: "LIST:alice@example.com\n", invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "sleep", "osascript"]
     ),
     HandlerScriptCase(script: "ducko-new-chat.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["all"], appleScriptArguments: ["-", "all", ""]),
-    HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["device", scriptSpecialArgument], appleScriptArguments: ["-", "device", scriptSpecialArgument]),
+    HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["all"], appleScriptArguments: ["-", "all", ""], invocations: ["ducko-encrypt.sh", "osascript"]),
+    HandlerScriptCase(script: "ducko-omemo-reset.sh", arguments: ["device", scriptSpecialArgument], appleScriptArguments: ["-", "device", scriptSpecialArgument], response: "REPORT:Reset the session"),
     HandlerScriptCase(script: "ducko-open-encrypted-file.sh", arguments: [], appleScriptArguments: ["-", "encrypted-file-open-button"]),
     HandlerScriptCase(script: "ducko-register.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument, scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-register-fields.sh", arguments: ["fill", "nick", scriptSpecialArgument], appleScriptArguments: ["-", "fill", "nick", scriptSpecialArgument]),
@@ -1151,8 +1134,8 @@ private let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-remove-bookmark.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument], invocations: ["ducko-bookmarks.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-preferences.sh", arguments: [], appleScriptArguments: []),
     HandlerScriptCase(script: "ducko-preferences-tab.sh", arguments: ["Accounts"], appleScriptArguments: ["-", "Accounts"]),
-    HandlerScriptCase(script: "ducko-profile.sh", arguments: [], appleScriptArguments: ["-", ""]),
-    HandlerScriptCase(script: "ducko-profile.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
+    HandlerScriptCase(script: "ducko-profile.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, ""]),
+    HandlerScriptCase(script: "ducko-profile.sh", arguments: [scriptSpecialArgument, "retry"], appleScriptArguments: ["-", scriptSpecialArgument, "retry"]),
     HandlerScriptCase(script: "ducko-room-banner-rejoin.sh", arguments: [], appleScriptArguments: [], response: "Join Room sheet open, nickname: alice, room fixed: yes, room list: no"),
     HandlerScriptCase(script: "ducko-room-settings.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-room-settings-tab.sh", arguments: ["Members"], appleScriptArguments: ["-", "Members"]),

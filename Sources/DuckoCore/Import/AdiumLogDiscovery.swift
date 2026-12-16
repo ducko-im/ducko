@@ -26,6 +26,15 @@ public enum AdiumLogDiscovery {
         .homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Adium 2.0/Users/Default/Logs")
 
+    /// The service and account UID an account's logs folder name (`SERVICE.ACCOUNT_UID`) holds, or nil for any other name.
+    static func serviceAccount(fromFolderName name: String) -> (service: String, accountUID: String)? {
+        guard let dotIndex = name.firstIndex(of: ".") else { return nil }
+        let service = String(name[..<dotIndex])
+        let accountUID = String(name[name.index(after: dotIndex)...])
+        guard !service.isEmpty, !accountUID.isEmpty else { return nil }
+        return (service, accountUID)
+    }
+
     /// Discovers all service accounts under the given Adium logs directory.
     ///
     /// Directory structure: `Logs/SERVICE.ACCOUNT_UID/CONTACT_UID/*.chatlog/*.xml`
@@ -44,12 +53,7 @@ public enum AdiumLogDiscovery {
         }
 
         return try serviceAccountDirs.compactMap { serviceAccountURL -> AdiumServiceAccount? in
-            let dirName = serviceAccountURL.lastPathComponent
-            guard let dotIndex = dirName.firstIndex(of: ".") else { return nil }
-
-            let service = String(dirName[..<dotIndex])
-            let accountUID = String(dirName[dirName.index(after: dotIndex)...])
-            guard !service.isEmpty, !accountUID.isEmpty else { return nil }
+            guard let (service, accountUID) = serviceAccount(fromFolderName: serviceAccountURL.lastPathComponent) else { return nil }
 
             let contactDirs = try fm.contentsOfDirectory(
                 at: serviceAccountURL,

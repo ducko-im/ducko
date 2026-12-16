@@ -26,6 +26,7 @@ public actor MockTransport: XMPPTransport {
 
     private var bindings: [ChannelBindingType: [UInt8]] = [:]
     private var storedTLSInfo: TLSInfo?
+    private var connectGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var disconnectGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private let connectError: (any Error)?
     private var nextConnectError: (error: any Error, afterOpening: Bool)?
@@ -63,7 +64,7 @@ public actor MockTransport: XMPPTransport {
     }
 
     public func connect(host: String, port: UInt16) async throws {
-        let failureAfterOpening = try beginConnect()
+        let failureAfterOpening = try await beginConnect()
         isConnected = true
         connectedHost = host
         connectedPort = port
@@ -73,7 +74,7 @@ public actor MockTransport: XMPPTransport {
     }
 
     public func connectWithTLS(host: String, port: UInt16, serverName: String) async throws {
-        let failureAfterOpening = try beginConnect()
+        let failureAfterOpening = try await beginConnect()
         isConnected = true
         isTLSUpgraded = true
         connectedHost = host
@@ -84,10 +85,12 @@ public actor MockTransport: XMPPTransport {
         }
     }
 
-    /// Counts the attempt and throws any error due before the connection opens. Returns the error due once it is open.
-    /// The permanent `init(connectError:)` error takes precedence, throws before opening, and is never consumed.
-    private func beginConnect() throws -> (any Error)? {
+    /// Counts the attempt, waits at any connect gate, and throws any error due before the connection opens. Returns the
+    /// error due once it is open. The permanent `init(connectError:)` error takes precedence, throws before opening, and
+    /// is never consumed.
+    private func beginConnect() async throws -> (any Error)? {
         connectCount += 1
+        try await passConnectGate()
         if let connectError {
             throw connectError
         }
@@ -170,6 +173,24 @@ public actor MockTransport: XMPPTransport {
         isConnected = false
         receivedContinuation.finish()
         disconnectCount += 1
+    }
+
+    /// Holds the next `connect`/`connectWithTLS` before it opens: it signals `entered`, then waits for `release`. A
+    /// cancelled attempt stops waiting and throws `CancellationError`, leaving the transport not connected.
+    public func installConnectGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
+        connectGate = (entered, release)
+    }
+
+    private func passConnectGate() async throws {
+        guard let gate = connectGate else { return }
+        connectGate = nil
+        await gate.entered.signal()
+        await withTaskCancellationHandler {
+            await gate.release.wait()
+        } onCancel: {
+            Task { await gate.release.signal() }
+        }
+        try Task.checkCancellation()
     }
 
     public func installDisconnectGate(entered: AsyncSemaphore, release: AsyncSemaphore) {

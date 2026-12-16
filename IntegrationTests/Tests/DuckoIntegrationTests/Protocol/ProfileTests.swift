@@ -15,7 +15,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice])
                 let alice = try #require(harness.accounts["alice"])
 
-                await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
+                try await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
                 let originalProfile = try #require(harness.environment.profileService.ownProfile(for: alice.accountID))
 
                 harness.addCleanup {
@@ -26,7 +26,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 modified.nickname = "ducko-inttest-\(UUID().uuidString.prefix(8))"
                 try await harness.environment.profileService.publishProfile(modified, accountID: alice.accountID)
 
-                await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
+                try await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
                 try await alice.waitForCondition({ @MainActor in
                     harness.environment.profileService.ownProfile(for: alice.accountID)?.nickname == modified.nickname
                 })
@@ -43,7 +43,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice])
                 let alice = try #require(harness.accounts["alice"])
 
-                await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
+                try await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
                 let originalProfile = try #require(harness.environment.profileService.ownProfile(for: alice.accountID))
 
                 harness.addCleanup {
@@ -58,7 +58,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 modified.nickname = secondNickname
                 try await harness.environment.profileService.publishProfile(modified, accountID: alice.accountID)
 
-                await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
+                try await harness.environment.profileService.fetchOwnProfile(accountID: alice.accountID)
                 try await alice.waitForCondition({ @MainActor in
                     harness.environment.profileService.ownProfile(for: alice.accountID)?.nickname == secondNickname
                 })

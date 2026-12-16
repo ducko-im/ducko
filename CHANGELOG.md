@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Draw files sent one after another as one bubble with one time
 - Make sent bubbles a darker blue so their text reads more clearly
 - Show the pointing hand over links
+- Open Welcome on Login in a smaller window, show its Import tab only when there is something to import, and leave it out of the Window menu
+- Show Sign In with Browser… only for an address whose server offers sign-in through a browser
+- Say plainly when the password is wrong or the server has no such account, in Welcome, Preferences and the CLI
+- Edit My Profile in a window of its own, with the less-used fields under More Details, and close it once Save is done
+- Choose each device's trust from a pop-up in Device Fingerprints, and reset every session with the contact and your other devices there with Reset All Sessions…
+- Import accounts as well as chat history with File ▸ Import from Adium…, which replaces Import Adium Logs…
+- Say in `ducko omemo devices` when a contact's devices can't be listed, with `listed` in its JSON output
 
 ### Fixed
 
@@ -31,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep a contact's name intact when it contains an ampersand or a line break
 - Refuse a second change to a contact while the first is still saving, instead of losing the first
 - Prevent pasted control characters from disconnecting the account
+- Say "1 participant" for a room with one occupant
 
 ## [0.20.0] - 2026-12-10
 

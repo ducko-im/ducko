@@ -131,7 +131,7 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
-        @MainActor func `with the chat window key, Bookmarks and Join Room open their windows, the View menu keeps its options and My Profile raises Contacts`() async throws {
+        @MainActor func `with the chat window key, Bookmarks and Join Room open their windows, the View menu keeps its options and My Profile opens one window for the account`() async throws {
             try await UISeededApp.withSeededApp { app in
                 try await app.waitForContactRow(TestCredentials.bob)
 
@@ -149,13 +149,54 @@ extension DuckoIntegrationTests.UILayer {
                 #expect(try await app.menuBarItemState(path: ["View", "Sort Contacts"]) == .enabled)
                 #expect(try await app.menuBarItemState(path: ["View", "Hide Offline Contacts"]) == .enabled)
 
+                let profileWindow = "profile-window|\(TestCredentials.alice.jid)"
                 try await app.clickMenuItem(title: "My Profile…")
-                try await app.waitForElement(identifier: "profile-edit-view")
+                try await app.waitForElement(identifier: profileWindow)
+                let profileTitle = try #require(await app.focusedWindowTitle())
+                let windowCount = await app.windowTitles().count
+
+                // A second My Profile… for the same account brings its window forward instead of opening another.
+                try await app.makeChatWindowKey()
+                try await app.clickMenuItem(title: "My Profile…")
+                try await Self.waitForFocusedWindow(profileTitle, in: app)
+                #expect(await app.windowTitles().count == windowCount)
+
                 try await app.click(identifier: "profile-cancel-button")
-                try await app.waitForAbsence(identifier: "profile-edit-view")
-                // With the sheet gone, the window it was on keeps the keyboard.
-                try await Self.waitForFocusedWindow("Contacts", in: app)
+                try await app.waitForAbsence(identifier: profileWindow)
+                // The window that was key before My Profile opened has the keyboard again.
+                try await Self.waitForFocusedWindow("Chat", in: app)
+
+                // Save publishes an edit and closes the window.
+                try await CLIProcess.withProcess { cli in
+                    try await cli.seedAccount(TestCredentials.alice)
+                    let originalName = try await Self.ownFullName(cli: cli)
+                    // A server without a fixture reset keeps the vCard, so the name goes back the same way.
+                    await cli.addCleanup {
+                        try? await Self.saveFullName(originalName ?? "", in: app, profileWindow: profileWindow)
+                    }
+                    try await Self.saveFullName("Alice Saved", in: app, profileWindow: profileWindow)
+                    #expect(try await Self.ownFullName(cli: cli) == "Alice Saved")
+                }
             }
+        }
+
+        /// Opens My Profile, enters `name` as the full name once the profile has loaded, and saves, which closes the
+        /// window.
+        private static func saveFullName(_ name: String, in app: AppAccessor, profileWindow: String) async throws {
+            try await app.clickMenuItem(title: "My Profile…")
+            try await app.waitForElement(identifier: profileWindow)
+            // Save stays disabled until the profile has loaded.
+            try await app.pollUntil(timeout: TestTimeout.connect) { try await app.isEnabled(identifier: "profile-save-button") }
+            try await app.clearAndType(name, intoIdentifier: "profile-fullname-field")
+            try await app.click(identifier: "profile-save-button")
+            try await app.waitForAbsence(identifier: profileWindow, timeout: TestTimeout.connect)
+        }
+
+        /// The full name of Alice's published vCard.
+        @MainActor private static func ownFullName(cli: CLIProcess) async throws -> String? {
+            let output = try await cli.run(["profile", "--output", "json"])
+            try #require(output.exitCode == 0)
+            return try output.jsonRecords().first { $0["type"] == "profile" }?["full_name"]
         }
 
         @Test(.enabled(

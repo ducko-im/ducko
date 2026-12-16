@@ -35,9 +35,15 @@ public final class AccountService {
     let ssoTokens: SSOTokenProvider
     let ssoTokenClient: SSOTokenClient
     /// Opens the unauthenticated connection a registration goes out on, to the server's address or, given one, `host`.
-    var openRegistrationSession: @Sendable (_ domain: String, _ host: String?, _ port: UInt16) async throws -> RegistrationSession = {
-        try await RegistrationSession.open(domain: $0, host: $1, port: $2)
+    /// `from` names the account in the stream header once TLS protects it.
+    var openRegistrationSession: @Sendable (
+        _ domain: String, _ host: String?, _ port: UInt16, _ from: String?
+    ) async throws -> RegistrationSession = {
+        try await RegistrationSession.open(domain: $0, host: $1, port: $2, from: $3)
     }
+
+    /// The browser sign-in check's deadline. Tests shorten it.
+    var browserSignInCheckDeadline: Duration = .seconds(10)
 
     /// The wait before reconnect attempt `attempt`, counted from 0 since a session's setup last completed or the user
     /// last connected the account.
@@ -496,6 +502,18 @@ public final class AccountService {
         return failure.kind == .credentialsRejected
     }
 
+    /// Whether the server rejected the username or password, not an access token.
+    public nonisolated static func isPasswordRejection(_ error: any Error) -> Bool {
+        passwordRejection(error) != nil
+    }
+
+    /// What the server rejected when it rejected the username or password, not an access token, or nil otherwise.
+    public nonisolated static func passwordRejection(_ error: any Error) -> PasswordRejection? {
+        guard case let .authenticationFailed(failure) = error as? XMPPClientError,
+              failure.kind == .credentialsRejected, !failure.rejectedBearerToken else { return nil }
+        return failure.isUnknownAccount ? .unknownAccount : .wrongPassword
+    }
+
     /// Changes the password for a connected account via XEP-0077, only over an encrypted stream.
     public func changePassword(accountID: UUID, newPassword: String) async throws {
         let regModule = try await registrationModule(for: accountID)
@@ -642,7 +660,7 @@ public final class AccountService {
             // Only the current attempt settles its own `.connecting`. A connect that superseded it, or a teardown such
             // as rejecting a certificate, has already published the state.
             if connectionResources[accountID]?.attemptID == attemptID, case .connecting = connectionStates[accountID] {
-                connectionStates[accountID] = Task.isCancelled ? .disconnected : .error(error.localizedDescription)
+                connectionStates[accountID] = Task.isCancelled ? .disconnected : .error(connectionErrorText(error, accountID: accountID))
                 settleFailedConnect(error, accountID: accountID, candidate: candidate)
             }
             throw error
@@ -660,7 +678,7 @@ public final class AccountService {
             // management has none left, and the rooms are dropped with it.
             let resumeState = Self.resumeContext(of: connectionResources[accountID])
             connectionResources[accountID]?.resumeState = resumeState
-            connectionStates[accountID] = .error(error.localizedDescription)
+            connectionStates[accountID] = .error(connectionErrorText(error, accountID: accountID))
             settleFailedConnect(error, accountID: accountID, candidate: candidate)
             throw error
         }
@@ -749,7 +767,7 @@ public final class AccountService {
                 connectionResources[accountID]?.heldCredentialsRejection = event
                 return
             }
-            connectionStates[accountID] = .error(XMPPClientError.authenticationFailed(failure).localizedDescription)
+            connectionStates[accountID] = .error(connectionErrorText(XMPPClientError.authenticationFailed(failure), accountID: accountID))
         case .plainSignInRefused:
             connectionStates[accountID] = .error(XMPPClientError.plainSignInRefusedDescription)
             publishSignInSecurityWarning(accountID: accountID)
@@ -793,6 +811,12 @@ public final class AccountService {
 
     /// Shown while a retry waits for a network route.
     static let noNetworkMessage = "No network connection"
+
+    /// A failed connect's text, naming the account when the server refused its password or knows no such account.
+    private func connectionErrorText(_ error: any Error, accountID: UUID) -> String {
+        guard let address = accounts.first(where: { $0.id == accountID })?.jid.description else { return error.localizedDescription }
+        return Self.signInFailureMessage(error, address: address)
+    }
 
     // MARK: - Private: Disconnect Handling
 
@@ -909,7 +933,7 @@ public final class AccountService {
             } catch {
                 onRosterSessionEnded?(accountID, attemptID)
                 guard !Task.isCancelled, connectionResources[accountID]?.attemptID == attemptID else { return }
-                connectionStates[accountID] = .error(error.localizedDescription)
+                connectionStates[accountID] = .error(connectionErrorText(error, accountID: accountID))
                 noteGrantInvalid(error, accountID: accountID)
                 // The retry dials the configured host and keeps the redirect count, so a server that goes on
                 // redirecting to an unreachable host is still cut off.

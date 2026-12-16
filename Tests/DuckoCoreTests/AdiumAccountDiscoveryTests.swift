@@ -95,6 +95,21 @@ enum AdiumAccountDiscoveryTests {
     }
 
     struct Filtering {
+        /// Settings, passwords and selection are keyed by the id, so a shared one could hand one account's password to
+        /// the other.
+        @Test
+        func `Leaves out accounts that share an ObjectID`() throws {
+            try withTemporaryDirectory { dir in
+                try writeAccountsPlist([
+                    ["ObjectID": "1", "Service": "Jabber", "Type": "libpurple-Jabber", "UID": "alice@example.com"],
+                    ["ObjectID": "1", "Service": "Jabber", "Type": "libpurple-Jabber", "UID": "mallory@example.net"],
+                    ["ObjectID": "2", "Service": "Jabber", "Type": "libpurple-Jabber", "UID": "bob@example.com"]
+                ], to: dir)
+
+                #expect(AdiumAccountDiscovery.discoverAccounts(at: dir).map(\.uid) == ["bob@example.com"])
+            }
+        }
+
         @Test
         func `Filters out non-XMPP accounts`() throws {
             try withTemporaryDirectory { dir in
@@ -188,6 +203,80 @@ enum AdiumAccountDiscoveryTests {
 
                 let accounts = AdiumAccountDiscovery.discoverAccounts(at: dir)
                 #expect(accounts[0].connectServer == nil)
+            }
+        }
+    }
+
+    struct ImportableData {
+        @Test
+        func `An empty folder holds nothing to import`() throws {
+            try withTemporaryDirectory { dir in
+                #expect(!AdiumAccountDiscovery.hasImportableData(at: dir))
+            }
+        }
+
+        @Test
+        func `Only non-XMPP accounts hold nothing to import`() throws {
+            try withTemporaryDirectory { dir in
+                try writeAccountsPlist([
+                    ["ObjectID": "1", "Service": "ICQ", "Type": "libpurple-oscar-ICQ", "UID": "101494097"]
+                ], to: dir)
+
+                #expect(!AdiumAccountDiscovery.hasImportableData(at: dir))
+            }
+        }
+
+        @Test
+        func `An XMPP account is something to import`() throws {
+            try withTemporaryDirectory { dir in
+                try writeAccountsPlist([
+                    ["ObjectID": "1", "Service": "Jabber", "Type": "libpurple-Jabber", "UID": "alice@example.com"]
+                ], to: dir)
+
+                #expect(AdiumAccountDiscovery.hasImportableData(at: dir))
+            }
+        }
+
+        @Test
+        func `A Logs folder with an account's logs alone is something to import`() throws {
+            try withTemporaryDirectory { dir in
+                let accountLogs = dir.appendingPathComponent("Logs/Jabber.alice@example.com")
+                try FileManager.default.createDirectory(at: accountLogs, withIntermediateDirectories: true)
+
+                #expect(AdiumAccountDiscovery.hasImportableData(at: dir))
+            }
+        }
+
+        /// Only a folder named `Service.UID`, with both parts, holds an account's logs, as log discovery reads them. A
+        /// name starting with "." is a hidden folder, which neither lists, so its parse is pinned on its own below.
+        @Test(arguments: ["Jabber.", "Archive"])
+        func `A Logs folder with no account's folder holds nothing to import`(folderName: String) throws {
+            try withTemporaryDirectory { dir in
+                try FileManager.default.createDirectory(at: dir.appendingPathComponent("Logs/\(folderName)"), withIntermediateDirectories: true)
+                try Data().write(to: dir.appendingPathComponent("Logs/Jabber.alice@example.com.txt"))
+
+                #expect(!AdiumAccountDiscovery.hasImportableData(at: dir))
+            }
+        }
+
+        @Test
+        func `A log folder name splits into its service and account`() {
+            let parsed = AdiumLogDiscovery.serviceAccount(fromFolderName: "Jabber.alice@example.com")
+            #expect(parsed?.service == "Jabber")
+            #expect(parsed?.accountUID == "alice@example.com")
+        }
+
+        @Test(arguments: ["Jabber.", ".alice@example.com", "Archive"])
+        func `A log folder name without both parts names no account`(folderName: String) {
+            #expect(AdiumLogDiscovery.serviceAccount(fromFolderName: folderName) == nil)
+        }
+
+        @Test
+        func `An empty Logs folder holds nothing to import`() throws {
+            try withTemporaryDirectory { dir in
+                try FileManager.default.createDirectory(at: dir.appendingPathComponent("Logs"), withIntermediateDirectories: true)
+
+                #expect(!AdiumAccountDiscovery.hasImportableData(at: dir))
             }
         }
     }

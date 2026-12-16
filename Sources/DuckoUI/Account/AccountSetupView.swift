@@ -5,138 +5,72 @@ import SwiftUI
 struct AccountSetupView: View {
     @Environment(AppEnvironment.self) private var environment
     @Binding var importInProgress: Bool
-    @State private var mode: SetupMode = .importAdium
+    let hasImportableData: Bool
+    let onImportFinish: () -> Void
+    @State private var mode: SetupMode
     @State private var jidString = ""
     @State private var password = ""
     @State private var serverDomain = ""
     @State private var username = ""
     @State private var email = ""
     @State private var adiumImportCache: AdiumImportCache?
+    @State private var isImporting = false
     @State private var isConnecting = false
     @State private var errorMessage: String?
     /// Whether the login's first sign-in was refused because the server offers only PLAIN.
     @State private var isPLAINRefused = false
     /// Whether the login's password sign-in failed where the server offers sign-in through a browser.
     @State private var isBrowserSignInOffered = false
+    /// The address whose server was found to offer sign-in through the browser, by the check or by a failed sign-in.
+    @State private var confirmedBrowserSignInAddress: String?
+    /// The address once the user has finished typing it: the field lost focus or Return was pressed. Only that address
+    /// is checked for sign-in through the browser.
+    @State private var committedAddress: String?
+    @FocusState private var isAddressFocused: Bool
     @State private var browserSignIn = BrowserSignInState()
     /// A registration whose server asked for more than the username, password and email, shown in a sheet while it
     /// holds its connection open.
     @State private var pendingRegistration: PendingRegistrationSheet.Item?
 
-    private enum SetupMode: String, CaseIterable {
+    enum SetupMode: String, CaseIterable {
         case importAdium = "Import"
         case login = "Login"
         case register = "Register"
     }
 
+    init(importInProgress: Binding<Bool>, hasImportableData: Bool, onImportFinish: @escaping () -> Void) {
+        _importInProgress = importInProgress
+        self.hasImportableData = hasImportableData
+        self.onImportFinish = onImportFinish
+        _mode = State(initialValue: Self.initialMode(hasImportableData: hasImportableData))
+    }
+
     var body: some View {
-        VStack(spacing: 20) {
-            if let iconImage = NSApplication.shared.applicationIconImage {
-                Image(nsImage: iconImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 128, height: 128)
-            }
+        VStack(spacing: 0) {
+            header
 
-            Text("Welcome to Ducko")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-
-            Text(subtitleText)
-                .foregroundStyle(.secondary)
-
-            Picker("Mode", selection: $mode) {
-                ForEach(SetupMode.allCases, id: \.self) { mode in
-                    Text(mode.rawValue).tag(mode)
+            // Every tab fills the same area below the header, so switching tabs never moves the header or resizes the
+            // window.
+            Group {
+                switch mode {
+                case .importAdium:
+                    AdiumOnboardingImportView(
+                        importInProgress: $importInProgress,
+                        isImporting: $isImporting,
+                        cache: $adiumImportCache,
+                        existingAccountJIDs: [],
+                        showsChooseFolder: false,
+                        onFinish: onImportFinish
+                    )
+                case .login:
+                    loginForm
+                case .register:
+                    registerForm
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(importInProgress)
-            .frame(maxWidth: 300)
-            .accessibilityIdentifier("setup-mode-picker")
-
-            // Reserve a stable footprint for the mode-dependent area and pin its
-            // content to the top, so the icon, title, subtitle, and segmented
-            // control above never shift when switching modes or when the error
-            // message appears.
-            VStack(spacing: 20) {
-                VStack(spacing: 12) {
-                    switch mode {
-                    case .importAdium:
-                        AdiumOnboardingImportView(
-                            importInProgress: $importInProgress,
-                            cache: $adiumImportCache
-                        )
-                    case .login:
-                        loginFields
-                    case .register:
-                        registerFields
-                    }
-                }
-
-                if mode != .importAdium {
-                    if let errorMessage = errorMessage ?? browserSignIn.errorMessage {
-                        Text(errorMessage)
-                            .foregroundStyle(.red)
-                            .font(.callout)
-                            .accessibilityIdentifier("setup-error")
-                    }
-
-                    if mode == .login, isPLAINRefused, !isBusy {
-                        PlainRefusalRetry {
-                            Task { await connectAccount(allowsPLAIN: true) }
-                        }
-                    }
-
-                    if mode == .login, isBrowserSignInOffered, !isBusy {
-                        BrowserSignInOffer {
-                            Task { await signInWithBrowser() }
-                        }
-                    }
-
-                    if mode == .login {
-                        BrowserSignInClientIDSlot(state: browserSignIn)
-                    }
-
-                    HStack {
-                        if mode == .login {
-                            Button("Sign In with Browser…") {
-                                Task { await signInWithBrowser() }
-                            }
-                            .disabled(isBusy || !JIDValidation.isValidUserOrRoomJID(jidString))
-                            .accessibilityIdentifier("sso-sign-in-button")
-                        }
-
-                        Button {
-                            Task {
-                                switch mode {
-                                case .login:
-                                    await connectAccount()
-                                case .register:
-                                    await registerAccount()
-                                case .importAdium:
-                                    break
-                                }
-                            }
-                        } label: {
-                            if isBusy {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Text(mode == .login ? "Connect" : "Register")
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isActionDisabled)
-                        .accessibilityIdentifier(mode == .login ? "connect-button" : "register-button")
-                    }
-                }
-            }
-            .frame(maxWidth: 300, minHeight: reservedContentHeight, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(40)
-        .frame(minWidth: 400, minHeight: 300)
+        .frame(width: 400, height: 520)
         .sheet(item: $pendingRegistration) { item in
             PendingRegistrationSheet(pending: item.pending) { failure in
                 errorMessage = failure
@@ -144,50 +78,179 @@ struct AccountSetupView: View {
         }
     }
 
-    /// Stable height reserved for the mode-dependent content below the picker.
-    /// Sized to comfortably fit the tallest fixed layout (Register: four fields
-    /// plus the action button and an error line) so toggling between modes does
-    /// not move anything above it.
-    private let reservedContentHeight: CGFloat = 220
+    // MARK: - Header
 
-    // MARK: - Fields
+    private var header: some View {
+        VStack(spacing: 12) {
+            if let iconImage = NSApplication.shared.applicationIconImage {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 96, height: 96)
+                    .accessibilityHidden(true)
+            }
 
-    @ViewBuilder
-    private var loginFields: some View {
-        TextField("JID (e.g. alice@example.com)", text: $jidString)
-            .textFieldStyle(.roundedBorder)
-            .textContentType(.username)
-            .accessibilityIdentifier("jid-field")
-            // A sign-in in progress keeps the address it started with, so its outcome never lands on another one.
-            .disabled(isBusy)
-            .onChange(of: jidString) { browserSignIn.reset() }
+            Text("Welcome to Ducko")
+                .font(.largeTitle)
+                .bold()
 
-        SecureField("Password", text: $password)
-            .textFieldStyle(.roundedBorder)
-            .textContentType(.password)
-            .accessibilityIdentifier("password-field")
+            Text(subtitleText)
+                .foregroundStyle(.secondary)
+                .singleLine()
+
+            Picker("Mode", selection: $mode) {
+                ForEach(Self.visibleModes(hasImportableData: hasImportableData), id: \.self) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .disabled(importInProgress)
+            .accessibilityIdentifier("setup-mode-picker")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
     }
 
-    @ViewBuilder
-    private var registerFields: some View {
-        TextField("Server (e.g. example.com)", text: $serverDomain)
-            .textFieldStyle(.roundedBorder)
-            .accessibilityIdentifier("register-server-field")
+    // MARK: - Login
 
-        TextField("Username", text: $username)
-            .textFieldStyle(.roundedBorder)
-            .textContentType(.username)
-            .accessibilityIdentifier("register-username-field")
+    private var loginForm: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    TextField("Address", text: $jidString, prompt: Text(verbatim: "alice@example.com"))
+                        .textContentType(.username)
+                        .accessibilityIdentifier("jid-field")
+                        .focused($isAddressFocused)
+                        // A sign-in in progress keeps the address it started with, so its outcome never lands on another one.
+                        .disabled(isBusy)
+                        .onChange(of: jidString) { addressChanged() }
+                        .onChange(of: isAddressFocused) {
+                            if !isAddressFocused { committedAddress = jidString }
+                        }
+                        .onSubmit { committedAddress = jidString }
 
-        SecureField("Password", text: $password)
-            .textFieldStyle(.roundedBorder)
-            .textContentType(.newPassword)
-            .accessibilityIdentifier("register-password-field")
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                        .accessibilityIdentifier("password-field")
+                } footer: {
+                    loginFooter
+                }
+            }
+            .formStyle(.grouped)
 
-        TextField("Email (optional)", text: $email)
-            .textFieldStyle(.roundedBorder)
-            .textContentType(.emailAddress)
-            .accessibilityIdentifier("register-email-field")
+            HStack {
+                if showsBrowserSignInButton {
+                    ProgressButton(
+                        title: "Sign In with Browser…",
+                        identifier: "sso-sign-in-button",
+                        isDisabled: isBusy,
+                        isInProgress: browserSignIn.isSigningIn
+                    ) {
+                        Task { await signInWithBrowser() }
+                    }
+                }
+
+                Spacer()
+
+                ProgressButton(
+                    title: "Connect",
+                    identifier: "connect-button",
+                    isDisabled: isBusy || jidString.isEmpty || password.isEmpty,
+                    isInProgress: isConnecting
+                ) {
+                    Task { await connectAccount() }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .taskButtonRowPadding()
+        }
+        .browserSignInCheck(address: committedAddress, confirmedAddress: $confirmedBrowserSignInAddress)
+    }
+
+    private var loginFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let errorMessage = errorMessage ?? browserSignIn.errorMessage {
+                errorText(errorMessage)
+            }
+
+            if isPLAINRefused, !isBusy {
+                PlainRefusalRetry {
+                    Task { await connectAccount(allowsPLAIN: true) }
+                }
+            }
+
+            if isBrowserSignInOfferShowing {
+                BrowserSignInOffer {
+                    Task { await signInWithBrowser() }
+                }
+            }
+
+            BrowserSignInClientIDSlot(state: browserSignIn)
+        }
+    }
+
+    // MARK: - Register
+
+    private var registerForm: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    TextField("Server", text: $serverDomain, prompt: Text(verbatim: "example.com"))
+                        .accessibilityIdentifier("register-server-field")
+
+                    TextField("Username", text: $username)
+                        .textContentType(.username)
+                        .accessibilityIdentifier("register-username-field")
+
+                    SecureField("Password", text: $password)
+                        .textContentType(.newPassword)
+                        .accessibilityIdentifier("register-password-field")
+
+                    TextField("Email", text: $email, prompt: Text("Optional"))
+                        .textContentType(.emailAddress)
+                        .accessibilityIdentifier("register-email-field")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Not every server allows sign-ups from apps. If yours doesn't, it may ask you to finish on its website.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if let errorMessage {
+                            errorText(errorMessage)
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                Spacer()
+
+                ProgressButton(
+                    title: "Register",
+                    identifier: "register-button",
+                    isDisabled: isBusy || serverDomain.isEmpty || username.isEmpty || password.isEmpty,
+                    isInProgress: isConnecting
+                ) {
+                    Task { await registerAccount() }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .taskButtonRowPadding()
+        }
+    }
+
+    private func errorText(_ message: String) -> some View {
+        Text(message)
+            .foregroundStyle(.red)
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("setup-error")
     }
 
     // MARK: - Computed
@@ -195,9 +258,11 @@ struct AccountSetupView: View {
     private var subtitleText: String {
         switch mode {
         case .importAdium:
-            "Import your accounts and chat history from Adium."
-        case .login, .register:
-            "Enter your XMPP account details to get started."
+            "Bring over your accounts and chat history from Adium."
+        case .login:
+            "Sign in with your XMPP address."
+        case .register:
+            "Create an account on a server that allows sign-ups."
         }
     }
 
@@ -206,19 +271,46 @@ struct AccountSetupView: View {
         isConnecting || browserSignIn.isSigningIn
     }
 
-    private var isActionDisabled: Bool {
-        if isBusy { return true }
-        switch mode {
-        case .importAdium:
-            return true
-        case .login:
-            return jidString.isEmpty || password.isEmpty
-        case .register:
-            return serverDomain.isEmpty || username.isEmpty || password.isEmpty
-        }
+    /// Whether the offer a failed password sign-in made is showing.
+    private var isBrowserSignInOfferShowing: Bool {
+        isBrowserSignInOffered && !isBusy
+    }
+
+    private var showsBrowserSignInButton: Bool {
+        Self.showsBrowserSignInButton(
+            confirmedAddress: confirmedBrowserSignInAddress,
+            address: jidString,
+            isOfferShowing: isBrowserSignInOfferShowing
+        )
+    }
+
+    // MARK: - Rules
+
+    nonisolated static func initialMode(hasImportableData: Bool) -> SetupMode {
+        hasImportableData ? .importAdium : .login
+    }
+
+    nonisolated static func visibleModes(hasImportableData: Bool) -> [SetupMode] {
+        hasImportableData ? SetupMode.allCases : [.login, .register]
+    }
+
+    /// The bottom-left "Sign In with Browser…" shows for the address whose server was confirmed to offer it, and hides
+    /// while the offer after a failed sign-in shows its own button.
+    nonisolated static func showsBrowserSignInButton(confirmedAddress: String?, address: String, isOfferShowing: Bool) -> Bool {
+        !isOfferShowing && confirmedAddress == address
     }
 
     // MARK: - Actions
+
+    /// An outcome belongs to the address that produced it, so editing the address drops the last one.
+    private func addressChanged() {
+        errorMessage = nil
+        isPLAINRefused = false
+        isBrowserSignInOffered = false
+        confirmedBrowserSignInAddress = nil
+        committedAddress = nil
+        browserSignIn.reset()
+    }
 
     private func connectAccount(allowsPLAIN: Bool = false) async {
         isConnecting = true
@@ -231,9 +323,12 @@ struct AccountSetupView: View {
         do {
             _ = try await environment.accountService.createAndConnect(jidString: jidString, password: password, allowsPLAIN: allowsPLAIN)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AccountService.signInFailureMessage(error, address: jidString)
             isPLAINRefused = AccountService.isPLAINRefusal(error)
             isBrowserSignInOffered = AccountService.isBrowserSignInOffered(error)
+            if isBrowserSignInOffered {
+                confirmedBrowserSignInAddress = jidString
+            }
         }
     }
 

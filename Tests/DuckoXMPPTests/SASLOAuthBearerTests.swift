@@ -248,6 +248,7 @@ enum SASLOAuthBearerTests {
             #expect(failure.kind == kind)
             #expect(failure.serverCondition == condition)
             #expect(failure.bearerChallenge == errorChallenge)
+            #expect(failure.rejectedBearerToken)
         }
 
         @Test(arguments: [
@@ -272,6 +273,7 @@ enum SASLOAuthBearerTests {
             #expect(failure.message == error.displayText)
             #expect(failure.serverCondition == nil)
             #expect(failure.bearerChallenge == nil)
+            #expect(!failure.rejectedBearerToken)
         }
     }
 

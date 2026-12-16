@@ -3,7 +3,10 @@
 # login itself is not scripted.
 # Usage: ducko-browser-sign-in.sh <login|add|detail|switch|later|start> [JID]
 #   login JID:   Sign In with Browser… on the Welcome window's Login tab (select it first with
-#                ducko-select-mode.sh Login), after entering JID
+#                ducko-select-mode.sh Login when Welcome opened on Import), after entering JID and moving the focus to
+#                the password field. The button shows only after the app checks, once the address field loses focus,
+#                that the server offers browser sign-in. The script waits up to 15 seconds for it, and fails with
+#                "server does not offer browser sign-in" when it never shows
 #   add JID:     Sign In with Browser… in Preferences > Accounts > Add Account, after entering JID
 #   detail [JID]: Sign In with Browser… in the account details of a browser account (default: the first account)
 #   switch [JID]: Switch to Browser Sign-In… in the account's Edit sheet, then its confirmation
@@ -75,7 +78,11 @@ on run argv
             if signInAction is "login" then
                 $(ducko_as_raise_scene_window "welcome" "Welcome window not found" "win")
                 $(ducko_as_fill_field_by_id '"jid-field"' 'win' 'jid' 'jid-field not found')
-                $(ducko_as_click_element_by_id '"sso-sign-in-button"' 'win' 'Sign In with Browser… not found')
+                -- Moving the focus off the address field starts the browser sign-in check.
+                $(ducko_as_find_element_by_id '"password-field"' 'win' 'password-field not found' 'passwordField')
+                $(ducko_as_focus_element 'passwordField')
+                $(ducko_as_await_element '"sso-sign-in-button"' win window 15 'server does not offer browser sign-in' ssoButton)
+                click ssoButton
                 return my awaitPrompt()
             else if signInAction is "add" then
                 -- The Preferences window is titled after its open tab, which ducko-preferences-tab.sh set to Accounts.
