@@ -25,9 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Fix the text cursor showing over the jump to newest button
-
-### Fixed
-
 - Show the address of a contact without a name only once in Contact Info
 - Keep a long Block or Unblock title on one line in Contact Info, with the full title as a tooltip
 - Keep the rows of Contact Info in place when editing starts or ends
