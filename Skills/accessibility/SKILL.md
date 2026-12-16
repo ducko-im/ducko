@@ -185,6 +185,7 @@ Close with:
 - Decorative images: `.accessibilityHidden(true)`
 - State is a trait, not a label: `.accessibilityAddTraits(.isSelected)` not `"Selected photo"`
 - Group related elements: `.accessibilityElement(children: .combine)`
+- `.help(_:)` also sets the accessibility hint, so a tooltip that repeats the element's label is read twice: clear the hint with `.accessibilityHint(Text(verbatim: ""))` when the tooltip must match the label, or give the tooltip different content, such as an exact time in the tooltip and a relative one in the label
 - Announce dynamic changes: iOS 17+ `AccessibilityNotification.Announcement("Upload complete").post()`, fallback `UIAccessibility.post(notification: .announcement, argument: "Upload complete")`
 - Deep reference → [references/voiceover-swiftui.md](references/voiceover-swiftui.md) or [references/voiceover-uikit.md](references/voiceover-uikit.md)
 

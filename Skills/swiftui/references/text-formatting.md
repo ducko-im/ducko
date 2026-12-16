@@ -276,6 +276,12 @@ Settle a `Text` layout question with a throwaway `swift` script before building 
 - **Where do the lines end?** A `TextRenderer` receives `Text.Layout`; each line's `typographicBounds` gives its extent. `draw` runs only when the text renders, never during `sizeThatFits`, so a measuring pass cannot read it. `layout-best-practices.md` covers the other route, `Text.LayoutKey`, and why `singleLine()` does not use it.
 - **Why does a long word break with a hyphen?** On macOS, `Text` hyphenates a long unbroken word mid-word, and no modifier turns that off. For a long token such as a URL or an address, inserting U+200B between its `Character`s (grapheme clusters, so emoji and combining sequences stay whole) breaks it at a character boundary without a hyphen. Use it only on text that is not selectable, since the characters reach the pasteboard.
 
+### Rendering App Views to Images
+
+A standalone script cannot reach a package's internal views. To render the app's own views, such as to preview a change as images while the Lume VM is busy, put a temporary Swift Testing file in `Tests/DuckoUITests` that `@testable import`s `DuckoUI`, marks the test `@MainActor`, and builds the view from the existing fixtures, such as `ChatWindowFixture`. Render it with `ImageRenderer` to PNGs in a scratch folder, once per color scheme via `.environment(\.colorScheme, …)`, over an explicit `.background(Color(nsColor: .windowBackgroundColor))`, since the renderer draws no window background. Delete the file before staging.
+
+Render SwiftUI leaf views, such as a row or a bubble, not a window. `ImageRenderer` draws AppKit-backed views (`NSViewRepresentable`, the transcript and contact tables, text fields) and layer-composited controls as placeholders.
+
 ## Summary Checklist
 
 - [ ] Use `.format` parameters with Text instead of `String(format:)`
