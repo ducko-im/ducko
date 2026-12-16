@@ -605,10 +605,8 @@ class Run:
                 target = ["window-button", state["window"], "minimize"]
             elif hover.get("statusPicker"):
                 target = ["frame", "status-picker"]
-            elif "tab" in hover:
-                target = ["frame", "chat-tab-%s" % peer_jid(content, conversations[hover["tab"]])]
             else:
-                target = ["frame", "message-bubble-%s" % hover["message"]]
+                target = ["frame", "chat-tab-%s" % peer_jid(content, conversations[hover["tab"]])]
             x, y, w, h = map(float, work.drive(pid, *target).split())
             work.drive("hover", x + w / 2, y + h / 2)
 
