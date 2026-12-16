@@ -6,14 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-16
+
 ### Added
 
-- Retry a failed file transfer or upload from its bubble, or remove a failed upload, and add `/retry` to `ducko interactive`
+- Retry a failed file transfer or upload from its bubble, or remove a failed upload
 - Show photos sent one after another as a grid in one bubble, each photo keeping its own menu
-- Move a contact to another group by dragging it onto that group, or add it to the group with Option held
+- Move a contact to another group by dragging it there, or add it to that group with Option
 - Move or add a contact to a group from its context menu, including a new group you name
 - Change a contact's groups from the CLI with `ducko roster group`
-- Add `/affiliate` to `ducko interactive`, and list owners, admins, members and banned at once with `/affiliations`
+- Add `/retry` and `/affiliate` to `ducko interactive`, and list every affiliation at once with `/affiliations`
 
 ### Changed
 
@@ -22,22 +24,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Draw files sent one after another as one bubble with one time
 - Make sent bubbles a darker blue so their text reads more clearly
 - Show the pointing hand over links
-- Open Welcome on Login in a smaller window, show its Import tab only when there is something to import, and leave it out of the Window menu
+- Show Welcome in a smaller window, with an Import tab only when there is something to import
 - Show Sign In with Browser… only for an address whose server offers sign-in through a browser
-- Say plainly when the password is wrong or the server has no such account, in Welcome, Preferences and the CLI
-- Edit My Profile in a window of its own, with the less-used fields under More Details, and close it once Save is done
-- Choose each device's trust from a pop-up in Device Fingerprints, and reset every session with the contact and your other devices there with Reset All Sessions…
+- Say plainly when the password is wrong or the server has no such account
+- Edit My Profile in its own window, with the less-used fields under More Details
+- Choose each device's trust from a pop-up in Device Fingerprints
+- Reset sessions with a contact and your own other devices at once with Reset All Sessions…
 - Import accounts as well as chat history with File ▸ Import from Adium…, which replaces Import Adium Logs…
 - Say in `ducko omemo devices` when a contact's devices can't be listed, with `listed` in its JSON output
-- Show Room Settings in its own window with General, Access and Members tabs, plain labels and one members list
-- Open Room Settings by itself when joining creates a room, and unlock the room when you close it without saving
+- Show Room Settings in its own window, with General, Access and Members tabs and plain labels
+- Open Room Settings when joining creates a room, and unlock the room if you close it unsaved
 - Change account settings in place in Settings › Accounts, with each account's status shown in the list
 
 ### Fixed
 
 - Fix the text cursor showing over the jump to newest button
 - Show the address of a contact without a name only once in Contact Info
-- Keep a long Block or Unblock title on one line in Contact Info, with the full title as a tooltip
+- Keep a long Block or Unblock title on one line in Contact Info, with a full-title tooltip
 - Keep the rows of Contact Info in place when editing starts or ends
 - Keep a contact's name intact when it contains an ampersand or a line break
 - Refuse a second change to a contact while the first is still saving, instead of losing the first
@@ -738,7 +741,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.20.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.21.0...HEAD
+[0.21.0]: https://github.com/ducko-im/ducko/compare/0.20.0...0.21.0
 [0.20.0]: https://github.com/ducko-im/ducko/compare/0.19.0...0.20.0
 [0.19.0]: https://github.com/ducko-im/ducko/compare/0.18.0...0.19.0
 [0.18.0]: https://github.com/ducko-im/ducko/compare/0.17.0...0.18.0
