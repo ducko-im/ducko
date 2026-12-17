@@ -569,7 +569,7 @@ When reproducing a hang, use a profile whose chat holds realistic history, with 
 
 ## Workflow
 
-Each workflow runs its scripts in the VM through `vm ui`. Define `vm` in every Bash call that uses it, since shell functions do not carry between calls. Where the session refuses a function definition, call `zsh Skills/lume-vm/scripts/vm.sh` directly, one command per call, and carry over what a block holds for all of its commands, such as an exported `DUCKO_PROFILE` and a stop when a step fails. Screenshots named without a path land in the host's `.build/vm-exchange/ducko-ui/`, where the Read tool opens them.
+Each workflow runs its scripts in the VM through `vm ui`. Define `vm` in every Bash call that uses it, since shell functions do not carry between calls. Where the session refuses a function definition, call `zsh Skills/lume-vm/scripts/vm.sh` directly, one command per call, and carry over what a block holds for all of its commands, such as an exported `DUCKO_PROFILE` and a stop when a step fails. Screenshots named without a path land in the host's `.build/vm-exchange/ducko-ui/`, where the Read tool opens them. When several steps must run in one guest command, such as within a Prosody pause that must stay under 30 seconds (the `/lume-vm` skill's Test servers), run `vm sync` first, then call the build folder's scripts (`/Users/lume/work/ducko/Skills/ducko-ui/scripts/`) through `vm gui` by path or with `bash`, never `zsh`: their helpers are bash. Export `DUCKO_UI_OUTPUT_DIR="/Volumes/My Shared Files/vm-exchange/ducko-ui"`, and `DUCKO_PROFILE` when the run uses one, as `vm ui` does. Such a command neither copies the tree nor holds the guest run lock.
 
 ### Fresh install E2E test
 
