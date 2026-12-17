@@ -92,7 +92,7 @@ extension ChatService {
     }
 
     /// Forgets which of a deleted account's peers send no chat states.
-    func forgetAccount(_ accountID: UUID) {
+    func forgetChatStateUse(of accountID: UUID) {
         chatStateSilentPeers.removeValue(forKey: accountID)
     }
 

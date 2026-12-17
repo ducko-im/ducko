@@ -19,6 +19,7 @@ DuckoData   # depends on DuckoCore
 DuckoUI     # depends on DuckoCore
 DuckoApp    # depends on all + Sparkle
 DuckoCLI    # depends on DuckoCore, DuckoData, DuckoXMPP + swift-argument-parser
+DuckoStatusIconHelper   # standalone, no dependencies; the executable of the bundled status icon apps
 ```
 
 These boundaries are strict:
@@ -55,7 +56,7 @@ After `swift build`, binaries are directly runnable from `.build/debug/` (e.g., 
 
 GUI automation (smoke tests, the ducko-ui scripts, the `UILayer` integration suites) runs in the Lume VM, so the user's Mac is not disturbed. Run a ducko-ui script with `zsh Skills/lume-vm/scripts/vm.sh ui <script> [args]` and the integration suites with `vm.sh itest [swift test args]`. Both first copy the working tree into the VM. Run them on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1`. `/preview` runs on the Mac. When another session holds the VM, wait or ask the user; never fall back to the Mac.
 
-`Sources/DuckoTestSupport/` is a regular library target that hosts shared test mocks and helpers (`MockPersistenceStore`, `MockTranscriptStore`, `NullCredentialStore`, `boundedOutcome`). The `DuckoXMPPTests`, `DuckoCoreTests`, `DuckoDataTests`, `DuckoUITests` and `DuckoCLITests` targets depend on it via plain `import DuckoTestSupport`. Add new shared fakes here when more than one test target needs them — single-target fakes stay in the target's own folder. When a test needs more from `MockTransport` (a counter, a connect-failure timing, a held send), add a narrow opt-in hook to it rather than an `XMPPTransport` conformer that forwards to it.
+`Sources/DuckoTestSupport/` is a regular library target that hosts shared test mocks and helpers (`MockPersistenceStore`, `MockTranscriptStore`, `NullCredentialStore`, `boundedOutcome`). The `DuckoXMPPTests`, `DuckoCoreTests`, `DuckoDataTests`, `DuckoUITests`, `DuckoAppTests` and `DuckoCLITests` targets depend on it via plain `import DuckoTestSupport`. Add new shared fakes here when more than one test target needs them — single-target fakes stay in the target's own folder. When a test needs more from `MockTransport` (a counter, a connect-failure timing, a held send), add a narrow opt-in hook to it rather than an `XMPPTransport` conformer that forwards to it.
 
 ### TLS integration fixtures
 
@@ -119,7 +120,7 @@ Scripts/create_dmg.sh                    # wrap .app in DMG
 Scripts/release.sh                       # build, sign, notarize, DMG, zip
 ```
 
-`Resources/Entitlements.plist` holds app entitlements. `Resources/Assets.car` is the precompiled Liquid Glass icon.
+`Resources/Entitlements.plist` holds app entitlements. `Resources/Assets.car` is the precompiled Liquid Glass icon. `Resources/StatusIcons/` holds one such catalog per status face the Dock shows. `Scripts/package_app.sh` wraps each in a helper app under `Contents/Helpers`, because the system draws only an app's icon in the user's icon style. `Resources/MenuBar/` holds the menu bar templates.
 
 `Scripts/package_app.sh` injects `<key>DuckoBuildConfiguration</key><string>${CONF}</string>` (`debug` or `release`) into the bundle's `Info.plist`. The integration-test UI harness (`AppAccessor.assertDebugBundle`) reads this pre-launch and refuses to spawn a release-built bundle, since release ignores `DUCKO_PROFILE` and would route test credentials into the production Keychain and `~/Library/Application Support/Ducko/`.
 

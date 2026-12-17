@@ -61,7 +61,9 @@ let package = Package(
                 .product(name: "Logging", package: "swift-log")
             ]
         ),
-        .testTarget(name: "DuckoAppTests", dependencies: ["DuckoApp"]),
+        .testTarget(name: "DuckoAppTests", dependencies: ["DuckoApp", "DuckoTestSupport"]),
+
+        .executableTarget(name: "DuckoStatusIconHelper"),
 
         .executableTarget(
             name: "DuckoCLI",

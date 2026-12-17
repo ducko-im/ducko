@@ -67,7 +67,7 @@ struct ChatContainerStateTests {
         ConversationKey(accountID: accountID, jid: jid)
     }
 
-    private struct PruneFixture {
+    private struct RoomFixture {
         let container: ChatContainerState
         let environment: AppEnvironment
         let account: Account
@@ -75,9 +75,8 @@ struct ChatContainerStateTests {
         let roomJIDString = "room@conference.example.com"
     }
 
-    /// Builds a container with a single groupchat conversation seeded in the store,
-    /// for the `pruneClosedConversations` tests.
-    private static func makePruneFixture() async throws -> PruneFixture {
+    /// Builds a container with a single groupchat conversation seeded in the store.
+    private static func makeRoomFixture() async throws -> RoomFixture {
         let store = MockPersistenceStore()
         let transcripts = MockTranscriptStore()
         let account = try Account(
@@ -100,7 +99,7 @@ struct ChatContainerStateTests {
         ))
         let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
         try await environment.accountService.loadAccounts()
-        return PruneFixture(
+        return RoomFixture(
             container: ChatContainerState(environment: environment, defaults: PreferencesFixture().defaults),
             environment: environment,
             account: account,
@@ -662,8 +661,8 @@ struct ChatContainerStateTests {
         #expect(container.orderedTabs == [key("bob@example.com", id)])
     }
 
-    @Test func `pruneClosedConversations closes a tab whose conversation was deleted`() async throws {
-        let fixture = try await Self.makePruneFixture()
+    @Test func `a tab closes once its conversation is deleted`() async throws {
+        let fixture = try await Self.makeRoomFixture()
         let container = fixture.container
         let id = fixture.account.id
         let peerJIDString = "bob@example.com"
@@ -676,15 +675,13 @@ struct ChatContainerStateTests {
             .roomDestroyed(room: fixture.roomJID, reason: nil, alternateVenue: nil),
             accountID: id
         )
-        container.pruneClosedConversations()
 
-        // The room tab is gone; the still-live 1:1 tab stays.
-        #expect(container.orderedTabs == [key(peerJIDString, id)])
+        try await eventually { container.orderedTabs == [key(peerJIDString, id)] }
         #expect(container.state(for: key(fixture.roomJIDString, id)) == nil)
     }
 
-    @Test func `pruneClosedConversations closing the selected tab selects a neighbor`() async throws {
-        let fixture = try await Self.makePruneFixture()
+    @Test func `the selected tab closing with its conversation selects a neighbor`() async throws {
+        let fixture = try await Self.makeRoomFixture()
         let container = fixture.container
         let id = fixture.account.id
         let peerJIDString = "bob@example.com"
@@ -697,25 +694,98 @@ struct ChatContainerStateTests {
             .roomDestroyed(room: fixture.roomJID, reason: nil, alternateVenue: nil),
             accountID: id
         )
-        container.pruneClosedConversations()
 
-        // The selected room tab is pruned; selection falls to the surviving tab.
-        #expect(container.orderedTabs == [key(peerJIDString, id)])
+        try await eventually { container.orderedTabs == [key(peerJIDString, id)] }
         #expect(container.selectedKey == key(peerJIDString, id))
     }
 
-    @Test func `pruneClosedConversations leaves a still-loading tab alone`() async throws {
-        let fixture = try await Self.makePruneFixture()
+    /// Adding the account again finds its kept conversations, under the same IDs and the new account.
+    @Test func `the tab of a removed account stays closed when the account is added again`() async throws {
+        let fixture = try await Self.makeFixture()
         let container = fixture.container
-        let id = fixture.account.id
+        let peerJIDString = "bob@example.com"
+        await openAndAwaitLoad(container, peerJIDString, fixture.accountID)
+        await openAndAwaitLoad(container, peerJIDString, fixture.accountID2)
+        let environment = fixture.environment
+        let conversationID = try #require(container.state(for: key(peerJIDString, fixture.accountID))?.conversation?.id)
 
-        // `open` loads on a background Task; pruning synchronously — before any
-        // await lets that load run — sees a nil conversation and must NOT close
-        // the freshly opened tab (it isn't in `openConversations` yet).
-        container.open(fixture.roomJIDString, accountID: id)
-        #expect(container.state(for: key(fixture.roomJIDString, id))?.conversation == nil)
-        container.pruneClosedConversations()
-        #expect(container.orderedTabs == [key(fixture.roomJIDString, id)])
+        await environment.removeAccount(fixture.accountID, includeHistory: false)
+        let newID = try await environment.accountService.createAccount(jidString: "alice@example.com")
+        try await environment.chatService.loadConversations(for: newID)
+        #expect(environment.chatService.shownConversations.first { $0.id == conversationID }?.accountID == newID)
+
+        try await eventually { container.orderedTabs == [key(peerJIDString, fixture.accountID2)] }
+    }
+
+    /// The chat window is closed in these tests, so nothing but the container itself closes the tabs.
+    @Test(arguments: [true, false])
+    func `the tabs of an account that is disabled or removed close without a chat window`(isRemoved: Bool) async throws {
+        let fixture = try await Self.makeFixture()
+        let container = fixture.container
+        let peerJIDString = "bob@example.com"
+        await openAndAwaitLoad(container, peerJIDString, fixture.accountID)
+        await openAndAwaitLoad(container, peerJIDString, fixture.accountID2)
+
+        if isRemoved {
+            await fixture.environment.removeAccount(fixture.accountID, includeHistory: false)
+        } else {
+            try await fixture.environment.accountService.applySetting(.isEnabled(false), to: fixture.accountID)
+        }
+
+        try await eventually { container.orderedTabs == [key(peerJIDString, fixture.accountID2)] }
+    }
+
+    /// A loading tab has no conversation yet, which is no reason to close it.
+    @Test(.timeLimit(.minutes(1)))
+    func `a tab still loading stays open`() async throws {
+        let fixture = try await Self.makeFixture()
+        let container = fixture.container
+        let entered = AsyncSemaphore()
+        let release = AsyncSemaphore()
+        await fixture.store.installFetchConversationsGate(entered: entered, release: release)
+        container.open("bob@example.com", accountID: fixture.accountID)
+        let reached = try await boundedOutcome { await entered.wait() }
+        try #require(reached != nil, "The tab's load never reached the store")
+
+        try await fixture.environment.chatService.loadConversations(for: fixture.accountID2)
+        await letScheduledActivationsRun()
+
+        #expect(container.orderedTabs == [key("bob@example.com", fixture.accountID)])
+        await release.signal()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a tab still loading when its account is disabled closes at once`() async throws {
+        let fixture = try await Self.makeFixture()
+        let container = fixture.container
+        let entered = AsyncSemaphore()
+        let release = AsyncSemaphore()
+        await fixture.store.installFetchConversationsGate(entered: entered, release: release)
+        container.open("bob@example.com", accountID: fixture.accountID)
+        let reached = try await boundedOutcome { await entered.wait() }
+        try #require(reached != nil, "The tab's load never reached the store")
+
+        try await fixture.environment.accountService.applySetting(.isEnabled(false), to: fixture.accountID)
+
+        try await eventually { !container.hasTabs }
+        await release.signal()
+    }
+
+    /// Preferences can connect a disabled account by hand, and a failed reconnect must not cost the tab its draft.
+    @Test func `a disabled account connected by hand keeps its tabs until it is disconnected`() async throws {
+        let fixture = try await Self.makeFixture()
+        let container = fixture.container
+        let accountService = fixture.environment.accountService
+        try await accountService.applySetting(.isEnabled(false), to: fixture.accountID)
+        accountService.connectionResources[fixture.accountID] = AccountService.AccountConnectionResources()
+        await openAndAwaitLoad(container, "bob@example.com", fixture.accountID)
+
+        accountService.connectionStates[fixture.accountID] = .error("Temporary sign-in failure")
+        await letScheduledActivationsRun()
+        #expect(container.orderedTabs == [key("bob@example.com", fixture.accountID)])
+
+        await accountService.disconnect(accountID: fixture.accountID)
+        try await eventually { !container.hasTabs }
     }
 
     // MARK: - Reading position

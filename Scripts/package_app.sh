@@ -91,6 +91,39 @@ if [[ -f "$ROOT/Resources/Assets.car" ]]; then
   cp "$ROOT/Resources/Assets.car" "$APP/Contents/Resources/Assets.car"
 fi
 
+# Build one helper app per status face other than Available, whose icon the app shows in the Dock. The system draws an
+# app's icon in the user's icon style, which it does for no other bundled image.
+HELPERS="$APP/Contents/Helpers"
+install_status_icon() {
+  local status="$1"
+  local helper="$HELPERS/$status.app"
+  mkdir -p "$helper/Contents/MacOS" "$helper/Contents/Resources"
+  install_binary DuckoStatusIconHelper "$helper/Contents/MacOS/DuckoStatusIconHelper"
+  cp "$ROOT/Resources/StatusIcons/$status.car" "$helper/Contents/Resources/Assets.car"
+  cat > "$helper/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>${status}</string>
+    <key>CFBundleIdentifier</key><string>${BUNDLE_ID}.status.${status}</string>
+    <key>CFBundleExecutable</key><string>DuckoStatusIconHelper</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>${MARKETING_VERSION}</string>
+    <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
+    <key>LSMinimumSystemVersion</key><string>${MACOS_MIN_VERSION}</string>
+    <key>LSUIElement</key><true/>
+    <key>CFBundleIconName</key><string>${status}</string>
+</dict>
+</plist>
+PLIST
+}
+for catalog in "$ROOT/Resources/StatusIcons/"*.car; do
+  install_status_icon "$(basename "$catalog" .car)"
+done
+
+cp "$ROOT/Resources/MenuBar/"*.png "$APP/Contents/Resources/"
+
 cp -R "$ROOT/Resources/ThirdPartyLicenses" "$APP/Contents/Resources/"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 
@@ -131,6 +164,12 @@ sign_frameworks() {
 }
 sign_frameworks
 
+# A helper app as built carries only its executable's linker signature, which seals nothing, and signing the app accepts
+# it. So each helper is signed first.
+for helper in "$HELPERS/"*.app; do
+  codesign "${CODESIGN_ARGS[@]}" "$helper"
+done
+
 # Sign loose executables outside Frameworks (the embedded `ducko` CLI in Resources). Signing the
 # app bundle seals them as resources but keeps their linker ad-hoc signature, which notarization
 # rejects: every Mach-O needs the Developer ID signature, hardened runtime, and a secure timestamp.
@@ -141,5 +180,8 @@ done < <(find "$APP/Contents/Resources" -type f -perm -111 -print0)
 codesign "${CODESIGN_ARGS[@]}" \
   --entitlements "$APP_ENTITLEMENTS" \
   "$APP"
+
+# Signing the app succeeds even over nested code that was never signed, which this verification rejects.
+codesign --verify --deep --strict "$APP"
 
 echo "Created $APP"

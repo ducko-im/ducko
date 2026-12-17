@@ -694,6 +694,25 @@ struct AccountServiceBrowserSignInTests {
         #expect(harness.service.browserSignInNeeded.isEmpty)
     }
 
+    /// The provider can take seconds to answer, and the account's unread messages and chat tabs go before that.
+    @Test(.timeLimit(.minutes(1)))
+    func `A deleted account is reported before the provider revokes its grant`() async throws {
+        let reported = OSAllocatedUnfairLock<[UUID]>(initialState: [])
+        let reportedAtRevocation = OSAllocatedUnfairLock<[[UUID]]>(initialState: [])
+        let provider = makeProvider {
+            let soFar = reported.withLock { $0 }
+            reportedAtRevocation.withLock { $0.append(soFar) }
+        }
+        let harness = BrowserSignInHarness(credentials: MockCredentialStore(), provider: provider)
+        let id = try await harness.addAccount(.browser)
+        harness.service.onAccountDeleted = { deletedID in reported.withLock { $0.append(deletedID) } }
+
+        try await harness.service.deleteAccount(id)
+
+        #expect(reportedAtRevocation.withLock { $0 } == [[id]])
+        #expect(reported.withLock { $0 } == [id])
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func `Deleting an account whose stored grant cannot be decoded still deletes it`() async throws {
         let harness = BrowserSignInHarness()

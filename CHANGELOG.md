@@ -8,16 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Show your status in the Dock icon, as a straw hat for Away and Extended Away, headphones for Do Not Disturb, closed eyes for Offline and an upward gaze for automatic Away
 - Add `/omemo-trust`, `/omemo-untrust`, `/group-add`, `/group-remove` and `/ask-to-see` to `ducko interactive`
 
 ### Changed
 
+- Show a duck with your status's face in the menu bar instead of speech bubbles
 - Draw the send button in Ducko's blue, and show it and Save Edit in gray while they can't be used
 - Make the message bar shorter, with a single line of text centered between its buttons
 - Title Contact Info's block button Block Contact… instead of naming the contact
 
 ### Fixed
 
+- Keep the Dock's unread badge up to date while Contacts is closed
+- Take a removed or disabled account's chats out of the Dock badge and Contacts, and close its chat tabs, right away
 - Fix `/roster`, `/who`, `/group` and `/rename` in `ducko interactive` finding no contacts right after signing in
 - Name the person rather than the room in the CLI's lines for a room's corrections, retractions and relayed invitations
 - Show the address as stored in `ducko bookmarks add` and `remove`, and leave out an empty message id in moderation lines

@@ -48,6 +48,25 @@ struct AccountServiceSettingsTests {
         #expect(service.accounts.first?.displayName == nil)
     }
 
+    /// Preferences can connect a disabled account by hand. Its chats then stay until the user disconnects it, so no
+    /// reconnect or failed sign-in closes their tabs, drafts included.
+    @Test
+    func `A disabled account shows its chats from a connect by hand until it is disconnected`() async throws {
+        let service = try await makeLoadedService()
+        #expect(service.showsChats(of: account.id))
+        #expect(!service.showsChats(of: UUID()))
+
+        try await service.applySetting(.isEnabled(false), to: account.id)
+        #expect(!service.showsChats(of: account.id))
+
+        service.connectionResources[account.id] = AccountService.AccountConnectionResources()
+        service.connectionStates[account.id] = .error("Temporary sign-in failure")
+        #expect(service.showsChats(of: account.id))
+
+        await service.disconnect(accountID: account.id)
+        #expect(!service.showsChats(of: account.id))
+    }
+
     @Test
     func `Disabling an account runs the disable hook, and enabling it again does not`() async throws {
         let service = try await makeLoadedService()

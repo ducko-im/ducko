@@ -75,7 +75,7 @@ Project-specific [agent skills](https://agentskills.io/) live in `Skills/`. See 
 
 ## Architecture
 
-Six SwiftPM modules with clear dependency boundaries:
+Seven SwiftPM modules with clear dependency boundaries:
 
 ```
 DuckoXMPP  (standalone XMPP protocol implementation)
@@ -90,6 +90,8 @@ DuckoData    DuckoUI
     +-- DuckoApp --+  (+ Sparkle)
 
 DuckoCLI  →  depends on DuckoCore, DuckoData, DuckoXMPP  (+ swift-argument-parser)
+
+DuckoStatusIconHelper  (standalone)
 ```
 
 | Module | Purpose |
@@ -100,6 +102,7 @@ DuckoCLI  →  depends on DuckoCore, DuckoData, DuckoXMPP  (+ swift-argument-par
 | **DuckoUI** | View layer. SwiftUI views, view models, window management. |
 | **DuckoApp** | GUI entry point. Dependency wiring, menu bar, Sparkle updates, lifecycle. |
 | **DuckoCLI** | CLI entry point. Subcommands, interactive REPL, terminal output formatting. |
+| **DuckoStatusIconHelper** | Stub executable of the helper apps whose icons the Dock shows for the user's status. |
 
 ## Key Decisions
 

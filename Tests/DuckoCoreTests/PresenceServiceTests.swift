@@ -780,6 +780,51 @@ enum PresenceServiceTests {
         }
     }
 
+    @MainActor
+    struct AutoAwayApplication {
+        @Test
+        func `automatic Away applies to an account without its own status until the user returns`() async {
+            let service = makePresenceService()
+            #expect(!service.isAutoAwayApplied(to: testAccountID))
+
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+            #expect(service.isAutoAwayApplied(to: testAccountID))
+
+            await service.applyIdleTransition(idleTime: 0, timeout: 300)
+            #expect(!service.isAutoAwayApplied(to: testAccountID))
+        }
+
+        @Test
+        func `automatic Away leaves an account with its own status alone`() async {
+            let service = makePresenceService()
+            await service.applyAccountPresence(.away, message: nil, accountID: testAccountID, connect: { _ in }, disconnect: { _ in })
+
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+
+            #expect(!service.isAutoAwayApplied(to: testAccountID))
+        }
+
+        @Test(arguments: [(PresenceService.PresenceStatus.away, false), (.xa, true), (.dnd, true)])
+        func `an Away picked before going idle stays the user's own`(_ picked: PresenceService.PresenceStatus, isAutoAway: Bool) async {
+            let service = makePresenceService()
+            await service.applyGlobalPresence(picked, message: nil, connect: { _ in }, disconnect: { _ in })
+
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+
+            #expect(service.isAutoAwayApplied(to: testAccountID) == isAutoAway)
+        }
+
+        @Test
+        func `picking a status while idle ends automatic Away`() async {
+            let service = makePresenceService()
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+
+            await service.applyGlobalPresence(.away, message: nil, connect: { _ in }, disconnect: { _ in })
+
+            #expect(!service.isAutoAwayApplied(to: testAccountID))
+        }
+    }
+
     struct ConnectionStateClassification {
         @Test(arguments: [
             (AccountService.ConnectionState?.none, true),

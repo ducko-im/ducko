@@ -369,11 +369,11 @@ public final class PresenceService {
         idleMonitorTask = nil
     }
 
-    /// Applies one idle poll's state transition. Activates auto-away once idle past `timeout` — but never for
-    /// a user who is deliberately `.offline` — and restores the held presence on the return to activity. Both
-    /// transitions broadcast to every account.
+    /// Applies one idle poll's state transition. Activates auto-away once idle past `timeout`, unless the user picked
+    /// `.offline` or `.away`. Restores the held presence on the return to activity. Both transitions broadcast to every
+    /// account.
     func applyIdleTransition(idleTime: TimeInterval, timeout: TimeInterval) async {
-        if idleTime >= timeout, !autoAwayActive, myPresence != .offline {
+        if idleTime >= timeout, !autoAwayActive, myPresence != .offline, myPresence != .away {
             previousPresence = myPresence
             autoAwayActive = true
             myPresence = .away
@@ -594,6 +594,11 @@ public final class PresenceService {
             return (.offline, nil)
         }
         return effectivePresence(for: accountID)
+    }
+
+    /// Whether automatic Away decides what `accountID` broadcasts. An account with its own status keeps it while idle.
+    public func isAutoAwayApplied(to accountID: UUID) -> Bool {
+        autoAwayActive && presenceOverridesByAccount[accountID] == nil
     }
 
     /// Every enabled account's displayed presence, in `accounts` order.

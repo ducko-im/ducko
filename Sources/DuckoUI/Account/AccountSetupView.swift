@@ -82,7 +82,8 @@ struct AccountSetupView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            if let iconImage = NSApplication.shared.applicationIconImage {
+            // Not `applicationIconImage`, which shows the current status in the Dock.
+            if let iconImage = NSImage(named: NSImage.applicationIconName) {
                 Image(nsImage: iconImage)
                     .resizable()
                     .scaledToFit()

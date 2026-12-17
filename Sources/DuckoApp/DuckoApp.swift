@@ -15,10 +15,11 @@ struct DuckoApp: App {
     @State private var chatContainer: ChatContainerState
     @State private var transcriptScope = TranscriptScope()
     @State private var generalPreferences = GeneralPreferences()
-    @State private var statusBarPreferences = StatusBarPreferences()
+    @State private var statusBarPreferences: StatusBarPreferences
     @State private var contactList = ContactListWindowState()
     @State private var updateManager = UpdateManager()
     @State private var notificationManager = NotificationManager()
+    @State private var dockStatusIcon: DockStatusIcon
     @State private var importActivity = ImportActivity()
     @FocusedValue(\.chatWindowState) private var focusedChatWindowState
     @FocusedValue(\.contactListWindowState) private var focusedContactListWindowState
@@ -41,6 +42,11 @@ struct DuckoApp: App {
             self.environment = env
             let chatContainer = ChatContainerState(environment: env, defaults: PreferencesDefaults.store)
             self.chatContainer = chatContainer
+            let statusBarPreferences = StatusBarPreferences()
+            self.statusBarPreferences = statusBarPreferences
+            self.dockStatusIcon = DockStatusIcon(
+                environment: env, preferences: statusBarPreferences, helpers: Bundle.main.bundleURL.appending(path: "Contents/Helpers")
+            )
             AppStateObserver(accountService: env.accountService)
             AppDelegate.environment = env
             AppDelegate.chatContainer = chatContainer
@@ -93,9 +99,6 @@ struct DuckoApp: App {
                 .task {
                     notificationManager.requestAuthorization()
                     wireNotifications()
-                }
-                .onChange(of: totalUnread) { _, newValue in
-                    notificationManager.updateDockBadge(totalUnread: newValue)
                 }
         }
         .defaultSize(width: 280, height: 320)
@@ -440,8 +443,12 @@ struct DuckoApp: App {
             }
         }
 
-        MenuBarExtra("Ducko", systemImage: "bubble.left.and.bubble.right.fill", isInserted: $generalPreferences.showInMenuBar) {
+        MenuBarExtra(isInserted: $generalPreferences.showInMenuBar) {
             MenuBarStatusView()
+                .environment(environment)
+                .environment(statusBarPreferences)
+        } label: {
+            MenuBarStatusLabel()
                 .environment(environment)
                 .environment(statusBarPreferences)
         }
@@ -464,15 +471,13 @@ struct DuckoApp: App {
         focusedChatWindowState != nil && chatContainer.canCycleTabs
     }
 
-    private var totalUnread: Int {
-        environment.chatService.openConversations.badgedUnreadTotal
-    }
-
     private func wireNotifications() {
         wireMessageAttention()
         wireFileOfferAttention()
         wireRoomCreation()
-        notificationManager.onNotificationTapped = { [chatContainer] jidString, accountID in
+        notificationManager.onNotificationTapped = { [chatContainer, environment] jidString, accountID in
+            // A notification can outlast its account, or the account's being enabled, and then opens nothing.
+            guard accountID.map(environment.accountService.showsChats) ?? true else { return }
             chatContainer.open(jidString, accountID: accountID)
             openChatWindow()
         }

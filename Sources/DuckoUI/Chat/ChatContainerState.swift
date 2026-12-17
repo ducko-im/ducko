@@ -95,6 +95,19 @@ public final class ChatContainerState {
     public init(environment: AppEnvironment, defaults: UserDefaults) {
         self.environment = environment
         self.defaults = defaults
+
+        // Here rather than in the chat window's view, so no tab outlives its conversation while the window is closed.
+        Task { [weak self] in
+            let staleTabs = Observations<[ConversationKey], Never>.untilFinished { [weak self] in
+                guard let self else { return .finish }
+                return .next(self.staleTabs)
+            }
+            for await keys in staleTabs {
+                for key in keys {
+                    self?.close(key)
+                }
+            }
+        }
     }
 
     public var selectedState: ChatWindowState? {
@@ -190,20 +203,19 @@ public final class ChatContainerState {
         isShowingNewChat = true
     }
 
-    /// Closes any open tab whose backing conversation no longer exists in the
-    /// service — e.g. a destroyed MUC room that `ChatService.handleRoomDestroyed`
-    /// removed from `openConversations` — so a deleted conversation can't linger
-    /// as a usable tab. Tabs still mid-`load()` (nil conversation) are left alone;
-    /// they aren't in `openConversations` yet but aren't stale either. Driven by
-    /// `ChatContainerView` observing `chatService.openConversations`.
-    public func pruneClosedConversations() {
-        let liveIDs = Set(environment.chatService.openConversations.map(\.id))
-        let stale = orderedTabs.filter { key in
-            guard let id = states[key]?.conversation?.id else { return false }
-            return !liveIDs.contains(id)
-        }
-        for key in stale {
-            close(key)
+    /// The tabs of an account whose chats the app does not show, such as one that was disabled or removed. Also those whose
+    /// conversation the app no longer shows, such as a destroyed room's. A tab that is still loading or failed to load has
+    /// no conversation and goes only with its account.
+    private var staleTabs: [ConversationKey] {
+        guard !orderedTabs.isEmpty else { return [] }
+        let accountService = environment.accountService
+        let shownAccounts = Dictionary(
+            environment.chatService.shownConversations.map { ($0.id, $0.accountID) }, uniquingKeysWith: { first, _ in first }
+        )
+        return orderedTabs.filter { key in
+            if let accountID = key.accountID, !accountService.showsChats(of: accountID) { return true }
+            guard let conversation = states[key]?.conversation else { return false }
+            return shownAccounts[conversation.id] != conversation.accountID
         }
     }
 

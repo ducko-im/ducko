@@ -31,7 +31,7 @@ struct ContactListView: View {
         let unfilteredGroups = environment.rosterService.groups
         let rows = ContactListRows.build(
             ContactListRows.Inputs(
-                conversations: environment.chatService.openConversations,
+                conversations: environment.chatService.shownConversations,
                 groups: unfilteredGroups,
                 searchText: windowState.searchText,
                 hideOffline: preferences.hideOffline,

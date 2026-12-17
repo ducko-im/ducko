@@ -277,15 +277,16 @@ end collectIdentifiers
 -- The one item of menuElement named exactly accountWanted (isExactly), else the one item whose name contains it, as
 -- AppleScript compares by default. So "Work" never picks "Work Archive" by its position in the menu. Returns the text
 -- "none" when no item matches, and "ambiguous" when several do, as when two accounts share a display name. Callers
--- tell those apart from an item by its class.
-on accountMenuItem(menuElement, accountWanted)
+-- tell those apart from an item by its class. With submenusOnly, only items that open a submenu count, for a menu that
+-- lists other items, such as statuses, beside its account submenus.
+on accountMenuItem(menuElement, accountWanted, submenusOnly)
     tell application "System Events"
         set exactMatches to {}
         set candidates to {}
         repeat with menuEntry in (menu items of menuElement)
             set entryName to missing value
             try
-                set entryName to name of menuEntry
+                if not submenusOnly or (count of menus of menuEntry) > 0 then set entryName to name of menuEntry
             end try
             if entryName is not missing value then
                 if my isExactly(entryName, accountWanted) then set end of exactMatches to contents of menuEntry
@@ -755,17 +756,17 @@ EOF
 
 # Set the AppleScript variable accountItem to the item of the open menu menu_expr that matches account_expr, as
 # accountMenuItem matches. An unknown or ambiguous account stops the script with an error naming place, such as
-# "picker", after closing the menu with Escape when close_menu is `close`.
-# Args: menu_expr account_expr place [close_menu]
+# "picker", after closing the menu with Escape. With submenus_only `true`, only items that open a submenu match.
+# Args: menu_expr account_expr place [submenus_only]
 ducko_as_resolve_account_item() {
     local menu_expr="$1"
     local account_expr="$2"
     local place="$3"
-    local close_menu="${4:-}"
-    echo "                set accountItem to my accountMenuItem(${menu_expr}, ${account_expr})"
-    echo "                if class of accountItem is text then"
-    [[ "$close_menu" == close ]] && echo "                    key code 53"
+    local submenus_only="${4:-false}"
     cat << EOF
+                set accountItem to my accountMenuItem(${menu_expr}, ${account_expr}, ${submenus_only})
+                if class of accountItem is text then
+                    key code 53
                     if accountItem = "none" then return "ERROR: account not in the ${place}: " & ${account_expr}
                     return "ERROR: several accounts in the ${place} match " & ${account_expr} & "; pass a label only one account shows"
                 end if
@@ -785,7 +786,7 @@ ducko_as_pick_account() {
 $(ducko_as_find_element_by_id "$id_expr" "$window_var" "account picker not found" "accountPicker")
                 click accountPicker
                 delay 0.3
-$(ducko_as_resolve_account_item "menu 1 of accountPicker" "$account_expr" "picker" close)
+$(ducko_as_resolve_account_item "menu 1 of accountPicker" "$account_expr" "picker")
                 click accountItem
                 delay 0.2
             end if

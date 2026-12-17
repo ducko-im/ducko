@@ -4,7 +4,7 @@
 # need "Show Ducko in menu bar" on (the default).
 # Usage: ducko-account-status.sh ACCOUNT <available|away|xa|dnd|offline>
 #   ACCOUNT: the account's label in the menu (its display name, else its JID). It matches the item named ACCOUNT,
-#            else the one item containing it.
+#            else the one item containing it. Only account submenus match, never a status row such as Away.
 #   offline disconnects just that account; any other status connects it if needed
 set -euo pipefail
 
@@ -37,7 +37,7 @@ on run argv
             on error
                 return "ERROR: Menu-bar extra not found (is Show Ducko in menu bar on?)"
             end try
-$(ducko_as_resolve_account_item extraMenu accountLabel "menu-bar menu" close)
+$(ducko_as_resolve_account_item extraMenu accountLabel "menu-bar menu" true)
             click accountItem
             delay 0.2
             try

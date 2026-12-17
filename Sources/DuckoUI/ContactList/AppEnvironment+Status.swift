@@ -8,6 +8,12 @@ extension AppEnvironment {
         presenceService.displayedPresence(for: identityAccount(preferences: preferences)?.id)
     }
 
+    /// The face the Dock and the menu bar show for the status the Contacts header shows.
+    public func identityStatusFace(preferences: StatusBarPreferences) -> StatusFace {
+        let isAutoAway = identityAccount(preferences: preferences).map { presenceService.isAutoAwayApplied(to: $0.id) } ?? false
+        return StatusFace.resolve(status: identityPresence(preferences: preferences).status, isAutoAway: isAutoAway)
+    }
+
     /// Applies a presence to every enabled account, connecting or disconnecting accounts as the status requires.
     func applyGlobalStatus(_ status: PresenceService.PresenceStatus, message: String?) {
         Task {

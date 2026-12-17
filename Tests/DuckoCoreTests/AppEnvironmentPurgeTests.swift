@@ -180,6 +180,66 @@ extension AppEnvironmentPurgeTests {
         #expect(env.avatarService.ownAvatarHash(for: id) == nil)
     }
 
+    @Test(arguments: [true, false])
+    static func `removing an account takes its chats and unread messages away at once`(includeHistory: Bool) async throws {
+        let store = MockPersistenceStore()
+        let env = makeEnvironment(store: store)
+        let removedID = try await seedUnreadChat(env, store: store, jidString: "first@example.com", unreadCount: 3)
+        let keptID = try await seedUnreadChat(env, store: store, jidString: "second@example.com", unreadCount: 2)
+        #expect(env.chatService.openConversations.badgedUnreadTotal == 5)
+
+        await env.removeAccount(removedID, includeHistory: includeHistory)
+
+        #expect(env.chatService.openConversations.map(\.accountID) == [keptID])
+        #expect(env.chatService.openConversations.badgedUnreadTotal == 2)
+        await env.shutdown(within: .seconds(2))
+    }
+
+    /// The chats stay loaded while the account is disabled, and a load that ends afterwards does not show them.
+    @Test(arguments: [Teardown.disable, .disableFailingRefresh])
+    static func `a disabled account's chats and unread messages are not shown until it is enabled again`(teardown: Teardown) async throws {
+        let store = MockPersistenceStore()
+        let env = makeEnvironment(store: store)
+        let disabledID = try await seedUnreadChat(env, store: store, jidString: "first@example.com", unreadCount: 3)
+        let keptID = try await seedUnreadChat(env, store: store, jidString: "second@example.com", unreadCount: 2)
+        #expect(env.chatService.shownConversations.badgedUnreadTotal == 5)
+
+        try await teardown.run(on: env, store: store, accountID: disabledID)
+        #expect(env.chatService.shownConversations.map(\.accountID) == [keptID])
+
+        try await env.chatService.loadConversations(for: disabledID)
+        #expect(env.chatService.shownConversations.map(\.accountID) == [keptID])
+
+        try await env.accountService.applySetting(.isEnabled(true), to: disabledID)
+        #expect(env.chatService.shownConversations.badgedUnreadTotal == 5)
+        await env.shutdown(within: .seconds(2))
+    }
+
+    @Test static func `an account that could not be deleted keeps its chats`() async throws {
+        let store = MockPersistenceStore()
+        let env = makeEnvironment(store: store)
+        let accountID = try await seedUnreadChat(env, store: store, jidString: "first@example.com", unreadCount: 3)
+        await store.setDeleteAccountError(CancellationError())
+
+        await #expect(throws: CancellationError.self) { try await env.accountService.deleteAccount(accountID) }
+
+        #expect(env.chatService.shownConversations.badgedUnreadTotal == 3)
+        await env.shutdown(within: .seconds(2))
+    }
+
+    /// An account with one unread chat, loaded as Contacts loads it.
+    private static func seedUnreadChat(
+        _ env: AppEnvironment, store: MockPersistenceStore, jidString: String, unreadCount: Int
+    ) async throws -> UUID {
+        let id = try await env.accountService.createAccount(jidString: jidString)
+        let peer = try #require(BareJID.parse("peer@example.com"))
+        try await store.upsertConversation(Conversation(
+            id: UUID(), accountID: id, jid: peer, type: .chat, isMuted: false, unreadCount: unreadCount, createdAt: Date()
+        ))
+        try await env.chatService.loadConversations(for: id)
+        return id
+    }
+
     private static func seedCaches(_ env: AppEnvironment, store: MockPersistenceStore, name: String) async throws -> (id: UUID, peer: BareJID) {
         let id = try await env.accountService.createAccount(jidString: "\(name)@example.com")
         let peer = try #require(BareJID.parse("\(name)-peer@example.com"))

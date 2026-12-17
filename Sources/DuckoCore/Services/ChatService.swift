@@ -9,6 +9,16 @@ private let log = Logger(label: "im.ducko.core.chat")
 @MainActor @Observable
 public final class ChatService { // swiftlint:disable:this type_body_length
     public private(set) var openConversations: [Conversation] = []
+    /// The open conversations without those of an account whose chats `AccountService.showsChats(of:)` hides. A disabled
+    /// account's stay in `openConversations`, so their settings, such as muting, are known while it is connected by hand,
+    /// and their unread messages count again once it is enabled.
+    public var shownConversations: [Conversation] {
+        guard let accountService else { return openConversations }
+        let hidden = Set(accountService.accounts.map(\.id).filter { !accountService.showsChats(of: $0) })
+        guard !hidden.isEmpty else { return openConversations }
+        return openConversations.filter { $0.accountID.map(hidden.contains) != true }
+    }
+
     /// Per-account conversation cache. `openConversations` is the rebuilt union of every slot,
     /// so a fetch/refresh on one account never drops another account's conversations. Stays the
     /// source of truth behind the published union — mutate slots and call `rebuildOpenConversations()`.
@@ -1429,6 +1439,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         roomService.clearRoomMemberships(accountID: accountID)
         roomService.clearNewlyCreatedRooms(accountID: accountID)
         deferredRoomCatchUps[accountID] = nil
+    }
+
+    /// Drops what a disconnect keeps of a deleted account: its published conversations and which of its peers send no
+    /// chat states.
+    func forgetAccount(_ accountID: UUID) {
+        conversationsByAccount.removeValue(forKey: accountID)
+        rebuildOpenConversations()
+        forgetChatStateUse(of: accountID)
     }
 
     // MARK: - Private: Group OMEMO

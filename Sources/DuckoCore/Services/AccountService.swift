@@ -105,7 +105,8 @@ public final class AccountService {
     /// Fired once an account saved as disabled has been disconnected, to drop the state a disconnect keeps showing.
     /// Skipped when a connect or a re-enable claimed the account during the teardown.
     var onAccountDisabled: ((UUID) -> Void)?
-    /// Fired once `deleteAccount(_:)` has deleted the account's data, to drop the state a disconnect keeps.
+    /// Fired once `deleteAccount(_:)` has deleted the stored account, to drop the state a disconnect keeps. It does not
+    /// wait for the provider to revoke a browser sign-in.
     var onAccountDeleted: ((UUID) -> Void)?
 
     public enum ConnectionState: Sendable {
@@ -417,12 +418,12 @@ public final class AccountService {
             account = try? await store.fetchAccounts().first { $0.id == id }
         }
         try await store.deleteAccount(id)
+        onAccountDeleted?(id)
         if let account {
             await deleteBrowserGrant(accountID: id, jid: account.jid)
         }
         deletePassword(accountID: id)
         browserSignInNeeded.remove(id)
-        onAccountDeleted?(id)
         try await loadAccounts()
     }
 
@@ -581,6 +582,13 @@ public final class AccountService {
 
     public var enabledAccounts: [Account] {
         accounts.filter(\.isEnabled)
+    }
+
+    /// Whether the app shows the account's chats: those of an enabled account, and those of a disabled one from a
+    /// connect by hand until the user disconnects it. A deleted account's are not shown.
+    public func showsChats(of accountID: UUID) -> Bool {
+        guard let account = accounts.first(where: { $0.id == accountID }) else { return false }
+        return account.isEnabled || connectionResources[accountID] != nil
     }
 
     public func tlsInfo(for accountID: UUID) -> TLSInfo? {

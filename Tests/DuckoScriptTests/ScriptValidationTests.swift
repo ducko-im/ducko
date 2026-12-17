@@ -1014,6 +1014,23 @@ extension ScriptValidationTests {
         #expect(!body.contains("AXIdentifier\" of c) is "))
     }
 
+    /// The menu-bar extra lists the status rows beside the account submenus, so a lookup there skips the entries without
+    /// one. The items of a sheet's account picker have no submenus, so a lookup there must not.
+    @Test func `only the menu-bar account lookup is limited to submenus`() throws {
+        let helpers = ScriptRunner.scriptsDirectory.appendingPathComponent("ducko-helpers.sh").path
+        let handlers = try ScriptRunner.bash(["-c", "source \"$1\"; ducko_as_handlers", "bash", helpers]).stdout
+        let start = try #require(handlers.range(of: "on accountMenuItem(menuElement, accountWanted, submenusOnly)"))
+        let end = try #require(handlers.range(of: "end accountMenuItem", range: start.upperBound ..< handlers.endIndex))
+        let body = handlers[start.upperBound ..< end.lowerBound]
+        #expect(body.contains("if not submenusOnly or (count of menus of menuEntry) > 0 then set entryName to name of menuEntry"))
+
+        let status = try ScriptRunner.capture("ducko-account-status.sh", arguments: ["Away", "dnd"])
+        #expect(try #require(status.sources.last).contains("my accountMenuItem(extraMenu, accountLabel, true)"))
+
+        let picker = try compileSnippet("ducko_as_pick_account '\"account-picker\"' targetWin acct")
+        #expect(picker.source.contains("my accountMenuItem(menu 1 of accountPicker, acct, false)"))
+    }
+
     /// The window lowercases a bare room name without regard to the locale, so the script lowercases the row prefix the
     /// same way before it matches rows exactly.
     @Test(arguments: [

@@ -109,7 +109,7 @@ MenuBarExtra("Status", systemImage: "chart.bar") {
 - **Menu-bar-only app** — use `MenuBarExtra` as the sole scene + set `LSUIElement = true` in Info.plist to hide the Dock icon. The app auto-terminates if the user removes the extra from the menu bar.
 
 **Custom `label:` views** (observed on macOS 27):
-- **Light or dark bar** — `@Environment(\.colorScheme)` follows the app, while the bar can differ, such as dark over a dark wallpaper in a light app. To pick artwork for the bar, host an `NSViewRepresentable` in the label and resolve its view's `effectiveAppearance` with `bestMatch(from: [.vibrantLight, .vibrantDark])` in `viewDidChangeEffectiveAppearance`, which delivers the first value and every later change. The view's `window` stays `nil`, so don't wait for a window or read its appearance.
+- **Light or dark bar** — `@Environment(\.colorScheme)` follows the app, while the bar can differ, such as dark over a dark wallpaper in a light app. To pick artwork for the bar, host an `NSViewRepresentable` in the label and resolve its view's `effectiveAppearance` with `bestMatch(from: [.aqua, .darkAqua])` in `viewDidChangeEffectiveAppearance`, reporting it from a `Task` since AppKit can call it while SwiftUI updates the label, which delivers the first value and every later change. The view's `window` stays `nil`, so don't wait for a window or read its appearance.
 - **Accessibility** — `.accessibilityLabel` becomes the item's accessible name and updates live. `.accessibilityValue` never reaches it, so put state into the `.accessibilityLabel` string, such as "Mail, 3 unread". The title of an icon-only `Label` does not name the item here either; add `.accessibilityLabel`.
 
 ---

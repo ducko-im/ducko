@@ -44,10 +44,6 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         center?.add(request)
     }
 
-    func updateDockBadge(totalUnread: Int) {
-        NSApp.dockTile.badgeLabel = totalUnread > 0 ? "\(totalUnread)" : nil
-    }
-
     /// Bounces the Dock icon once. Does nothing while the app is active.
     func bounceDockIcon() {
         NSApp.requestUserAttention(.informationalRequest)

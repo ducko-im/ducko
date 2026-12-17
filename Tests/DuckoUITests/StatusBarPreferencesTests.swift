@@ -1,4 +1,5 @@
 import DuckoCore
+import DuckoTestSupport
 import Foundation
 import Testing
 @testable import DuckoUI
