@@ -1,0 +1,41 @@
+# Runtime Dock icons
+
+Swap the Dock icon while the app runs, such as one face per status, and keep it in the user's icon style (Default, Dark, Clear or Tinted). Behavior below was observed on macOS 27.0 and 27.3.
+
+AppKit has no public API for alternate app icons. `NSImage(named:)` on an alternate `.icon` in the asset catalog loads, but always in the Default style.
+
+## Use one helper app per icon
+
+1. Compile each `.icon` alone with `actool`, passing its name as `--app-icon`. This needs an Xcode install, as `build_icon.sh` does. An app that commits the compiled catalogs needs it only when an icon changes.
+2. Build a nested app per icon, such as `Contents/Library/<Folder>/<Name>.app`, with the compiled `Assets.car` in its `Contents/Resources`. In its Info.plist, set `CFBundleIconName` to the icon's name, `CFBundleExecutable`, a `CFBundleIdentifier` of its own, and `LSUIElement` to true. Declare no document types, which keeps it out of Open With.
+3. Give it a stub executable built for the app's deployment target.
+4. At runtime, pass the helper's path to `NSWorkspace.shared.icon(forFile:)` and assign the image to `NSApp.applicationIconImage`. Assign `nil` to restore the app's regular icon.
+
+Check that the helper exists first: `icon(forFile:)` returns a generic icon for a missing path.
+
+| Helper | Icon it gets |
+|---|---|
+| `.app` with a runnable executable | The `.icon`, in the user's style |
+| `.app` without an executable, or with one built for a newer macOS | The `.icon` under a prohibited sign |
+| `.bundle` | The generic bundle icon |
+
+Test helpers inside an app bundle. Loose copies in a user's home folder rendered as a generic document.
+
+## Refresh after a style change
+
+No notification for an icon-style change was found. Fetch and assign the image again when the app becomes active and when `NSApp.effectiveAppearance` changes. The style is the global default `AppleIconAppearanceTheme`, which is absent for Default. Values seen: `RegularDark`, `ClearLight`, `ClearDark`, `TintedLight`, `TintedDark`.
+
+## What the swap leaves alone
+
+- `dockTile.badgeLabel` stays set across icon changes.
+- The About panel and `NSAlert` keep the regular icon, which is `NSImage(named: NSImage.applicationIconName)`. Use that image for the regular icon elsewhere in the app too, since `applicationIconImage` returns the swapped one.
+- Spotlight indexes the outer app and not the helpers.
+
+## Sign and verify each helper
+
+Sign every helper with the template's `"${CODESIGN_ARGS[@]}"`, after `sign_frameworks` and before the outer app. Verify each one:
+
+- `codesign --verify --strict` passes.
+- `codesign -dv` shows a bound Info.plist and sealed resources and, for a release, your Team ID. An ad-hoc signature passes every other check here and fails only at notarization.
+
+`codesign --verify --deep --strict` on the outer app is not enough. It passes over an unsigned helper in a custom folder under `Contents/Library`, which is sealed as plain resources.

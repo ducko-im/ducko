@@ -1,6 +1,6 @@
 ---
 name: macos-spm-app-packaging
-description: Scaffold, build, and package SwiftPM-based macOS apps without an Xcode project. Use when you need a from-scratch macOS app layout, SwiftPM targets/resources, a custom .app bundle assembly script, or signing/notarization/appcast steps outside Xcode.
+description: Scaffold, build, and package SwiftPM-based macOS apps without an Xcode project. Use when you need a macOS app layout, SwiftPM targets/resources, an .app bundle script, signing/notarization/appcast steps, or a Dock icon that changes at runtime.
 ---
 
 # macOS SwiftPM App Packaging (No Xcode)
@@ -102,3 +102,4 @@ spctl --assess --type execute --verbose HelloApp.app
 - Remove Sparkle steps if you do not use Sparkle for updates.
 - Sparkle relies on the bundle build number (`CFBundleVersion`), so `BUILD_NUMBER` in `version.env` must increase for each update.
 - For menu bar apps, set `MENU_BAR_APP=1` when packaging to emit `LSUIElement` in Info.plist.
+- To change the Dock icon while the app runs, or to sign helper apps nested in the bundle, read [references/runtime-dock-icon.md](references/runtime-dock-icon.md).
