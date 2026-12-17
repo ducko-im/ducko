@@ -10,11 +10,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Add `/omemo-trust`, `/omemo-untrust`, `/group-add`, `/group-remove` and `/ask-to-see` to `ducko interactive`
 
+### Changed
+
+- Draw the send button in Ducko's blue, and show it and Save Edit in gray while they can't be used
+- Make the message bar shorter, with a single line of text centered between its buttons
+- Title Contact Info's block button Block Contact… instead of naming the contact
+
 ### Fixed
 
 - Fix `/roster`, `/who`, `/group` and `/rename` in `ducko interactive` finding no contacts right after signing in
 - Name the person rather than the room in the CLI's lines for a room's corrections, retractions and relayed invitations
 - Show the address as stored in `ducko bookmarks add` and `remove`, and leave out an empty message id in moderation lines
+- Stop Contact Info from briefly showing an empty Profile section while it loads
+- Leave room below the last message in Chat History
+- Show a contact or room name that holds a line break on one line in the contact list
+- Skip punctuation such as "&" in avatar initials
 
 ## [0.21.0] - 2026-12-16
 

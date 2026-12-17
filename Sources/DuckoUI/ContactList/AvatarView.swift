@@ -41,7 +41,7 @@ struct AvatarView: View {
     }
 
     private var initialsView: some View {
-        Text(initials)
+        Text(Self.initials(for: name))
             .font(.system(size: size * 0.4, weight: .medium))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
@@ -55,11 +55,18 @@ struct AvatarView: View {
             )
     }
 
-    private var initials: String {
-        let parts = name.split(separator: " ")
-        if parts.count >= 2 {
-            return String(parts[0].prefix(1) + parts[1].prefix(1)).uppercased()
+    /// The first letter or digit of each of the first two words, or the first two of a single word. Punctuation around
+    /// them is skipped, so a word without a letter or digit, such as "&", gives none. A name without any shows its
+    /// first two characters.
+    static func initials(for name: String) -> String {
+        let givesInitial: (Character) -> Bool = { $0.isLetter || $0.isNumber }
+        let words = name.split(whereSeparator: \.isWhitespace)
+            .map { $0.drop { !givesInitial($0) } }
+            .filter { !$0.isEmpty }
+        if words.count >= 2 {
+            return String(words.prefix(2).compactMap(\.first)).uppercased()
         }
-        return String(name.prefix(2)).uppercased()
+        guard let word = words.first else { return String(name.prefix(2)).uppercased() }
+        return String(word.prefix(2)).uppercased()
     }
 }

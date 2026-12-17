@@ -11,15 +11,10 @@ struct ParticipantAvatarView: View {
     }
 
     var body: some View {
-        Text(initials)
+        Text(AvatarView.initials(for: nickname))
             .font(.system(size: size * 0.4, weight: .medium))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Color.forNickname(nickname, colorScheme: colorScheme), in: .circle)
-    }
-
-    private var initials: String {
-        let chars = nickname.prefix(2).uppercased()
-        return String(chars)
     }
 }

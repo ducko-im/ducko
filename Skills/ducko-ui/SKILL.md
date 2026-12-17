@@ -376,8 +376,8 @@ A row whose window is "Menu bar" names a menu-bar item. Find such an item by its
 | `contact-info-share-status` | "Share My Status": approves the contact's pending request, or, on a server that supports it, shares your status before they ask. Shown only while it would do one of those, so never while the account is offline | Contact Info |
 | `contact-info-ask-to-see` | "Ask to See Their Status": sends a subscription request. Shown while you do not see their status and no request of yours is waiting | Contact Info |
 | `contact-info-notifications` | Value of the Notifications row: "Muted" while the contact's chat is muted, "On" otherwise | Contact Info |
-| `contact-info-block` | "Block {name}…" at the bottom left, shown for a roster contact that is not blocked. It asks first. System Events reads neither a title nor a description on it, so tell it from `contact-info-unblock` by the identifier | Contact Info |
-| `contact-info-unblock` | "Unblock {name}" in the same place, shown for a blocked roster contact. It acts at once | Contact Info |
+| `contact-info-block` | "Block Contact…" at the bottom left, shown for a roster contact that is not blocked. It asks first. System Events reads neither a title nor a description on it, so tell it from `contact-info-unblock` by the identifier | Contact Info |
+| `contact-info-unblock` | "Unblock Contact" in the same place, shown for a blocked roster contact. It acts at once | Contact Info |
 | `contact-info-block-confirm` | "Block" in the block confirmation. Find it by its label inside the dialog, as `ducko-contact-info.sh block` does: the identifier is set on an alert button | Contact Info |
 | `contact-info-remove` | "Remove from Contacts…" (red) at the bottom right, shown with `contact-info-block` or `contact-info-unblock`. Its confirmation's button is "Remove Contact" | Contact Info |
 | `roster-notice` | Persistent notice of a contact change that failed or only partly confirmed, or of a Join Room, Add Contact or Invite request that failed after its window closed, with a “Dismiss notice” button and Escape shortcut | Contacts |

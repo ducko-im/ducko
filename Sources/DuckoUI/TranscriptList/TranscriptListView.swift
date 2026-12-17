@@ -37,7 +37,7 @@ struct TranscriptListView: NSViewRepresentable {
     let remoteImageConsent: RemoteImageConsent
     var accessibilityIdentifier: String?
     var restsShortContentAtEnd = false
-    var bottomPadding: CGFloat = 0
+    var bottomPadding: CGFloat
     var showsJumpToNewest = false
     var onNearOldest: () -> Void = {}
 

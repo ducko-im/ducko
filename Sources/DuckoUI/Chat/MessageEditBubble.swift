@@ -42,7 +42,7 @@ struct MessageEditBubble: View {
                     .accessibilityIdentifier("message-edit-cancel")
 
                 Button("Save Edit", systemImage: "checkmark.circle.fill", action: save)
-                    .foregroundStyle(Palette.accent)
+                    .foregroundStyle(windowState.canSaveEdit ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.tertiary))
                     .disabled(!windowState.canSaveEdit)
                     .accessibilityIdentifier("message-edit-save")
             }

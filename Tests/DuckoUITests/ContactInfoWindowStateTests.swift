@@ -67,11 +67,8 @@ struct ContactInfoWindowStateTests {
     }
 
     @Test func `load surfaces a profile-fetch error when no client is connected`() async throws {
-        // No account is connected, so the peer vCard fetch fails; load() must route the
-        // failure into profileError and clear the loading flag rather than hang.
         let state = try await Self.loadedState(subscription: .both)
         #expect(state.profileError != nil)
-        #expect(!state.isLoadingProfile)
     }
 
     @Test(arguments: [true, false])

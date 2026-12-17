@@ -86,7 +86,7 @@ final class ComposerTextView: NSTextView {
     /// Kept beside the text so a line that ends at the hugged width keeps its last character and the cursor after it.
     static let insertionPointWidth: CGFloat = 1
 
-    private static let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+    fileprivate static let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
 
     // MARK: - Keys
 
@@ -209,6 +209,18 @@ final class ComposerTextView: NSTextView {
 
 // MARK: - ComposerTextEditor
 
+extension VerticalAlignment {
+    private enum ComposerLastLine: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat {
+            context[VerticalAlignment.center]
+        }
+    }
+
+    /// The middle of a composer's last line. Views beside the composer in a row aligned on it are centered on a single
+    /// line and stay beside the last line as the text grows.
+    static let composerLastLine = VerticalAlignment(ComposerLastLine.self)
+}
+
 /// A `ComposerTextView` bound to a tab's text. The composer's one editor serves every tab, so it installs a tab's text
 /// when the tab changes. While the user types, it keeps its own selection and undo.
 struct ComposerTextEditor: View {
@@ -233,6 +245,7 @@ struct ComposerTextEditor: View {
     let onAttachments: @MainActor (ComposerPasteboard.Attachment) -> Void
 
     var body: some View {
+        let halfLine = ComposerTextView.lineHeight / 2
         Representable(editor: self)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
@@ -243,6 +256,8 @@ struct ComposerTextEditor: View {
                         .accessibilityHidden(true)
                 }
             }
+            // The text has no inset, so the last line ends at the editor's bottom edge.
+            .alignmentGuide(.composerLastLine) { $0[.bottom] - halfLine }
     }
 
     private struct Representable: NSViewRepresentable {

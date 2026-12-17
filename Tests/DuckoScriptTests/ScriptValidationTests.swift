@@ -429,8 +429,8 @@ struct ScriptValidationTests {
         #expect(source.range(of: "my findButtonByLabel(confirmSheet, \"Block\", 0, 30)", range: dialog.upperBound ..< source.endIndex) != nil)
     }
 
-    /// A blocked contact's button reads Unblock and the contact's name, and carries its own identifier, so the script
-    /// finds it by that identifier. Unblock acts without a dialog.
+    /// A blocked contact's button reads Unblock Contact and carries its own identifier, so the script finds it by that
+    /// identifier. Unblock acts without a dialog.
     @Test func `ducko-contact-info presses Unblock by its identifier`() throws {
         let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "block"])
         #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")

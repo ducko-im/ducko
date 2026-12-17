@@ -1,10 +1,17 @@
 import SwiftUI
 
+extension String {
+    /// The string with its line breaks replaced by spaces, as a one-line label shows it.
+    var joiningLines: String {
+        split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+}
+
 extension Text {
     /// Text whose line breaks are replaced by spaces. A one-line label would otherwise end at the first break, with
     /// room left over and nothing that `singleLine()` counts as cut off.
     init(joiningLines string: String) {
-        self.init(string.split(whereSeparator: \.isNewline).joined(separator: " "))
+        self.init(string.joiningLines)
     }
 
     /// Limits the text to one line and shows it in full as a tooltip while it is too wide to fit, the way AppKit's

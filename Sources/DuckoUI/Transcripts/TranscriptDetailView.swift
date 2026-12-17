@@ -91,7 +91,8 @@ struct TranscriptDetailView: View {
                 rows: rows,
                 scroller: state.scroller,
                 context: .history,
-                remoteImageConsent: state.remoteImageConsent
+                remoteImageConsent: state.remoteImageConsent,
+                bottomPadding: 16
             )
             .overlay {
                 if state.selectedDay == nil {

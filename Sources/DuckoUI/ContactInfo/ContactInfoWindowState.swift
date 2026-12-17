@@ -10,7 +10,6 @@ private let log = Logger(label: "im.ducko.ui.contactinfo")
 public final class ContactInfoWindowState {
     let ref: ContactInfoRef
     var profile: ProfileInfo?
-    var isLoadingProfile = false
     var profileError: String?
     var rosterNotice: String?
     var isRemoving = false
@@ -111,9 +110,7 @@ public final class ContactInfoWindowState {
     // MARK: - Lifecycle
 
     func load() async {
-        isLoadingProfile = true
         profileError = nil
-        defer { isLoadingProfile = false }
 
         do {
             profile = try await environment.profileService.fetchProfile(for: ref.jid, accountID: ref.accountID)

@@ -44,7 +44,7 @@ struct RoomRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(conversation.displayTitle)
+                    Text(joiningLines: conversation.displayTitle)
                         .fontWeight(.medium)
                         .singleLine()
 

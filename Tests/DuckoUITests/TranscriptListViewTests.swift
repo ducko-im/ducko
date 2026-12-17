@@ -23,7 +23,7 @@ struct TranscriptListViewTests {
                 }
                 TranscriptListView(
                     rows: rows, scroller: scroller, context: .history, remoteImageConsent: consent,
-                    restsShortContentAtEnd: true, showsJumpToNewest: true
+                    restsShortContentAtEnd: true, bottomPadding: 0, showsJumpToNewest: true
                 )
             }
         }

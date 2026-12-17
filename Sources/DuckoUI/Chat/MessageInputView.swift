@@ -17,6 +17,7 @@ struct MessageInputView: View {
     }
 
     var body: some View {
+        let canSend = canSend
         VStack(spacing: 0) {
             SendErrorBanner(windowState: windowState)
 
@@ -26,7 +27,7 @@ struct MessageInputView: View {
 
             PendingAttachmentBar(windowState: windowState)
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .composerLastLine, spacing: 8) {
                 Button {
                     windowState.showFileImporter()
                 } label: {
@@ -59,14 +60,16 @@ struct MessageInputView: View {
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.title2)
+                        .foregroundStyle(canSend ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.tertiary))
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
                 .accessibilityIdentifier("send-button")
             }
-            .padding([.horizontal, .bottom], 12)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
             // Queued files sit right above the field with no separator, so they are kept close to it.
-            .padding(.top, windowState.pendingAttachments.isEmpty ? 12 : 6)
+            .padding(.top, windowState.pendingAttachments.isEmpty ? 8 : 6)
         }
         .fileImporter(
             isPresented: $windowState.isShowingFileImporter,

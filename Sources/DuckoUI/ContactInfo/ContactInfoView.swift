@@ -229,13 +229,11 @@ struct ContactInfoView: View {
 
     // MARK: - Profile
 
+    /// Nothing shows while the profile loads, since most profiles have no field to list and a placeholder would only
+    /// flash. Keep it the last section, so that adding it later moves nothing above it.
     @ViewBuilder
     private var vCardSection: some View {
-        if state.isLoadingProfile {
-            Section("Profile") {
-                ProgressView()
-            }
-        } else if let profile = state.profile {
+        if let profile = state.profile {
             let rows = profileRows(profile)
             if !rows.isEmpty {
                 Section("Profile") {
@@ -257,15 +255,12 @@ struct ContactInfoView: View {
 
     private func bottomRow(_ contact: Contact) -> some View {
         HStack {
-            Button {
+            Button(contact.isBlocked ? "Unblock Contact" : "Block Contact…") {
                 if contact.isBlocked {
                     Task { await state.setBlocked(false) }
                 } else {
                     isConfirmingBlock = true
                 }
-            } label: {
-                Text(joiningLines: contact.isBlocked ? "Unblock \(state.displayName)" : "Block \(state.displayName)…")
-                    .singleLine()
             }
             .accessibilityIdentifier(contact.isBlocked ? "contact-info-unblock" : "contact-info-block")
 
