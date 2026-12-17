@@ -21,6 +21,10 @@ Check that the helper exists first: `icon(forFile:)` returns a generic icon for 
 
 Test helpers inside an app bundle. Loose copies in a user's home folder rendered as a generic document.
 
+## Check the result
+
+Compare each swapped icon with its neighbors in the Dock for sharpness and color, not only for the right picture: a blurred or darker icon still shows the right icon. Change the icon several times in a row in each icon style, since the Clear and Tinted wash-out appears only from the second change.
+
 ## Refresh after a style change
 
 No notification for an icon-style change was found. Fetch and assign the image again when the app becomes active and when `NSApp.effectiveAppearance` changes. The style is the global default `AppleIconAppearanceTheme`, which is absent for Default. Values seen: `RegularDark`, `ClearLight`, `ClearDark`, `TintedLight`, `TintedDark`.

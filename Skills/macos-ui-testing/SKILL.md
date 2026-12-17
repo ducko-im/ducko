@@ -43,6 +43,10 @@ A sleeping display breaks accessibility the same way, silently: osascript and `p
 
 In the observed launch, the first accessibility answer came about half a second after the process started, so a layout glitch in an app's first frames is over before the first read. A screen recording is no substitute (see Step 4). Log the geometry from inside the app instead: put a logging probe into a scratch copy of the code and launch that. To check a fix, put the same probe into scratch copies of the unfixed and the fixed code and compare the logs.
 
+## Capture the Dock
+
+The Dock names an app by its bundle file name, such as `MyAppPreview`, not by its display name, so look its item up by that name. A host whose Dock auto-hides gives no Dock to capture; capture it in the `/lume-vm` VM, whose Dock does not auto-hide.
+
 ## Workflow
 
 ### Step 1: Launch the App
