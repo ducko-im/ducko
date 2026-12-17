@@ -313,6 +313,21 @@ func occupantNickname(_ jid: JID?) -> String? {
     return occupant.resourcePart
 }
 
+/// The nickname of the occupant a correction or retraction in a room, or in a room's private chat, came from.
+func roomSenderNickname(_ from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?) -> String? {
+    messageType == .groupchat || roomAuthor != nil ? occupantNickname(from) : nil
+}
+
+/// Who sent a correction or retraction: an occupant's nickname, else the sender's address.
+func senderName(_ from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?) -> String {
+    roomSenderNickname(from, messageType: messageType, roomAuthor: roomAuthor) ?? from.bareJID.description
+}
+
+/// Who sent an invitation: their nickname when the room relayed it from their occupant address, else their address.
+func inviterName(_ invite: RoomInvite) -> String {
+    invite.inviterNickname ?? invite.from.bareJID.description
+}
+
 /// A room subject change as text, with the subject on one line, or nil for an empty subject from the room's own
 /// address. A room without a subject sends such an empty one to each occupant who joins (XEP-0045).
 func roomSubjectText(room: BareJID, subject: String?, setter: JID?) -> String? {
@@ -383,6 +398,11 @@ func occupantLeaveText(_ reason: OccupantLeaveReason?) -> String {
 /// " by" and the moderator's nickname on one line, or nothing for a blank one.
 func byActor(_ actor: String?) -> String {
     actor?.collapsedToOneLine.map { " by \($0)" } ?? ""
+}
+
+/// " (id: " and a message id on one line, or nothing for a blank one.
+func idSuffix(_ id: String) -> String {
+    id.collapsedToOneLine.map { " (id: \($0))" } ?? ""
 }
 
 /// ": " and a room-supplied reason on one line, or nothing for a blank one.

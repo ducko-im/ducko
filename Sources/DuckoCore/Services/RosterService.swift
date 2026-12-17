@@ -494,6 +494,14 @@ public final class RosterService {
         return try await owner.synchronize(within: duration)
     }
 
+    /// The account's contacts as the server last sent them. While the roster is settled they are read from the store at
+    /// once. Otherwise, such as before a session's first roster arrives, this waits for `synchronizeRoster`.
+    public func settledContacts(accountID: UUID, within duration: Duration = .seconds(15)) async throws -> [Contact] {
+        guard let owner = synchronization[accountID] else { throw RosterServiceError.notConnected(accountID) }
+        guard owner.isSettled else { return try await owner.synchronize(within: duration) }
+        return try await store.fetchContacts(for: accountID)
+    }
+
     func purgeAccount(_ accountID: UUID) {
         let tasks = synchronization.removeValue(forKey: accountID)?.end() ?? []
         if !tasks.isEmpty {

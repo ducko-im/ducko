@@ -248,9 +248,9 @@ struct JSONFormatter: CLIFormatter {
         case let .presenceSubscriptionRevoked(from: jid): encode(["type": "subscription_revoked", "from": jid.description])
         case let .deliveryReceiptReceived(messageID, from): encode(["type": "delivery_receipt", "message_id": messageID, "from": from.bareJID.description, "account": account])
         case let .chatMarkerReceived(messageID, .displayed, from): encode(["type": "read_marker", "message_id": messageID, "from": from.bareJID.description, "account": account])
-        case let .messageCorrected(originalID, newBody, _, from, messageType, _): encode(["type": "message_corrected", "original_id": originalID, "new_body": newBody, "from": from.bareJID.description, "message_type": messageType.rawValue, "account": account])
+        case let .messageCorrected(originalID, newBody, _, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_corrected", "original_id": originalID, "new_body": newBody], from: from, messageType: messageType, roomAuthor: roomAuthor, account: account)
         case let .messageError(_, from, error): formatMessageError(from: from, error: error, account: account)
-        case let .messageRetracted(originalID, from, messageType, _): encode(["type": "message_retracted", "original_id": originalID, "from": from.bareJID.description, "message_type": messageType.rawValue, "account": account])
+        case let .messageRetracted(originalID, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_retracted", "original_id": originalID], from: from, messageType: messageType, roomAuthor: roomAuthor, account: account)
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason, account: account)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedEvent(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated, account: account)
         case let .roomOccupantJoined(room, occupant): encode(["type": "room_occupant_joined", "room": room.description, "nickname": occupant.nickname, "account": account])
@@ -312,17 +312,6 @@ struct JSONFormatter: CLIFormatter {
     private func formatModeratedMessage(originalID: String, moderator: String, room: BareJID, reason: String?, account: String) -> String {
         var dict: [String: String] = ["type": "message_moderated", "original_id": originalID, "moderator": moderator, "room": room.description, "account": account]
         if let reason { dict["reason"] = reason }
-        return encode(dict)
-    }
-
-    private func formatRoomInvite(invite: RoomInvite, account: String) -> String {
-        var dict: [String: String] = [
-            "type": "room_invite",
-            "room": invite.room.description,
-            "from": invite.from.bareJID.description,
-            "account": account
-        ]
-        if let reason = invite.reason { dict["reason"] = reason }
         return encode(dict)
     }
 
@@ -665,40 +654,6 @@ struct JSONFormatter: CLIFormatter {
         case nil:
             break
         }
-        return encode(dict)
-    }
-
-    private func formatRoomJoinRefusedEvent(room: BareJID, error: XMPPStanzaError, account: String) -> String {
-        var dict: [String: String] = [
-            "type": "room_join_refused",
-            "room": room.description,
-            "condition": error.condition.rawValue,
-            "account": account
-        ]
-        if let text = error.text { dict["text"] = text }
-        return encode(dict)
-    }
-
-    private func formatRoomDestroyedEvent(room: BareJID, reason: String?, alternate: BareJID?, account: String) -> String {
-        var dict: [String: String] = [
-            "type": "room_destroyed",
-            "room": room.description,
-            "account": account
-        ]
-        if let reason { dict["reason"] = reason }
-        if let alternate { dict["alternate"] = alternate.description }
-        return encode(dict)
-    }
-
-    private func formatRoomSubjectEvent(room: BareJID, subject: String?, setter: JID?, account: String) -> String {
-        var dict: [String: String] = [
-            "type": "room_subject_changed",
-            "room": room.description,
-            "account": account
-        ]
-        if let subject { dict["subject"] = subject }
-        if let setter { dict["setter"] = setter.bareJID.description }
-        if let nickname = occupantNickname(setter) { dict["nickname"] = nickname }
         return encode(dict)
     }
 

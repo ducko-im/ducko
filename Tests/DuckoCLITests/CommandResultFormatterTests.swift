@@ -64,6 +64,7 @@ struct CommandResultFormatterTests {
                     ["action": "share_status", "jid": "bob@example.com", "result": "pre_approval_sent"]),
         Expectation(.statusShared(jid: "bob@example.com", result: .alreadyShared), "bob@example.com already sees your status.",
                     ["action": "share_status", "jid": "bob@example.com", "result": "already_shared"]),
+        Expectation(.statusRequested(jid: "bob@example.com"), "Asked to see bob@example.com's status.", ["action": "ask_to_see", "jid": "bob@example.com"]),
         Expectation(.statusShared(jid: "bob@example.com", result: .alreadyPreApproved), "bob@example.com can already see your status as soon as they ask.",
                     ["action": "share_status", "jid": "bob@example.com", "result": "already_pre_approved"]),
         Expectation(.roomLeft(room: "r@muc.example.com"), "Left r@muc.example.com.", ["action": "leave_room", "room": "r@muc.example.com"]),

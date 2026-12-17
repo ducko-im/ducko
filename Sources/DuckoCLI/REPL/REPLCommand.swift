@@ -10,6 +10,8 @@ struct REPLCommand {
         case add = "/add"
         case remove = "/remove"
         case group = "/group"
+        case groupAdd = "/group-add"
+        case groupRemove = "/group-remove"
         case rename = "/rename"
         case history = "/history"
         case profile = "/profile"
@@ -21,6 +23,7 @@ struct REPLCommand {
         case approve = "/approve"
         case deny = "/deny"
         case shareStatus = "/share-status"
+        case askToSee = "/ask-to-see"
         case block = "/block"
         case unblock = "/unblock"
         case blocklist = "/blocklist"
@@ -60,6 +63,8 @@ struct REPLCommand {
         case mute = "/mute"
         case pins = "/pins"
         case omemoDevices = "/omemo-devices"
+        case omemoTrust = "/omemo-trust"
+        case omemoUntrust = "/omemo-untrust"
         case omemoVerify = "/omemo-verify"
         case omemoReset = "/omemo-reset"
         case omemoSetup = "/omemo-setup"
@@ -76,6 +81,8 @@ struct REPLCommand {
             case .add: ["  /add <jid> [name]        Add contact to roster"]
             case .remove: ["  /remove <jid>            Remove contact from roster"]
             case .group: ["  /group <jid> [group]     Set a contact's group, or clear it"]
+            case .groupAdd: ["  /group-add <jid> <group> Add a contact to a group, keeping their others"]
+            case .groupRemove: ["  /group-remove <jid> <group>  Take a contact out of a group, keeping their others"]
             case .rename: ["  /rename <jid> [name]     Set a contact's name, or clear it"]
             case .history: ["  /history <jid> [limit]   Show message history"]
             case .profile: ["  /profile                 View own vCard profile"]
@@ -87,6 +94,7 @@ struct REPLCommand {
             case .approve: ["  /approve <jid>           Approve subscription request"]
             case .deny: ["  /deny <jid>              Deny subscription request"]
             case .shareStatus: ["  /share-status <jid>      Share your status with a contact"]
+            case .askToSee: ["  /ask-to-see <jid>        Ask to see a contact's status"]
             case .block: ["  /block <jid>             Block a JID; a full JID blocks one device"]
             case .unblock: ["  /unblock <jid>           Unblock a JID as the block list shows it"]
             case .blocklist: ["  /blocklist               Show blocked addresses"]
@@ -126,6 +134,8 @@ struct REPLCommand {
             case .mute: ["  /mute <jid> on|off       Mute or unmute a contact or room"]
             case .pins: ["  /pins                    List pinned contacts and rooms in order"]
             case .omemoDevices: ["  /omemo-devices <jid>     List a contact's or your own OMEMO devices"]
+            case .omemoTrust: ["  /omemo-trust <jid> <id>  Trust a contact's OMEMO device"]
+            case .omemoUntrust: ["  /omemo-untrust <jid> <id>  Untrust a contact's OMEMO device"]
             case .omemoVerify: ["  /omemo-verify <jid> <id> <fingerprint>  Mark a device verified after comparing its fingerprint"]
             case .omemoReset: ["  /omemo-reset <jid> [id]  Reset OMEMO sessions with a contact's or your other devices"]
             case .omemoSetup: ["  /omemo-setup             Retry setting up this device's OMEMO encryption"]
@@ -137,7 +147,7 @@ struct REPLCommand {
 
         fileprivate func accepts(hasArguments: Bool) -> Bool {
             switch self {
-            case .send, .add, .remove, .group, .rename, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .directedPresence, .affiliate, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoVerify, .omemoReset, .pref: hasArguments
+            case .send, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .directedPresence, .affiliate, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .pref: hasArguments
             case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
             case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .rooms, .avatar: true
             }

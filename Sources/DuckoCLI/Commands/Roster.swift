@@ -160,10 +160,7 @@ extension DuckoCLI {
 
                 try await RosterCommandOutput.run(formatter: formatter) {
                     try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
-                        _ = try await env.rosterService.synchronizeRoster(accountID: selectedAccount.id)
-                        guard let contact = env.rosterService.contact(jidString: bareJID.description, accountID: selectedAccount.id) else {
-                            throw CLIError.notInRoster(bareJID.description)
-                        }
+                        let contact = try await settledContact(bareJID, accountID: selectedAccount.id, environment: env)
                         return try await env.rosterService.regroup(contact, change: change)
                     }
                 }

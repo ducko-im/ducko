@@ -79,6 +79,20 @@ struct RosterCompletionTests {
     }
 
     @Test
+    func `settled contacts are read without asking the server again`() async throws {
+        let fixture = RosterCommandFixture()
+        try await fixture.connect()
+        let rosterGets = { await fixture.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }.count { $0.contains("type=\"get\"") && $0.contains("jabber:iq:roster") } }
+        let getsBefore = await rosterGets()
+
+        let contacts = try await fixture.roster.settledContacts(accountID: fixture.accountID)
+
+        #expect(contacts.map(\.jid.description) == ["bob@example.com"])
+        #expect(await rosterGets() == getsBefore)
+        await fixture.close()
+    }
+
+    @Test
     func `finite list still accepts an identified snapshot after five seconds`() async throws {
         let clock = RosterTestClock()
         let fixture = RosterCommandFixture(clock: clock)

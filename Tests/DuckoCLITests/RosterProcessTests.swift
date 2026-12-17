@@ -34,6 +34,21 @@ struct RosterProcessTests {
         }
     }
 
+    @Test func `the REPL lists the roster as its first command and changes one group at a time`() async throws {
+        try await withLoopbackServer(responder: GroupRosterResponder(), profile: "repl-roster-group") { server, profile in
+            let input = "/roster\n/group-add bob@example.com Close Friends\n/group-remove bob@example.com Friends\nquit\n"
+            let run = try await profile.run(["interactive", "--output", "json"], input: input)
+            #expect(run.reason == .exit, Comment(rawValue: run.errors))
+            #expect(run.exitCode == 0, Comment(rawValue: run.output + run.errors))
+            #expect(await server.currentResponder.setGroups == [["Friends", "Work", "Close Friends"], ["Work", "Close Friends"]])
+            #expect(await server.currentResponder.setNames == ["Bob & Co", "Bob & Co"])
+            let objects = try run.output.split(separator: "\n").map { try #require(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]) }
+            #expect(objects.contains { $0["type"] as? String == "contact" && $0["jid"] as? String == "bob@example.com" }, Comment(rawValue: run.output))
+            let outcomes = objects.filter { $0["type"] as? String == "roster_command" }
+            #expect(outcomes.map { $0["result"] as? String } == ["complete", "complete"], Comment(rawValue: run.output))
+        }
+    }
+
     @Test func `roster group exits 1 when the server refuses the change`() async throws {
         try await withLoopbackServer(responder: GroupRosterResponder(rejectsSets: true), profile: "roster-group-refused") { server, profile in
             let run = try await profile.run(["roster", "group", "bob@example.com", "--clear", "--output", "json"], input: "")

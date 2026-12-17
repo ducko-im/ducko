@@ -10,13 +10,6 @@ private let roomJID = "r@rooms.example.com"
 /// `/affiliations` lists one affiliation, or everyone with an affiliation grouped by rank.
 @MainActor
 struct AffiliationsREPLTests {
-    /// A REPL session for `alice@example.com` that is not connected, so every list query fails.
-    private static func offlineContext(formatter: any CLIFormatter) async throws -> REPLContext {
-        let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
-        let accountID = try await environment.accountService.createAccount(jidString: "alice@example.com", host: "example.com", port: 5222)
-        return try REPLContext(formatter: formatter, environment: environment, accountID: accountID, accountJID: #require(BareJID.parse("alice@example.com")))
-    }
-
     @Test(arguments: [PlainFormatter() as any CLIFormatter, ANSIFormatter()])
     func `everyone with an affiliation is grouped by rank, owners first and banned last`(formatter: any CLIFormatter) {
         let items = [
@@ -44,7 +37,7 @@ struct AffiliationsREPLTests {
     }
 
     @Test func `a failing list query prints only the error`() async throws {
-        let context = try await Self.offlineContext(formatter: JSONFormatter())
+        let context = try await offlineREPLContext(formatter: JSONFormatter())
 
         let lines = await affiliationsREPLLines("", roomJID: roomJID, context: context)
 
@@ -147,7 +140,7 @@ struct AffiliationsREPLTests {
 
     @Test(arguments: ["none", "remove", "moderator"])
     func `a word that names no listed affiliation prints the usage`(argument: String) async throws {
-        let context = try await Self.offlineContext(formatter: PlainFormatter())
+        let context = try await offlineREPLContext(formatter: PlainFormatter())
 
         let lines = await affiliationsREPLLines(argument, roomJID: roomJID, context: context)
 

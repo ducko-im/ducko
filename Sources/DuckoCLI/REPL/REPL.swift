@@ -72,7 +72,10 @@ private func dispatchREPLCommand(
     case .who: await handleWhoCommand(context: context)
     case .add: await handleAddCommand(arguments, context: context)
     case .remove: await handleRemoveCommand(arguments, context: context)
-    case .group, .rename: await handleContactUpdateREPLCommand(arguments, context: context, renaming: kind == .rename)
+    case .rename: await handleContactEditREPLCommand(arguments, command: .rename, context: context)
+    case .group: await handleContactEditREPLCommand(arguments, command: .group, context: context)
+    case .groupAdd: await handleContactEditREPLCommand(arguments, command: .groupAdd, context: context)
+    case .groupRemove: await handleContactEditREPLCommand(arguments, command: .groupRemove, context: context)
     case .history: await handleHistoryCommand(arguments, context: context)
     case .profile: await handleProfileREPLCommand(context: context)
     case .reply: await handleReplyREPLCommand(arguments, context: context)
@@ -82,6 +85,7 @@ private func dispatchREPLCommand(
     case .searchAll: await handleSearchAllREPLCommand(arguments, context: context)
     case .approve, .deny: await handleSubscriptionRequestREPLCommand(arguments, context: context, denying: kind == .deny)
     case .shareStatus: await handleShareStatusREPLCommand(arguments, context: context)
+    case .askToSee: await handleAskToSeeREPLCommand(arguments, context: context)
     case .block, .unblock: await handleBlockREPLCommand(arguments, context: context, unblocking: kind == .unblock)
     case .blocklist: await handleBlockListREPLCommand(context: context)
     case .directedPresence: await handleDirectedPresenceREPLCommand(arguments, context: context)
@@ -103,10 +107,7 @@ private func dispatchREPLCommand(
     case .pin: await handlePinREPLCommand(arguments, context: context)
     case .mute: await handleMuteREPLCommand(arguments, context: context)
     case .pins: await handlePinsREPLCommand(context: context)
-    case .omemoDevices: await handleOMEMODevicesREPLCommand(arguments, context: context)
-    case .omemoVerify: await handleOMEMOVerifyREPLCommand(arguments, context: context)
-    case .omemoReset: await handleOMEMOResetREPLCommand(arguments, context: context)
-    case .omemoSetup: await handleOMEMOSetupREPLCommand(context: context)
+    case .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .omemoSetup: await dispatchOMEMOREPLCommand(kind, arguments: arguments, context: context)
     case .pref: await handlePrefREPLCommand(arguments, context: context)
     case .help: print(context.formatter.formatHelp(REPLCommand.help))
     case .quit: await quitREPL(context: context, currentRoom: currentRoom)
@@ -114,7 +115,7 @@ private func dispatchREPLCommand(
     return .unchanged
 }
 
-/// The room commands, which can act on the current room or change it. `dispatchREPLCommand` handles every other command.
+/// The room commands, which can act on the current room or change it. `dispatchREPLCommand` routes only these here.
 private func dispatchRoomREPLCommand(
     _ kind: REPLCommand.Kind, arguments: String, context: REPLContext, rooms: REPLRooms
 ) async -> RoomSelectionChange {
@@ -135,7 +136,19 @@ private func dispatchRoomREPLCommand(
     case .affiliate: await handleAffiliateREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .config: await handleConfigREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .moderate: await handleModerateREPLCommand(arguments, context: context, currentRoom: currentRoom)
-    case .send, .roster, .status, .who, .add, .remove, .group, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
+    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
     }
     return .unchanged
+}
+
+/// The OMEMO commands. `dispatchREPLCommand` routes only these here.
+private func dispatchOMEMOREPLCommand(_ kind: REPLCommand.Kind, arguments: String, context: REPLContext) async {
+    switch kind {
+    case .omemoDevices: await handleOMEMODevicesREPLCommand(arguments, context: context)
+    case .omemoTrust, .omemoUntrust: await handleOMEMOTrustREPLCommand(arguments, context: context, untrusting: kind == .omemoUntrust)
+    case .omemoVerify: await handleOMEMOVerifyREPLCommand(arguments, context: context)
+    case .omemoReset: await handleOMEMOResetREPLCommand(arguments, context: context)
+    case .omemoSetup: await handleOMEMOSetupREPLCommand(context: context)
+    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .affiliate, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .pref, .help, .quit: break
+    }
 }

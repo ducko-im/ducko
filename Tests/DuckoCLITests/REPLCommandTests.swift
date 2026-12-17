@@ -10,7 +10,7 @@ struct REPLCommandTests {
     }
 
     @Test(arguments: [
-        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/remove", "/group", "/rename", "/approve", "/deny", "/share-status", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile", "/affiliate",
+        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/remove", "/group", "/group-add", "/group-remove", "/rename", "/approve", "/deny", "/share-status", "/ask-to-see", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-trust", "/omemo-untrust", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile", "/affiliate",
         "/roster extra", "/who extra", "/profile extra", "/blocklist extra", "/transfers extra", "/connection-info extra", "/omemo-setup extra", "/pins extra", "/unregister-account extra", "/change-password extra", "help extra", "quit extra", "exit extra",
         "/joiner room", "/join\troom", "send\ta hi", "/pm\nAlice hi", "/unknown"
     ])
@@ -22,13 +22,16 @@ struct REPLCommandTests {
         ("send alice@example.com hello", REPLCommand.Kind.send),
         ("/add alice@example.com", .add), ("/remove alice@example.com", .remove),
         ("/group alice@example.com Close Friends", .group), ("/group alice@example.com", .group),
+        ("/group-add alice@example.com Close Friends", .groupAdd), ("/group-remove alice@example.com Close Friends", .groupRemove),
         ("/rename alice@example.com Alice Smith", .rename), ("/rename alice@example.com", .rename),
         ("/reply alice@example.com hi", .reply), ("/retract alice@example.com", .retract),
         ("/edit alice@example.com revised", .edit), ("/search alice@example.com query", .search), ("/searchall two words", .searchAll),
         ("/approve alice@example.com", .approve), ("/deny alice@example.com", .deny), ("/share-status alice@example.com", .shareStatus),
+        ("/ask-to-see alice@example.com", .askToSee),
         ("/block alice@example.com/laptop", .block), ("/unblock alice@example.com", .unblock), ("/blocklist", .blocklist),
         ("/directed-presence alice@example.com", .directedPresence), ("/affiliate alice@example.com banned", .affiliate), ("/savefile alice@example.com", .savefile),
-        ("/encrypt alice@example.com on", .encrypt), ("/pin alice@example.com up", .pin), ("/mute alice@example.com on", .mute), ("/pins", .pins), ("/omemo-devices alice@example.com", .omemoDevices), ("/omemo-verify alice@example.com 7 d9f71a68 33945da8", .omemoVerify),
+        ("/encrypt alice@example.com on", .encrypt), ("/pin alice@example.com up", .pin), ("/mute alice@example.com on", .mute), ("/pins", .pins), ("/omemo-devices alice@example.com", .omemoDevices),
+        ("/omemo-trust alice@example.com 7", .omemoTrust), ("/omemo-untrust alice@example.com 7", .omemoUntrust), ("/omemo-verify alice@example.com 7 d9f71a68 33945da8", .omemoVerify),
         ("/omemo-reset alice@example.com 7", .omemoReset), ("/pref chatstates off", .pref)
     ])
     func `argument requiring commands retain their grammar`(input: String, expected: REPLCommand.Kind) {
@@ -167,6 +170,8 @@ Commands:
   /add <jid> [name]        Add contact to roster
   /remove <jid>            Remove contact from roster
   /group <jid> [group]     Set a contact's group, or clear it
+  /group-add <jid> <group> Add a contact to a group, keeping their others
+  /group-remove <jid> <group>  Take a contact out of a group, keeping their others
   /rename <jid> [name]     Set a contact's name, or clear it
   /history <jid> [limit]   Show message history
   /profile                 View own vCard profile
@@ -178,6 +183,7 @@ Commands:
   /approve <jid>           Approve subscription request
   /deny <jid>              Deny subscription request
   /share-status <jid>      Share your status with a contact
+  /ask-to-see <jid>        Ask to see a contact's status
   /block <jid>             Block a JID; a full JID blocks one device
   /unblock <jid>           Unblock a JID as the block list shows it
   /blocklist               Show blocked addresses
@@ -217,6 +223,8 @@ Commands:
   /mute <jid> on|off       Mute or unmute a contact or room
   /pins                    List pinned contacts and rooms in order
   /omemo-devices <jid>     List a contact's or your own OMEMO devices
+  /omemo-trust <jid> <id>  Trust a contact's OMEMO device
+  /omemo-untrust <jid> <id>  Untrust a contact's OMEMO device
   /omemo-verify <jid> <id> <fingerprint>  Mark a device verified after comparing its fingerprint
   /omemo-reset <jid> [id]  Reset OMEMO sessions with a contact's or your other devices
   /omemo-setup             Retry setting up this device's OMEMO encryption

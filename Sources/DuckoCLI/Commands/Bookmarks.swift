@@ -1,5 +1,6 @@
 import ArgumentParser
 import DuckoCore
+import DuckoXMPP
 
 extension DuckoCLI {
     struct Bookmarks: AsyncParsableCommand {
@@ -65,9 +66,13 @@ extension DuckoCLI {
             func run() async throws {
                 let formatter = global.formatter
 
+                guard let bareJID = BareJID.parse(jid) else {
+                    throw CLIError.invalidJID(jid)
+                }
+
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
                     let bookmark = RoomBookmark(
-                        jidString: jid,
+                        jidString: bareJID.description,
                         name: name,
                         autojoin: autojoin,
                         nickname: nickname,
@@ -75,7 +80,7 @@ extension DuckoCLI {
                     )
                     try await env.bookmarksService.addBookmark(bookmark, accountID: selectedAccount.id)
 
-                    print(formatter.formatCommandResult(.bookmarkAdded(jid: jid)))
+                    print(formatter.formatCommandResult(.bookmarkAdded(jid: bareJID.description)))
                 }
             }
         }
@@ -98,7 +103,7 @@ extension DuckoCLI {
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
                     try await env.bookmarksService.removeBookmark(jidString: jid, accountID: selectedAccount.id)
 
-                    print(formatter.formatCommandResult(.bookmarkRemoved(jid: jid)))
+                    print(formatter.formatCommandResult(.bookmarkRemoved(jid: BareJID.parse(jid)?.description ?? jid)))
                 }
             }
         }

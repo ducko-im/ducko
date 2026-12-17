@@ -251,6 +251,29 @@ func omemoDevicesREPLLines(_ arguments: String, context: REPLContext) async -> [
     return await omemoDeviceLines(jid: String(parts[0]), accountID: context.accountID, environment: context.environment, formatter: context.formatter)
 }
 
+func handleOMEMOTrustREPLCommand(_ arguments: String, context: REPLContext, untrusting: Bool) async {
+    await print(omemoTrustREPLLine(arguments, context: context, untrusting: untrusting))
+}
+
+/// What `/omemo-trust` or `/omemo-untrust` prints: the line `omemo trust` or `omemo untrust` prints.
+func omemoTrustREPLLine(_ arguments: String, context: REPLContext, untrusting: Bool) async -> String {
+    let parts = arguments.split(separator: " ")
+    guard parts.count == 2, let deviceID = UInt32(parts[1]) else {
+        return context.formatter.formatUsageError(untrusting ? "Usage: /omemo-untrust <jid> <device-id>" : "Usage: /omemo-trust <jid> <device-id>")
+    }
+    let jid = String(parts[0])
+    do {
+        if untrusting {
+            try await context.environment.omemoService.untrustDevice(accountID: context.accountID, peerJID: jid, deviceID: deviceID)
+        } else {
+            try await trustOMEMODevice(jid: jid, deviceID: deviceID, accountID: context.accountID, environment: context.environment)
+        }
+        return context.formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: untrusting ? .untrusted : .trusted)
+    } catch {
+        return context.formatter.formatError(error)
+    }
+}
+
 func handleOMEMOVerifyREPLCommand(_ arguments: String, context: REPLContext) async {
     let parts = arguments.split(separator: " ", maxSplits: 2)
     guard parts.count == 3, let deviceID = UInt32(parts[1]) else {

@@ -13,7 +13,7 @@ struct OMEMODevicesREPLTests {
     private static let displayFingerprint = "d9f71a68 33945da8 bda259e2 9a179ad2 e5092fe1 4d7372af 800da323 3b16ce4f"
 
     /// A REPL session for `alice@example.com`, offline, whose store holds bob's devices `deviceIDs`, trusted.
-    private static func context(formatter: any CLIFormatter, storing deviceIDs: [UInt32]) async throws -> REPLContext {
+    static func context(formatter: any CLIFormatter, storing deviceIDs: [UInt32]) async throws -> REPLContext {
         let omemoStore = try SwiftDataOMEMOStore(modelContainer: ModelContainerFactory.makeContainer(inMemory: true))
         for deviceID in deviceIDs {
             try await omemoStore.saveTrust(OMEMOTrust(
@@ -21,11 +21,7 @@ struct OMEMODevicesREPLTests {
                 fingerprint: storedFingerprint, trustLevel: .trusted
             ))
         }
-        let environment = AppEnvironment(
-            store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(), omemoStore: omemoStore
-        )
-        let accountID = try await environment.accountService.createAccount(jidString: "alice@example.com", host: "example.com", port: 5222)
-        return try REPLContext(formatter: formatter, environment: environment, accountID: accountID, accountJID: #require(BareJID.parse("alice@example.com")))
+        return try await offlineREPLContext(formatter: formatter, omemoStore: omemoStore)
     }
 
     @Test func `each device is listed with its fingerprint and trust`() async throws {

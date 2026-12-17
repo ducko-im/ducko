@@ -20,6 +20,12 @@ func omemoDevice(jid: String, deviceID: UInt32, accountID: UUID, environment: Ap
     return device
 }
 
+/// Marks the contact's device trusted under the key it is known by.
+func trustOMEMODevice(jid: String, deviceID: UInt32, accountID: UUID, environment: AppEnvironment) async throws {
+    let device = try await omemoDevice(jid: jid, deviceID: deviceID, accountID: accountID, environment: environment)
+    try await environment.omemoService.trustDevice(accountID: accountID, peerJID: jid, deviceID: deviceID, fingerprint: device.fingerprint)
+}
+
 /// Marks the contact's device verified when `fingerprint` names its key. A device with no known key skips the match,
 /// so that `verifyDevice` refuses it with its own error.
 func verifyOMEMODevice(jid: String, deviceID: UInt32, fingerprint: String, accountID: UUID, environment: AppEnvironment) async throws {

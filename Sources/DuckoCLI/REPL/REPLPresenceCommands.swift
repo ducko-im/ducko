@@ -28,19 +28,20 @@ func handleStatusCommand(_ arguments: String, context: REPLContext) async {
 
 func handleWhoCommand(context: REPLContext) async {
     let environment = context.environment
+    let contacts: [Contact]
     do {
+        contacts = try await environment.rosterService.settledContacts(accountID: context.accountID)
         try await environment.chatService.loadConversations(for: context.accountID)
     } catch {
         print(context.formatter.formatError(error))
         return
     }
-    let (groups, presences, conversations) = await MainActor.run {
-        (environment.rosterService.groups, environment.presenceService.contactPresences, environment.chatService.openConversations)
+    let (presences, conversations) = await MainActor.run {
+        (environment.presenceService.contactPresences, environment.chatService.openConversations)
     }
 
-    var seen = Set<String>()
     var onlineContacts: [(Contact, PresenceService.PresenceStatus)] = []
-    for contact in groups.flatMap(\.contacts) where seen.insert(contact.jid.description).inserted {
+    for contact in contacts {
         if let presence = presences[contact.jid], presence != .offline {
             onlineContacts.append((contact, presence))
         }

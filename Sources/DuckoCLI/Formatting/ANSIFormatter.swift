@@ -152,9 +152,9 @@ struct ANSIFormatter: CLIFormatter {
         case let .presenceSubscriptionRevoked(from: jid): "\(Color.yellow)✗ Subscription revoked by \(jid)\(Color.reset)"
         case let .deliveryReceiptReceived(messageID, from): "\(Color.dim)\u{2713} delivery receipt: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)\(Color.reset)"
         case let .chatMarkerReceived(messageID, .displayed, from): "\(Color.dim)\u{2713}\u{2713} read marker: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)\(Color.reset)"
-        case let .messageCorrected(_, newBody, _, from, _, _): "\(Color.yellow)message corrected by \(from.bareJID): \(newBody)\(Color.reset)"
+        case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "\(Color.yellow)message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)\(Color.reset)"
         case let .messageError(_, from, error): "\(Color.red)message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")\(Color.reset)"
-        case let .messageRetracted(originalID, from, _, _): "\(Color.dim)\u{2298} message retracted by \(from.bareJID) (id: \(originalID.collapsedToOneLine ?? ""))\(Color.reset)"
+        case let .messageRetracted(originalID, from, messageType, roomAuthor): "\(Color.dim)\u{2298} message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))\(Color.reset)"
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(Color.yellow)\(room): \(occupant.nickname) joined\(Color.reset)"
@@ -191,7 +191,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     private func formatModeratedMessage(originalID: String, moderator: String, room: BareJID, reason: String?) -> String {
-        "\(Color.dim)\u{2298} message moderated\(byActor(moderator)) in \(room) (id: \(originalID.collapsedToOneLine ?? ""))\(reasonSuffix(reason))\(Color.reset)"
+        "\(Color.dim)\u{2298} message moderated\(byActor(moderator)) in \(room)\(idSuffix(originalID))\(reasonSuffix(reason))\(Color.reset)"
     }
 
     private func formatRoomSubject(room: BareJID, subject: String?, setter: JID?) -> String? {
@@ -332,7 +332,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     private func formatRoomInviteMUC(_ invite: RoomInvite) -> String {
-        var line = "\(Color.yellow)Room invite: \(invite.from.bareJID) invites you to \(Color.bold)\(invite.room)\(Color.reset)"
+        var line = "\(Color.yellow)Room invite: \(inviterName(invite)) invites you to \(Color.bold)\(invite.room)\(Color.reset)"
         if let reason = invite.reason?.collapsedToOneLine {
             line += "\(Color.yellow) (\(reason))\(Color.reset)"
         }

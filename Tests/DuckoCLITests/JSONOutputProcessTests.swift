@@ -139,7 +139,7 @@ struct JSONOutputProcessTests {
 
     @Test
     func `the REPL prints a record for each reply and its prompts and guidance on standard error`() async throws {
-        try await withLoopbackServer(responder: NoReplies(), profile: "json-repl") { _, profile in
+        try await withLoopbackServer(responder: EmptyRoster(), profile: "json-repl") { _, profile in
             let input = [
                 "help", "/who", "/transfers", "/pref chatstates", "/pref chatstates on", "/pref chatstates maybe", "/pref bogus", "/bogus",
                 "send alice@example.com", "/reply alice@example.com", "/sendfile notes.txt", "/senddirect notes.txt", "/unregister-account", "no",

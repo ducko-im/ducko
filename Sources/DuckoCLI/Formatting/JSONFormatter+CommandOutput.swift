@@ -38,6 +38,7 @@ extension JSONFormatter {
         case let .subscriptionApproved(jid): ["action": "approve_subscription", "jid": jid]
         case let .subscriptionDenied(jid): ["action": "deny_subscription", "jid": jid]
         case let .statusShared(jid, result): ["action": "share_status", "jid": jid, "result": shareStatusValue(result)]
+        case let .statusRequested(jid): ["action": "ask_to_see", "jid": jid]
         case let .roomLeft(room): ["action": "leave_room", "room": room]
         case let .roomRemoved(room, historyDeleted): ["action": "remove_room", "room": room, "history_deleted": "\(historyDeleted)"]
         case let .roomDestroyed(room): ["action": "destroy_room", "room": room]

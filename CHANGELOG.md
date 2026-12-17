@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Add `/omemo-trust`, `/omemo-untrust`, `/group-add`, `/group-remove` and `/ask-to-see` to `ducko interactive`
+
+### Fixed
+
+- Fix `/roster`, `/who`, `/group` and `/rename` in `ducko interactive` finding no contacts right after signing in
+- Name the person rather than the room in the CLI's lines for a room's corrections, retractions and relayed invitations
+- Show the address as stored in `ducko bookmarks add` and `remove`, and leave out an empty message id in moderation lines
+
 ## [0.21.0] - 2026-12-16
 
 ### Added

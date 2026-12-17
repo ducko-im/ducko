@@ -74,11 +74,7 @@ extension DuckoCLI {
                 let formatter = global.formatter
 
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
-                    let device = try await omemoDevice(jid: jid, deviceID: deviceID, accountID: selectedAccount.id, environment: env)
-                    try await env.omemoService.trustDevice(
-                        accountID: selectedAccount.id, peerJID: jid,
-                        deviceID: deviceID, fingerprint: device.fingerprint
-                    )
+                    try await trustOMEMODevice(jid: jid, deviceID: deviceID, accountID: selectedAccount.id, environment: env)
                     print(formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .trusted))
                 }
             }

@@ -29,6 +29,7 @@ enum CLICommandResult {
     case subscriptionApproved(jid: String)
     case subscriptionDenied(jid: String)
     case statusShared(jid: String, result: ShareStatusResult)
+    case statusRequested(jid: String)
     case roomLeft(room: String)
     case roomRemoved(room: String, historyDeleted: Bool)
     case roomDestroyed(room: String)
@@ -85,6 +86,7 @@ enum CLICommandResult {
             case .alreadyShared: "\(jid) already sees your status."
             case .alreadyPreApproved: "\(jid) can already see your status as soon as they ask."
             }
+        case let .statusRequested(jid): "Asked to see \(jid)'s status."
         case let .roomLeft(room): "Left \(room)."
         case let .roomRemoved(room, historyDeleted): historyDeleted ? "Removed \(room) and deleted its history." : "Removed \(room) from the list."
         case let .roomDestroyed(room): "Room \(room) destroyed."

@@ -125,9 +125,9 @@ struct PlainFormatter: CLIFormatter {
         case let .presenceSubscriptionRevoked(from: jid): "Subscription revoked by \(jid)"
         case let .deliveryReceiptReceived(messageID, from): "delivery receipt: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)"
         case let .chatMarkerReceived(messageID, .displayed, from): "read marker: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)"
-        case let .messageCorrected(_, newBody, _, from, _, _): "message corrected by \(from.bareJID): \(newBody)"
+        case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)"
         case let .messageError(_, from, error): "message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")"
-        case let .messageRetracted(originalID, from, _, _): "[retracted] message retracted by \(from.bareJID) (id: \(originalID.collapsedToOneLine ?? ""))"
+        case let .messageRetracted(originalID, from, messageType, roomAuthor): "[retracted] message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))"
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(room): \(occupant.nickname) joined"
@@ -163,7 +163,7 @@ struct PlainFormatter: CLIFormatter {
     }
 
     private func formatModeratedMessage(originalID: String, moderator: String, room: BareJID, reason: String?) -> String {
-        "[moderated] message moderated\(byActor(moderator)) in \(room) (id: \(originalID.collapsedToOneLine ?? ""))\(reasonSuffix(reason))"
+        "[moderated] message moderated\(byActor(moderator)) in \(room)\(idSuffix(originalID))\(reasonSuffix(reason))"
     }
 
     private func formatTransferProgress(sid: String, bytesTransferred: Int64, totalBytes: Int64, bytesPerSecond: Double?) -> String {
@@ -241,7 +241,7 @@ struct PlainFormatter: CLIFormatter {
     }
 
     private func formatRoomInviteMUC(_ invite: RoomInvite) -> String {
-        var line = "Room invite: \(invite.from.bareJID) invites you to \(invite.room)"
+        var line = "Room invite: \(inviterName(invite)) invites you to \(invite.room)"
         if let reason = invite.reason?.collapsedToOneLine {
             line += " (\(reason))"
         }

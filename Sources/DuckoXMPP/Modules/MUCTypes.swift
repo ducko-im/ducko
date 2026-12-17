@@ -151,4 +151,11 @@ public struct RoomInvite: Sendable {
         self.isContinuation = isContinuation
         self.thread = thread
     }
+
+    /// The inviter's nickname, when the room relayed the invitation from their occupant address rather than their own
+    /// (XEP-0045 §7.8.2).
+    public var inviterNickname: String? {
+        guard case let .full(occupant) = from, occupant.bareJID == room else { return nil }
+        return occupant.resourcePart
+    }
 }

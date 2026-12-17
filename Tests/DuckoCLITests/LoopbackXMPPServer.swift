@@ -18,6 +18,14 @@ struct NoReplies: LoopbackIQResponder {
     }
 }
 
+/// Answers a roster get with an empty roster, and leaves every other IQ to the server's default answer.
+struct EmptyRoster: LoopbackIQResponder {
+    func reply(to element: DuckoXMPP.XMLElement, id: String) -> String? {
+        guard element.child(named: "query", namespace: XMPPNamespaces.roster) != nil, XMPPIQ(element: element).type == "get" else { return nil }
+        return "<iq type='result' id='\(id)'><query xmlns='jabber:iq:roster' ver='empty'/></iq>"
+    }
+}
+
 /// A plaintext XMPP server on a loopback port that offers `mechanisms`, signs in any credentials and binds
 /// `alice@example.com/fixture`. It confirms other sets, bounces other gets with `service-unavailable`, and lets
 /// `responder` answer first. A room join is confirmed with the occupant's own presence.
