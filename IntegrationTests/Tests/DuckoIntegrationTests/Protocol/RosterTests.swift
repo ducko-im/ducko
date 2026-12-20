@@ -27,7 +27,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let tempJID = try #require(BareJID.parse("inttest-\(UUID().uuidString.prefix(8))@\(bobBareJID.domainPart)"))
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await roster.removeContact(jid: tempJID) }
+                harness.addCleanup { _ = try? await roster.removeContact(jid: tempJID) }
 
                 // Add contact and wait for roster push.
                 try await roster.addContact(jid: tempJID, name: "Test")
@@ -74,8 +74,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 )
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await daveRoster.removeContact(jid: aliceBareJID) }
-                harness.addCleanup { try? await aliceRoster.removeContact(jid: daveBareJID) }
+                harness.addCleanup { _ = try? await daveRoster.removeContact(jid: aliceBareJID) }
+                harness.addCleanup { _ = try? await aliceRoster.removeContact(jid: daveBareJID) }
 
                 // Alice subscribes to Dave.
                 try await aliceRoster.subscribe(to: daveBareJID)
@@ -150,8 +150,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 )
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await daveRoster.removeContact(jid: aliceBareJID) }
-                harness.addCleanup { try? await aliceRoster.removeContact(jid: daveBareJID) }
+                harness.addCleanup { _ = try? await daveRoster.removeContact(jid: aliceBareJID) }
+                harness.addCleanup { _ = try? await aliceRoster.removeContact(jid: daveBareJID) }
 
                 // Alice subscribes to Dave.
                 try await aliceRoster.subscribe(to: daveBareJID)
@@ -198,7 +198,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
                 // Register cleanup before roster mutation.
                 harness.addCleanup {
-                    try? await harness.environment.rosterService.removeContact(
+                    _ = try? await harness.environment.rosterService.removeContact(
                         jidString: tempJID.description,
                         accountID: alice.accountID
                     )
@@ -250,8 +250,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 )
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await daveRoster.removeContact(jid: aliceBareJID) }
-                harness.addCleanup { try? await aliceRoster.removeContact(jid: daveBareJID) }
+                harness.addCleanup { _ = try? await daveRoster.removeContact(jid: aliceBareJID) }
+                harness.addCleanup { _ = try? await aliceRoster.removeContact(jid: daveBareJID) }
 
                 // Alice adds Dave via service (which also subscribes).
                 let addOutcome = try await harness.environment.rosterService.addContact(
@@ -306,8 +306,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 )
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await daveRoster.removeContact(jid: aliceBareJID) }
-                harness.addCleanup { try? await aliceRoster.removeContact(jid: daveBareJID) }
+                harness.addCleanup { _ = try? await daveRoster.removeContact(jid: aliceBareJID) }
+                harness.addCleanup { _ = try? await aliceRoster.removeContact(jid: daveBareJID) }
 
                 // Alice adds Dave via service (which also subscribes).
                 let addOutcome = try await harness.environment.rosterService.addContact(
@@ -360,7 +360,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let tempJID = try #require(BareJID.parse("inttest-\(UUID().uuidString.prefix(8))@\(alice.jid.domainPart)"))
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await alice.roster.removeContact(jid: tempJID) }
+                harness.addCleanup { _ = try? await alice.roster.removeContact(jid: tempJID) }
 
                 if let contact = try await Self.shareStatusBeforeAsked(with: tempJID, from: alice, harness: harness) {
                     #expect(contact.subscription == Contact.Subscription.none)
@@ -387,8 +387,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let rosterService = harness.environment.rosterService
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await dave.roster.removeContact(jid: alice.jid) }
-                harness.addCleanup { try? await alice.roster.removeContact(jid: dave.jid) }
+                harness.addCleanup { _ = try? await dave.roster.removeContact(jid: alice.jid) }
+                harness.addCleanup { _ = try? await alice.roster.removeContact(jid: dave.jid) }
 
                 try await SubscriptionDance.subscribeAndApproveInHarness(requester: alice, approver: dave)
 
@@ -431,7 +431,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let second = try await Self.buildSecondAliceRosterClient(harness: harness)
 
                 // Register cleanup before any roster mutation.
-                harness.addCleanup { try? await aliceRoster.removeContact(jid: daveBareJID) }
+                harness.addCleanup { _ = try? await aliceRoster.removeContact(jid: daveBareJID) }
 
                 // A roster item for Dave with no subscription either way, so a stray subscription request would reach him.
                 _ = try await aliceRoster.addContact(jid: daveBareJID)
@@ -501,7 +501,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
             try await sender.account.waitForCondition({ @MainActor in
                 rosterService.contact(jidString: jid.description, accountID: accountID)?.isPreApproved == true
             }, timeout: TestTimeout.event)
-            return try #require(rosterService.contact(jidString: jid.description, accountID: accountID))
+            let contact: Contact = try #require(rosterService.contact(jidString: jid.description, accountID: accountID))
+            return contact
         }
 
         /// Checks that a refused share sent nothing: the sender's roster never marks `jid` pre-approved, and a message

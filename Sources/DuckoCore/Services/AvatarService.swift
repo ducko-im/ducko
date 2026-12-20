@@ -301,7 +301,7 @@ public final class AvatarService {
 
         async let conversionResult: Void = detectConversionSupport(accountID: accountID)
         async let vcardResult: Void = loadOwnVCard(accountID: accountID, resumed: resumed)
-        _ = await (try? conversionResult, try? vcardResult)
+        _ = await (conversionResult, vcardResult)
     }
 
     private func detectConversionSupport(accountID: UUID) async {
@@ -517,7 +517,7 @@ public final class AvatarService {
         } else {
             return
         }
-        try? await store.updateContactIfExists(contact.id, accountID: accountID, update: update)
+        _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: update)
         guard shouldReload else { return }
         try? await rosterService?.loadContacts(for: accountID, ifGenerationUnchangedSince: rosterGeneration ?? 0)
     }
@@ -576,7 +576,7 @@ public final class AvatarService {
     private func clearContactAvatar(_ contact: Contact, accountID: UUID, rosterGeneration: UInt64?) async {
         // A disconnect/purge during the fetch tore the account down; don't write its contact or republish.
         guard rosterGenerationUnchanged(rosterGeneration, accountID: accountID) else { return }
-        try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .avatar(hash: nil, data: nil))
+        _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .avatar(hash: nil, data: nil))
         try? await rosterService?.loadContacts(for: accountID, ifGenerationUnchangedSince: rosterGeneration ?? 0)
     }
 

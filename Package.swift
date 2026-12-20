@@ -80,3 +80,8 @@ let package = Package(
         .testTarget(name: "DuckoScriptTests")
     ]
 )
+
+// System library targets reject swiftSettings.
+for target in package.targets where target.type != .system {
+    target.swiftSettings = (target.swiftSettings ?? []) + [.treatAllWarnings(as: .error)]
+}

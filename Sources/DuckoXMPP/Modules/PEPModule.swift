@@ -39,12 +39,12 @@ public final class PEPModule: XMPPModule, Sendable {
     /// Call before registering the module with the client so the `+notify`
     /// feature is included in the entity capabilities hash.
     public func registerNotifyInterest(_ namespace: String) {
-        state.withLock { $0.notifyNodes.insert(namespace) }
+        _ = state.withLock { $0.notifyNodes.insert(namespace) }
     }
 
     /// Removes interest in PEP notifications for a node namespace.
     public func unregisterNotifyInterest(_ namespace: String) {
-        state.withLock { $0.notifyNodes.remove(namespace) }
+        _ = state.withLock { $0.notifyNodes.remove(namespace) }
     }
 
     // MARK: - Public API

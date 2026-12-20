@@ -33,7 +33,7 @@ enum NetworkInterfaces {
                     var inAddr = sin.pointee.sin_addr
                     inet_ntop(AF_INET, &inAddr, &buffer, socklen_t(buffer.count))
                 }
-                let ip = String(cString: buffer)
+                let ip = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                 addresses.append(Address(ip: ip, isIPv4: true))
 
             case AF_INET6:
@@ -41,7 +41,7 @@ enum NetworkInterfaces {
                     var in6Addr = sin6.pointee.sin6_addr
                     inet_ntop(AF_INET6, &in6Addr, &buffer, socklen_t(buffer.count))
                 }
-                let ip = String(cString: buffer)
+                let ip = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                 // Skip link-local IPv6 addresses (fe80::)
                 guard !ip.hasPrefix("fe80") else { continue }
                 addresses.append(Address(ip: ip, isIPv4: false))

@@ -775,7 +775,9 @@ final class MenuCommand {
 /// original delegate so scene behavior (close, restoration, etc.) is preserved.
 @MainActor
 final class ContactListResizeGate: NSObject, NSWindowDelegate {
-    weak var downstream: NSWindowDelegate?
+    /// Set on the main actor. The nonisolated `responds(to:)` and `forwardingTarget(for:)` overrides read it, and AppKit calls
+    /// them on the main thread.
+    nonisolated(unsafe) weak var downstream: NSWindowDelegate?
     var lockWidth = false
     var lockHeight = false
     var allowProgrammaticResize = false

@@ -1827,7 +1827,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         if !isOutgoing {
             learnChatStateUse(of: chat.occupant.map(ChatStateRecipient.occupant) ?? .contact(jid), from: forwarded.message, accountID: accountID)
         }
-        try? await persistMessage(message, in: chat.conversation, accountID: accountID)
+        _ = try? await persistMessage(message, in: chat.conversation, accountID: accountID)
     }
 
     /// Returns `true` if the raw `.messageReceived` stanza should be skipped because a classified event handles it.

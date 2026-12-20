@@ -32,8 +32,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 requester: bobEndpoint,
                 approver: aliceEndpoint,
                 onMutationDetected: {
-                    harness.addCleanup { try? await bobEndpoint.roster.removeContact(jid: aliceEndpoint.jid) }
-                    harness.addCleanup { try? await aliceEndpoint.roster.removeContact(jid: bobEndpoint.jid) }
+                    harness.addCleanup { _ = try? await bobEndpoint.roster.removeContact(jid: aliceEndpoint.jid) }
+                    harness.addCleanup { _ = try? await aliceEndpoint.roster.removeContact(jid: bobEndpoint.jid) }
                 }
             )
 

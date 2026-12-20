@@ -331,7 +331,7 @@ enum MUCModuleResumeTests {
             }
             #expect(events.contains { if case .roomJoined = $0 { true } else { false } })
             await mock.releaseBlockedSends()
-            try await join.value
+            _ = try await join.value
 
             await disconnectFast(client)
         }

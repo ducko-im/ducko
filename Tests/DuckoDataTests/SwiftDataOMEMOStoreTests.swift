@@ -463,7 +463,7 @@ struct SwiftDataOMEMOStoreTests {
                 ))
             }
             try context.save()
-            let store = try SwiftDataOMEMOStore(modelContainer: container)
+            let store = SwiftDataOMEMOStore(modelContainer: container)
 
             let loaded = try await store.loadSessions(for: "alice@example.com")
 

@@ -51,7 +51,6 @@ enum RosterServiceTests {
         func `Roster loaded event persists contacts to store`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             let items = [
                 makeRosterItem(jid: contactJID1, name: "Alice"),
@@ -106,7 +105,6 @@ enum RosterServiceTests {
         func `Existing contacts preserve localAlias on roster reload`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             // Pre-populate store with a contact that has a local alias
             let existing = makeContact(jid: contactJID1, name: "Alice", localAlias: "My Friend")
@@ -126,7 +124,6 @@ enum RosterServiceTests {
         func `Contacts removed from roster are deleted from store`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             // Pre-populate with two contacts
             try await store.upsertContact(makeContact(jid: contactJID1, name: "Alice"))
@@ -148,7 +145,6 @@ enum RosterServiceTests {
         func `New roster item creates contact`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             let item = makeRosterItem(jid: contactJID1, name: "Alice")
             await fixture.deliver(.delta(item), accountID: testAccountID)
@@ -164,7 +160,6 @@ enum RosterServiceTests {
         func `Updated roster item updates contact fields`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             // Create initial contact
             let item1 = makeRosterItem(jid: contactJID1, name: "Alice")
@@ -184,7 +179,6 @@ enum RosterServiceTests {
         func `Roster item with subscription=remove deletes contact`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             // Create initial contact
             try await store.upsertContact(makeContact(jid: contactJID1, name: "Alice"))
@@ -802,7 +796,6 @@ enum RosterServiceTests {
         func `Roster item with ask=true produces contact with ask=subscribe`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             let items = [makeRosterItem(jid: contactJID1, name: "Alice", ask: true)]
             await fixture.deliver(.snapshot(items), accountID: testAccountID)
@@ -816,7 +809,6 @@ enum RosterServiceTests {
         func `Roster item with ask=false produces contact with nil ask`() async throws {
             let store = makeStore()
             let fixture = RosterServiceFixture(store: store)
-            let service = fixture.service
 
             let items = [makeRosterItem(jid: contactJID1, name: "Alice", ask: false)]
             await fixture.deliver(.snapshot(items), accountID: testAccountID)

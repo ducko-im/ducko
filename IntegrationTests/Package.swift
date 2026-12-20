@@ -14,7 +14,8 @@ let package = Package(
                 .product(name: "DuckoCore", package: "Ducko"),
                 .product(name: "DuckoData", package: "Ducko"),
                 .product(name: "DuckoXMPP", package: "Ducko")
-            ]
+            ],
+            swiftSettings: [.treatAllWarnings(as: .error)]
         )
     ]
 )

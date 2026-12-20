@@ -26,7 +26,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
                 harness.addCleanup {
                     if let originalAvatar {
-                        try? await harness.environment.avatarService.publishAvatar(
+                        _ = try? await harness.environment.avatarService.publishAvatar(
                             imageData: originalAvatar.data,
                             accountID: alice.accountID
                         )
@@ -85,7 +85,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
                 harness.addCleanup {
                     if let priorBobAvatar {
-                        try? await harness.environment.avatarService.publishAvatar(
+                        _ = try? await harness.environment.avatarService.publishAvatar(
                             imageData: priorBobAvatar.data,
                             accountID: bob.accountID
                         )

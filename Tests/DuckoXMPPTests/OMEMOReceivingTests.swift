@@ -30,7 +30,7 @@ struct OMEMOReceivingTests {
         let fixture = try #require(try OMEMO2Fixtures.conversation().messages.first)
         let recorder = try OMEMOMessageRecorder(account: #require(FullJID.parse("bob@example.org/desktop")))
         let bob = try recorder.installedModule(identity: OMEMO2Fixtures.device("bob").identityData)
-        var message = try XMLElement(name: "message", attributes: ["from": from, "to": to, "type": "chat", "id": "m0"])
+        var message = XMLElement(name: "message", attributes: ["from": from, "to": to, "type": "chat", "id": "m0"])
         try message.addChild(stanza(fixture.encrypted))
 
         try bob.handleMessage(XMPPMessage(element: message))

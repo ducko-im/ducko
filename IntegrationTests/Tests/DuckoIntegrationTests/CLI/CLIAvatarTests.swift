@@ -47,7 +47,7 @@ extension DuckoIntegrationTests.CLILayer {
                         return false
                     }, timeout: TestTimeout.connect)
                     if let originalAvatar {
-                        try? await harness.environment.avatarService.publishAvatar(
+                        _ = try? await harness.environment.avatarService.publishAvatar(
                             imageData: originalAvatar.data, accountID: alice.accountID
                         )
                     } else {

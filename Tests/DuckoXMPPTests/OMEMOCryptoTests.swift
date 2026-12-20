@@ -454,12 +454,12 @@ enum OMEMOCryptoTests {
                 format: .omemo2
             )
 
-            var aliceSession = try OMEMODoubleRatchetSession(
+            let aliceSession = try OMEMODoubleRatchetSession(
                 asInitiatorWithSharedSecret: aliceX3DH.sharedSecret,
                 peerSignedPreKey: bobSPK.publicKeyBytes,
                 format: .omemo2
             )
-            var bobSession = OMEMODoubleRatchetSession(
+            let bobSession = OMEMODoubleRatchetSession(
                 asResponderWithSharedSecret: bobX3DH.sharedSecret,
                 ourSignedPreKeyPair: bobSPK.keyPair,
                 format: .omemo2

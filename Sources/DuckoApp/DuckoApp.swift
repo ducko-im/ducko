@@ -47,7 +47,7 @@ struct DuckoApp: App {
             self.dockStatusIcon = DockStatusIcon(
                 environment: env, preferences: statusBarPreferences, helpers: Bundle.main.bundleURL.appending(path: "Contents/Helpers")
             )
-            AppStateObserver(accountService: env.accountService)
+            AppStateObserver.observe(accountService: env.accountService)
             AppDelegate.environment = env
             AppDelegate.chatContainer = chatContainer
         } catch {
@@ -579,10 +579,9 @@ struct DuckoApp: App {
 /// Tells the server whether anyone can see the app (XEP-0352 CSI). A server holds typing and presence updates back
 /// from a client that says it is inactive. So the app says so only while none of its windows is on screen, since one
 /// that is merely behind another app's still shows who is typing and who is online.
-/// Retained by `DuckoApp` for the app's lifetime, independent of any window.
-@MainActor
-final class AppStateObserver {
-    init(accountService: AccountService) {
+enum AppStateObserver {
+    @MainActor
+    static func observe(accountService: AccountService) {
         let changes = [
             NSApplication.didBecomeActiveNotification,
             NSApplication.didResignActiveNotification,
@@ -602,7 +601,7 @@ final class AppStateObserver {
 
     /// Checks each titled window rather than the app's own occlusion state, which counts the menu bar item's window,
     /// and that window is on screen whenever the menu bar is.
-    nonisolated static func isAppVisible(isActive: Bool, windows: [(isTitled: Bool, isOnScreen: Bool)]) -> Bool {
+    static func isAppVisible(isActive: Bool, windows: [(isTitled: Bool, isOnScreen: Bool)]) -> Bool {
         isActive || windows.contains { $0.isTitled && $0.isOnScreen }
     }
 }

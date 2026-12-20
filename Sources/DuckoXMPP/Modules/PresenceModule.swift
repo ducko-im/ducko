@@ -86,7 +86,7 @@ public final class PresenceModule: XMPPModule, Sendable {
         guard let from = presence.from else { return }
         let context = state.withLock { $0.context }
 
-        if let handled = handleSubscriptionPresence(from: from, type: presence.presenceType, context: context) {
+        if handleSubscriptionPresence(from: from, type: presence.presenceType, context: context) {
             return
         }
 
@@ -221,8 +221,7 @@ public final class PresenceModule: XMPPModule, Sendable {
     }
 
     /// Handles subscription-related presence types. Returns `true` if the presence was handled.
-    @discardableResult
-    private func handleSubscriptionPresence(from: JID, type: XMPPPresence.PresenceType?, context: ModuleContext?) -> Bool? {
+    private func handleSubscriptionPresence(from: JID, type: XMPPPresence.PresenceType?, context: ModuleContext?) -> Bool {
         switch type {
         case .subscribe:
             log.info("Received a subscription request")
@@ -243,7 +242,7 @@ public final class PresenceModule: XMPPModule, Sendable {
             // Server handles unsubscribe/probe; no client event needed
             return true
         case .unavailable, nil:
-            return nil
+            return false
         }
     }
 }

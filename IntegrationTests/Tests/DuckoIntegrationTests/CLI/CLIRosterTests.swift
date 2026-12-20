@@ -146,7 +146,7 @@ extension DuckoIntegrationTests.CLILayer {
                 // `CLIProcess.withProcess` closure body is not.
                 // Register before any mutation so a partial-failure path
                 // still scrubs Dave's roster.
-                harness.addCleanup { try? await daveRoster.removeContact(jid: aliceJID) }
+                harness.addCleanup { _ = try? await daveRoster.removeContact(jid: aliceJID) }
 
                 try await CLIProcess.withProcess { aliceCLI in
                     let aliceREPL = try await REPLSession.start(cli: aliceCLI, credentials: TestCredentials.alice)

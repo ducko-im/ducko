@@ -17,9 +17,8 @@ func verifyPersistedInboundMetadata(origin: InboundMetadataOrigin, hasReply: Boo
         let accountID = try await environment.accountService.createAccount(jidString: "alice@example.com")
         environment.chatService.featureSource = FixedFeatureSource.archiving()
         let stanza = try metadataStanza(origin: origin, hasReply: hasReply)
-        let author = try RoomAuthorIdentity(
-            roomSupportsOccupantIDs: true, occupantID: "occupant-bob", realJID: #require(BareJID.parse("bob@example.com")), presenceSession: "session-1"
-        )
+        let bob = try #require(BareJID.parse("bob@example.com"))
+        let author = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-bob", realJID: bob, presenceSession: "session-1")
         let event: XMPPEvent = switch origin {
         case .live: .messageReceived(stanza)
         case .carbonReceived: .messageCarbonReceived(ForwardedMessage(message: stanza, timestamp: "2026-02-28T10:00:00Z"))

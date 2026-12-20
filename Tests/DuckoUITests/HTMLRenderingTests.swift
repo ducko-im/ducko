@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 @testable import DuckoUI
 
@@ -44,9 +45,7 @@ enum HTMLRenderingTests {
         func `Strips AppKit font from per-run attributes`() throws {
             let html = #"<span style="font-family: Helvetica; font-size: 12pt;">hello</span>"#
             let attributed = try #require(HTMLAttributedStringParser.parse(html))
-            for run in attributed.runs {
-                #expect(run.appKit.font == nil)
-            }
+            #expect(try !containsAppKitFont(attributed))
         }
 
         @Test
@@ -96,10 +95,23 @@ enum HTMLRenderingTests {
             let html = #"<span style="font-family: Helvetica; font-size: 12pt; color: #000000;">message</span>"#
             let attributed = try #require(HTMLAttributedStringParser.parse(html))
             #expect(String(attributed.characters) == "message")
+            #expect(try !containsAppKitFont(attributed))
             for run in attributed.runs {
-                #expect(run.appKit.font == nil)
                 #expect(run.appKit.foregroundColor == nil)
             }
+        }
+
+        /// Reads fonts through NSAttributedString, since AttributedString's typed font attribute requires a Sendable NSFont.
+        private func containsAppKitFont(_ attributed: AttributedString) throws -> Bool {
+            let converted = try NSAttributedString(attributed, including: \.appKit)
+            var containsFont = false
+            converted.enumerateAttribute(.font, in: NSRange(location: 0, length: converted.length)) { value, _, stop in
+                if value != nil {
+                    containsFont = true
+                    stop.pointee = true
+                }
+            }
+            return containsFont
         }
     }
 }

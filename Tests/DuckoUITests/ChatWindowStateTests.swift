@@ -846,7 +846,7 @@ struct ChatWindowStateTests {
         let ownConversation = try #require(fixture.windowState.conversation)
         var privateChat = ownConversation
         privateChat.id = UUID()
-        try await withTemporaryDirectory { directory in
+        try withTemporaryDirectory { directory in
             let fileURL = directory.appendingPathComponent("notes.txt")
             try "hello".write(to: fileURL, atomically: true, encoding: .utf8)
 

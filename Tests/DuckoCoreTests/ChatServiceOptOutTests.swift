@@ -187,7 +187,7 @@ struct ChatServiceOptOutTests {
     func `once the user switched encryption back on, a catch-up reading the old opt-out again leaves sends unblocked`(inRoom: Bool) async throws {
         let harness = try await EncryptedSendHarness.connect()
         let event = try inRoom ? Self.optOut(from: "\(room)/bob", type: .groupchat) : Self.optOut()
-        try await harness.omemoService.handleEvent(event, accountID: harness.accountID)
+        await harness.omemoService.handleEvent(event, accountID: harness.accountID)
         let chat = try await conversation(inRoom ? room : bob, in: harness)
         let noted = try #require(try await notes(in: chat, of: harness).first)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)

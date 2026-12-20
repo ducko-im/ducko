@@ -49,8 +49,8 @@ extension OMEMO2FixtureTests {
             ] {
                 let key = module.buildKeyElement(deviceID: bob.deviceID, data: data, isKex: message.keyExchange != nil)
 
-                let built = try module.buildEncryptedElement(
-                    keys: [(bobJID, key)], payload: #require(message.payload), senderDeviceID: alice.deviceID
+                let built = module.buildEncryptedElement(
+                    keys: [(bobJID, key)], payload: message.payload, senderDeviceID: alice.deviceID
                 )
 
                 #expect(try stanza(built.xmlString) == stanza(message.encrypted))

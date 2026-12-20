@@ -67,7 +67,7 @@ enum MUCModuleRoomInfoTests {
             """)
             #expect(await mock.waitForSent { $0.hasPrefix("<presence") } != nil)
             #expect(module.knownRoomInfo(for: testRoomJID)?.features.contains(XMPPNamespaces.occupantID) == true)
-            try await join.value
+            _ = try await join.value
 
             await disconnectFast(client)
         }
@@ -153,7 +153,7 @@ enum MUCModuleRoomInfoTests {
             let firstJoin = Task { try await module.joinRoom(testRoomJID, nickname: "me") }
             let firstQuery = try await awaitRoomInfoQuery(on: mock, excluding: [])
             await mock.simulateReceive(roomInfoAnswer(to: firstQuery))
-            try await firstJoin.value
+            _ = try await firstJoin.value
             try module.handlePresence(XMPPPresence(element: stanza(selfPresence())))
 
             let rejoin = Task { try await module.rejoinRoom(testRoomJID, nickname: "me", whileTracked: true) }
@@ -162,7 +162,7 @@ enum MUCModuleRoomInfoTests {
             let newJoin = Task { try await module.joinRoom(testRoomJID, nickname: nickname) }
             let newQuery = try await awaitRoomInfoQuery(on: mock, excluding: [firstQuery, staleQuery])
             await mock.simulateReceive(roomInfoAnswer(to: newQuery))
-            try await newJoin.value
+            _ = try await newJoin.value
             let joinsBefore = await joinPresences(on: mock)
             await mock.simulateReceive(roomInfoAnswer(to: staleQuery))
 

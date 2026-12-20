@@ -88,7 +88,7 @@ extension DuckoIntegrationTests.CLILayer {
                         approver: SubscriptionApprover(label: TestCredentials.alice.label, jid: aliceJID),
                         aliceREPL: aliceREPL,
                         onMutationDetected: {
-                            harness.addCleanup { try? await bobEndpoint.roster.removeContact(jid: aliceJID) }
+                            harness.addCleanup { _ = try? await bobEndpoint.roster.removeContact(jid: aliceJID) }
                             await aliceCLI.addCleanup {
                                 try? await aliceREPL.send("/remove \(bobJID)")
                             }

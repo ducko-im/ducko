@@ -966,9 +966,6 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// be confused with an unrelated `Save` label elsewhere in the app, and
     /// limits the walk to the active modal's surface.
     func clickSheetButton(label: String) async throws {
-        guard let pid = process?.processIdentifier else {
-            throw TestHarnessError.elementNotFound(identifier: "sheet-button[\(label)]")
-        }
         guard let sheet = axDriver.findSheet() else {
             throw TestHarnessError.elementNotFound(identifier: "sheet[\(label)]")
         }

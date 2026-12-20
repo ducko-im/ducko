@@ -195,7 +195,7 @@ enum RosterModuleTests {
                 await mock.simulateReceive("<iq type='result' id='\(iqID)'/>")
             }
 
-            try await addTask.value
+            _ = try await addTask.value
 
             await disconnectFast(client)
         }
@@ -225,7 +225,7 @@ enum RosterModuleTests {
                 await mock.simulateReceive("<iq type='result' id='\(iqID)'/>")
             }
 
-            try await removeTask.value
+            _ = try await removeTask.value
 
             await disconnectFast(client)
         }

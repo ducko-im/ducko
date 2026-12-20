@@ -1,6 +1,7 @@
 import Testing
 @testable import DuckoUI
 
+@MainActor
 struct ConversationActivitySlotTests {
     @Test(arguments: [
         (0, false, ""),

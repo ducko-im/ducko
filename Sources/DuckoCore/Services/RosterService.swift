@@ -324,7 +324,7 @@ public final class RosterService {
         let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
         let contacts = await (try? store.fetchContacts(for: accountID)) ?? []
         guard let contact = contacts.first(where: { $0.jid == jid }), generationUnchanged(generationBeforeAwait, for: accountID) else { return }
-        try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .lastSeen(date))
+        _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .lastSeen(date))
         // A purge during the metadata update would otherwise let the follow-up loadContacts (fresh generation) republish.
         guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
         try? await loadContacts(for: accountID)
@@ -421,7 +421,7 @@ public final class RosterService {
             if contact.isBlocked != shouldBeBlocked {
                 // Re-check before each write: the session may have ended during an earlier await.
                 guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
-                try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .blocked(shouldBeBlocked))
+                _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .blocked(shouldBeBlocked))
             }
         }
         // Re-check before the republish so a purge during the writes leaves the list as the ended session left it.
@@ -439,7 +439,7 @@ public final class RosterService {
         let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
         let contacts = await (try? store.fetchContacts(for: accountID)) ?? []
         guard let contact = contacts.first(where: { $0.jid == bareJID }), generationUnchanged(generationBeforeAwait, for: accountID) else { return }
-        try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .blocked(isBlocked))
+        _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .blocked(isBlocked))
         // Re-check before the republish so a purge during the metadata update leaves the list as the ended session left it.
         guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
         try? await loadContacts(for: accountID)
