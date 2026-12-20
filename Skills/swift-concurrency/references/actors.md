@@ -528,7 +528,7 @@ Need thread-safe mutable state?
 3. Minimize work in actors — keep critical sections short.
 4. Watch for reentrancy — don't assume state unchanged after `await`.
 5. Use `nonisolated` sparingly — only for truly immutable data.
-6. Avoid `MainActor.assumeIsolated` — prefer explicit `@MainActor` or `await MainActor.run`.
+6. Avoid `MainActor.assumeIsolated` — prefer explicit `@MainActor` or `await MainActor.run`. Where a nonisolated framework override that the framework calls on the main thread must read main-actor state, `assumeIsolated` works only for a `Sendable` result: it can return a `Bool` from `responds(to:)`, but not a non-Sendable delegate from `forwardingTarget(for:) -> Any?` ("does not conform to the 'Sendable' protocol"). For that case, mark the stored property `nonisolated(unsafe)` and state beside it the invariant that keeps it safe: written only on the main actor, and read only from callbacks the framework makes on the main thread.
 7. Custom executors are rare — the default is usually best.
 8. Consider `Mutex` for sync code where async overhead isn't needed.
 9. Complete actor work before suspending where possible.
