@@ -45,7 +45,7 @@ DuckoApp (GUI) and DuckoCLI (CLI) are independent consumers of DuckoCore. When a
 swift build
 swift build --build-tests            # compile test targets without running them
 swift test --filter CustomStatusTests   # iterate on one suite or target
-timeout 900 swift test               # full gate, in parallel like CI
+timeout 900 swift test               # full gate
 swift run DuckoApp                   # run GUI
 swift run DuckoCLI                   # run CLI
 ```
@@ -56,7 +56,7 @@ After `swift build`, binaries are directly runnable from `.build/debug/` (e.g., 
 
 Bound every full `swift test` with `timeout`, as CI bounds its test step to 10 minutes; the local bound also covers the build. A hung run otherwise never ends. Every later `swift` command in the same tree then waits on its `.build` lock ("Another instance of SwiftPM is already running"), so never start a second `swift` command in a tree while one runs.
 
-A run that a timeout or a kill ended can leave its `swiftpm-testing-helper` idle for up to an hour. Check `pgrep -fl swiftpm-testing-helper` and kill a helper under this checkout's `.build` before the next run. CI caps the parallel width with `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=6`, so set it locally to reproduce a failure only CI shows.
+A run that a timeout or a kill ended can leave its `swiftpm-testing-helper` idle for up to an hour. Check `pgrep -fl swiftpm-testing-helper` and kill a helper under this checkout's `.build` before the next run. CI runs the suite with `--no-parallel`, so rerun a failure seen only in a parallel local run that way before blaming the change.
 
 GUI automation (smoke tests, the ducko-ui scripts, the `UILayer` integration suites) runs in the Lume VM, so the user's Mac is not disturbed. Run a ducko-ui script with `zsh Skills/lume-vm/scripts/vm.sh ui <script> [args]` and the integration suites with `vm.sh itest [swift test args]`. Both first copy the working tree into the VM. Run them on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1`. `/preview` runs on the Mac. When another session holds the VM, wait or ask the user; never fall back to the Mac.
 

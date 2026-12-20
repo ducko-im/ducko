@@ -83,9 +83,7 @@ jobs:
         run: swift build --build-tests
 
       - name: Test
-        env:
-          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 6
-        run: swift test --skip-build
+        run: swift test --skip-build --no-parallel
         timeout-minutes: 10
 
       - name: Install pinned Periphery
