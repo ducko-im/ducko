@@ -11,13 +11,13 @@ let task = Task {
     try await module.encryptMessage(recipientDeviceIDs: recipientIDs)
 }
 
-// Test drains all-at-once → deadlocks:
-await mock.waitForSent(count: recipientIDs.count) // ← blocks forever
+// Test drains all-at-once → stalls at the chunk boundary:
+await mock.waitForSent(count: recipientIDs.count) // ← times out after `arrivalTimeout`
 let sent = await mock.sentBytes
 for bytes in sent { await mock.simulateReceive(...) }
 ```
 
-`waitForSent(count: 100)` never returns because only the first 64 stanzas are sent before the chunk's `withTaskGroup` waits for responses. The 36 stanzas in chunk 2 never queue.
+`waitForSent(count: 100)` never sees its count, because only the first 64 stanzas are sent before the chunk's `withTaskGroup` waits for responses. The 36 stanzas in chunk 2 never queue, so the wait records "waitForSent(count: 100) timed out with 64 sent" and the test fails.
 
 ## The Fix — Drain One Stanza at a Time
 

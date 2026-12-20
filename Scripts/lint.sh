@@ -5,14 +5,6 @@ set -euo pipefail
 # Usage:
 #   ./Scripts/lint.sh   # Check format + lint + unused code
 
-# Apple's git wrapper at /Applications/Xcode.app/Contents/Developer/usr/libexec/git-core
-# pre-sets SDKROOT (and friends) to the Command Line Tools SDK for every child
-# process, including hooks. The CLT SDK lacks Swift macro plugins (SwiftUIMacros,
-# SwiftDataMacros), so Periphery's `swift build --build-tests` fails with
-# "plugin for module 'SwiftUIMacros' not found". Drop the polluted env so swift
-# falls back to the Xcode SDK via xcode-select.
-unset SDKROOT CPATH LIBRARY_PATH MANPATH
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
@@ -20,20 +12,25 @@ cd "${PROJECT_ROOT}"
 
 check_tool() {
     if ! command -v "$1" &> /dev/null; then
-        echo "error: $1 not found. Install via: brew install ${2:-$1}"
+        echo "error: $1 not found. Install via: brew install $1"
         exit 1
     fi
 }
 check_tool swiftformat
 check_tool swiftlint
 
-# Periphery validates its license over the network. CI sets SKIP_PERIPHERY for fork pull
-# requests, which GitHub runs without the PERIPHERY_TOKEN secret.
+# CI installs the exact release .swiftformat's --minversion names. Homebrew offers only the latest, so a mismatch
+# here warns rather than fails.
+PINNED_SWIFTFORMAT=$(awk '/^--minversion/ { print $2 }' .swiftformat)
+LOCAL_SWIFTFORMAT=$(swiftformat --version)
+if [ "$LOCAL_SWIFTFORMAT" != "$PINNED_SWIFTFORMAT" ]; then
+    echo "warning: SwiftFormat $LOCAL_SWIFTFORMAT differs from the pinned $PINNED_SWIFTFORMAT that CI runs."
+fi
+
+# CI's Lint job sets SKIP_PERIPHERY, because its Build & Test job runs the scan against its own build.
 SKIP_PERIPHERY="${SKIP_PERIPHERY:-false}"
 if [ "$SKIP_PERIPHERY" = true ]; then
     echo "warning: SKIP_PERIPHERY is set; skipping Periphery."
-else
-    check_tool periphery periphery-pro/tap/periphery-cli
 fi
 
 LINT_TMP="$TMPDIR/ducko-lint-$$"
@@ -56,20 +53,9 @@ PID_LINT=$!
     >"$LINT_TMP/swiftlint-integration.out" 2>&1 &
 PID_LINT_INT=$!
 
-# --retain-public is needed because the sibling IntegrationTests package consumes
-# DuckoCore / DuckoData / DuckoXMPP as library products; Periphery scans only the
-# root package and would otherwise flag their externally-used public symbols.
-# Periphery's own build looks for the index store where the native build system
-# writes it, but Swift's default build system writes it under `.build/out`. Build
-# first, then point Periphery at the store `swift build` actually produced.
 PID_PERIPHERY=
 if [ "$SKIP_PERIPHERY" != true ]; then
-    (
-        swift build --build-tests &&
-            BIN_PATH="$(swift build --show-bin-path)" &&
-            INDEX_STORE="${BIN_PATH%/Products/*}" &&
-            periphery scan --quiet --strict --retain-public --index-store-path "$INDEX_STORE"
-    ) >"$LINT_TMP/periphery.out" 2>&1 &
+    "${SCRIPT_DIR}/periphery.sh" >"$LINT_TMP/periphery.out" 2>&1 &
     PID_PERIPHERY=$!
 fi
 

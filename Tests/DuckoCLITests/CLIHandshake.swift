@@ -1,4 +1,5 @@
 import DuckoTestSupport
+import Testing
 
 /// Plays the server's side of a sign-in without TLS, binding `alice@example.com/ducko`.
 func simulateNoTLSConnect(_ transport: MockTransport) async {

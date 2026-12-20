@@ -1,4 +1,5 @@
 import DuckoXMPP
+import Testing
 
 /// Shared in-memory ``XMPPTransport`` mock for both DuckoCoreTests and DuckoXMPPTests. Records sent bytes,
 /// replays scripted server stanzas via ``simulateReceive(_:)``, and supports connect-error injection, send
@@ -32,7 +33,8 @@ public actor MockTransport: XMPPTransport {
     private var nextConnectError: (error: any Error, afterOpening: Bool)?
     private var matchingSendFailure: (fragment: String, error: any Error)?
     private var sendFailure: (any Error)?
-    private var sentWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
+    private var sentWaiters: [Int: (count: Int, continuation: CheckedContinuation<Void, Never>)] = [:]
+    private var nextSentWaiterID = 0
     private struct PredicateSentWaiter {
         let predicate: @Sendable (String) -> Bool
         let continuation: CheckedContinuation<String?, Never>
@@ -151,8 +153,8 @@ public actor MockTransport: XMPPTransport {
             lastBlockedSendWasCancelled = Task.isCancelled
         }
         sentBytes.append(bytes)
-        if let waiter = sentWaiters.removeValue(forKey: sentBytes.count) {
-            waiter.resume()
+        for id in sentWaiters.compactMap({ $0.value.count <= sentBytes.count ? $0.key : nil }) {
+            sentWaiters.removeValue(forKey: id)?.continuation.resume()
         }
         for id in predicateSentWaiters.compactMap({ $0.value.predicate(stanza) ? $0.key : nil }) {
             predicateSentWaiters.removeValue(forKey: id)?.continuation.resume(returning: stanza)
@@ -226,12 +228,39 @@ public actor MockTransport: XMPPTransport {
         nextConnectError = (error, afterOpening)
     }
 
-    /// Suspends until `sentBytes.count >= count`. Returns immediately if already met.
-    public func waitForSent(count: Int) async {
+    /// Suspends until `sentBytes.count >= count`, or until the awaiting task is cancelled. When `arrivalTimeout` passes
+    /// first, it records an issue at the caller and returns, so a send that never comes fails the test instead of
+    /// hanging the run.
+    public func waitForSent(count: Int, sourceLocation: SourceLocation = #_sourceLocation) async {
         if sentBytes.count >= count { return }
-        await withCheckedContinuation { continuation in
-            sentWaiters[count] = continuation
+        let id = nextSentWaiterID
+        nextSentWaiterID += 1
+        let deadline = Task {
+            try await Task.sleep(for: arrivalTimeout)
+            self.expireSentWaiter(id, sourceLocation: sourceLocation)
         }
+        defer { deadline.cancel() }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume()
+                    return
+                }
+                sentWaiters[id] = (count, continuation)
+            }
+        } onCancel: {
+            Task { await self.cancelSentWaiter(id) }
+        }
+    }
+
+    private func cancelSentWaiter(_ id: Int) {
+        sentWaiters.removeValue(forKey: id)?.continuation.resume()
+    }
+
+    private func expireSentWaiter(_ id: Int, sourceLocation: SourceLocation) {
+        guard let waiter = sentWaiters.removeValue(forKey: id) else { return }
+        Issue.record("waitForSent(count: \(waiter.count)) timed out with \(sentBytes.count) sent", sourceLocation: sourceLocation)
+        waiter.continuation.resume()
     }
 
     /// Suspends until a sent stanza satisfies `predicate`, returning the matching stanza, or `nil` if the
@@ -280,10 +309,10 @@ public actor MockTransport: XMPPTransport {
         sendFailure = error
     }
 
-    /// Clears the recorded sent bytes for isolation in tests.
+    /// Clears the recorded sent bytes for isolation in tests. A pending `waitForSent(count:)` then counts only the
+    /// sends that follow.
     public func clearSentBytes() {
         sentBytes.removeAll()
-        sentWaiters.removeAll()
         for waiter in predicateSentWaiters.values {
             waiter.continuation.resume(returning: nil)
         }

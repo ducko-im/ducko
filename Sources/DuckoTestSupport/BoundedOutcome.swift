@@ -9,6 +9,10 @@ private actor OutcomeBox {
     }
 }
 
+/// How long a test waits for something it expects to happen before failing. A fully parallel `swift test` starts
+/// hundreds of main-actor tests at once, so a shorter wait measures queueing instead of the code under test.
+public let arrivalTimeout: Duration = .seconds(10)
+
 /// Runs `operation` in an unstructured task and waits up to `timeout` for it to finish, so an await that ignores
 /// cancellation can't hang the test. Returns `nil` when the operation is still running at the deadline, and leaves it
 /// running.

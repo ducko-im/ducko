@@ -226,6 +226,7 @@ Structure every test with clear phases:
 - An `@Test(arguments:)` array of tuples mixing constants and literals times out the type checker → annotate the literal's type, or use a small case struct (also clear of SwiftLint's `large_tuple`).
 - `@MainActor` on an enum namespace → does not isolate the suites nested in it (unlike suite traits); annotate each suite struct.
 - Comparing `String(describing:)` of `Data` → prints only the byte count, so equal-length changes are invisible; compare the values.
+- A shared helper whose parameter defaults to `#_sourceLocation` → fails with "no macro named '_sourceLocation'" in any calling file that doesn't import Testing, because the default expands at the call site; add `import Testing` to that file.
 - A test of an answered path whose timeout path ends in the same observable state (a liveness check that keeps the session either way) → also assert that the call returned well within its timeout. Otherwise a fixture the code refuses times out every run, and the test passes by racing teardown.
 
 
@@ -320,7 +321,7 @@ End of example.
 ### Async & performance
 
 - [references/async-tests.md](references/async-tests.md) — serialized tests, `confirmation()`, time limits, actor isolation, pre-concurrency code, networking mocks, cancellation, callback bridging, legacy-waiting anti-patterns.
-- [references/chunked-parallel-mock-drain.md](references/chunked-parallel-mock-drain.md) — drain mock outboxes one stanza at a time when the system under test fans out via `stride`-chunked `withTaskGroup`; `waitForSent(count: N)` deadlocks at chunk boundaries.
+- [references/chunked-parallel-mock-drain.md](references/chunked-parallel-mock-drain.md) — drain mock outboxes one stanza at a time when the system under test fans out via `stride`-chunked `withTaskGroup`; `waitForSent(count: N)` times out at chunk boundaries.
 - [references/performance-and-best-practices.md](references/performance-and-best-practices.md) — test speed, determinism, flakiness prevention, reproducing a flake with repeated runs.
 
 ### Test doubles & fixtures

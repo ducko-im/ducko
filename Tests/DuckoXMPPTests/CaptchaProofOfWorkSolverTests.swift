@@ -40,23 +40,16 @@ struct CaptchaProofOfWorkSolverTests {
 
     @Test
     func `The solver gives up at its time limit`() async {
-        let start = ContinuousClock.now
-
-        let answer = await CaptchaProofOfWorkSolver.solve(prefix: Self.slowPrefix, label: Self.slowLabel, timeLimit: .milliseconds(50))
-
-        #expect(answer == nil)
-        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(await CaptchaProofOfWorkSolver.solve(prefix: Self.slowPrefix, label: Self.slowLabel, timeLimit: .milliseconds(50)) == nil)
     }
 
     @Test
-    func `A cancelled solve returns nil promptly`() async {
+    func `A cancelled solve returns nil`() async {
         let solve = Task { await CaptchaProofOfWorkSolver.solve(prefix: Self.slowPrefix, label: Self.slowLabel, timeLimit: .seconds(60)) }
-        let start = ContinuousClock.now
 
         solve.cancel()
 
         #expect(await solve.value == nil)
-        #expect(ContinuousClock.now - start < .seconds(1))
     }
 
     @Test

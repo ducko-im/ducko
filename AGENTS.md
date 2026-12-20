@@ -44,8 +44,8 @@ DuckoApp (GUI) and DuckoCLI (CLI) are independent consumers of DuckoCore. When a
 ```
 swift build
 swift build --build-tests            # compile test targets without running them
-swift test
-swift test --filter DuckoXMPPTests   # run a specific test target
+swift test --filter CustomStatusTests   # iterate on one suite or target
+timeout 900 swift test               # full gate, in parallel like CI
 swift run DuckoApp                   # run GUI
 swift run DuckoCLI                   # run CLI
 ```
@@ -53,6 +53,10 @@ swift run DuckoCLI                   # run CLI
 Note: `swift build` only compiles executable and library targets. Use `swift build --build-tests` to verify test target compilation.
 
 After `swift build`, binaries are directly runnable from `.build/debug/` (e.g., `.build/debug/DuckoCLI`).
+
+Bound every full `swift test` with `timeout`, as CI bounds its test step to 10 minutes; the local bound also covers the build. A hung run otherwise never ends. Every later `swift` command in the same tree then waits on its `.build` lock ("Another instance of SwiftPM is already running"), so never start a second `swift` command in a tree while one runs.
+
+A run that a timeout or a kill ended can leave its `swiftpm-testing-helper` idle for up to an hour. Check `pgrep -fl swiftpm-testing-helper` and kill a helper under this checkout's `.build` before the next run. CI caps the parallel width with `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=6`, so set it locally to reproduce a failure only CI shows.
 
 GUI automation (smoke tests, the ducko-ui scripts, the `UILayer` integration suites) runs in the Lume VM, so the user's Mac is not disturbed. Run a ducko-ui script with `zsh Skills/lume-vm/scripts/vm.sh ui <script> [args]` and the integration suites with `vm.sh itest [swift test args]`. Both first copy the working tree into the VM. Run them on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1`. `/preview` runs on the Mac. When another session holds the VM, wait or ask the user; never fall back to the Mac.
 
@@ -165,23 +169,26 @@ Set `DUCKO_PROFILE=<name>` to run multiple isolated instances side by side:
 
 ## Lint & Format
 
-SwiftFormat and SwiftLint are installed via Homebrew. SwiftLint is pinned exactly via `swiftlint_version` in `.swiftlint.yml`, and CI installs that release's portable binary. When Homebrew moves past the pin, bump it and fix any new violations in the same commit.
+SwiftFormat and SwiftLint are installed via Homebrew, and CI installs the exact release each pins. SwiftLint is pinned via `swiftlint_version` in `.swiftlint.yml`, which fails lint on any other version. SwiftFormat is pinned via `--minversion` in `.swiftformat`, which locally is only a floor, so `lint.sh` warns when the local SwiftFormat differs. When Homebrew moves past a pin, bump it and fix any new violations in the same commit.
 
 `file_length` and `type_body_length` are a ratchet. A `// swiftlint:disable` marker for either rule names that file or type as a split candidate, not an exemption, and the set of markers only shrinks. When code trips a limit, split it rather than raising the limit or adding a marker. Both counts exclude comment-only and blank lines, so `wc -l` overstates them.
 
 `IntegrationTests/.swiftlint.yml` inherits the root `.swiftlint.yml` through `parent_config`, and `lint.sh` and `format.sh` run it in a second pass. It holds only what differs for that package, each with its reason.
 
-Periphery is the commercial Periphery Pro CLI, free for open-source projects. Install it with `brew install periphery-pro/tap/periphery-cli`, which conflicts with the archived `periphery` formula, so uninstall that first. Every scan validates the license over the network, so sign in once locally with `periphery auth login`. The tap only offers the latest release, so CI installs the exact version pinned as `PERIPHERY_VERSION` in `ci.yml`. When the tap moves past the pin, bump it and fix any new findings in the same commit. CI authenticates with the `PERIPHERY_TOKEN` repo secret. GitHub withholds secrets from fork pull requests, so CI sets `SKIP_PERIPHERY` for them and `lint.sh` skips the scan.
+Periphery is the commercial Periphery Pro CLI, free for open-source projects. Install it with `brew install periphery-pro/tap/periphery-cli`, which conflicts with the archived `periphery` formula, so uninstall that first. Every scan validates the license over the network, so sign in once locally with `periphery auth login`. The tap only offers the latest release, so CI installs the exact version pinned as `PERIPHERY_VERSION` in `ci.yml`. When the tap moves past the pin, bump it and fix any new findings in the same commit. CI authenticates with the `PERIPHERY_TOKEN` repo secret.
+
+CI runs the scan with `Scripts/periphery.sh` in its Build & Test job, which reuses that job's build. Its Lint job sets `SKIP_PERIPHERY` for `lint.sh`. GitHub withholds secrets from fork pull requests, so CI skips the scan for them.
 
 Use `// periphery:ignore` only for real false positives: C callback parameters, properties read only through synthesized `Encodable` or `Equatable`, test properties that keep a weak reference alive, and tokens held only to keep an observation alive, such as `NSKeyValueObservation`. Wire up or delete everything else. A feature being specced but not yet wired is not a reason to ignore it.
 
 ```
 ./Scripts/format.sh            # Auto-format + autocorrect
 ./Scripts/lint.sh              # Check format + lint + unused code (read-only)
-./Scripts/install-hooks.sh     # install pre-commit hook (runs lint.sh before commit)
+./Scripts/periphery.sh         # Check unused code only (read-only)
+./Scripts/install-hooks.sh     # install pre-commit hook (runs lint.sh unless a commit stages no code or lint config)
 ```
 
-Lint needs Xcode 27. The macOS 27 SDK declares `@State` as a macro, so Periphery reports different unused properties than under Xcode 26, and `--strict` fails on either toolchain's leftovers. CI (`ci.yml`, `release.yml`) runs on the `xcode-27` runner image; bump both workflows together with the local Xcode.
+Lint needs Xcode 27. The macOS 27 SDK declares `@State` as a macro, so Periphery reports different unused properties than under Xcode 26, and `--strict` fails on either toolchain's leftovers. CI (`ci.yml`, `release-build.yml`, `release.yml`) runs on the `xcode-27` runner image; bump all three workflows together with the local Xcode.
 
 ## Agent Skills
 
@@ -197,7 +204,9 @@ Skills are public. Write accounts as the placeholders `USER_JID`, `CHAT_PARTNER_
 
 ## Git Workflow
 
-Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, directly on `main` and check CI on the pushed commit. Don't open a branch or draft PR just to pre-check CI; when CI fails, fix forward with another commit on `main`.
+Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, directly on `main` and check CI on the pushed commit. Don't open a branch or draft PR just to pre-check CI; when CI fails, fix forward with another commit on `main`. A push that changes only files `ci.yml` lists under `paths-ignore`, such as a skill's `SKILL.md`, gets no CI run, so there is none to check.
+
+`ci.yml` builds only the debug configuration. `release-build.yml` packages the release build nightly and on pushes that change its packaging inputs, so a break in release-only code shows up there; run it on demand with `gh workflow run release-build.yml`.
 
 ## Code Conventions
 

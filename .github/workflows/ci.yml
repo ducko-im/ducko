@@ -1,10 +1,22 @@
 name: CI
 
+# No check reads the files paths-ignore lists, so a push or pull request that changes only them gets no run.
+# CHANGELOG.md stays checked, because the release skill needs a run on the tagged commit, which often changes
+# only the changelog.
 on:
   push:
     branches: [main]
+    paths-ignore: &unchecked
+      - "Skills/*/SKILL.md"
+      - "Skills/*/references/**"
+      - "Skills/demo-screenshots/**"
+      - Skills/ATTRIBUTION.md
+      - appcast.xml
+      - ducko.doap
+      - README.md
   pull_request:
     branches: [main]
+    paths-ignore: *unchecked
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,13 +31,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install SwiftFormat
-        # The runner image may preinstall SwiftFormat and `brew install` won't upgrade an
-        # outdated preinstall; .swiftformat's rule set needs the pinned minversion.
+      - name: Install pinned SwiftFormat
+        # Homebrew only offers the latest SwiftFormat, whose new rules can fail lint on untouched
+        # code. Install the exact version .swiftformat's --minversion names, ahead of any preinstall.
         run: |
-          brew update
-          brew install swiftformat
-          brew upgrade swiftformat || true
+          SWIFTFORMAT_VERSION=$(awk '/^--minversion/ { print $2 }' .swiftformat)
+          curl -fsSL -o "$RUNNER_TEMP/swiftformat.zip" \
+            "https://github.com/nicklockwood/SwiftFormat/releases/download/${SWIFTFORMAT_VERSION}/swiftformat.zip"
+          unzip -o -q "$RUNNER_TEMP/swiftformat.zip" -d "$RUNNER_TEMP/swiftformat"
+          echo "$RUNNER_TEMP/swiftformat" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/swiftformat/swiftformat" --version
 
       - name: Install pinned SwiftLint
         # Homebrew only offers the latest SwiftLint, whose new default rules can fail lint on
@@ -38,9 +53,46 @@ jobs:
           echo "$RUNNER_TEMP/swiftlint" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/swiftlint/swiftlint" version
 
+      - name: Lint & Format Check
+        # Build & Test runs Periphery against the index store its own build leaves.
+        env:
+          SKIP_PERIPHERY: true
+        run: ./Scripts/lint.sh
+
+      - name: Resolve integration test dependencies
+        if: ${{ !cancelled() }}
+        run: swift package --package-path IntegrationTests resolve --force-resolved-versions
+
+      - name: Build integration tests
+        # Nothing else compiles the IntegrationTests package, so a public-API change that breaks its suites would
+        # otherwise pass until someone runs them. Building them needs no credentials.
+        if: ${{ !cancelled() }}
+        run: swift build --package-path IntegrationTests --build-tests
+
+  build-and-test:
+    name: Build & Test
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve dependencies
+        run: swift package resolve --force-resolved-versions
+
+      - name: Build
+        id: build
+        run: swift build --build-tests
+
+      - name: Test
+        env:
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 6
+        run: swift test --skip-build
+        timeout-minutes: 10
+
       - name: Install pinned Periphery
-        # Fork pull requests run without the PERIPHERY_TOKEN secret, so they skip Periphery.
-        if: github.event.pull_request.head.repo.fork != true
+        id: install-periphery
+        # Fork pull requests run without the PERIPHERY_TOKEN secret, so they skip Periphery. Periphery runs
+        # whenever the build succeeded, so a test failure doesn't hide its findings.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event.pull_request.head.repo.fork != true }}
         # The periphery-pro Homebrew tap only offers the latest release, so install an exact version.
         # The release binary bundles its own libIndexStore and has no rpath to a system copy. Drop the
         # bundled one and link the selected Xcode's, where the tap formula links the Command Line Tools copy.
@@ -56,38 +108,11 @@ jobs:
           echo "$RUNNER_TEMP/periphery" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/periphery/periphery" version
 
-      - name: Lint & Format Check
+      - name: Periphery
+        if: ${{ !cancelled() && steps.install-periphery.outcome == 'success' }}
         env:
           PERIPHERY_TOKEN: ${{ secrets.PERIPHERY_TOKEN }}
-          SKIP_PERIPHERY: ${{ github.event.pull_request.head.repo.fork == true }}
-        run: ./Scripts/lint.sh
-
-  build-and-test:
-    name: Build & Test
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build
-        run: swift build --build-tests
-
-      - name: Build integration tests
-        # Nothing else compiles the IntegrationTests package, so a public-API change that breaks its suites would
-        # otherwise pass until someone runs them. Building them needs no credentials.
-        run: swift build --package-path IntegrationTests --build-tests
-
-      - name: Test
-        run: swift test --skip-build --no-parallel
-        timeout-minutes: 10
-
-  build-release:
-    name: Build (arm64 release)
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Package arm64 release
-        run: ./Scripts/package_app.sh release
+        run: ./Scripts/periphery.sh
 
   release-smoke:
     name: Release Smoke

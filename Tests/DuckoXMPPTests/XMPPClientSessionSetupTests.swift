@@ -156,16 +156,19 @@ struct XMPPClientSessionSetupTests {
 
     @Test
     func `A session whose setup completes outlives the deadline`() async throws {
+        // A loaded parallel run has taken over 3 seconds to script this handshake, so a shorter deadline fires mid-setup.
+        let signInTimeout = Duration.seconds(5)
         let mock = MockTransport()
         let client = XMPPClient(
             domain: "example.com", credentials: .init(username: "user", password: "pass"), transport: mock, requireTLS: false, allowsPLAIN: true,
-            signInTimeout: .milliseconds(300)
+            signInTimeout: signInTimeout
         )
 
+        let start = ContinuousClock.now
         let connect = Task { try await client.connect(host: "example.com", port: 5222) }
         await simulateNoTLSConnect(mock)
         try await connect.value
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(until: start + signInTimeout + .milliseconds(500))
 
         #expect(await client.acceptsStanzas)
         await disconnectFast(client)
