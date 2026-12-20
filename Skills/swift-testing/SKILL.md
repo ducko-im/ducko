@@ -1,6 +1,6 @@
 ---
 name: swift-testing
-description: Expert guidance on Swift Testing for writing, reviewing, migrating, and debugging tests. Use when developers mention Swift Testing, @Test, @Suite, #expect, #require, traits and tags, parameterized tests, parallel execution, async waiting, XCTest migration, test doubles, fixtures, integration tests, snapshot tests, F.I.R.S.T. principles, Arrange-Act-Assert, or test plan filtering.
+description: "Expert guidance on Swift Testing for writing, reviewing, migrating, and debugging tests. Use when developers mention Swift Testing, @Test, @Suite, #expect, #require, traits and tags, parameterized tests, parallel execution, async waiting, XCTest migration, test doubles, fixtures, integration tests, snapshot tests, F.I.R.S.T. principles, Arrange-Act-Assert, or test plan filtering."
 license: MIT
 ---
 
