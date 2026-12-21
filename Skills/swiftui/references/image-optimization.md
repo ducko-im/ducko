@@ -230,6 +230,10 @@ Image(systemName: "antenna.radiowaves.left.and.right")
     .symbolEffect(.variableColor)
 ```
 
+### Switching State Symbols Without Moving the Layout
+
+`circle.dashed`, `circle`, `checkmark.circle` and `checkmark.circle.fill` have the same width at one font size, on their own and inline in a `Text`. Before switching between other symbols in place, render each with `ImageRenderer` at that font and compare `nsImage?.size.width`.
+
 ### SF Symbol Variants
 
 ```swift

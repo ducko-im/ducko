@@ -349,7 +349,7 @@ End of example.
 ### Modern APIs
 
 - [references/modern-apis.md](references/modern-apis.md) — modern API usage and deprecated replacements.
-- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations, measuring text height, probing `Text` layout off-screen (fit beside the last line, line extents, hyphenation on macOS), rendering the app's own views to images.
+- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations, keeping a file extension visible in a cut-off name, measuring text height, probing `Text` layout off-screen (fit beside the last line, line extents, hyphenation on macOS), rendering the app's own views to images.
 - [references/localization.md](references/localization.md) — localizing user-facing text, String Catalogs, `bundle: #bundle` for package targets, `LocalizedStringResource`.
 
 ### Lists, scrolling, sheets, navigation patterns
@@ -361,7 +361,7 @@ End of example.
 ### Performance
 
 - [references/performance-patterns.md](references/performance-patterns.md) — performance optimization techniques and anti-patterns.
-- [references/image-optimization.md](references/image-optimization.md) — `AsyncImage`, image downsampling, optimization.
+- [references/image-optimization.md](references/image-optimization.md) — `AsyncImage`, image downsampling, optimization, SF Symbols (variants, switching state symbols in place).
 
 ### Animations
 

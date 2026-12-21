@@ -229,6 +229,29 @@ This is a paragraph with **bold** text.
 """)
 ```
 
+## Truncation
+
+### Keeping a File Extension Visible
+
+`.truncationMode(.middle)` keeps about as much text after the cut as before it, so it cuts into a long extension: at 80 pt a name ending in `.numbers` ends in "…mbers". To keep the extension whole, draw it as a `Text` of its own with a higher `layoutPriority`. Where not even the extension fits, it is cut off rather than overflowing.
+
+```swift
+// fileExtension includes its dot (".numbers") and is empty for a name without one. pathExtension leaves the dot out.
+HStack(spacing: 0) {
+    Text(stem)
+        .truncationMode(.middle)
+    Text(fileExtension)
+        .layoutPriority(1)
+}
+.lineLimit(1)
+.help(fileName)
+.accessibilityElement(children: .ignore)
+.accessibilityLabel(fileName)
+.accessibilityHint(Text(verbatim: "")) // help sets the hint too, so VoiceOver would read the name twice
+```
+
+`singleLine()` covers one `Text`, not this pair, so the stack carries the tooltip itself and shows it even while the name fits. To show it only while the name is cut off, choose between two copies with `ViewThatFits`, as `Text+SingleLine.swift` does.
+
 ## Text Measurement
 
 ### Measuring Text Height
