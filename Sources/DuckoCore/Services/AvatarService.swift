@@ -175,6 +175,19 @@ public final class AvatarService {
 
     // MARK: - Public API
 
+    /// Reads a picture file to publish. A file over the size bound is refused before it is read.
+    @concurrent
+    public nonisolated static func pictureData(at url: URL) async throws -> Data {
+        let isAccessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if isAccessing { url.stopAccessingSecurityScopedResource() }
+        }
+        if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > AvatarLimits.maxPictureFileBytes {
+            throw AvatarServiceError.pictureTooLarge
+        }
+        return try Data(contentsOf: url)
+    }
+
     /// Publishes the user's avatar as PNG via XEP-0084 PEP and optionally XEP-0153 vCard, and returns the published
     /// picture.
     @discardableResult

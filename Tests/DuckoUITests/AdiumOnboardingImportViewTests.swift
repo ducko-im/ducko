@@ -20,39 +20,22 @@ struct AdiumOnboardingImportViewTests {
     @Test func `every discovered account starts selected`() {
         let accounts = ["1", "2"].map { Self.account($0) }
 
-        #expect(AdiumOnboardingImportView.initialSelection(for: accounts, existing: []) == ["1", "2"])
+        #expect(AdiumOnboardingImportView.selection(for: accounts, existing: [], deselected: []) == ["1", "2"])
+    }
+
+    @Test func `an account the user switched off is not selected`() {
+        let accounts = ["1", "2"].map { Self.account($0) }
+
+        #expect(AdiumOnboardingImportView.selection(for: accounts, existing: [], deselected: ["2"]) == ["1"])
     }
 
     @Test func `an account already in Ducko starts unselected, also when its address differs only in case`() {
         let accounts = [Self.account("1", uid: "Alice@Example.com"), Self.account("2", uid: "bob@example.com")]
 
-        let selection = AdiumOnboardingImportView.initialSelection(for: accounts, existing: ["alice@example.com"])
+        let selection = AdiumOnboardingImportView.selection(for: accounts, existing: ["alice@example.com"], deselected: [])
 
         #expect(selection == ["2"])
         #expect(AdiumOnboardingImportView.isAdded(accounts[0], existing: ["alice@example.com"]))
-    }
-
-    /// Account ids are folder-local, so a second folder whose account reuses an id gets nothing the first folder supplied.
-    @Test func `a new folder's state keeps nothing from the previous folder`() {
-        let first = AdiumImportCache(accounts: [Self.account("1", uid: "old@example.com")], logSources: [], keychainPasswords: [:])
-        var previous = AdiumOnboardingImportView.FolderState(cache: first, existing: [])
-        previous.passwords["1"] = "typed"
-        previous.plainAllowedAccountIDs = ["1"]
-        previous.authErrorMessages["1"] = "The password is wrong for old@example.com."
-        previous.plainRefusals["1"] = "refused"
-        previous.succeededAccountIDs = ["1"]
-        previous.accountResults = [.init(id: "1", jid: "old@example.com", success: true, error: nil)]
-
-        let second = AdiumImportCache(accounts: [Self.account("1", uid: "new@example.com")], logSources: [], keychainPasswords: [:])
-        let next = AdiumOnboardingImportView.FolderState(cache: second, existing: [])
-
-        #expect(next.passwords.isEmpty)
-        #expect(next.plainAllowedAccountIDs.isEmpty)
-        #expect(next.authErrorMessages.isEmpty)
-        #expect(next.plainRefusals.isEmpty)
-        #expect(next.succeededAccountIDs.isEmpty)
-        #expect(next.accountResults.isEmpty)
-        #expect(next.selectedAccountIDs == ["1"])
     }
 
     @Test func `a new folder's state fills in the keychain's passwords`() {
@@ -61,22 +44,30 @@ struct AdiumOnboardingImportViewTests {
         #expect(AdiumOnboardingImportView.FolderState(cache: cache, existing: []).passwords == ["1": "secret"])
     }
 
-    /// The discovery itself forgets the rejected password, so a state built from it again, as returning to the import
-    /// tab does, asks for one too.
-    @Test func `a rejected keychain password is not offered again, also after the state is built again`() {
-        var cache: AdiumImportCache? = AdiumImportCache(
+    /// Returning to the import tab builds the state again from the cache alone.
+    @Test func `a rejected keychain password is not offered again, and its reason stays, after the state is built again`() {
+        var cache = AdiumImportCache(
             accounts: [Self.account("1"), Self.account("2")],
             logSources: [],
             keychainPasswords: ["1": "secret", "2": "other"]
         )
-        var folder = AdiumOnboardingImportView.FolderState(cache: cache, existing: [])
 
-        folder.rejectPassword(of: "1", reason: "The password is wrong for a@example.com.", cache: &cache)
+        cache.rejectPassword(of: "1", reason: "The password is wrong for a@example.com.")
 
-        #expect(folder.authErrorMessages == ["1": "The password is wrong for a@example.com."])
-        #expect(folder.passwords == ["1": "", "2": "other"])
-        #expect(cache?.keychainPasswords == ["2": "other"])
+        #expect(cache.authErrorMessages == ["1": "The password is wrong for a@example.com."])
         #expect(AdiumOnboardingImportView.FolderState(cache: cache, existing: []).passwords == ["2": "other"])
+    }
+
+    @Test func `another try clears the refusals but keeps what the user allowed`() {
+        var cache = AdiumImportCache(accounts: [Self.account("1"), Self.account("2")], logSources: [], keychainPasswords: [:])
+        cache.rejectPassword(of: "1", reason: "The password is wrong for a@example.com.")
+        cache.plainRefusals["2"] = "refused"
+        cache.plainAllowedAccountIDs = ["2"]
+
+        cache.clearRefusals()
+
+        #expect(!cache.hasRefusals)
+        #expect(cache.plainAllowedAccountIDs == ["2"])
     }
 
     struct Enablement {

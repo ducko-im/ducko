@@ -2,14 +2,37 @@ import AppKit
 import DuckoCore
 import SwiftUI
 
+/// What one folder's discovery supplied, the user's choices for its accounts, and how their last sign-ins were refused.
+/// The host keeps it while the import view is off screen, as during a Welcome tab switch. Account ids are folder-local,
+/// so another folder gets a new one.
 struct AdiumImportCache {
     let accounts: [AdiumAccount]
     let logSources: [AdiumServiceAccount]
     /// The keychain password of each account, by account id, less any the server rejected.
     private(set) var keychainPasswords: [String: String]
+    var deselectedAccountIDs: Set<String> = []
+    /// Why the server rejected each account's password, by account id.
+    private(set) var authErrorMessages: [String: String] = [:]
+    /// The refusal message of each account whose server offers only PLAIN, by account id.
+    var plainRefusals: [String: String] = [:]
+    /// The accounts the user allowed to send their password to such a server.
+    var plainAllowedAccountIDs: Set<String> = []
 
-    mutating func forgetKeychainPassword(of accountID: String) {
+    var hasRefusals: Bool {
+        !authErrorMessages.isEmpty || !plainRefusals.isEmpty
+    }
+
+    /// Records that the server rejected the account's password, and forgets its keychain password, so the account asks
+    /// for one from then on.
+    mutating func rejectPassword(of accountID: String, reason: String) {
+        authErrorMessages[accountID] = reason
         keychainPasswords[accountID] = nil
+    }
+
+    /// Clears the refusals before another try. What the user allowed stays allowed.
+    mutating func clearRefusals() {
+        authErrorMessages = [:]
+        plainRefusals = [:]
     }
 }
 
@@ -51,36 +74,19 @@ struct AdiumOnboardingImportView: View {
 
     typealias AccountResult = AdiumImportCompletionView.AccountResult
 
-    /// What one folder's discovery and the user's choices for it supplied. Account ids are folder-local, so choosing
-    /// another folder starts from a new one and nothing carries over.
+    /// The passwords for one folder's accounts and what its import did. It is built again from the cache whenever the
+    /// view appears or another folder is chosen.
     struct FolderState {
         var addedAccountJIDs: Set<String> = []
-        var selectedAccountIDs: Set<String> = []
         var passwords: [String: String] = [:]
         var succeededAccountIDs: Set<String> = []
-        var authErrorMessages: [String: String] = [:]
-        /// The refusal message of each account whose server offers only PLAIN, by account id.
-        var plainRefusals: [String: String] = [:]
-        /// The accounts the user allowed to send their password to such a server.
-        var plainAllowedAccountIDs: Set<String> = []
         var accountResults: [AccountResult] = []
 
         init() {}
 
-        /// The state of a new discovery: the keychain's passwords filled in and every account not yet in Ducko
-        /// selected.
         init(cache: AdiumImportCache?, existing: Set<String>) {
             self.addedAccountJIDs = existing
             self.passwords = cache?.keychainPasswords ?? [:]
-            self.selectedAccountIDs = AdiumOnboardingImportView.initialSelection(for: cache?.accounts ?? [], existing: existing)
-        }
-
-        /// Records that the server rejected the account's password. The discovery forgets its keychain password, so the
-        /// account asks for one from then on, also in a state built from that discovery again.
-        mutating func rejectPassword(of accountID: String, reason: String, cache: inout AdiumImportCache?) {
-            authErrorMessages[accountID] = reason
-            passwords[accountID] = ""
-            cache?.forgetKeychainPassword(of: accountID)
         }
     }
 
@@ -172,12 +178,12 @@ struct AdiumOnboardingImportView: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             Toggle(isOn: Binding(
-                get: { folder.selectedAccountIDs.contains(account.id) },
+                get: { selectedAccountIDs.contains(account.id) },
                 set: { selected in
                     if selected {
-                        folder.selectedAccountIDs.insert(account.id)
+                        cache?.deselectedAccountIDs.remove(account.id)
                     } else {
-                        folder.selectedAccountIDs.remove(account.id)
+                        cache?.deselectedAccountIDs.insert(account.id)
                     }
                 }
             )) {
@@ -198,7 +204,7 @@ struct AdiumOnboardingImportView: View {
                 Label("Connected", systemImage: "checkmark.circle")
                     .font(.caption)
                     .foregroundStyle(.green)
-            } else if folder.selectedAccountIDs.contains(account.id) {
+            } else if selectedAccountIDs.contains(account.id) {
                 signInFields(for: account)
             }
         }
@@ -223,7 +229,7 @@ struct AdiumOnboardingImportView: View {
                 .accessibilityIdentifier("account-password-\(account.id)")
         }
 
-        if let authError = folder.authErrorMessages[account.id] {
+        if let authError = cache?.authErrorMessages[account.id] {
             Text(authError)
                 .font(.caption)
                 .foregroundStyle(.red)
@@ -231,7 +237,7 @@ struct AdiumOnboardingImportView: View {
                 .accessibilityIdentifier("account-error-\(account.id)")
         }
 
-        if let refusal = folder.plainRefusals[account.id] {
+        if let refusal = cache?.plainRefusals[account.id] {
             plainRefusalView(refusal, for: account)
         }
     }
@@ -242,12 +248,12 @@ struct AdiumOnboardingImportView: View {
                 .font(.caption)
                 .foregroundStyle(.red)
             Toggle(isOn: Binding(
-                get: { folder.plainAllowedAccountIDs.contains(account.id) },
+                get: { cache?.plainAllowedAccountIDs.contains(account.id) ?? false },
                 set: { allowed in
                     if allowed {
-                        folder.plainAllowedAccountIDs.insert(account.id)
+                        cache?.plainAllowedAccountIDs.insert(account.id)
                     } else {
-                        folder.plainAllowedAccountIDs.remove(account.id)
+                        cache?.plainAllowedAccountIDs.remove(account.id)
                     }
                 }
             )) {
@@ -363,7 +369,7 @@ struct AdiumOnboardingImportView: View {
 
     private var canImport: Bool {
         step == .accountSetup && !activity.isRunning && Self.isImportEnabled(
-            selectedIDs: folder.selectedAccountIDs,
+            selectedIDs: selectedAccountIDs,
             idsWithPassword: Set(folder.passwords.filter { !$0.value.isEmpty }.keys),
             succeededIDs: folder.succeededAccountIDs,
             importsHistory: importsHistory,
@@ -371,10 +377,14 @@ struct AdiumOnboardingImportView: View {
         )
     }
 
+    private var selectedAccountIDs: Set<AdiumAccount.ID> {
+        Self.selection(for: accounts, existing: folder.addedAccountJIDs, deselected: cache?.deselectedAccountIDs ?? [])
+    }
+
     /// The selected accounts not yet added, whose password is filled in.
     private var selectedAccountsWithPasswords: [AdiumAccount] {
         accounts.filter { account in
-            folder.selectedAccountIDs.contains(account.id)
+            selectedAccountIDs.contains(account.id)
                 && !folder.succeededAccountIDs.contains(account.id)
                 && !Self.isAdded(account, existing: folder.addedAccountJIDs)
                 && !(folder.passwords[account.id]?.isEmpty ?? true)
@@ -402,9 +412,12 @@ struct AdiumOnboardingImportView: View {
         existing.contains(JIDValidation.normalizedBareJID(account.uid) ?? account.uid)
     }
 
-    /// Every discovered account not yet in Ducko starts selected, whether or not the keychain had its password.
-    nonisolated static func initialSelection(for accounts: [AdiumAccount], existing: Set<String>) -> Set<AdiumAccount.ID> {
-        Set(accounts.filter { !isAdded($0, existing: existing) }.map(\.id))
+    /// Every discovered account not yet in Ducko, whether or not the keychain had its password, less those the user
+    /// switched off.
+    nonisolated static func selection(
+        for accounts: [AdiumAccount], existing: Set<String>, deselected: Set<AdiumAccount.ID>
+    ) -> Set<AdiumAccount.ID> {
+        Set(accounts.filter { !isAdded($0, existing: existing) }.map(\.id)).subtracting(deselected)
     }
 
     /// An empty keychain item counts as no password, so its account asks for one.
@@ -468,8 +481,8 @@ struct AdiumOnboardingImportView: View {
         // A running import reads only these copies, so nothing changed on screen meanwhile reaches it.
         let accountsToAdd = selectedAccountsWithPasswords
         let passwords = folder.passwords
-        let plainAllowedAccountIDs = folder.plainAllowedAccountIDs
-        let accountsWereSelected = !folder.selectedAccountIDs.isEmpty
+        let plainAllowedAccountIDs = cache?.plainAllowedAccountIDs ?? []
+        let accountsWereSelected = !selectedAccountIDs.isEmpty
         let importsHistory = importsHistory
         let logSources = logSources
 
@@ -478,9 +491,8 @@ struct AdiumOnboardingImportView: View {
         progress = nil
         importResult = nil
         historySkip = nil
-        folder.authErrorMessages = [:]
-        folder.plainRefusals = [:]
-        totalSelectedAccountCount = folder.selectedAccountIDs.count
+        cache?.clearRefusals()
+        totalSelectedAccountCount = selectedAccountIDs.count
         folder.accountResults = accounts.filter { folder.succeededAccountIDs.contains($0.id) }
             .map { AccountResult(id: $0.id, jid: $0.uid, success: true, error: nil) }
 
@@ -488,7 +500,7 @@ struct AdiumOnboardingImportView: View {
             await add(account, password: passwords[account.id] ?? "", allowsPLAIN: plainAllowedAccountIDs.contains(account.id))
         }
 
-        if !folder.authErrorMessages.isEmpty || !folder.plainRefusals.isEmpty {
+        if cache?.hasRefusals == true {
             importInProgress = !folder.succeededAccountIDs.isEmpty
             step = .accountSetup
             return
@@ -518,13 +530,10 @@ struct AdiumOnboardingImportView: View {
         } catch {
             switch OnboardingImportFailure.classify(error) {
             case .credentialsRejected:
-                folder.rejectPassword(
-                    of: account.id,
-                    reason: AccountService.signInFailureMessage(error, address: account.uid),
-                    cache: &cache
-                )
+                cache?.rejectPassword(of: account.id, reason: AccountService.signInFailureMessage(error, address: account.uid))
+                folder.passwords[account.id] = ""
             case .plainNotAllowed:
-                folder.plainRefusals[account.id] = error.localizedDescription
+                cache?.plainRefusals[account.id] = error.localizedDescription
             case let .failed(message):
                 folder.accountResults.append(AccountResult(id: account.id, jid: account.uid, success: false, error: message))
             }

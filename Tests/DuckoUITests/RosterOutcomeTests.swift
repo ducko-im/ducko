@@ -62,7 +62,7 @@ struct RosterOutcomeTests {
         let contact = try #require(fixture.environment.rosterService.contact(jidString: "bob@example.com", accountID: fixture.accountID))
         let windowState = ContactListWindowState()
         let builder = ContactListMenuBuilder(
-            openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentSheet: { _ in },
+            openChat: OpenChatAction { _, _ in }, openWindow: nil, transcriptScope: nil, presentRowAction: { _ in },
             requestRemoval: { windowState.requestRemoval(of: $0) }, requestBlock: { _ in }, unblock: { _ in }, requestRoomRemoval: { _ in },
             runRoomAction: { _, _, _ in }, regroup: { _, _ in }, openNewGroup: { _ in }, target: NSView(), action: Selector(("unused:"))
         )

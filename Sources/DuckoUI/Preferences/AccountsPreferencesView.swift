@@ -215,8 +215,7 @@ private struct AccountAddSheet: View {
 
                 if let errorMessage = errorMessage ?? browserSignIn.errorMessage {
                     Text(errorMessage)
-                        .foregroundStyle(.red)
-                        .font(.callout)
+                        .inlineErrorText()
                 }
 
                 if isPLAINRefused, !isBusy {

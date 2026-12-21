@@ -203,6 +203,18 @@ enum ChatServiceMUCUITests {
             #expect(service.pendingInvites[0].isDirect == true)
         }
 
+        /// A room that hides real addresses relays the invitation from the inviter's occupant address (XEP-0045 §7.8.2).
+        @Test
+        @MainActor
+        func `an invitation relayed from an occupant address carries the inviter's nickname`() async throws {
+            let service = makeChatService(store: makeStore(), transcripts: makeTranscripts())
+            let occupant = try #require(FullJID(bareJID: testRoomJID, resourcePart: "Juliet"))
+
+            await service.handleEvent(.roomInviteReceived(RoomInvite(room: testRoomJID, from: .full(occupant))), accountID: testAccountID)
+
+            #expect(service.pendingInvites.map(\.inviterNickname) == ["Juliet"])
+        }
+
         @Test
         @MainActor
         func `Duplicate invites are deduplicated`() async {

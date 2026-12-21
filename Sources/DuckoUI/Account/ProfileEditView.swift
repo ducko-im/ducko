@@ -139,9 +139,7 @@ struct ProfileEditView: View {
 
                 if let photoErrorMessage {
                     Text(photoErrorMessage)
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .inlineErrorText()
                 }
             }
             .frame(maxWidth: .infinity)
@@ -202,9 +200,7 @@ struct ProfileEditView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let errorMessage {
                 Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .inlineErrorText()
                     .accessibilityIdentifier("profile-error")
             }
 
@@ -281,16 +277,14 @@ struct ProfileEditView: View {
     }
 
     private func handlePhotoSelected(_ result: Result<[URL], Error>) async {
-        guard canPublish, case let .success(urls) = result, let url = urls.first, url.startAccessingSecurityScopedResource() else { return }
-        defer { url.stopAccessingSecurityScopedResource() }
-
-        guard let imageData = try? Data(contentsOf: url) else { return }
-
+        guard canPublish else { return }
         begin(.photo)
         photoErrorMessage = nil
         defer { publication = nil }
 
         do {
+            guard let url = try result.get().first else { return }
+            let imageData = try await AvatarService.pictureData(at: url)
             let avatar = try await environment.avatarService.publishAvatar(imageData: imageData, accountID: account.id)
             profile.photoData = avatar.data
             profile.photoType = avatar.mimeType

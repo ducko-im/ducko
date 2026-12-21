@@ -122,13 +122,13 @@ struct ContactListOwnersTests {
     }
 
     private func builder(
-        openChat: OpenChatAction = OpenChatAction { _, _ in }, presentSheet: @escaping (ContactListRowSheet) -> Void = { _ in },
+        openChat: OpenChatAction = OpenChatAction { _, _ in }, presentRowAction: @escaping (ContactListRowAction) -> Void = { _ in },
         requestBlock: @escaping (Contact) -> Void = { _ in }, unblock: @escaping (Contact) -> Void = { _ in },
         regroup: @escaping (Contact, RosterGroupChange) -> Void = { _, _ in }, openNewGroup: @escaping (NewGroupRef) -> Void = { _ in },
         target: AnyObject = NSView()
     ) -> ContactListMenuBuilder {
         ContactListMenuBuilder(
-            openChat: openChat, openWindow: nil, transcriptScope: nil, presentSheet: presentSheet, requestRemoval: { _ in },
+            openChat: openChat, openWindow: nil, transcriptScope: nil, presentRowAction: presentRowAction, requestRemoval: { _ in },
             requestBlock: requestBlock, unblock: unblock, requestRoomRemoval: { _ in }, runRoomAction: { _, _, _ in }, regroup: regroup,
             openNewGroup: openNewGroup, target: target, action: Selector(("unused:"))
         )
@@ -165,10 +165,10 @@ struct ContactListOwnersTests {
         let environment = environment()
         let target = NSView()
         var opened: ConversationKey?
-        var sheet: ContactListRowSheet?
+        var rowAction: ContactListRowAction?
         let builder = builder(
             openChat: OpenChatAction { jid, accountID in opened = ConversationKey(accountID: accountID, jid: jid) },
-            presentSheet: { sheet = $0 }, target: target
+            presentRowAction: { rowAction = $0 }, target: target
         )
         let selectedRoom = room()
         var rows: [ContactListRow] = [.room(section: .rooms, room: selectedRoom), .room(section: .rooms, room: room(name: "Other"))]
@@ -179,7 +179,7 @@ struct ContactListOwnersTests {
         let contact = try Contact(id: UUID(), accountID: UUID(), jid: #require(BareJID(localPart: "peer", domainPart: "example.com")), name: nil, subscription: .both, groups: [], isBlocked: false, createdAt: Date())
         let contactMenu = try #require(builder.menu(for: .contact(section: .group("Friends"), contact: contact, conversationID: nil), pinnedMove: nil, environment: environment))
         try #require(contactMenu.items.first { $0.title == "Rename…" }?.representedObject as? MenuCommand).run()
-        if case let .rename(renamed) = sheet {
+        if case let .rename(renamed) = rowAction {
             #expect(renamed.id == contact.id)
         } else {
             Issue.record("Expected a rename of the contact")

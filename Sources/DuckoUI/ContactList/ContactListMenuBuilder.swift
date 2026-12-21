@@ -10,7 +10,7 @@ final class ContactListMenuBuilder {
     private let openChat: OpenChatAction
     private let openWindow: OpenWindowAction?
     private let transcriptScope: TranscriptScope?
-    private let presentSheet: (ContactListRowSheet) -> Void
+    private let presentRowAction: (ContactListRowAction) -> Void
     private let requestRemoval: (Contact) -> Void
     private let requestBlock: (Contact) -> Void
     private let unblock: (Contact) -> Void
@@ -23,7 +23,7 @@ final class ContactListMenuBuilder {
 
     init(
         openChat: OpenChatAction, openWindow: OpenWindowAction?, transcriptScope: TranscriptScope?,
-        presentSheet: @escaping (ContactListRowSheet) -> Void, requestRemoval: @escaping (Contact) -> Void,
+        presentRowAction: @escaping (ContactListRowAction) -> Void, requestRemoval: @escaping (Contact) -> Void,
         requestBlock: @escaping (Contact) -> Void, unblock: @escaping (Contact) -> Void,
         requestRoomRemoval: @escaping (Conversation) -> Void, runRoomAction: @escaping RoomActionRunner,
         regroup: @escaping (Contact, RosterGroupChange) -> Void, openNewGroup: @escaping (NewGroupRef) -> Void, target: AnyObject, action: Selector
@@ -31,7 +31,7 @@ final class ContactListMenuBuilder {
         self.openChat = openChat
         self.openWindow = openWindow
         self.transcriptScope = transcriptScope
-        self.presentSheet = presentSheet
+        self.presentRowAction = presentRowAction
         self.requestRemoval = requestRemoval
         self.requestBlock = requestBlock
         self.unblock = unblock
@@ -78,7 +78,7 @@ final class ContactListMenuBuilder {
         }
         menu.addItem(.separator())
         menu.addItem(item("Rename…") {
-            self.presentSheet(.rename(contact))
+            self.presentRowAction(.rename(contact))
         })
         let groupNames = environment.rosterService.groupNames(for: contact.accountID)
         menu.addItem(moveToGroupItem(for: contact, mode: GroupMoveMode(section: section, contact: contact), groupNames: groupNames))
@@ -118,7 +118,7 @@ final class ContactListMenuBuilder {
         if canManageRoom(conversation, accountID: accountID, environment: environment) {
             menu.addItem(.separator())
             menu.addItem(item("Room Settings…", identifier: "room-settings-menu-item") {
-                self.presentSheet(.roomSettings(conversation))
+                self.presentRowAction(.roomSettings(conversation))
             })
         }
         let membershipItems = membershipItems(for: conversation, accountID: accountID, environment: environment)

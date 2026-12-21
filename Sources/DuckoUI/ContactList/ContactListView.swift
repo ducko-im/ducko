@@ -51,7 +51,7 @@ struct ContactListView: View {
             maxWidthPreference: maxWidthPreference,
             isCompact: isCompact,
             connectivity: ContactListConnectivity(states: environment.accountService.connectionStates),
-            presentSheet: present,
+            presentRowAction: presentRowAction,
             requestRemoval: { windowState.requestRemoval(of: $0) },
             requestBlock: { windowState.requestBlock(of: $0) },
             unblock: { contact in
@@ -70,8 +70,8 @@ struct ContactListView: View {
         )
     }
 
-    private func present(_ sheet: ContactListRowSheet) {
-        switch sheet {
+    private func presentRowAction(_ action: ContactListRowAction) {
+        switch action {
         case let .rename(contact):
             let ref = ContactInfoRef(accountID: contact.accountID, jid: contact.jid.description)
             windowState.pendingEdit = ref

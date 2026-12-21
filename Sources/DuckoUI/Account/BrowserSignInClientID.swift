@@ -128,8 +128,7 @@ struct BrowserSignInFeedback: View {
     var body: some View {
         if let errorMessage = state.errorMessage {
             Text(errorMessage)
-                .foregroundStyle(.red)
-                .font(.callout)
+                .inlineErrorText()
         }
         BrowserSignInClientIDSlot(state: state)
     }

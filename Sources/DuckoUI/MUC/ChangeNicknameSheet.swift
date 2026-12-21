@@ -46,9 +46,7 @@ struct ChangeNicknameSheet: View {
 
             if let errorMessage {
                 Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .inlineErrorText()
                     .accessibilityIdentifier("change-nickname-error")
                     .padding(.top, 8)
             }

@@ -12,8 +12,7 @@ struct SubscriptionRequestBanner: View {
             VStack(spacing: 4) {
                 if let errorMessage {
                     Text(errorMessage)
-                        .foregroundStyle(.red)
-                        .font(.callout)
+                        .inlineErrorText()
                         .padding(.horizontal, 12)
                 }
 

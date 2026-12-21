@@ -71,7 +71,7 @@ extension DuckoCLI {
                 let selectedAccount = prepared.account
                 let password = prepared.password
 
-                let imageData = try Data(contentsOf: URL(fileURLWithPath: path))
+                let imageData = try await AvatarService.pictureData(at: URL(fileURLWithPath: path))
 
                 try await ConnectedOperation.run(environment: env, account: selectedAccount, password: password) {
                     let avatar = try await env.avatarService.publishAvatar(imageData: imageData, accountID: selectedAccount.id)

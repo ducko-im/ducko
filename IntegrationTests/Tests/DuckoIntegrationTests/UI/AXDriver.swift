@@ -503,31 +503,6 @@ final class AXDriver {
         elementFrame(of: element).map { CGPoint(x: $0.midX, y: $0.midY) }
     }
 
-    /// The frame of the window holding `element`, in Accessibility's screen coordinates: the origin is the top left of
-    /// the main screen, and y grows downward.
-    func windowFrame(of element: AXUIElement) -> CGRect? {
-        findAncestor(from: element, role: kAXWindowRole).flatMap(elementFrame(of:))
-    }
-
-    /// Moves the window holding `element` so its top-left corner sits at `origin`, in the coordinates of
-    /// `windowFrame(of:)`.
-    func moveWindow(of element: AXUIElement, to origin: CGPoint, identifier: String) throws {
-        guard let window = findAncestor(from: element, role: kAXWindowRole) else {
-            throw TestHarnessError.elementNotFound(identifier: identifier)
-        }
-        var position = origin
-        guard let value = AXValueCreate(.cgPoint, &position) else {
-            throw TestHarnessError.elementNotFound(identifier: identifier)
-        }
-        if let error = Self.mapPerformError(
-            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value),
-            identifier: identifier,
-            action: kAXPositionAttribute
-        ) {
-            throw error
-        }
-    }
-
     func elementFrame(of element: AXUIElement) -> CGRect? {
         var posValue: AnyObject?
         var sizeValue: AnyObject?

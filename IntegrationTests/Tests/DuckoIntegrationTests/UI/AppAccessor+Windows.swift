@@ -2,28 +2,13 @@ import ApplicationServices
 import Carbon.HIToolbox
 import CoreGraphics
 
-/// Window placement, the chat window, and whether controls and menu-bar items are enabled, read and driven through
-/// Accessibility.
+/// The chat window, and whether controls and menu-bar items are enabled, read and driven through Accessibility.
 extension AppAccessor {
     /// Whether a menu-bar item exists and can be chosen.
     enum MenuBarItemState {
         case missing
         case disabled
         case enabled
-    }
-
-    /// The frame of the window holding `identifier`, in Accessibility's screen coordinates: the origin is the top left
-    /// of the main screen, and y grows downward. Only reads, like `windowTitles()`.
-    func windowFrame(containing identifier: String) throws -> CGRect? {
-        try axDriver.windowFrame(of: axDriver.resolveElement(identifier: identifier))
-    }
-
-    /// Moves the window holding `identifier` so its top-left corner sits at `origin`, in the coordinates of
-    /// `windowFrame(containing:)`.
-    func moveWindow(containing identifier: String, to origin: CGPoint) async throws {
-        try await retryOnStaleElement(identifier: identifier) {
-            try self.axDriver.moveWindow(of: self.axDriver.resolveElement(identifier: identifier), to: origin, identifier: identifier)
-        }
     }
 
     /// Opens the chat window through New Chat and cancels the sheet, which leaves the chat window key. Its title is

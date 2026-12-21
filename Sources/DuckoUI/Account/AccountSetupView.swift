@@ -248,9 +248,7 @@ struct AccountSetupView: View {
 
     private func errorText(_ message: String) -> some View {
         Text(message)
-            .foregroundStyle(.red)
-            .font(.callout)
-            .fixedSize(horizontal: false, vertical: true)
+            .inlineErrorText()
             .accessibilityIdentifier("setup-error")
     }
 

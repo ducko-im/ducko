@@ -108,8 +108,7 @@ struct JoinRoomForm: View {
 
                 if retry != nil, account == nil {
                     Text("This account is no longer enabled.")
-                        .foregroundStyle(.red)
-                        .font(.callout)
+                        .inlineErrorText()
                         .accessibilityIdentifier("join-room-account-unavailable")
                 }
             }

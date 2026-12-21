@@ -42,8 +42,10 @@ private struct RoomInviteRow: View {
         environment.accountService.accounts.first { $0.id == invite.accountID }
     }
 
-    /// The inviter's name in the contact list, else their address.
+    /// The inviter's nickname when the room relayed the invitation from their occupant address, else their name in the
+    /// contact list, else their address.
     private var inviterName: String? {
+        if let inviterNickname = invite.inviterNickname { return inviterNickname }
         guard let from = invite.fromJIDString else { return nil }
         return environment.rosterService.knownContactName(jidString: from, accountID: invite.accountID) ?? from
     }
@@ -52,8 +54,7 @@ private struct RoomInviteRow: View {
         VStack(alignment: .leading, spacing: 4) {
             if let errorMessage {
                 Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.callout)
+                    .inlineErrorText()
             }
 
             HStack {

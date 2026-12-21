@@ -929,6 +929,38 @@ enum AvatarServiceTests {
         }
     }
 
+    struct PictureFile {
+        @Test
+        func `a missing file's failure names the file`() async throws {
+            let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+
+            let error = try await #require(throws: (any Error).self) { try await AvatarService.pictureData(at: url) }
+
+            #expect(error.localizedDescription.contains(url.lastPathComponent))
+        }
+
+        @Test
+        func `a file is refused only over the size bound`() async throws {
+            try await withTemporaryDirectory { directory in
+                let atBound = try Self.sparseFile(size: AvatarLimits.maxPictureFileBytes, in: directory)
+                let overBound = try Self.sparseFile(size: AvatarLimits.maxPictureFileBytes + 1, in: directory)
+
+                #expect(try await AvatarService.pictureData(at: atBound).count == AvatarLimits.maxPictureFileBytes)
+                let error = await #expect(throws: AvatarService.AvatarServiceError.self) { try await AvatarService.pictureData(at: overBound) }
+                #expect(error?.localizedDescription == AvatarService.AvatarServiceError.pictureTooLarge.localizedDescription)
+            }
+        }
+
+        private static func sparseFile(size: Int, in directory: URL) throws -> URL {
+            let url = directory.appending(path: "\(size).png")
+            try Data().write(to: url)
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: UInt64(size))
+            try handle.close()
+            return url
+        }
+    }
+
     struct PublishTeardownRace {
         private static let pngData = Data(base64Encoded: AvatarPayloads.validPNGBase64) ?? Data()
 

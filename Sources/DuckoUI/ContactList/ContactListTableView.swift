@@ -14,7 +14,7 @@ struct ContactListTableInputs {
     var openChat = OpenChatAction { _, _ in }
     var openWindow: OpenWindowAction?
     var transcriptScope: TranscriptScope?
-    var presentSheet: (ContactListRowSheet) -> Void = { _ in }
+    var presentRowAction: (ContactListRowAction) -> Void = { _ in }
     var requestRemoval: (Contact) -> Void = { _ in }
     var requestBlock: (Contact) -> Void = { _ in }
     var unblock: (Contact) -> Void = { _ in }
@@ -52,7 +52,7 @@ struct ContactListTableView: NSViewRepresentable {
     let maxWidthPreference: Double
     let isCompact: Bool
     let connectivity: ContactListConnectivity
-    let presentSheet: (ContactListRowSheet) -> Void
+    let presentRowAction: (ContactListRowAction) -> Void
     let requestRemoval: (Contact) -> Void
     let requestBlock: (Contact) -> Void
     let unblock: (Contact) -> Void
@@ -79,7 +79,7 @@ struct ContactListTableView: NSViewRepresentable {
             openChat: openChat,
             openWindow: openWindow,
             transcriptScope: transcriptScope,
-            presentSheet: presentSheet,
+            presentRowAction: presentRowAction,
             requestRemoval: requestRemoval,
             requestBlock: requestBlock,
             unblock: unblock,
@@ -559,12 +559,12 @@ struct ContactListTableView: NSViewRepresentable {
 
         /// Builds the row's right-click menu as an AppKit `NSMenu`. Item titles
         /// and AX identifiers must stay in sync with the integration suite that
-        /// polls them; the surfaces it opens are SwiftUI, presented via `presentSheet`.
+        /// polls them.
         private func contextMenu(forRow index: Int) -> NSMenu? {
             guard rows.indices.contains(index), let environment = inputs.environment else { return nil }
             return ContactListMenuBuilder(
                 openChat: inputs.openChat, openWindow: inputs.openWindow, transcriptScope: inputs.transcriptScope,
-                presentSheet: inputs.presentSheet, requestRemoval: inputs.requestRemoval, requestBlock: inputs.requestBlock,
+                presentRowAction: inputs.presentRowAction, requestRemoval: inputs.requestRemoval, requestBlock: inputs.requestBlock,
                 unblock: inputs.unblock, requestRoomRemoval: inputs.requestRoomRemoval, runRoomAction: inputs.runRoomAction,
                 regroup: inputs.regroup, openNewGroup: inputs.openNewGroup, target: self, action: #selector(performMenuItem(_:))
             )

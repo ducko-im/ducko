@@ -775,6 +775,7 @@ final class RoomService {
             accountID: accountID,
             roomJIDString: invite.room.description,
             fromJIDString: invite.from.description,
+            inviterNickname: invite.inviterNickname,
             reason: invite.reason,
             password: invite.password,
             isDirect: invite.isDirect

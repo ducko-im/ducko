@@ -36,8 +36,7 @@ private struct IncomingFileTransferRow: View {
         VStack(alignment: .leading, spacing: 4) {
             if let errorMessage {
                 Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.callout)
+                    .inlineErrorText()
             }
 
             HStack {

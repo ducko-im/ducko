@@ -223,38 +223,23 @@ extension DuckoIntegrationTests.UILayer {
             }
         }
 
-        /// SwiftUI shows a closed window again where it was, so the window places itself beside Contacts on every open.
+        /// SwiftUI keeps a closed window and its state, so the form clears itself when it closes.
         @Test(.enabled(
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
-        @MainActor func `Add Contact opens beside Contacts again after Contacts has moved`() async throws {
+        @MainActor func `Add Contact opens empty again after closing with a draft`() async throws {
             try await UISeededApp.withSeededApp { app in
                 try await app.waitForContactRow(TestCredentials.bob)
                 try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
                 try await app.waitForElement(identifier: "add-contact-window")
-                try await Self.expectBesideContacts("add-contact-window", in: app)
-                // A draft left in the window when it closes must not come back with it.
                 try await app.clearAndType(Self.unusedContactJID(), intoIdentifier: "add-contact-jid-field")
                 try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
                 try await app.waitForAbsence(identifier: "add-contact-window")
 
-                // Far enough that the window shown again at its old place would be neither beside nor top-aligned.
-                let contacts = try #require(try await app.windowFrame(containing: "contact-list"))
-                let target = CGPoint(x: contacts.minX + 200, y: contacts.minY + 80)
-                try await app.moveWindow(containing: "contact-list", to: target)
-                let deadline = ContinuousClock.now.advanced(by: TestTimeout.uiElement)
-                var moved = try await app.windowFrame(containing: "contact-list")
-                while !Self.isNear(moved?.origin, target), ContinuousClock.now < deadline {
-                    try await Task.sleep(for: .milliseconds(100))
-                    moved = try await app.windowFrame(containing: "contact-list")
-                }
-                try #require(Self.isNear(moved?.origin, target), "Contacts did not move to \(target), it is at \(String(describing: moved))")
-
                 try await app.raiseWindow(containing: "contact-list")
                 try await app.pressKey(CGKeyCode(kVK_ANSI_D), modifiers: .maskCommand)
                 try await app.waitForElement(identifier: "add-contact-window")
-                try await Self.expectBesideContacts("add-contact-window", in: app)
                 #expect(try await app.value(identifier: "add-contact-jid-field") ?? "" == "")
 
                 try await app.pressKey(CGKeyCode(kVK_Escape), modifiers: [])
@@ -365,32 +350,6 @@ extension DuckoIntegrationTests.UILayer {
         /// An address on the test server that no account holds and no roster lists.
         private static func unusedContactJID() -> String {
             "inttest-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.testServerDomain)"
-        }
-
-        /// Waits until the window holding `identifier` sits top-aligned with Contacts, 12 points to its right or
-        /// left, as `BesideContactsPlacement` lays it out.
-        @MainActor private static func expectBesideContacts(_ identifier: String, in app: AppAccessor) async throws {
-            let gap: CGFloat = 12
-            let deadline = ContinuousClock.now.advanced(by: TestTimeout.uiElement)
-            var window: CGRect?
-            var contacts: CGRect?
-            repeat {
-                window = try await app.windowFrame(containing: identifier)
-                contacts = try await app.windowFrame(containing: "contact-list")
-                if let window, let contacts {
-                    let isTopAligned = abs(window.minY - contacts.minY) <= 1
-                    let isRight = abs(window.minX - (contacts.maxX + gap)) <= 1
-                    let isLeft = abs(window.maxX - (contacts.minX - gap)) <= 1
-                    if isTopAligned, isRight || isLeft { return }
-                }
-                try await Task.sleep(for: .milliseconds(100))
-            } while ContinuousClock.now < deadline
-            Issue.record("\(identifier) is at \(String(describing: window)), not beside Contacts at \(String(describing: contacts))")
-        }
-
-        private static func isNear(_ point: CGPoint?, _ target: CGPoint) -> Bool {
-            guard let point else { return false }
-            return abs(point.x - target.x) <= 1 && abs(point.y - target.y) <= 1
         }
 
         @MainActor private static func waitForFocusedWindow(_ title: String, in app: AppAccessor) async throws {

@@ -41,8 +41,7 @@ struct PendingRegistrationSheet: View {
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .foregroundStyle(.red)
-                        .font(.callout)
+                        .inlineErrorText()
                         .accessibilityIdentifier("register-server-form-error")
                 }
             }

@@ -251,14 +251,20 @@ public struct PendingRoomInvite: Sendable, Identifiable {
     public let accountID: UUID
     public let roomJIDString: String
     public let fromJIDString: String?
+    /// The inviter's nickname, when the room relayed the invitation from their occupant address rather than their own.
+    public let inviterNickname: String?
     public let reason: String?
     public let password: String?
     public let isDirect: Bool
 
-    public init(accountID: UUID, roomJIDString: String, fromJIDString: String?, reason: String?, password: String?, isDirect: Bool = false) {
+    public init(
+        accountID: UUID, roomJIDString: String, fromJIDString: String?, inviterNickname: String?, reason: String?, password: String?,
+        isDirect: Bool = false
+    ) {
         self.accountID = accountID
         self.roomJIDString = roomJIDString
         self.fromJIDString = fromJIDString
+        self.inviterNickname = inviterNickname
         self.reason = reason
         self.password = password
         self.isDirect = isDirect

@@ -235,9 +235,7 @@ struct DeviceFingerprintsSheet: View {
             }
             if !resetAllProblems.isEmpty {
                 Text(resetAllProblems.joined(separator: "\n"))
-                    .foregroundStyle(.red)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .inlineErrorText()
                     .accessibilityIdentifier("reset-all-sessions-error")
             }
 

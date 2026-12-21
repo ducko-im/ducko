@@ -64,7 +64,7 @@ on run argv
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         tell process "DuckoUITest"
-            -- The room rows are read from Contacts, which the Join Room window opens beside.
+            -- The room rows are read from Contacts, not from the Join Room window.
             $(ducko_as_raise_scene_window "contacts" "Contacts window not found" "contactWin")
             -- A room JID needs only its own row, so only a bare name looks at the rows listed before the submit.
             set priorRows to {}

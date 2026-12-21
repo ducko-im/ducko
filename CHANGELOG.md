@@ -29,6 +29,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Leave room below the last message in Chat History
 - Show a contact or room name that holds a line break on one line in the contact list
 - Skip punctuation such as "&" in avatar initials
+- Stop windows such as Add Contact and My Profile from jumping across the screen as they open
+- Keep a second My Profile, Invite, New Group or Room Settings window from opening exactly on top of the first
+- Say why a photo chosen in My Profile can't be read, instead of ignoring it
+- Show the inviter's nickname in the invitation from a room that hides addresses
+- Show long sign-in and registration errors in full instead of cutting them off
+- Keep an imported account's sign-in error, and the accounts you switched off, when you change tabs in Welcome
 
 ## [0.21.0] - 2026-12-16
 

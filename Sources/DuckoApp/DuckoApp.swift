@@ -134,7 +134,6 @@ struct DuckoApp: App {
             ImportFromAdiumWindow()
                 .environment(environment)
                 .environment(importActivity)
-                .opensBesideContacts()
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -145,7 +144,6 @@ struct DuckoApp: App {
             if let ref {
                 ProfileWindow(ref: ref)
                     .environment(environment)
-                    .opensBesideContacts()
             }
         }
         .defaultSize(width: 400, height: 600)
@@ -160,7 +158,6 @@ struct DuckoApp: App {
             AddContactWindow()
                 .environment(environment)
                 .environment(contactList)
-                .opensBesideContacts()
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -171,7 +168,6 @@ struct DuckoApp: App {
                 .environment(environment)
                 .environment(contactList)
                 .environment(\.openChat, openChatAction)
-                .opensBesideContacts()
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -180,7 +176,6 @@ struct DuckoApp: App {
         Window("Bookmarks", id: "bookmarks") {
             BookmarksWindow()
                 .environment(environment)
-                .opensBesideContacts()
         }
         .defaultSize(width: 400, height: 300)
         .windowResizability(.contentMinSize)
@@ -191,7 +186,6 @@ struct DuckoApp: App {
             CustomStatusWindow()
                 .environment(environment)
                 .environment(statusBarPreferences)
-                .opensBesideContacts()
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -201,7 +195,6 @@ struct DuckoApp: App {
                 InviteWindow(ref: ref)
                     .environment(environment)
                     .environment(contactList)
-                    .opensBesideContacts()
             }
         }
         .windowResizability(.contentSize)
@@ -214,7 +207,6 @@ struct DuckoApp: App {
                 NewGroupWindow(ref: ref)
                     .environment(environment)
                     .environment(contactList)
-                    .opensBesideContacts()
             }
         }
         .windowResizability(.contentSize)
@@ -227,7 +219,6 @@ struct DuckoApp: App {
                 RoomSettingsWindow(ref: ref)
                     .environment(environment)
                     .environment(contactList)
-                    .opensBesideContacts()
             }
         }
         .windowResizability(.contentSize)
