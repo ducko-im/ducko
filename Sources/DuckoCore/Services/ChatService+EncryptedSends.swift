@@ -27,18 +27,18 @@ extension ChatService {
         return content
     }
 
-    /// Sends `content` to `jid`, encrypted for `trustedDeviceIDs` and the account's own devices, as message `id`.
-    func sendEncrypted(_ content: [DuckoXMPP.XMLElement], to jid: BareJID, id: String, trustedDeviceIDs: [UInt32], accountID: UUID) async throws {
-        guard let omemoService else { throw ChatServiceError.omemoServiceUnavailable(conversationJID: jid) }
-        guard let chatModule = await accountService?.connectedClient(for: accountID)?.module(ofType: ChatModule.self) else {
-            throw ChatServiceError.notConnected(accountID)
-        }
+    /// Sends `content` to `recipient`, encrypted for the devices named and the account's own, as message `id` over the
+    /// session `chatModule` belongs to.
+    func sendEncrypted(
+        _ content: [DuckoXMPP.XMLElement], to recipient: (jid: BareJID, deviceIDs: [UInt32]), id: String, over chatModule: ChatModule, accountID: UUID
+    ) async throws {
+        guard let omemoService else { throw ChatServiceError.omemoServiceUnavailable(conversationJID: recipient.jid) }
         let elements = try await omemoService.encryptMessage(
-            content: content, legacyBody: Self.legacyBody(of: content), to: jid, trustedDeviceIDs: trustedDeviceIDs, accountID: accountID
+            content: content, legacyBody: Self.legacyBody(of: content), to: recipient.jid, trustedDeviceIDs: recipient.deviceIDs, accountID: accountID
         )
         let stanza = elements.stanzaParts(framing: content)
         try await chatModule.sendMessage(
-            to: recipientJID(for: jid, accountID: accountID), body: stanza.body, id: id, includeChatState: false, additionalElements: stanza.elements
+            to: recipientJID(for: recipient.jid, accountID: accountID), body: stanza.body, id: id, includeChatState: false, additionalElements: stanza.elements
         )
     }
 

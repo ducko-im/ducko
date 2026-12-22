@@ -6,7 +6,8 @@ private let log = Logger(label: "im.ducko.core.chat")
 
 extension ChatService {
     /// Where catch-up starts reading the archives: after the newest message stored in any of the account's chats, and
-    /// for each room after the newest one stored there. Nil where nothing is stored.
+    /// for each room after the newest one stored there. It is earlier where `moveCatchUpStart` moved it back before a send
+    /// that may be lost. Nil where nothing is stored.
     struct CatchUpStart {
         var chats: Date?
         var rooms: [UUID: Date] = [:]
@@ -49,7 +50,19 @@ extension ChatService {
         }
     }
 
-    /// Catches up on what the archives hold since the start noted on connect: the account's own archive, which holds
+    /// Moves the start of the account's next catch-up back to a minute before each of `sends`, in its own archive or that
+    /// of the send's room, so that catch-up passes over none the server has. The minute allows for the server's clock.
+    func moveCatchUpStart(before sends: some Collection<OutstandingSend>, accountID: UUID) {
+        guard !sends.isEmpty else { return }
+        var start = CatchUpStart()
+        for send in sends {
+            let sendStart = send.sentAt.addingTimeInterval(-60)
+            start = start.keepingOlder(send.isInRoom ? CatchUpStart(rooms: [send.conversationID: sendStart]) : CatchUpStart(chats: sendStart))
+        }
+        catchUpStarts[accountID] = catchUpStarts[accountID]?.keepingOlder(start) ?? start
+    }
+
+    /// Catches up on what the archives hold since the start in `catchUpStarts`: the account's own archive, which holds
     /// every chat, then each room's. Each archive is read page by page to its end, or only its newest page when nothing
     /// is stored to start from.
     ///

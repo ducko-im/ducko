@@ -18,7 +18,7 @@ extension ChatService {
                     body: retractionFallbackBody, [retractElement, FallbackIndication(for: XMPPNamespaces.messageRetract).element],
                     carriesChatState: attachesChatState
                 ),
-                to: jid, id: client.generateID(), trustedDeviceIDs: trustedDeviceIDs, accountID: accountID
+                to: (jid, trustedDeviceIDs), id: client.generateID(), over: chatModule, accountID: accountID
             )
         } else {
             try await chatModule.sendRetraction(

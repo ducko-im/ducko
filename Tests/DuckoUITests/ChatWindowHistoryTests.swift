@@ -573,11 +573,12 @@ struct ChatWindowHistoryTests {
         #expect(fixture.windowState.linkPreview(for: corrected) == nil)
     }
 
-    /// An encrypted file's link is never fetched, so the link after it gets the preview.
-    @Test func `a link to an encrypted file has no preview`() async throws {
+    /// An encrypted file's link is never fetched, nor is a web address that holds one, so the link after it gets the
+    /// preview.
+    @Test(arguments: ["aesgcm://upload.example.com/files/photo.png#", "https://example.org/open?file=aesgcm://upload.example.com/photo.png"])
+    func `a link to an encrypted file has no preview`(encryptedFileLink: String) async throws {
         let fixture = try await ChatWindowFixture.make(loads: false)
-        let encryptedFileLink = "aesgcm://upload.example.com/files/photo.png#"
-        let linked = Self.message(fixture, at: 0, body: "\(encryptedFileLink)… and https://example.com/after")
+        let linked = Self.message(fixture, at: 0, body: "\(encryptedFileLink) and https://example.com/after")
         await fixture.transcripts.addMessage(linked)
         for url in [encryptedFileLink, "https://example.com/after"] {
             try await fixture.store.upsertLinkPreview(LinkPreview(url: url, title: url, fetchedAt: Date()))
@@ -585,6 +586,63 @@ struct ChatWindowHistoryTests {
         await fixture.windowState.load()
 
         #expect(fixture.windowState.linkPreview(for: linked)?.url == "https://example.com/after")
+    }
+
+    /// A reply's body carries the text it quotes, whose link belongs to the message it answers.
+    @Test(arguments: [true, false])
+    func `a reply that quotes one link and holds another previews its own`(isQuotedMessageLoaded: Bool) async throws {
+        let fetcher = CountingLinkPreviewFetcher()
+        let fixture = try await ChatWindowFixture.make(linkPreviewFetcher: fetcher, loads: false)
+        let quote = "> https://example.com/quoted\n"
+        var reply = Self.message(fixture, at: 1, body: quote + "https://example.com/own")
+        reply.replyFallbackRange = 0 ..< quote.unicodeScalars.count
+        if isQuotedMessageLoaded {
+            let quoted = Self.message(fixture, at: 0, body: "Which one?")
+            await fixture.transcripts.addMessage(quoted)
+            reply.replyToID = quoted.stanzaID
+        } else {
+            reply.replyToID = "gone"
+        }
+        await fixture.transcripts.addMessage(reply)
+        await fixture.windowState.load()
+        try await eventually { fixture.windowState.linkPreview(for: reply) != nil }
+
+        let row = try Self.lastMessageRow(in: fixture.windowState)
+        #expect((row.replyQuote != nil) == isQuotedMessageLoaded)
+        #expect(row.linkPreview?.url == "https://example.com/own")
+        #expect(await fetcher.requestedURLs == ["https://example.com/own"])
+    }
+
+    /// The photo decides for itself when its link is fetched.
+    @Test(arguments: [true, false])
+    func `a reply whose own text is its photo's link previews nothing`(isQuotedMessageLoaded: Bool) async throws {
+        let fetcher = CountingLinkPreviewFetcher()
+        let fixture = try await ChatWindowFixture.make(linkPreviewFetcher: fetcher, loads: false)
+        let quote = "> Which one?\n", photo = "https://example.com/photo.png"
+        let quoted = Self.message(fixture, at: 0, body: "Which one?")
+        var reply = Self.message(fixture, at: 1, body: quote + photo)
+        reply.replyFallbackRange = 0 ..< quote.unicodeScalars.count
+        reply.replyToID = quoted.stanzaID
+        reply.attachments = [Attachment(id: UUID(), url: photo, mimeType: "image/png", fileName: "photo.png")]
+        let ordinary = Self.message(fixture, at: 0.5, body: "https://example.com/page")
+        try await fixture.transcripts.appendMessages((isQuotedMessageLoaded ? [quoted] : []) + [ordinary, reply])
+        await fixture.windowState.load()
+        try await eventually { fixture.windowState.linkPreview(for: ordinary) != nil }
+
+        #expect(try Self.lastMessageRow(in: fixture.windowState).linkPreview == nil)
+        #expect(await fetcher.requestedURLs == ["https://example.com/page"])
+    }
+
+    private static func lastMessageRow(in windowState: ChatWindowState) throws -> TranscriptRow.Message {
+        let rows = TranscriptRows.chat(
+            items: windowState.timelineItems, details: TranscriptRows.Details(), transfers: TranscriptRows.Transfers(),
+            liveSendState: { _ in nil }, linkPreview: { windowState.linkPreview(for: $0) }
+        )
+        let messages = rows.compactMap { row -> TranscriptRow.Message? in
+            guard case let .message(message) = row.kind else { return nil }
+            return message
+        }
+        return try #require(messages.last)
     }
 
     @Test func `a preview fetched while the reader is scrolled up shows once it arrives`() async throws {

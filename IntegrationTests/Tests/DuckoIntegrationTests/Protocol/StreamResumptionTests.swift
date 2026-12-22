@@ -59,6 +59,64 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
+        /// Only the server's own acknowledgement counts here: no receipt and no echo can stand in for it.
+        @Test @MainActor func `A message sent on a live connection is acknowledged`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice])
+                let alice = try #require(harness.accounts["alice"])
+                let chat = harness.environment.chatService
+                let bobJID = try harness.jid(for: TestCredentials.bob)
+                let body = "acknowledged-\(UUID().uuidString.prefix(8))"
+
+                async let acknowledgedID = alice.waitForEvent(extracting: Self.acknowledgedMessageID)
+                try await chat.sendMessage(to: bobJID, body: body, accountID: alice.accountID)
+
+                let conversation = try #require(chat.openConversations.first { $0.jid == bobJID && $0.accountID == alice.accountID })
+                let sent = try await harness.storedMessage(in: conversation.id, for: "alice") { $0.body == body && $0.deliveryState == .sent }
+                #expect(try await acknowledgedID == sent.stanzaID)
+                #expect(!sent.mayNotHaveBeenSent)
+            }
+        }
+
+        @Test @MainActor func `A message lost with its connection stays on its way and is acknowledged after the resume`() async throws {
+            try await TestHarness.withHarness { harness in
+                let relay = ConnectionRelay()
+                harness.addCleanup { await relay.stop() }
+                let server = try harness.jid(for: TestCredentials.alice).domainPart
+                let relayPort = try await relay.start(forwardingTo: server, port: TestCredentials.clientPort)
+                try await harness.setUp(
+                    accounts: ["alice": TestCredentials.alice], endpoints: ["alice": (host: "127.0.0.1", port: Int(relayPort))]
+                )
+                let alice = try #require(harness.accounts["alice"])
+                let chat = harness.environment.chatService
+                let bobJID = try harness.jid(for: TestCredentials.bob)
+                let body = "withheld-\(UUID().uuidString.prefix(8))"
+
+                await relay.withholdClientData()
+                try await chat.sendMessage(to: bobJID, body: body, accountID: alice.accountID)
+                let conversation = try #require(chat.openConversations.first { $0.jid == bobJID && $0.accountID == alice.accountID })
+                let unacknowledged = try await harness.storedMessage(in: conversation.id, for: "alice") { $0.body == body }
+                #expect(unacknowledged.deliveryState == nil)
+                #expect(chat.liveSendState(messageID: unacknowledged.id) == .sending)
+
+                async let disconnected = alice.waitForEvent(matching: Self.isDisconnected)
+                async let resumed = alice.waitForEvent(matching: Self.isStreamResumed, timeout: TestTimeout.streamResume)
+                async let acknowledgedID = alice.waitForEvent(extracting: Self.acknowledgedMessageID, timeout: TestTimeout.streamResume)
+                await relay.dropConnections()
+                _ = try await disconnected
+                #expect(chat.liveSendState(messageID: unacknowledged.id) == .sending)
+
+                _ = try await resumed
+                #expect(try await acknowledgedID == unacknowledged.stanzaID)
+                _ = try await harness.storedMessage(in: conversation.id, for: "alice") { $0.id == unacknowledged.id && $0.deliveryState == .sent }
+            }
+        }
+
+        private static func acknowledgedMessageID(_ event: XMPPEvent) -> String? {
+            if case let .messageAcknowledged(messageID) = event { return messageID }
+            return nil
+        }
+
         private static func isDisconnected(_ event: XMPPEvent) -> Bool {
             if case .disconnected = event { return true }
             return false

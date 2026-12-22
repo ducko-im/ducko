@@ -85,6 +85,8 @@ public final class AccountService {
     }
 
     var connectionResources: [UUID: AccountConnectionResources] = [:]
+    /// The sessions closing on request, whose resources are already detached.
+    private var sessionClosings: [UUID: Task<Void, Never>] = [:]
     private var isAppActive: Bool = true
     private var hasRunLaunchConnect = false
     /// Whether the network has a route, as the path source last reported. Assumed until it reports otherwise.
@@ -102,6 +104,9 @@ public final class AccountService {
     /// shown offline, until the account is disabled or deleted. Not fired on
     /// auto-reconnecting drops, which go through `handleDisconnect` and deliver `.disconnected` normally.
     var onRequestedDisconnect: ((UUID) -> Void)?
+    /// Called at the start of `disconnect(accountID:)`, while nothing has suspended. What it returns is awaited once the
+    /// session has closed, with the ids of the messages the server acknowledged in it.
+    var onSessionClosing: ((UUID) -> @MainActor (Set<String>) async -> Void)?
     /// Fired once an account saved as disabled has been disconnected, to drop the state a disconnect keeps showing.
     /// Skipped when a connect or a re-enable claimed the account during the teardown.
     var onAccountDisabled: ((UUID) -> Void)?
@@ -229,13 +234,21 @@ public final class AccountService {
         // Composition cancels queued dispatch and purges feature state synchronously, before connection
         // teardown suspends. Stream-loss reconnect uses handleDisconnect and preserves its distinct policy.
         onRequestedDisconnect?(accountID)
+        let settleSends = onSessionClosing?(accountID)
         noteRequestedChange(for: accountID)
         certificateWarnings[accountID] = nil
         signInSecurityWarnings[accountID] = nil
         let detached = detachConnectionResources(for: accountID, terminal: true)
         // Published before the teardown suspends, so a status pick made meanwhile sees the account as disconnected.
         connectionStates[accountID] = .disconnected
-        await detached?.client?.disconnect()
+        let closing = Task {
+            await detached?.client?.disconnect()
+            await settleSends?(detached?.streamManagement?.acknowledgedMessageIDs ?? [])
+        }
+        let closingID = UUID()
+        sessionClosings[closingID] = closing
+        await closing.value
+        sessionClosings[closingID] = nil
     }
 
     /// Records a connect or disconnect someone asked for, before it suspends, so a browser sign-in holding the account
@@ -267,6 +280,7 @@ public final class AccountService {
         return detached
     }
 
+    /// Ends every account's session. Also waits for the sessions already closing, whose accounts have no resources left.
     public func disconnectAll() async {
         // Include accounts whose delayed or paused reconnect has no live client yet.
         let ids = connectionResources.compactMap { id, resources in
@@ -279,6 +293,11 @@ public final class AccountService {
                     await self?.disconnect(accountID: id)
                 }
             }
+        }
+        // One can start while another is waited for. Each is taken out here, since `disconnect` may not have come to it yet.
+        while let (id, closing) = sessionClosings.first {
+            await closing.value
+            sessionClosings[id] = nil
         }
     }
 
@@ -566,6 +585,12 @@ public final class AccountService {
         return connectionResources[accountID]?.muc
     }
 
+    /// The stream management module of the client `connectedClient(for:)` returns, readable without a suspension.
+    func connectedStreamManagement(for accountID: UUID) -> StreamManagementModule? {
+        guard case .connected = connectionStates[accountID] else { return nil }
+        return connectionResources[accountID]?.streamManagement
+    }
+
     /// The service discovery module of the client `client(for:)` returns, connected or not yet, as `roomModule(for:)`
     /// explains.
     func discoveryModule(for accountID: UUID) -> ServiceDiscoveryModule? {
@@ -614,13 +639,9 @@ public final class AccountService {
         }
     }
 
-    /// Rejects the new certificate, clears the warning, and disconnects.
+    /// Rejects the new certificate by disconnecting, which clears the warning.
     public func rejectNewCertificate(for accountID: UUID) async {
-        noteRequestedChange(for: accountID)
-        certificateWarnings[accountID] = nil
-        cancelReconnect(for: accountID, resetAttempts: true)
-        await connectionResources[accountID]?.client?.disconnect()
-        connectionStates[accountID] = .disconnected
+        await disconnect(accountID: accountID)
     }
 
     // MARK: - Connection
@@ -770,7 +791,7 @@ public final class AccountService {
              .presenceSubscriptionApproved, .presenceSubscriptionRevoked,
              .messageCarbonReceived, .messageCarbonSent,
              .archivedMessagesLoaded,
-             .chatStateChanged, .deliveryReceiptReceived,
+             .chatStateChanged, .messageAcknowledged, .deliveryReceiptReceived,
              .chatMarkerReceived, .messageCorrected, .messageRetracted, .messageModerated, .messageError,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,

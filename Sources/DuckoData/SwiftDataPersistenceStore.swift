@@ -451,9 +451,7 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
             let record = LinkPreviewRecord(
                 url: preview.url,
                 title: preview.title,
-                descriptionText: preview.descriptionText,
-                imageURL: preview.imageURL,
-                siteName: preview.siteName,
+                imageData: preview.imageData,
                 fetchedAt: preview.fetchedAt
             )
             modelContext.insert(record)

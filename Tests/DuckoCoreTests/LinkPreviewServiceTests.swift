@@ -50,7 +50,7 @@ enum LinkPreviewServiceTests {
             let service = LinkPreviewService(fetcher: fetcher, store: store)
             let url = try #require(URL(string: "https://example.com"))
             try await store.upsertLinkPreview(LinkPreview(
-                url: url.absoluteString, title: "Persisted", descriptionText: "d", siteName: "s", fetchedAt: Date()
+                url: url.absoluteString, title: "Persisted", fetchedAt: Date()
             ))
 
             let result = try await service.fetchPreview(for: url)
@@ -183,8 +183,6 @@ private struct StubLinkPreviewFetcher: LinkPreviewFetcher {
         LinkPreview(
             url: url.absoluteString,
             title: "Stub Title",
-            descriptionText: "A description",
-            siteName: "example.com",
             fetchedAt: Date()
         )
     }
@@ -219,8 +217,6 @@ private actor FlakyLinkPreviewFetcher: LinkPreviewFetcher {
             return LinkPreview(
                 url: url.absoluteString,
                 title: "Retry Title",
-                descriptionText: "A description",
-                siteName: "example.com",
                 fetchedAt: Date()
             )
         }
@@ -256,8 +252,6 @@ private actor SpyingLinkPreviewFetcher: LinkPreviewFetcher {
         return LinkPreview(
             url: url.absoluteString,
             title: "Spy Title",
-            descriptionText: "A description",
-            siteName: "example.com",
             fetchedAt: Date()
         )
     }

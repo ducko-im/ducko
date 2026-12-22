@@ -28,16 +28,6 @@ struct EncryptedAttachmentViewTests {
         )
     }
 
-    /// Shows `view` in a window, so it appears and runs its tasks as a chat row does.
-    private static func show(_ view: some View) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view)
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-        return window
-    }
-
     /// Whether the attachment's decryption, once it ends, has loaded the image. It waits on changes rather than a
     /// deadline, because the decryption ends in a main-actor turn that on a busy machine queues past any `eventually`
     /// deadline. The test's time limit bounds a decryption that never ends, and its cancellation counts as not loaded.
@@ -79,9 +69,9 @@ struct EncryptedAttachmentViewTests {
         let consent = RemoteImageConsent()
         let content = MessageContentView(
             message: message, isGroupchatIncoming: false, actionSenderName: "",
-            loadsIncomingImagesOnSight: loadsOnSight, transferStatus: nil
+            loadsIncomingImagesOnSight: loadsOnSight, transferStatus: nil, sendState: nil
         )
-        let window = Self.show(content.environment(Self.environment(fixture)).environment(consent))
+        let window = showInWindow(content.environment(Self.environment(fixture)).environment(consent))
         defer { window.close() }
 
         if fetchesOnSight {

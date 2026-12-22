@@ -62,7 +62,8 @@ struct TranscriptDetailView: View {
                 searchQuery: state.trimmedKeyword,
                 currentSearchResult: state.currentMatchID
             ),
-            transfers: environment.fileTransferService.activeTransfers
+            transfers: environment.fileTransferService.activeTransfers,
+            liveSendState: { environment.chatService.liveSendState(messageID: $0) }
         )
     }
 
@@ -101,6 +102,10 @@ struct TranscriptDetailView: View {
             }
         }
         .frame(minWidth: 300)
+        .onChange(of: environment.chatService.messagesRevisions) { old, new in
+            guard let id = state.selectedDay?.conversationID, old[id] != new[id] else { return }
+            Task { await state.refreshDay() }
+        }
     }
 
     /// What the message pane says while no day is open.

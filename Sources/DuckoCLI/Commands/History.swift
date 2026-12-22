@@ -59,7 +59,7 @@ extension DuckoCLI {
                     jid: bareJID, query: search, limit: limit,
                     environment: env, accountID: selectedAccount.id
                 )
-                printSearchResults(days, ofAllConversations: bareJID == nil, formatter: formatter, accountJID: selectedAccount.jid)
+                await printSearchResults(days, ofAllConversations: bareJID == nil, environment: env, formatter: formatter, accountJID: selectedAccount.jid)
                 return
             }
             // `validate()` lets the JID be missing only together with --search.
@@ -85,7 +85,7 @@ extension DuckoCLI {
                 jid: bareJID, among: messages, before: beforeDate,
                 environment: env, accountID: selectedAccount.id
             )
-            printHistory(messages, notes: notes, formatter: formatter, accountJID: selectedAccount.jid)
+            await printHistory(messages, notes: notes, environment: env, formatter: formatter, accountJID: selectedAccount.jid)
         }
     }
 }

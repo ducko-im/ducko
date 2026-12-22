@@ -47,7 +47,7 @@ extension ChatService {
                     body: correction.body, [replaceElement] + correction.replyElements + correction.attachmentElements,
                     requestsReceipt: true, isMarkable: true, carriesChatState: attachesChatState
                 ),
-                to: jid, id: client.generateID(), trustedDeviceIDs: trustedDeviceIDs, accountID: accountID
+                to: (jid, trustedDeviceIDs), id: client.generateID(), over: chatModule, accountID: accountID
             )
         } else {
             try await chatModule.sendCorrection(

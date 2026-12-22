@@ -46,7 +46,7 @@ actor CLIEventHandler {
              .presenceUpdated, .presenceSubscriptionRequest,
              .presenceSubscriptionApproved, .presenceSubscriptionRevoked,
              .archivedMessagesLoaded,
-             .deliveryReceiptReceived, .chatMarkerReceived,
+             .messageAcknowledged, .deliveryReceiptReceived, .chatMarkerReceived,
              .messageCorrected, .messageRetracted, .messageModerated, .messageError,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
@@ -69,6 +69,10 @@ actor CLIEventHandler {
     func handleEncryptedMessage(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) {
         ringBell()
         print(formatter.formatEncryptedMessage(message, in: conversation, accountID: accountID))
+    }
+
+    func handleUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) {
+        print(formatter.formatUnconfirmedSend(message, in: conversation, accountID: accountID))
     }
 
     private func handleChatState(from: JID, state: ChatState) {

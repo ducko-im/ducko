@@ -663,7 +663,7 @@ struct EncryptedSendHarness {
     /// What the server answers with. `bundles` and `legacyBundles` hold each device's `<bundle>` in that version by its
     /// id. `ownDevices` is the account's device list, or nil to answer it with no items. `deviceLists` holds other JIDs'
     /// device lists by JID, and `legacyDeviceLists` any JID's legacy one. A JID without a list is answered with no items.
-    private struct ServerFixture {
+    struct ServerFixture {
         let bundles: [String: String]
         let legacyBundles: [String: String]
         let ownDevices: [UInt32]?
@@ -675,7 +675,7 @@ struct EncryptedSendHarness {
     }
 
     /// The server's answer to a PubSub or room-affiliation request; nil for anything else.
-    private nonisolated static func reply(to stanza: String, server: ServerFixture) -> String? {
+    nonisolated static func reply(to stanza: String, server: ServerFixture) -> String? {
         guard stanza.hasPrefix("<iq"), let id = attribute("id", in: stanza) else { return nil }
         let to = attribute("to", in: stanza)
         let from = to.map { " from=\"\($0)\"" } ?? ""

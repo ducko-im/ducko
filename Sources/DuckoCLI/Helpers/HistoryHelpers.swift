@@ -57,14 +57,15 @@ func searchHistory(
     } else {
         try await environment.chatService.fetchAllConversations().filter { $0.accountID == accountID }
     }
-    let jids = Dictionary(conversations.map { ($0.id, searchAddress(of: $0)) }, uniquingKeysWith: { first, _ in first })
+    let jids = Dictionary(conversations.map { ($0.id, conversationAddress($0)) }, uniquingKeysWith: { first, _ in first })
     let found = try await environment.chatService.searchTranscriptMessages(query: query, in: conversations.map(\.id), limit: limit)
     return found.compactMap { day, messages in
         jids[day.conversationID].map { HistorySearchDay(jid: $0, date: day.date, messages: messages) }
     }
 }
 
-private func searchAddress(of conversation: Conversation) -> JID {
+/// The address that names `conversation`: a room's private chat has the room's address, so its occupant's names it.
+func conversationAddress(_ conversation: Conversation) -> JID {
     conversation.occupantNickname
         .flatMap { FullJID(bareJID: conversation.jid, resourcePart: $0) }
         .map(JID.full) ?? .bare(conversation.jid)
@@ -88,25 +89,27 @@ func conversation(with jid: JID, among conversations: [Conversation], accountID:
 
 /// Prints a search's results. Those of all conversations name each day's conversation on a line before its messages.
 /// Those of one conversation are its matches alone, oldest first.
+@MainActor
 func printSearchResults(
     _ days: [HistorySearchDay], ofAllConversations: Bool,
-    formatter: any CLIFormatter, accountJID: BareJID
+    environment: AppEnvironment, formatter: any CLIFormatter, accountJID: BareJID
 ) {
     guard ofAllConversations, !days.isEmpty else {
-        printHistory(days.reversed().flatMap(\.messages), formatter: formatter, accountJID: accountJID)
+        printHistory(days.reversed().flatMap(\.messages), environment: environment, formatter: formatter, accountJID: accountJID)
         return
     }
     for day in days {
         print(formatter.formatSearchDay(jid: day.jid, day: day.date, matchCount: day.messages.count))
         for message in day.messages {
-            print(formatter.formatMessage(message, accountJID: accountJID))
+            printStoredMessage(message, environment: environment, formatter: formatter, accountJID: accountJID)
         }
     }
 }
 
+@MainActor
 func printHistory(
     _ messages: [ChatMessage], notes: HistoryNotes? = nil,
-    formatter: any CLIFormatter, accountJID: BareJID? = nil
+    environment: AppEnvironment, formatter: any CLIFormatter, accountJID: BareJID
 ) {
     guard !messages.isEmpty || notes?.notes.isEmpty == false else {
         print(formatter.formatEmptyResult(.messages))
@@ -114,10 +117,15 @@ func printHistory(
     }
     for item in TimelineItem.merged(messages: messages, notes: notes?.notes ?? []) {
         switch item {
-        case let .message(message): print(formatter.formatMessage(message, accountJID: accountJID))
+        case let .message(message): printStoredMessage(message, environment: environment, formatter: formatter, accountJID: accountJID)
         case let .note(note):
             guard let notes else { continue }
             print(formatter.formatNote(note, contactName: notes.contactName))
         }
     }
+}
+
+@MainActor
+private func printStoredMessage(_ message: ChatMessage, environment: AppEnvironment, formatter: any CLIFormatter, accountJID: BareJID) {
+    print(formatter.formatMessage(message, accountJID: accountJID, liveSendState: environment.chatService.liveSendState(messageID: message.id)))
 }

@@ -1,4 +1,5 @@
 import DuckoTestSupport
+import struct os.OSAllocatedUnfairLock
 import Testing
 @testable import DuckoXMPP
 
@@ -35,6 +36,46 @@ private func disconnectAndAck(_ client: XMPPClient, sm: StreamManagementModule, 
     await mock.ackSyncRequests(from: sm)
     await client.disconnect(streamCloseTimeout: .milliseconds(20))
 }
+
+/// A module on a session it just enabled, which records what it reports as acknowledged.
+private struct AcknowledgementFixture {
+    let sm: StreamManagementModule
+    private let reported = OSAllocatedUnfairLock(initialState: [String]())
+
+    var reportedIDs: [String] {
+        reported.withLock { $0 }
+    }
+
+    init(resuming previousState: SMResumeState? = nil) {
+        self.sm = StreamManagementModule(previousState: previousState)
+        sm.setUp(makeStubModuleContext(emitEvent: { [reported] event in
+            guard case let .messageAcknowledged(messageID) = event else { return }
+            reported.withLock { $0.append(messageID) }
+        }))
+        if previousState == nil {
+            sm.processInlineEnabled(XMLElement(name: "enabled", namespace: XMPPNamespaces.sm, attributes: ["id": "sm-1"]))
+        }
+    }
+
+    func send(_ xml: String) throws {
+        try sm.processOutgoing(stanza(xml))
+    }
+
+    func receive(_ xml: String) throws {
+        _ = try sm.processIncoming(stanza(xml))
+    }
+}
+
+/// A dropped session with these messages unacknowledged, after one stanza the server did acknowledge.
+private func droppedSession(unacknowledged ids: [String]) throws -> SMResumeState {
+    try SMResumeState(
+        resumptionId: "sm-1", incomingCounter: 0, outgoingCounter: UInt32(ids.count) + 1,
+        outgoingQueue: ids.map { try stanza("<message to='contact@example.com' id='\($0)'><body>Hi</body></message>") },
+        connectedJID: #require(FullJID.parse("user@example.com/ducko")), location: nil
+    )
+}
+
+private let ackRequestXML = XMLElement(name: "r", namespace: XMPPNamespaces.sm).xmlString
 
 // MARK: - Tests
 
@@ -247,6 +288,176 @@ enum StreamManagementModuleTests {
             // Server acknowledges 2 stanzas
             await mock.simulateReceive("<a xmlns='urn:xmpp:sm:3' h='2'/>")
             try? await Task.sleep(for: .milliseconds(50))
+
+            await disconnectAndAck(client, sm: sm, mock: mock)
+        }
+    }
+
+    struct MessageAcknowledgement {
+        @Test
+        func `An ack reports exactly the content messages it covers, in the order they were sent`() throws {
+            let fixture = AcknowledgementFixture()
+            try fixture.send("<message to='a@example.com' id='plain'><body>Hi</body></message>")
+            try fixture.send("<message to='a@example.com' id='empty'><body/></message>")
+            try fixture.send("<message to='a@example.com' id='receipt'><received xmlns='urn:xmpp:receipts' id='x'/></message>")
+            try fixture.send("<message to='a@example.com' id='marker'><displayed xmlns='urn:xmpp:chat-markers:0' id='x'/></message>")
+            try fixture.send("<message to='a@example.com' id='state'><composing xmlns='http://jabber.org/protocol/chatstates'/></message>")
+            try fixture.send("<presence id='presence'/>")
+            try fixture.send("<message to='a@example.com' id='keys'><encrypted xmlns='urn:xmpp:omemo:2'><header sid='1'/></encrypted></message>")
+            try fixture.send("""
+            <message to='a@example.com' id='omemo2'><encrypted xmlns='urn:xmpp:omemo:2'><header sid='1'/><payload>AA==</payload></encrypted></message>
+            """)
+            try fixture.send("""
+            <message to='a@example.com' id='legacy'>\
+            <encrypted xmlns='eu.siacs.conversations.axolotl'><header sid='1'/><payload>AA==</payload></encrypted></message>
+            """)
+            try fixture.send("<message to='a@example.com' id='last'><body>Hi</body></message>")
+
+            try fixture.receive("<a xmlns='urn:xmpp:sm:3' h='9'/>")
+            #expect(fixture.reportedIDs == ["plain", "empty", "omemo2", "legacy"])
+            #expect(fixture.sm.acknowledgedMessageIDs == ["plain", "empty", "omemo2", "legacy"])
+
+            try fixture.receive("<a xmlns='urn:xmpp:sm:3' h='10'/>")
+            #expect(fixture.reportedIDs == ["plain", "empty", "omemo2", "legacy", "last"])
+        }
+
+        @Test
+        func `A resumed session reports the messages the server had received`() throws {
+            let fixture = try AcknowledgementFixture(resuming: droppedSession(unacknowledged: ["m1", "m2", "m3"]))
+
+            _ = try fixture.sm.processResumeResponse(stanza("<resumed xmlns='urn:xmpp:sm:3' previd='sm-1' h='3'/>"))
+
+            #expect(fixture.reportedIDs == ["m1", "m2"])
+            #expect(fixture.sm.acknowledgedMessageIDs == ["m1", "m2"])
+        }
+
+        @Test(arguments: [("h='3'", ["m1", "m2"]), ("h='1'", []), ("h='5'", []), ("h='many'", []), ("", [])] as [(String, [String])])
+        func `A refused resume reports only what its count covers`(count: String, covered: [String]) throws {
+            let fixture = try AcknowledgementFixture(resuming: droppedSession(unacknowledged: ["m1", "m2", "m3"]))
+
+            _ = try fixture.sm.processResumeResponse(stanza("<failed xmlns='urn:xmpp:sm:3' \(count)/>"))
+
+            #expect(fixture.reportedIDs == covered)
+            #expect(fixture.sm.acknowledgedMessageIDs == Set(covered))
+            #expect(fixture.sm.resumeState == nil)
+        }
+
+        @Test
+        func `Acknowledged ids outlive a disconnect, a refused resume and a new session`() async throws {
+            let fixture = AcknowledgementFixture()
+            try fixture.send("<message to='a@example.com' id='m1'><body>Hi</body></message>")
+            try fixture.send("<message to='a@example.com' id='m2'><body>Hi</body></message>")
+            try fixture.receive("<a xmlns='urn:xmpp:sm:3' h='1'/>")
+
+            await fixture.sm.handleDisconnect()
+            #expect(fixture.sm.acknowledgedMessageIDs == ["m1"])
+
+            _ = try fixture.sm.processResumeResponse(stanza("<failed xmlns='urn:xmpp:sm:3'/>"))
+            #expect(fixture.sm.acknowledgedMessageIDs == ["m1"])
+
+            fixture.sm.processInlineEnabled(XMLElement(name: "enabled", namespace: XMPPNamespaces.sm, attributes: ["id": "sm-2"]))
+            #expect(fixture.sm.acknowledgedMessageIDs == ["m1"])
+        }
+
+        @Test
+        func `A SASL2 sign-in reports what the refusal of its inline resume covers, before it connects`() async throws {
+            let mock = MockTransport()
+            let sm = try StreamManagementModule(previousState: droppedSession(unacknowledged: ["m1", "m2"]))
+            let client = XMPPClient(
+                domain: "example.com", credentials: .init(username: "user", password: "pass"),
+                transport: mock, requireTLS: false, allowsPLAIN: true
+            )
+            await client.register(sm)
+            await client.addInterceptor(sm)
+            let events = Task { try await collectEvents(from: client) { if case .connected = $0 { true } else { false } } }
+
+            let connectTask = Task { try await client.connectWithTLS(host: "example.com", port: 5223) }
+            await simulateSASL2Handshake(mock, features: testFeaturesSASL2, replies: ["""
+            <success xmlns='urn:xmpp:sasl:2'>\
+            <authorization-identifier>user@example.com/ducko</authorization-identifier>\
+            <failed xmlns='urn:xmpp:sm:3' h='2'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></failed>\
+            <bound xmlns='urn:xmpp:bind:0'><enabled xmlns='urn:xmpp:sm:3' id='sm-2' max='300'/></bound>\
+            </success>
+            """])
+            try await connectTask.value
+
+            let acknowledged = try await events.value.compactMap { if case let .messageAcknowledged(messageID) = $0 { messageID } else { nil } }
+            #expect(acknowledged == ["m1"])
+            #expect(sm.acknowledgedMessageIDs == ["m1"])
+            #expect(sm.resumeState?.resumptionId == "sm-2")
+
+            await disconnectAndAck(client, sm: sm, mock: mock)
+        }
+    }
+
+    struct AckRequests {
+        private static let content = "<message to='contact@example.com' id='m1'><body>Hi</body></message>"
+        private static let empty = "<message to='contact@example.com' id='m2'><body/></message>"
+        private static let receipt = "<message to='contact@example.com' id='r1'><received xmlns='urn:xmpp:receipts' id='x'/></message>"
+
+        @Test(arguments: [(content, true), (empty, true), (receipt, false)])
+        func `Only a content message goes out with an ack request, in the same write`(xml: String, requestsAck: Bool) async throws {
+            let mock = MockTransport()
+            let (client, sm) = try await makeConnectedClient(mock: mock)
+            let message = try XMPPMessage(element: stanza(xml))
+            await mock.clearSentBytes()
+
+            try await client.send(message)
+
+            let sent = await mock.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(sent == [message.element.xmlString + (requestsAck ? ackRequestXML : "")])
+            // The request is no stanza, so it is neither counted nor queued.
+            #expect(sm.resumeState?.outgoingCounter == 1)
+            #expect(sm.resumeState?.outgoingQueue.map(\.name) == ["message"])
+
+            await disconnectAndAck(client, sm: sm, mock: mock)
+        }
+
+        @Test(arguments: [content, receipt])
+        func `Without stream management nothing asks for an ack`(xml: String) async throws {
+            let mock = MockTransport()
+            let sm = StreamManagementModule()
+            let client = XMPPClient(
+                domain: "example.com", credentials: .init(username: "user", password: "pass"),
+                transport: mock, requireTLS: false, allowsPLAIN: true
+            )
+            await client.register(sm)
+            await client.addInterceptor(sm)
+            let connectTask = Task { try await client.connect(host: "example.com", port: 5222) }
+            await simulateNoTLSConnect(mock)
+            try await connectTask.value
+            let message = try XMPPMessage(element: stanza(xml))
+            await mock.clearSentBytes()
+
+            try await client.send(message)
+
+            #expect(await mock.sentBytes.map { String(decoding: $0, as: UTF8.self) } == [message.element.xmlString])
+
+            await disconnectFast(client)
+        }
+
+        @Test(arguments: [([content, receipt, content], true), ([receipt], false)] as [([String], Bool)])
+        func `A resumed stream asks once for the content messages it sends again`(queue: [String], requestsAck: Bool) async throws {
+            let mock = MockTransport()
+            let queued = try queue.map(stanza)
+            let sm = try StreamManagementModule(previousState: SMResumeState(
+                resumptionId: "sm-1", incomingCounter: 0, outgoingCounter: UInt32(queued.count), outgoingQueue: queued,
+                connectedJID: #require(FullJID.parse("user@example.com/ducko")), location: nil
+            ))
+            let client = XMPPClient(
+                domain: "example.com", credentials: .init(username: "user", password: "pass"),
+                transport: mock, requireTLS: false, allowsPLAIN: true
+            )
+            await client.register(sm)
+            await client.addInterceptor(sm)
+
+            let connectTask = Task { try await client.connect(host: "example.com", port: 5222) }
+            await simulateResumeConnect(mock, resumeResponse: "<resumed xmlns='urn:xmpp:sm:3' previd='sm-1' h='0'/>")
+            try await connectTask.value
+
+            // The stream openings, the sign-in and the `<resume/>` go out first.
+            let sent = await mock.sentBytes.dropFirst(4).map { String(decoding: $0, as: UTF8.self) }
+            #expect(sent == queued.map(\.xmlString) + (requestsAck ? [ackRequestXML] : []))
 
             await disconnectAndAck(client, sm: sm, mock: mock)
         }

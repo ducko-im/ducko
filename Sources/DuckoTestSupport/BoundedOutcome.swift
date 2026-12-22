@@ -59,7 +59,10 @@ public func boundedResult<Success: Sendable, Failure: Error>(
 
 /// What `task` throws, waiting no longer than `boundedResult` does. Returns `nil` when it finishes without throwing or
 /// is still running at the deadline, so a task that should fail fast cannot hang the test.
-public func boundedFailure<Success: Sendable>(of task: Task<Success, any Error>) async throws -> (any Error)? {
-    guard case let .failure(error)? = try await boundedResult(of: task) else { return nil }
+public func boundedFailure<Success: Sendable>(
+    of task: Task<Success, any Error>,
+    timeout: Duration = .seconds(2)
+) async throws -> (any Error)? {
+    guard case let .failure(error)? = try await boundedResult(of: task, timeout: timeout) else { return nil }
     return error
 }

@@ -89,6 +89,7 @@ Beyond Stub Requirements 1 to 5, a stub written from scratch has to:
 4. Send the contacts' `<presence>` after the client's first available presence.
 5. Answer the client's other requests: a result for carbons enable, `item-not-found` for PEP item requests, an empty result for PEP publishes, and a `vCard` for `vcard-temp`. Send an empty `<blocklist/>` when the server's disco#info lists `urn:xmpp:blocking`. Without that feature, the client requests no block list. Answer an archive query with `<fin xmlns='urn:xmpp:mam:2' complete='true'>`. The client sends one only when the disco#info of the user's bare JID lists `urn:xmpp:mam:2`. Answer any other IQ request with `service-unavailable`.
 6. Echo each request's `to` as the reply's `from`, and omit `from` when the request has no `to`. The client drops a reply to an addressed request that comes from any other JID.
+7. When its features offer stream management (`<sm xmlns='urn:xmpp:sm:3'/>`), answer `<enable/>` with `<enabled/>`, and each `<r/>` with `<a h='…'/>`, all in that namespace. `h` counts every `<iq>`, `<message>` and `<presence>` received since `<enable/>`. The client sends an `<r/>` in the same write after each message with a body or an OMEMO payload, so match it anywhere in a read. A stub that sends `<enabled/>` but never answers an `<r/>` makes `send` print `This message may not have been sent to <jid>: <text>` and `history` mark the message `[unconfirmed]`. `stub.py` offers no stream management, so neither appears there.
 
 ## Stage a Session-Setup Failure
 

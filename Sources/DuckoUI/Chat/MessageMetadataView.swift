@@ -1,69 +1,91 @@
 import DuckoCore
 import SwiftUI
 
-/// A message's "Edited" label, time, encryption mark and delivery mark, drawn in its bubble's bottom trailing corner or
+/// A message's "Edited" label, time, encryption mark and delivery icon, drawn in its bubble's bottom trailing corner or
 /// on a strip over an image.
 struct MessageMetadataView: View {
     enum Style: Equatable {
         case bubble(isOutgoing: Bool)
-        /// On the dark strip laid over an image: one drawn without a bubble, or a grid's last tile.
+        /// On the dark strip laid over an image: one drawn without a bubble, or a grid's tile.
         case overImage
     }
 
     let message: ChatMessage
+    let sendState: ChatMessage.SendState?
     let style: Style
+    /// Whether the marks stand below the time rather than beside it.
+    var stacksMarks = false
 
-    private static let font = Font.caption2
+    /// Below the 10 points Apple advises as the least for text on macOS, so that it takes little of a message's line.
+    private static let font = Font.system(size: 9, weight: .medium)
     private static let spacing: CGFloat = 4
 
     var body: some View {
-        HStack(spacing: Self.spacing) {
-            if message.isEdited, !message.isRetracted {
-                Text(Self.editedLabel)
-                    .italic()
-                    .help(editedTooltip)
-                    .accessibilityLabel(editedAccessibilityLabel)
-            }
-
-            Text(message.timestamp, style: .time)
-                .monospacedDigit()
-
-            if message.isUndecryptable {
-                Image(systemName: Self.undecryptableSymbol)
-                    .foregroundStyle(warningStyle)
-                    .accessibilityIdentifier("undecryptable-indicator")
-            } else if message.isFromUntrustedDevice {
-                Image(systemName: Self.untrustedSymbol)
-                    .foregroundStyle(warningStyle)
-                    .help(untrustedDeviceLabel)
-                    .accessibilityLabel(untrustedDeviceLabel)
-                    .accessibilityIdentifier("untrusted-encrypted-indicator")
-            } else if message.isEncrypted {
-                Image(systemName: Self.encryptedSymbol)
-                    .accessibilityIdentifier("encrypted-indicator")
-            }
-
-            if message.isOutgoing, message.isDelivered {
-                deliveryMark
+        Group {
+            if stacksMarks {
+                VStack(alignment: .trailing, spacing: 1) {
+                    HStack(spacing: Self.spacing) { time }
+                    HStack(spacing: Self.spacing) { marks }
+                }
+            } else {
+                HStack(spacing: Self.spacing) {
+                    time
+                    marks
+                }
             }
         }
         .font(Self.font)
         .foregroundStyle(secondaryStyle)
     }
 
-    /// One check once the message reached the contact, two once they read it.
-    private var deliveryMark: some View {
-        let label = message.isDisplayed ? "Read" : "Delivered"
-        return HStack(spacing: -4) {
-            Image(systemName: "checkmark")
-            if message.isDisplayed {
-                Image(systemName: "checkmark")
-            }
+    @ContentBuilder
+    private var time: some View {
+        if message.isEdited, !message.isRetracted {
+            Text(Self.editedLabel)
+                .italic()
+                .help(editedTooltip)
+                .accessibilityLabel(editedAccessibilityLabel)
         }
-        .help(label)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(message.isDisplayed ? "read-indicator" : "delivered-indicator")
+
+        Text(message.timestamp, style: .time)
+            .monospacedDigit()
+    }
+
+    @ContentBuilder
+    private var marks: some View {
+        if message.isUndecryptable {
+            Image(systemName: Self.undecryptableSymbol)
+                .foregroundStyle(warningStyle)
+                .accessibilityIdentifier("undecryptable-indicator")
+        } else if message.isFromUntrustedDevice {
+            Image(systemName: Self.untrustedSymbol)
+                .foregroundStyle(warningStyle)
+                .tooltip(untrustedDeviceLabel)
+                .accessibilityLabel(untrustedDeviceLabel)
+                .accessibilityIdentifier("untrusted-encrypted-indicator")
+        } else if message.isEncrypted {
+            Image(systemName: Self.encryptedSymbol)
+                .accessibilityIdentifier("encrypted-indicator")
+        }
+
+        if message.isOutgoing {
+            deliverySlot
+        }
+    }
+
+    /// Keeps its room while there is no icon to show, so that one appearing moves nothing.
+    @ContentBuilder
+    private var deliverySlot: some View {
+        if let icon = sendState.flatMap(DeliveryIcon.init) {
+            Image(systemName: icon.symbol)
+                .tooltip(icon.label)
+                .accessibilityLabel(icon.label)
+                .accessibilityIdentifier(icon.accessibilityIdentifier)
+        } else {
+            Image(systemName: DeliveryIcon.sentSymbol)
+                .hidden()
+                .accessibilityHidden(true)
+        }
     }
 
     private var secondaryStyle: AnyShapeStyle {
@@ -92,10 +114,8 @@ struct MessageMetadataView: View {
         if let symbol = encryptionSymbol(of: message) {
             pieces.append(Text(Image(systemName: symbol)))
         }
-        if message.isOutgoing, message.isDelivered {
-            // The delivery mark draws its two checks overlapping, so they stay one piece without a separator.
-            let check = Text(Image(systemName: "checkmark"))
-            pieces.append(message.isDisplayed ? Text("\(check)\(check)") : check)
+        if message.isOutgoing {
+            pieces.append(Text(Image(systemName: DeliveryIcon.sentSymbol)))
         }
         // An en space is wider than the stack's spacing at this size, and one also sets the reserve apart from the text.
         let separator = Text(verbatim: "\u{2002}")

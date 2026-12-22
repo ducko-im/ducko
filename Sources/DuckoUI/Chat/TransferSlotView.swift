@@ -113,9 +113,9 @@ struct TransferSlotView: View {
     }
 
     let status: TransferStatus?
-    /// The message whose time and marks the slot shows once the transfer settled, or `nil` where they sit elsewhere:
-    /// in the corner of the message's text, or over a grid's last tile.
-    let metadata: ChatMessage?
+    /// The message's time and marks, which the slot shows once the transfer settled, or `nil` where they sit elsewhere:
+    /// in the corner of the message's text, or over a grid's tile.
+    let metadata: MessageMetadataView?
     let isOutgoing: Bool
     /// Each is offered only when given. The History window gives none.
     var stopTransfer: (() -> Void)?
@@ -145,7 +145,7 @@ struct TransferSlotView: View {
     }
 
     /// The time and marks, shown once the transfer settled: neither under way nor failed.
-    private var shownMetadata: ChatMessage? {
+    private var shownMetadata: MessageMetadataView? {
         TransferStatus.isSettled(status) ? metadata : nil
     }
 
@@ -172,9 +172,7 @@ struct TransferSlotView: View {
                 }
                 Spacer(minLength: 0)
                 controls
-                if let shownMetadata {
-                    MessageMetadataView(message: shownMetadata, style: .bubble(isOutgoing: isOutgoing))
-                }
+                shownMetadata
             }
             .frame(height: Self.lineHeight)
         }
@@ -185,47 +183,61 @@ struct TransferSlotView: View {
         if let shownStatus, !shownStatus.isSettled {
             VStack(spacing: 6) {
                 statusLine(shownStatus)
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     controls
                 }
             }
             .multilineTextAlignment(.center)
             .padding(6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Palette.imageShade)
+            // A style alone would be drawn in the shape of the grid, rounding each tile's shade on its own.
+            .background(Palette.imageShade, in: .rect)
         }
     }
 
     @ViewBuilder
     private var controls: some View {
         if let stopTransfer, let stopLabel {
-            Button(stopLabel, systemImage: "xmark.circle.fill", action: stopTransfer)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.plain)
+            symbolButton(stopLabel, systemImage: "xmark.circle.fill", action: stopTransfer)
                 .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOnDark))
-                .help(stopLabel)
                 .accessibilityIdentifier("stop-direct-transfer-button")
         }
         if case .failed = status {
             if let retryTransfer {
-                textButton("Retry", action: retryTransfer)
+                failureButton("Retry", systemImage: "arrow.clockwise.circle.fill", action: retryTransfer)
                     .accessibilityIdentifier("retry-transfer-button")
             }
             if let removeTransfer {
-                textButton("Remove", action: removeTransfer)
+                failureButton("Remove", systemImage: "xmark.circle.fill", action: removeTransfer)
                     .accessibilityIdentifier("remove-transfer-button")
             }
         }
     }
 
-    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .underline()
+    /// A word in the line. A narrow tile has no room for two of them, so it shows symbols.
+    private func failureButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Group {
+            switch layout {
+            case .line:
+                Button(action: action) {
+                    Text(title)
+                        .underline()
+                }
+                .buttonStyle(.plain)
+                .font(.caption2)
+            case .tile:
+                symbolButton(title, systemImage: systemImage, action: action)
+                    .font(.title2)
+            }
         }
-        .buttonStyle(.plain)
-        .font(.caption2)
         .foregroundStyle(Palette.bubbleText(isOutgoing: isOnDark))
+    }
+
+    private func symbolButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .tooltip(title)
     }
 
     /// The text and progress, read as one element whose label and value come from the status, so reading it never
@@ -262,11 +274,8 @@ struct TransferSlotView: View {
                 }
             case let .failed(reason):
                 // The reason may be cut short. The tooltip and VoiceOver give it in full.
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                    reasonText(reason)
-                }
-                .foregroundStyle(isOnDark ? Palette.bubbleText(isOutgoing: true) : .red)
+                failureLine(reason)
+                    .foregroundStyle(isOnDark ? Palette.bubbleText(isOutgoing: true) : .red)
             case .sent:
                 Text(status.text)
                     .singleLine()
@@ -295,17 +304,34 @@ struct TransferSlotView: View {
         }
     }
 
-    /// A line's reason is cut to one line. A tile has room for a few, all within its fixed size.
+    /// The narrowest tile's content that shows a failure's reason as text.
+    private static let minReasonWidth: CGFloat = 80
+
+    /// A line's reason is cut to one line. A tile has room for a few, all within its fixed size, and a narrow one shows
+    /// the mark alone.
     @ViewBuilder
-    private func reasonText(_ reason: String) -> some View {
+    private func failureLine(_ reason: String) -> some View {
+        let mark = Image(systemName: "exclamationmark.triangle.fill")
         switch layout {
         case .line:
-            Text(joiningLines: reason)
-                .singleLine()
+            HStack(spacing: 4) {
+                mark
+                Text(joiningLines: reason)
+                    .singleLine()
+            }
         case .tile:
-            Text(joiningLines: reason)
-                .lineLimit(3)
-                .help(reason)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    mark
+                    Text(joiningLines: reason)
+                        .lineLimit(3)
+                }
+                .frame(idealWidth: Self.minReasonWidth)
+                mark
+            }
+            // The tooltip is easier to find across the tile than on the mark alone.
+            .frame(maxWidth: .infinity)
+            .help(reason)
         }
     }
 

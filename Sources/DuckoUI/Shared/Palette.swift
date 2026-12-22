@@ -3,7 +3,6 @@ import SwiftUI
 
 enum Palette {
     static let accent = Color(light: 0x307ABD, dark: 0x3C7BB1)
-    static let separator = Color(light: 0xE0E0E0, dark: 0x3A3A3A)
     private static let outgoingBubble = accent
     private static let incomingBubble = Color(light: 0xE5E5EA, dark: 0x38383A)
     private static let outgoingBubbleText = Color.white
@@ -27,6 +26,11 @@ enum Palette {
     /// text below a readable contrast.
     static func codeTint(isOutgoing: Bool) -> Color {
         isOutgoing ? .black.opacity(0.12) : incomingBubbleText.opacity(0.12)
+    }
+
+    /// The tint of a link preview at the top of a bubble, which sets it apart from the text below.
+    static func linkPreviewTint(isOutgoing: Bool) -> Color {
+        isOutgoing ? .black.opacity(0.14) : incomingBubbleText.opacity(0.06)
     }
 
     /// The dark shade over an image that its time, or a transfer's state, is drawn on.

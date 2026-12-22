@@ -3,7 +3,7 @@ import DuckoXMPP
 import Foundation
 
 struct PlainFormatter: CLIFormatter {
-    func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil) -> String {
+    func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil, liveSendState: ChatService.LiveSendState? = nil) -> String {
         let timestamp = iso8601(message.timestamp)
         let direction = message.isOutgoing ? "->" : "<-"
         let displayJID = message.isOutgoing ? (accountJID?.description ?? message.fromJID) : message.fromJID
@@ -25,10 +25,12 @@ struct PlainFormatter: CLIFormatter {
         if message.isEdited {
             line += " [edited]"
         }
-        if message.isOutgoing, message.isDisplayed {
-            line += " [read]"
-        } else if message.isOutgoing, message.isDelivered {
-            line += " [delivered]"
+        switch message.sendState(live: liveSendState) {
+        case .read: line += " [read]"
+        case .delivered: line += " [delivered]"
+        case .sent: line += " [sent]"
+        case .unconfirmed: line += " [unconfirmed]"
+        case .sending, nil: break
         }
         if let errorText = message.errorText {
             line += " [error: \(errorText)]"
@@ -41,6 +43,10 @@ struct PlainFormatter: CLIFormatter {
 
     func formatEncryptedMessage(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
         formatMessage(namingRoomSender(of: message, in: conversation))
+    }
+
+    func formatUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
+        unconfirmedSendLine(message, in: conversation)
     }
 
     func formatNote(_ note: TimelineNote, contactName: String) -> String {
@@ -148,7 +154,7 @@ struct PlainFormatter: CLIFormatter {
              .rosterUpdated,
              .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
              .archivedMessagesLoaded,
-             .chatStateChanged, .chatMarkerReceived,
+             .chatStateChanged, .messageAcknowledged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .jingleChecksumReceived,

@@ -51,6 +51,7 @@ struct MessageListView: View {
                 receiving: windowState.receivingTransfers,
                 isRunning: { environment.fileTransferService.isTransferRunning(id: $0) }
             ),
+            liveSendState: { environment.chatService.liveSendState(messageID: $0) },
             linkPreview: { windowState.linkPreview(for: $0) }
         )
     }

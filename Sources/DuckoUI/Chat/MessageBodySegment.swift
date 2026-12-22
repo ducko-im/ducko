@@ -40,6 +40,52 @@ enum ShownMessageBody {
         case let .plain(text): text.containsLink
         }
     }
+
+    /// The body without its link to `previewedURL`, as `MessageLinks.hidingLink` leaves it out, or nil when nothing else
+    /// is in it. An action, and a body with code blocks or quotes, keeps its link.
+    func hidingLink(to previewedURL: String) -> ShownMessageBody? {
+        switch self {
+        case .action:
+            return self
+        case let .styled(segments):
+            guard segments.count == 1, case let .text(text) = segments[0] else { return self }
+            let rest = MessageLinks.hidingLink(to: previewedURL, in: text)
+            return rest.characters.isEmpty ? nil : .styled([.text(rest)])
+        case let .plain(text):
+            let rest = MessageLinks.hidingLink(to: previewedURL, in: text)
+            return rest.characters.isEmpty ? nil : .plain(rest)
+        }
+    }
+}
+
+extension ShownMessageBody {
+    /// The body with its last two words kept on one line, for measuring where the last line ends. A body of several
+    /// segments, whose last line nothing sits beside, stays as it is.
+    var joiningLastWords: ShownMessageBody {
+        switch self {
+        case let .action(text):
+            return .action(String(AttributedString(text).joiningLastWords.characters))
+        case let .styled(segments):
+            guard segments.count == 1, case let .text(text) = segments[0] else { return self }
+            return .styled([.text(text.joiningLastWords)])
+        case let .plain(text):
+            return .plain(text.joiningLastWords)
+        }
+    }
+}
+
+extension AttributedString {
+    /// The text with a no-break space between its last two words. In a paragraph of two lines, the system avoids leaving
+    /// the last word on a line of its own. With other text after that word it does leave it there, so a text measured
+    /// with something appended breaks its lines as the text alone does only when these two stay together. In a longer
+    /// paragraph the system can leave the last word alone, and the joined text then takes a line more than it needs.
+    var joiningLastWords: AttributedString {
+        guard let lastWord = characters.lastIndex(where: { !$0.isWhitespace }),
+              let space = characters[..<lastWord].lastIndex(where: \.isWhitespace), !characters[space].isNewline else { return self }
+        var joined = self
+        joined.characters.replaceSubrange(space ..< characters.index(after: space), with: CollectionOfOne("\u{00A0}"))
+        return joined
+    }
 }
 
 extension AttributedStringProtocol {

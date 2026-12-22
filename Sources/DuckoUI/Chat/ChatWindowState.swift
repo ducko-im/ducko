@@ -800,20 +800,21 @@ public final class ChatWindowState {
     @ObservationIgnored private var previewURLs: [UUID: (body: String, url: String?)] = [:]
 
     /// A body that only repeats an attachment's link has no preview: fetching one would request the file on sight,
-    /// which is the attachment's decision to make.
+    /// which is the attachment's decision to make. A reply is taken without its quote, whose link belongs to the message
+    /// it answers.
     private func previewURL(of message: ChatMessage) -> String? {
+        let message = message.hidingReplyFallback()
         if let known = previewURLs[message.id], known.body == message.body { return known.url }
         let url = message.bodyIsAttachmentLink ? nil : Self.extractFirstURL(from: message.body)
         previewURLs[message.id] = (message.body, url)
         return url
     }
 
-    /// Only a web address gets a preview, so an encrypted file's link, which is never fetched, leaves it to the next link.
     private static func extractFirstURL(from body: String) -> String? {
         let range = NSRange(body.startIndex..., in: body)
         return MessageLinks.detector.matches(in: body, range: range).lazy
             .compactMap(\.url)
-            .first(where: \.isWebAddress)?
+            .first(where: \.isPreviewable)?
             .absoluteString
     }
 

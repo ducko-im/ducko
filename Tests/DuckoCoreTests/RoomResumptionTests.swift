@@ -924,7 +924,7 @@ private final class RoomResumptionFixture {
             ))
         }
         let connection = Task { try await self.environment.accountService.connect(accountID: self.accountID, password: "secret") }
-        await authenticate(on: transport)
+        await authenticate(on: transport, postAuthFeatures: testFeaturesBindWithSM)
         await bindSession(on: transport, sentBefore: 3)
         try await connection.value
     }
@@ -932,7 +932,7 @@ private final class RoomResumptionFixture {
     /// Reconnects on `transport`, where the server rejects the resume and binds a fresh session.
     func reconnectFresh(on transport: MockTransport) async throws {
         let reconnect = Task { try await self.environment.accountService.connect(accountID: self.accountID, password: "secret") }
-        await authenticate(on: transport)
+        await authenticate(on: transport, postAuthFeatures: testFeaturesBindWithSM)
         await transport.waitForSent(count: 4) // <resume> sent
         await transport.simulateReceive("<failed xmlns='urn:xmpp:sm:3'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></failed>")
         await bindSession(on: transport, sentBefore: 4)
@@ -944,7 +944,7 @@ private final class RoomResumptionFixture {
     /// before it is let go.
     func resume(on transport: MockTransport, replaying replay: String = "", beforeAnnouncing: () async throws -> Void = {}) async throws {
         let reconnect = Task { try await self.environment.accountService.connect(accountID: self.accountID, password: "secret") }
-        await authenticate(on: transport)
+        await authenticate(on: transport, postAuthFeatures: testFeaturesBindWithSM)
         await transport.waitForSent(count: 4) // <resume> sent
         let carried = try #require(await factory.lastResuming)
         await transport.simulateReceive("<resumed xmlns='urn:xmpp:sm:3' previd='room-session-\(sessions)' h='\(carried.streamManagement.outgoingCounter)'/>")
@@ -981,19 +981,8 @@ private final class RoomResumptionFixture {
         await environment.shutdown(within: .seconds(2))
     }
 
-    private func authenticate(on transport: MockTransport) async {
-        await transport.waitForSent(count: 1) // stream opening sent
-        await transport.simulateReceive(testServerStreamOpen + testFeaturesNoTLS)
-        await transport.waitForSent(count: 2) // auth element sent
-        await transport.simulateReceive("<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>")
-        await transport.waitForSent(count: 3) // post-auth stream opening sent
-        await transport.simulateReceive(testServerStreamOpen + testFeaturesBindWithSM)
-    }
-
     private func bindSession(on transport: MockTransport, sentBefore count: Int) async {
-        await transport.waitForSent(count: count + 1) // bind IQ sent
-        await transport.simulateReceive(testBindResult)
-        await transport.waitForSent(count: count + 2) // SM <enable> sent
+        await bindAwaitingEnable(on: transport, sentBefore: count)
         sessions += 1
         await transport.simulateReceive("<enabled xmlns='urn:xmpp:sm:3' id='room-session-\(sessions)' max='300'/>")
     }

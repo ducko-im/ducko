@@ -13,6 +13,11 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     public var htmlBody: String?
     public var timestamp: Date
     public var isOutgoing: Bool
+    /// The session this message was sent in reports what the server received, so without proof that it arrived, it may
+    /// be lost. It stays set once there is proof: `mayNotHaveBeenSent` weighs both.
+    public var awaitsAcknowledgement: Bool
+    /// The server confirmed that it has this outgoing message.
+    public var isAcknowledged: Bool
     public var isDelivered: Bool
     /// The contact has read this outgoing message. Read implies delivered.
     public var isDisplayed: Bool
@@ -47,6 +52,8 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         htmlBody: String? = nil,
         timestamp: Date,
         isOutgoing: Bool,
+        awaitsAcknowledgement: Bool = false,
+        isAcknowledged: Bool = false,
         isDelivered: Bool,
         isDisplayed: Bool = false,
         isEdited: Bool,
@@ -74,6 +81,8 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.htmlBody = htmlBody
         self.timestamp = timestamp
         self.isOutgoing = isOutgoing
+        self.awaitsAcknowledgement = awaitsAcknowledgement
+        self.isAcknowledged = isAcknowledged
         self.isDelivered = isDelivered
         self.isDisplayed = isDisplayed
         self.isEdited = isEdited
@@ -91,6 +100,30 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.isFromUntrustedDevice = isFromUntrustedDevice
         self.attachments = attachments
     }
+
+    /// How far an outgoing message is known to have come.
+    public enum DeliveryState: Sendable {
+        case sent, delivered, read
+    }
+
+    /// The furthest this outgoing message is known to have come, or nil when nothing proves that it reached the server.
+    /// Nil for a received message.
+    public var deliveryState: DeliveryState? {
+        guard isOutgoing else { return nil }
+        if isDisplayed { return .read }
+        if isDelivered { return .delivered }
+        return isAcknowledged || serverID != nil ? .sent : nil
+    }
+
+    /// Whether this outgoing message may be lost: its acknowledgement is missing and nothing else proves that it
+    /// arrived. This also holds while the message is still on its way, so what is shown is asked of `sendState(live:)`. A
+    /// failed message says so itself.
+    public var mayNotHaveBeenSent: Bool {
+        isOutgoing && awaitsAcknowledgement && deliveryState == nil && errorText == nil && !isRetracted
+    }
+
+    /// What a message that `mayNotHaveBeenSent` is marked with.
+    public static let unconfirmedNotice = "This message may not have been sent"
 
     /// What an undecryptable message shows in place of its text.
     public var undecryptableNotice: String {

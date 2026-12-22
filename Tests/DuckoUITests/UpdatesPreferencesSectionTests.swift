@@ -28,12 +28,7 @@ struct UpdatesPreferencesSectionTests {
     }
 
     private static func show(_ updater: Updater) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Form { UpdatesPreferencesSection(settings: updater.settings) }.formStyle(.grouped))
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-        return window
+        showInWindow(Form { UpdatesPreferencesSection(settings: updater.settings) }.formStyle(.grouped))
     }
 
     /// The section's switches after the window has caught up with its view, checks first.

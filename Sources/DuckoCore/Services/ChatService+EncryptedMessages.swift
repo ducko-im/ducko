@@ -66,8 +66,8 @@ extension ChatService {
     }
 
     /// Files a live encrypted room message. The room echoes the user's own messages, and the sending device never
-    /// encrypts for itself. An undecryptable echo of a row this device stored therefore only records the room's
-    /// stanza-id on that row.
+    /// encrypts for itself. An undecryptable echo of a row this device stored therefore only records on that row that
+    /// the room has the message.
     private func receiveEncryptedRoomMessage(_ stanza: XMPPMessage, content: EncryptedContent, roomAuthor: RoomAuthorIdentity?, accountID: UUID) async {
         guard let from = stanza.from, case let .full(occupant) = from else { return }
         let room = occupant.bareJID
@@ -78,9 +78,7 @@ extension ChatService {
         // notice.
         if isOwn, case .undecryptable = content,
            let ownRow = await ownRow(echoedBy: metadata, ofEncrypted: true, body: "", in: room, accountID: accountID) {
-            if let serverID = trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(room, accountID: accountID)) {
-                try? await recordServerID(serverID, on: ownRow)
-            }
+            try? await recordEcho(of: ownRow, serverID: trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(room, accountID: accountID)))
             return
         }
         let content = checkingTime(of: content, sentAt: sentTime)

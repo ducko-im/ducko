@@ -53,6 +53,7 @@ public final class StreamManagementModule: XMPPModule, StanzaInterceptor, Sendab
         var incomingCounter: UInt32 = 0
         var outgoingCounter: UInt32 = 0
         var outgoingQueue: [XMLElement] = []
+        var acknowledgedMessageIDs: Set<String> = []
         var enableContinuation: CheckedContinuation<Void, any Error>?
         var pendingSyncAck: PendingSyncAck?
         var nextSyncAckWaiterID: UInt64 = 0
@@ -133,6 +134,13 @@ public final class StreamManagementModule: XMPPModule, StanzaInterceptor, Sendab
     /// must skip the handshake entirely.
     public nonisolated var isEnabled: Bool {
         state.withLock { $0.enabled }
+    }
+
+    /// The ids of the content messages the server acknowledged on this connection. Nothing clears them, and only they
+    /// prove that the server has a message. One that is missing from the outgoing queue may be lost, since a new session
+    /// empties the queue too.
+    public nonisolated var acknowledgedMessageIDs: Set<String> {
+        state.withLock { $0.acknowledgedMessageIDs }
     }
 
     /// The post-sign-in stream features of the session that a resume continues.
@@ -221,7 +229,7 @@ public final class StreamManagementModule: XMPPModule, StanzaInterceptor, Sendab
         pendingSyncAck?.continuation.resume(throwing: XMPPClientError.notConnected)
     }
 
-    /// Clears all state including resume fields. Called on explicit disconnect or resume failure.
+    /// Clears the resume state and turns stream management off, after a resume failed. The acknowledged message ids stay.
     public func resetResumption() {
         state.withLock { state in
             Self.clearResumeFields(&state)
@@ -289,25 +297,56 @@ public final class StreamManagementModule: XMPPModule, StanzaInterceptor, Sendab
 
     /// Processes a `<resumed>` or `<failed>` response from the server.
     public func processResumeResponse(_ element: XMLElement) -> ResumeResult {
+        let h = element.attribute("h").flatMap(UInt32.init)
         if element.name == "resumed", element.namespace == XMPPNamespaces.sm {
-            return state.withLock { state in
+            let (result, messageIDs) = state.withLock { (state: inout State) -> (ResumeResult, [String]) in
                 // Reconcile h-value: server tells us how many of our stanzas it received
-                if let hStr = element.attribute("h"), let h = UInt32(hStr) {
-                    Self.reconcileAck(h: h, state: &state)
-                }
+                let messageIDs = h.flatMap { Self.reconcileAck(h: $0, state: &state) } ?? []
 
                 let retransmitQueue = state.outgoingQueue
                 guard let jid = state.connectedJID else {
-                    return .failed
+                    return (.failed, messageIDs)
                 }
                 state.enabled = true
-                return .resumed(jid: jid, retransmitQueue: retransmitQueue)
+                return (.resumed(jid: jid, retransmitQueue: retransmitQueue), messageIDs)
             }
+            emitAcknowledged(messageIDs)
+            return result
+        }
+
+        // The server may say how many stanzas a session it has ended received (XEP-0198 §5).
+        if let h, element.name == "failed", element.namespace == XMPPNamespaces.sm {
+            emitAcknowledged(state.withLock { Self.reconcileAck(h: h, state: &$0) } ?? [])
         }
 
         // <failed> or unexpected element — reset resumption state
         resetResumption()
         return .failed
+    }
+
+    // MARK: - Message Acknowledgement
+
+    /// The `<r/>` to send right after `stanza`, or nil when `stanza` is not a content message or stream management is
+    /// not enabled.
+    func ackRequest(after stanza: XMLElement) -> XMLElement? {
+        guard isEnabled, Self.contentMessageID(of: stanza) != nil else { return nil }
+        return XMLElement(name: "r", namespace: XMPPNamespaces.sm)
+    }
+
+    /// The id of a content message. That is one with a body, even an empty one, or with an OMEMO payload. Nil for receipts,
+    /// markers, chat states and OMEMO messages that only carry keys.
+    private static func contentMessageID(of stanza: XMLElement) -> String? {
+        guard stanza.name == "message" else { return nil }
+        let message = XMPPMessage(element: stanza)
+        guard stanza.child(named: "body") != nil || message.carriesOMEMOPayload, !message.carriesOnlyOMEMOKeys else { return nil }
+        return message.id
+    }
+
+    private func emitAcknowledged(_ messageIDs: [String]) {
+        guard let context = state.withLock({ $0.context }) else { return }
+        for messageID in messageIDs {
+            context.emitEvent(.messageAcknowledged(messageID: messageID))
+        }
     }
 
     // MARK: - Sync Ack
@@ -492,37 +531,39 @@ public final class StreamManagementModule: XMPPModule, StanzaInterceptor, Sendab
 
     private func handleAck(_ element: XMLElement) {
         guard let hStr = element.attribute("h"), let h = UInt32(hStr) else { return }
-        let claimed = state.withLock { (state: inout State) -> PendingSyncAck? in
-            let valid = Self.reconcileAck(h: h, state: &state)
+        let (claimed, messageIDs) = state.withLock { (state: inout State) -> (PendingSyncAck?, [String]) in
+            guard let messageIDs = Self.reconcileAck(h: h, state: &state) else { return (nil, []) }
             // Covering-ack: `h >= expectedH` (wrap-safe via `&-`) confirms AT LEAST through snapshot. Reentrant
             // `send()` between registration and matching `<a/>` (e.g. `replyServiceUnavailable`) can advance
             // outgoingCounter past expectedH, so `h > expectedH` is still valid. Upper bound is defensive belt
             // over `reconcileAck`'s `acked <= queue.count` check.
-            guard valid, let pending = state.pendingSyncAck,
+            guard let pending = state.pendingSyncAck,
                   (h &- pending.expectedH) <= UInt32(state.outgoingQueue.count) &+ 1 else {
-                return nil
+                return (nil, messageIDs)
             }
             state.pendingSyncAck = nil
-            return pending
+            return (pending, messageIDs)
         }
+        // Before the waiter resumes, since a disconnect then goes on to end the event stream.
+        emitAcknowledged(messageIDs)
         claimed?.timeoutTask.cancel()
         claimed?.continuation.resume()
     }
 
-    @discardableResult
-    private static func reconcileAck(h: UInt32, state: inout State) -> Bool {
+    /// Drops the stanzas `h` acknowledges from the queue and records the content messages among them. Returns their ids
+    /// in the order they were sent, or nil when `h` is invalid.
+    private static func reconcileAck(h: UInt32, state: inout State) -> [String]? {
         let baseCounter = state.outgoingCounter &- UInt32(state.outgoingQueue.count)
         let acked = h &- baseCounter
         guard acked <= UInt32(state.outgoingQueue.count) else {
             let counter = state.outgoingCounter
             log.warning("Invalid ack h=\(h), expected at most \(counter)")
-            return false
+            return nil
         }
-        let toRemove = Int(acked)
-        if toRemove > 0 {
-            state.outgoingQueue.removeFirst(toRemove)
-        }
-        return true
+        let messageIDs = state.outgoingQueue.prefix(Int(acked)).compactMap(contentMessageID)
+        state.outgoingQueue.removeFirst(Int(acked))
+        state.acknowledgedMessageIDs.formUnion(messageIDs)
+        return messageIDs
     }
 
     private func isStanza(_ element: XMLElement) -> Bool {

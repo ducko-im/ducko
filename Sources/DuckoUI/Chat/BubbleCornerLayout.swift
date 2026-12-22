@@ -3,12 +3,15 @@ import SwiftUI
 /// Places a bubble's metadata in its bottom trailing corner: beside the last line of its text when the metadata fits
 /// there, and on a line of its own below the content otherwise.
 ///
-/// With `besideLastLine`, the subviews are a probe, the text, and the metadata. The probe is the same text followed by
-/// the metadata's reserve: when it is no taller than the text alone, the metadata fits after the last line. Otherwise
-/// the subviews are the content and the metadata.
+/// With `besideLastLine`, the subviews are a probe, the text, and the metadata. The probe is the same text, broken into
+/// the same lines and followed by the metadata's reserve: when it is no taller than the text alone, the metadata fits
+/// after the last line. Otherwise the subviews are the content and the metadata.
 struct BubbleCornerLayout: Layout {
     /// Whether the content is one text the metadata may sit beside, given with its probe.
     let besideLastLine: Bool
+    /// The least width to take where that much is offered, so the metadata reaches the corner of a bubble that is wider
+    /// than its text.
+    var minWidth: CGFloat = 0
 
     private static let lineSpacing: CGFloat = 2
 
@@ -17,15 +20,16 @@ struct BubbleCornerLayout: Layout {
         let metadata: CGSize
         let fitsBeside: Bool
 
-        var size: CGSize {
-            fitsBeside
-                ? CGSize(width: max(content.width, metadata.width), height: content.height)
-                : CGSize(width: max(content.width, metadata.width), height: content.height + lineSpacing + metadata.height)
+        func size(minWidth: CGFloat) -> CGSize {
+            CGSize(
+                width: max(content.width, metadata.width, minWidth),
+                height: fitsBeside ? content.height : content.height + lineSpacing + metadata.height
+            )
         }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        sizes(proposal: proposal, subviews: subviews).size
+        sizes(proposal: proposal, subviews: subviews).size(minWidth: min(minWidth, proposal.width ?? minWidth))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

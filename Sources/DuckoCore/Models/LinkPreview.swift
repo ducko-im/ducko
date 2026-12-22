@@ -3,24 +3,19 @@ import Foundation
 public struct LinkPreview: Sendable, Equatable {
     public var url: String
     public var title: String?
-    public var descriptionText: String?
-    public var imageURL: String?
-    public var siteName: String?
+    /// The page's picture as PNG, scaled down to the size a preview shows.
+    public var imageData: Data?
     public var fetchedAt: Date
 
     public init(
         url: String,
         title: String? = nil,
-        descriptionText: String? = nil,
-        imageURL: String? = nil,
-        siteName: String? = nil,
+        imageData: Data? = nil,
         fetchedAt: Date
     ) {
         self.url = url
         self.title = title
-        self.descriptionText = descriptionText
-        self.imageURL = imageURL
-        self.siteName = siteName
+        self.imageData = imageData
         self.fetchedAt = fetchedAt
     }
 }

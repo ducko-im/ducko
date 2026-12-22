@@ -16,32 +16,33 @@ extension Text {
 
     /// Limits the text to one line and shows it in full as a tooltip while it is too wide to fit, the way AppKit's
     /// expansion tooltips do for a text field.
+    @MainActor
     func singleLine() -> some View {
-        SingleLineText(text: self)
+        LineWithTooltip(fullText: self) { lineLimit(1) }
     }
 }
 
 extension EnvironmentValues {
-    /// Set where rows are laid out only to read their height. `singleLine()` then leaves out its fit check, which
+    /// Set where rows are laid out only to read their height. `LineWithTooltip` then leaves out its fit check, which
     /// costs more than the rest of a row and cannot change the height.
     @Entry var measuresHeightOnly = false
 }
 
-private struct SingleLineText: View {
+/// A line that shows its full text as a tooltip while it is too wide to fit.
+struct LineWithTooltip<Line: View>: View {
     @Environment(\.measuresHeightOnly) private var measuresHeightOnly
-    let text: Text
+    let fullText: Text
+    @ContentBuilder let line: Line
 
     var body: some View {
-        let line = text.lineLimit(1)
         if measuresHeightOnly {
             line
         } else {
             // `ViewThatFits` takes the first view whose ideal width fits, so the tooltip exists only while the line
-            // is cut off. `help` also sets the accessibility hint, which would have VoiceOver read the text twice,
-            // so the empty hint clears it.
+            // is cut off.
             ViewThatFits(in: .horizontal) {
                 line
-                line.help(text).accessibilityHint(Text(verbatim: ""))
+                line.tooltip(fullText)
             }
         }
     }

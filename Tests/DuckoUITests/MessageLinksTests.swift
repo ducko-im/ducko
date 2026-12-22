@@ -69,4 +69,120 @@ struct MessageLinksTests {
     func `Only web and email addresses open`(link: String, opens: Bool) throws {
         #expect(try MessageLinks.opens(#require(URL(string: link))) == opens)
     }
+
+    // MARK: - Hiding a previewed link
+
+    private static let page = "https://example.com/a"
+
+    @Test(arguments: [
+        (page, ""),
+        (" \n\(page)\u{A0}", ""),
+        ("example.com/a", ""),
+        ("see \(page)", "see"),
+        ("https://example.org/open?file=aesgcm://upload.example.com/a.jpg and \(page)", "https://example.org/open?file=aesgcm://upload.example.com/a.jpg and"),
+        ("\(page) is nice ", "is nice"),
+        ("  see\r\n\r\n\(page)\r\n", "see"),
+        ("\(page)\u{A0}\u{1F469}\u{200D}\u{1F467} e\u{301}", "\u{1F469}\u{200D}\u{1F467} e\u{301}"),
+        ("HTTPS://example.com/A%20b?q=\u{E4} there", "there"),
+        ("\(page) and https://example.org/b", "and https://example.org/b"),
+        ("mail bob@example.com or see \(page)", "mail bob@example.com or see")
+    ])
+    func `a previewed link goes from the start or end of a text, and the rest is trimmed`(body: String, rest: String) throws {
+        let text = MessageLinks.linked(body)
+        let previewedLink = text.runs.compactMap(\.link).first(where: \.isPreviewable)
+        let previewed = try #require(previewedLink).absoluteString
+
+        #expect(String(MessageLinks.hidingLink(to: previewed, in: text).characters) == rest)
+    }
+
+    @Test(arguments: [
+        "see \(page) for lunch",
+        "see \(page).",
+        "(\(page))",
+        "see:\(page)",
+        "\(page), nice",
+        "see example.com/a",
+        "example.com/a is nice",
+        "https://example.org/b and \(page)",
+        "no link"
+    ])
+    func `a link within a text, touched by punctuation, without its scheme, or after another one stays`(body: String) throws {
+        let text = MessageLinks.linked(body)
+        let isBare = body.contains("example.com") && !body.contains(Self.page)
+        let previewed = isBare ? try #require(text.runs.compactMap(\.link).first).absoluteString : Self.page
+
+        #expect(MessageLinks.hidingLink(to: previewed, in: text) == text)
+    }
+
+    /// An imported link's label is whatever its log says, so it may hold words the preview does not show.
+    @Test(arguments: [
+        "<p><a href=\"\(page)\">\(page) (moved, use the new one)</a></p>",
+        "<p><a href=\"\(page)\">\(page) and read page 3</a> today</p>",
+        "<p>today <a href=\"\(page)\">\(page) and read page 3</a></p>",
+        "<p><a href=\"\(page)\">the menu: \(page)</a></p>",
+        "<p><a href=\"\(page)\">the menu</a></p>",
+        "<p><a href=\"\(page)\">example.com</a></p>",
+        "<p>not <code>\(page)</code> but <a href=\"\(page)\">https://example.org/b</a></p>"
+    ])
+    func `an imported link whose label says anything but its address stays`(html: String) throws {
+        let text = try Self.importedText(html)
+        #expect(text.containsLink)
+
+        #expect(MessageLinks.hidingLink(to: Self.page, in: text) == text)
+    }
+
+    @Test(arguments: [
+        ("<p><a href=\"\(page)\">\(page)</a></p>", ""),
+        ("<p><a href=\"\(page)\">\(page)</a> today</p>", "today"),
+        ("<p>see <a href=\"\(page)\">\(page)</a></p>", "see")
+    ])
+    func `an imported link whose label is its address goes`(html: String, rest: String) throws {
+        let text = try Self.importedText(html)
+
+        #expect(String(MessageLinks.hidingLink(to: Self.page, in: text).characters) == rest)
+    }
+
+    private static func importedText(_ html: String) throws -> AttributedString {
+        guard case let .styled(segments) = try #require(ShownMessageBody(html: html)), segments.count == 1, case let .text(text) = segments[0] else {
+            Issue.record("Expected one styled text")
+            return AttributedString()
+        }
+        return text
+    }
+
+    @Test
+    func `a link leaves a styled text with its styling`() throws {
+        let body = try #require(ShownMessageBody(html: "<p>a <strong>fine</strong> page \(Self.page)</p>"))
+
+        guard case let .styled(segments) = try #require(body.hidingLink(to: Self.page)), case let .text(rest) = try #require(segments.first) else {
+            Issue.record("Expected styled text")
+            return
+        }
+        #expect(String(rest.characters) == "a fine page")
+        #expect(rest.runs.count == 3)
+    }
+
+    @Test(arguments: [
+        "<p>see</p><pre><code>let x = 1</code></pre><p>\(page)</p>",
+        "<blockquote>\(page)</blockquote>",
+        "<blockquote>Where?</blockquote><p>\(page)</p>"
+    ])
+    func `a body with code blocks or quotes keeps its link`(html: String) throws {
+        let body = try #require(ShownMessageBody(html: html))
+
+        #expect(body.containsLink)
+        #expect(try #require(body.hidingLink(to: Self.page)).containsLink)
+    }
+
+    @Test
+    func `an action keeps its link`() throws {
+        #expect(try #require(ShownMessageBody.action(Self.page).hidingLink(to: Self.page)).containsLink)
+    }
+}
+
+private extension ShownMessageBody {
+    init?(html: String) {
+        guard let segments = MessageBodySegment.segments(ofHTML: html) else { return nil }
+        self = .styled(segments)
+    }
 }

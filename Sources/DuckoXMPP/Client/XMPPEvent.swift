@@ -20,6 +20,9 @@ public enum XMPPEvent: Sendable {
     case archivedMessagesLoaded([ArchivedMessage], fin: MAMFin)
     /// `messageType` tells a room's chat state (`groupchat`) from one in a 1:1 or a room's private chat.
     case chatStateChanged(from: JID, state: ChatState, messageType: XMPPMessage.MessageType)
+    /// The server acknowledged a message with a body or an encrypted payload through stream management (XEP-0198), so it
+    /// has the message.
+    case messageAcknowledged(messageID: String)
     case deliveryReceiptReceived(messageID: String, from: JID)
     case chatMarkerReceived(messageID: String, type: ChatMarkerType, from: JID)
     /// `messageType` tells a room's correction (`groupchat`) from one in a 1:1 or a room's private chat.

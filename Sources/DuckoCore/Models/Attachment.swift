@@ -103,8 +103,10 @@ public struct Attachment: Sendable, Identifiable, Codable, Equatable {
 }
 
 extension [Attachment] {
-    /// Whether `body` only repeats one of these attachments' links, as the body of a shared file's message does.
+    /// Whether `body` only repeats one of these attachments' links, as the body of a shared file's message does. White
+    /// space around either does not count.
     func areLinked(by body: String) -> Bool {
-        contains { $0.url == body }
+        let link = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return contains { $0.url.trimmingCharacters(in: .whitespacesAndNewlines) == link }
     }
 }

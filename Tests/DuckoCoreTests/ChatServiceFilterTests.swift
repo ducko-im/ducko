@@ -72,6 +72,17 @@ func seedPlaintextChat(_ harness: FilterHarness) async throws -> Conversation {
     return conversation
 }
 
+/// Records for each text it filters whether its links may be fetched for a preview.
+private actor PreviewPermissions: MessageFilter {
+    nonisolated let priority = 1000
+    private(set) var recorded: [Bool] = []
+
+    func filter(_ content: MessageContent, direction _: FilterDirection, context: FilterContext) async -> MessageContent {
+        recorded.append(context.allowLinkPreviewFetches)
+        return content
+    }
+}
+
 // MARK: - Tests
 
 enum ChatServiceFilterTests {
@@ -244,6 +255,86 @@ enum ChatServiceFilterTests {
             #expect(stored.hidingReplyFallback().body == "ok :)")
 
             await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+    }
+
+    /// A photo decides for itself when its link is fetched, so a message whose own text is only that link must not fetch
+    /// it for a preview.
+    struct PhotoLinkPreview {
+        private static let photo = "https://example.com/photo.png"
+        private static let page = "https://example.com/page"
+        private static let reply = MessageReply(to: "m1", by: .bare(contactJID), quoting: "Which one?")
+        private let fetcher = CountingLinkPreviewFetcher()
+        private let permissions = PreviewPermissions()
+
+        @MainActor
+        private func makeHarness() async throws -> FilterHarness {
+            let previewService = LinkPreviewService(fetcher: fetcher, store: MockPersistenceStore())
+            return try await makeFilterHarness(
+                modules: [], filters: [LinkDetectionFilter(), LinkPreviewFilter(previewService: previewService), permissions]
+            )
+        }
+
+        /// Checks that the photo's link was not cleared for a fetch, while that of an ordinary message, sent now, is and
+        /// gets fetched. A fetch runs in a task of its own, so its absence alone would prove nothing.
+        @MainActor
+        private func expectOnlyPageFetched(_ harness: FilterHarness) async {
+            #expect(await permissions.recorded == [false])
+            var message = XMPPMessage(type: .chat, id: "page")
+            message.from = .bare(contactJID)
+            message.body = Self.page
+            await harness.chatService.handleEvent(.messageReceived(message), accountID: harness.accountID)
+
+            #expect(await permissions.recorded == [false, true])
+            #expect(await pollUntil({ await !fetcher.requestedURLs.isEmpty }, timeout: arrivalTimeout))
+            #expect(await fetcher.requestedURLs == [Self.page])
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
+        @Test(arguments: [photo, " \(photo) ", "\n\(photo)\n"])
+        @MainActor
+        func `a reply that is only its photo's link fetches no preview of it`(ownText: String) async throws {
+            let harness = try await makeHarness()
+            var message = XMPPMessage(type: .chat, id: "reply")
+            message.from = .bare(contactJID)
+            message.body = Self.reply.body(replying: ownText)
+            for element in Self.reply.elements {
+                message.element.addChild(element)
+            }
+            var oob = DuckoXMPP.XMLElement(name: "x", namespace: "jabber:x:oob")
+            oob.setChildText(named: "url", to: Self.photo)
+            message.element.addChild(oob)
+
+            await harness.chatService.handleEvent(.messageReceived(message), accountID: harness.accountID)
+
+            let stored = try #require(await harness.transcripts.messages.first)
+            #expect(stored.hidingReplyFallback().bodyIsAttachmentLink)
+            await expectOnlyPageFetched(harness)
+        }
+
+        @Test(arguments: [photo, " \(photo) ", "\n\(photo)\n"], [false, true])
+        @MainActor
+        func `a message corrected into its photo's link fetches no preview of it`(ownText: String, isReply: Bool) async throws {
+            let harness = try await makeHarness()
+            let conversation = try await seedPlaintextChat(harness)
+            await harness.transcripts.addMessage(ChatMessage(
+                id: UUID(), conversationID: conversation.id, stanzaID: "m2", fromJID: contactJID.description, body: "old",
+                timestamp: Date(), isOutgoing: false, isDelivered: false, isEdited: false, type: "chat",
+                attachments: [Attachment(id: UUID(), url: Self.photo, mimeType: "image/png", fileName: "photo.png")]
+            ))
+            let newBody = isReply ? Self.reply.body(replying: ownText) : ownText
+            let quoteLength = newBody.unicodeScalars.count - ownText.unicodeScalars.count
+
+            await harness.chatService.handleEvent(
+                .messageCorrected(
+                    originalID: "m2", newBody: newBody, replyFallbackRange: isReply ? 0 ..< quoteLength : nil,
+                    from: .bare(contactJID), messageType: .chat, roomAuthor: nil
+                ),
+                accountID: harness.accountID
+            )
+
+            #expect(await harness.transcripts.amendments.count == 1)
+            await expectOnlyPageFetched(harness)
         }
     }
 }

@@ -14,6 +14,7 @@ struct TranscriptRow: Identifiable, Equatable {
         let replyQuote: ReplyQuote?
         let linkPreview: LinkPreview?
         let transferStatus: TransferStatus?
+        let sendState: ChatMessage.SendState?
         /// Who a `/me` line names.
         let actionSenderName: String
         let loadsIncomingImagesOnSight: Bool
@@ -26,6 +27,8 @@ struct TranscriptRow: Identifiable, Equatable {
         var canRetry = false
         /// Where the row stands in a run of files drawn as one bubble, or nil outside one.
         var fileGroup: MessagePosition?
+        /// Whether the row shows the time of its run of files, which one of the run's messages shows for all of them.
+        var showsRunTime = false
     }
 
     struct SearchMatch: Equatable {

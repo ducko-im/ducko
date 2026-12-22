@@ -1092,6 +1092,21 @@ enum TranscriptRecordTests {
             #expect(restored.body == (expected ? "" : body))
         }
 
+        /// Only an awaiting message carries the key, so any other is stored as it was before the flag existed.
+        @Test
+        func `A message that awaits no acknowledgement is stored without the flag and reads as awaiting none`() throws {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(TranscriptRecord.from(makeMessage(isOutgoing: true)))
+            let json = String(decoding: data, as: UTF8.self)
+            #expect(!json.contains("awaitsAcknowledgement"))
+
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let restored = try #require(decoder.decode(TranscriptRecord.self, from: data).toChatMessage(conversationID: testConversationID))
+            #expect(!restored.awaitsAcknowledgement)
+        }
+
         @Test
         func `A record written before room senders were kept reads with none`() throws {
             let json = """

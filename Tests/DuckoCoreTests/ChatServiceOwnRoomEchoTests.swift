@@ -31,15 +31,18 @@ private struct RoomWithOwnMessage {
     }
 }
 
-/// The room's echo of `m1` under a message id the room chose, stamped with the stanza-id `srv-1` by `stampedBy`.
-private func ownEcho(stampedBy: String) -> XMPPMessage {
+/// The room's echo of `m1` under a message id the room chose, stamped with the stanza-id `srv-1` by `stampedBy`, or with
+/// none when that is nil.
+private func ownEcho(stampedBy: String?) -> XMPPMessage {
     var message = XMPPMessage(type: .groupchat, to: .bare(testAccountJID), id: "restamped")
     message.from = .full(FullJID(bareJID: testRoomJID, resourcePart: "me")!)
     message.body = "Hello room"
     message.element.addChild(DuckoXMPP.XMLElement(name: "origin-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "m1"]))
-    message.element.addChild(DuckoXMPP.XMLElement(
-        name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "srv-1", "by": stampedBy]
-    ))
+    if let stampedBy {
+        message.element.addChild(DuckoXMPP.XMLElement(
+            name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "srv-1", "by": stampedBy]
+        ))
+    }
     return message
 }
 
@@ -57,6 +60,93 @@ struct ChatServiceOwnRoomEchoTests {
 
         let messages = try await transcripts.fetchMessages(for: room.conversation.id, before: nil, limit: 50)
         #expect(messages.map(\.serverID) == [recorded])
+    }
+
+    /// The echo proves that the room has the message, also where the session reports no acknowledgements.
+    @Test(arguments: [nil, "other@example.com"], [false, true])
+    @MainActor
+    func `The room's echo without a trusted stanza-id marks the user's own message as sent, once`(
+        stampedBy: String?, awaitsAcknowledgement: Bool
+    ) async throws {
+        let room = RoomWithOwnMessage()
+        await room.store.addConversation(room.conversation)
+        let transcripts = MockTranscriptStore()
+        var ownMessage = room.ownMessage
+        ownMessage.awaitsAcknowledgement = awaitsAcknowledgement
+        await transcripts.addMessage(ownMessage)
+        let service = room.makeChatService(transcripts: transcripts)
+        let revision = service.messagesRevisions[room.conversation.id]
+
+        await service.handleEvent(.roomMessageReceived(ownEcho(stampedBy: stampedBy)), accountID: testAccountID)
+        await service.handleEvent(.roomMessageReceived(ownEcho(stampedBy: stampedBy)), accountID: testAccountID)
+
+        let stored = try await transcripts.fetchMessages(for: room.conversation.id, before: nil, limit: 50)
+        #expect(stored.map(\.id) == [ownMessage.id])
+        #expect(stored.first?.deliveryState == .sent)
+        #expect(stored.first?.mayNotHaveBeenSent == false)
+        #expect(await transcripts.amendments.count == 1)
+        #expect(service.messagesRevisions[room.conversation.id] != revision)
+    }
+
+    /// Another of the user's own messages that waits for its echo, in each form that matches by its id alone or by a body
+    /// they share.
+    enum OtherMessage: CaseIterable {
+        case sameText, edited, retracted
+    }
+
+    @Test(arguments: OtherMessage.allCases)
+    @MainActor
+    func `The room's echo settles only the message it names, not a newer one the user sent`(other: OtherMessage) async throws {
+        let room = RoomWithOwnMessage()
+        await room.store.addConversation(room.conversation)
+        let transcripts = MockTranscriptStore()
+        let ownMessage = room.ownMessage
+        var newer = ChatMessage(
+            id: UUID(), conversationID: room.conversation.id, stanzaID: "m2", fromJID: ownMessage.fromJID, body: ownMessage.body,
+            timestamp: ownMessage.timestamp.addingTimeInterval(1), isOutgoing: true, isDelivered: false, isEdited: false, type: "groupchat"
+        )
+        switch other {
+        case .sameText: break
+        case .edited:
+            newer.body = "Hello everyone"
+            newer.isEdited = true
+        case .retracted:
+            newer.body = ""
+            newer.isRetracted = true
+        }
+        try await transcripts.appendMessages([ownMessage, newer])
+
+        await room.makeChatService(transcripts: transcripts)
+            .handleEvent(.roomMessageReceived(ownEcho(stampedBy: testRoomJID.description)), accountID: testAccountID)
+
+        let stored = try await transcripts.fetchMessages(for: room.conversation.id, before: nil, limit: 50)
+        #expect(stored.map(\.id) == [newer.id, ownMessage.id])
+        #expect(stored.map(\.serverID) == [nil, "srv-1"])
+    }
+
+    /// The whole transcript is searched only when the newest messages do not hold the row.
+    @Test(arguments: [199, 200])
+    @MainActor
+    func `The room's echo finds the user's own message behind newer ones`(newerMessages: Int) async throws {
+        let room = RoomWithOwnMessage()
+        await room.store.addConversation(room.conversation)
+        let transcripts = MockTranscriptStore()
+        let ownMessage = room.ownMessage
+        await transcripts.addMessage(ownMessage)
+        for index in 0 ..< newerMessages {
+            await transcripts.addMessage(ChatMessage(
+                id: UUID(), conversationID: room.conversation.id, stanzaID: "newer-\(index)", fromJID: "bob", body: "Newer",
+                timestamp: ownMessage.timestamp.addingTimeInterval(Double(index + 1)), isOutgoing: false, isDelivered: false, isEdited: false,
+                type: "groupchat"
+            ))
+        }
+
+        await room.makeChatService(transcripts: transcripts)
+            .handleEvent(.roomMessageReceived(ownEcho(stampedBy: nil)), accountID: testAccountID)
+
+        #expect(try await transcripts.findMessage(id: ownMessage.id, conversationID: room.conversation.id)?.deliveryState == .sent)
+        #expect(await transcripts.messages.count == newerMessages + 1)
+        #expect(await transcripts.searchedStanzaIDs.isEmpty == (newerMessages < ChatService.sentLookback))
     }
 
     /// With the room's features unknown, a delayed copy under the user's nickname, such as join history, may be another

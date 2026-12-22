@@ -53,7 +53,7 @@ extension ChatService {
         let filterDirection: FilterDirection = original.isOutgoing ? .outgoing : .incoming
         let filtered = await filterBody(
             newBody, direction: filterDirection, accountID: accountID, fallback: sender.from.bareJID, isEncrypted: original.isEncrypted || isDecrypted,
-            replyFallbackRange: replyFallbackRange
+            attachments: original.attachments, replyFallbackRange: replyFallbackRange
         )
 
         try? await transcripts.appendAmendment(

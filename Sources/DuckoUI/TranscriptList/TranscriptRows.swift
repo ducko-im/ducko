@@ -41,6 +41,7 @@ enum TranscriptRows {
         items: [TimelineItem],
         details chat: Details,
         transfers: Transfers,
+        liveSendState: (UUID) -> ChatService.LiveSendState?,
         linkPreview: (ChatMessage) -> LinkPreview?
     ) -> [TranscriptRow] {
         let (sending, replacedIDs) = shownUploads(transfers.sending, loadedIn: items)
@@ -79,6 +80,7 @@ enum TranscriptRows {
                     },
                     linkPreview: linkPreview(message),
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: chat.displayName),
+                    sendState: message.sendState(live: liveSendState(message.id)),
                     actionSenderName: actionSenderName(of: message, chat: chat),
                     loadsIncomingImagesOnSight: loadsIncomingImagesOnSight,
                     searchMatch: searchMatch(of: message, details: chat),
@@ -94,7 +96,38 @@ enum TranscriptRows {
         rows += sending.map {
             sendingRow($0, isRunning: transfers.isRunning($0.id), startsGroup: startingGroups.contains($0.id), fileGroup: fileGroups[$0.id])
         }
-        return gridImages(in: rows) + transfers.receiving.map(receivingRow)
+        return gridImages(in: markingRunTimes(in: rows)) + transfers.receiving.map(receivingRow)
+    }
+
+    /// Marks the message that shows each run's time: the run's last one that has settled, unless a file after it is still
+    /// under way. A failed file is passed over, since its slot shows the failure in place of a time.
+    private static func markingRunTimes(in rows: [TranscriptRow]) -> [TranscriptRow] {
+        var rows = rows
+        var seeksCarrier = false
+        for index in rows.indices.reversed() {
+            let fileGroup: MessagePosition?
+            let status: TransferStatus?
+            switch rows[index].kind {
+            case let .message(message):
+                fileGroup = message.fileGroup
+                status = message.transferStatus
+            case let .sendingFile(file):
+                fileGroup = file.fileGroup
+                status = file.status
+            case .note, .imageGrid, .receivingFile, .topSlot:
+                continue
+            }
+            guard let fileGroup else { continue }
+            if fileGroup.isLastInGroup { seeksCarrier = true }
+            guard seeksCarrier else { continue }
+            if case .failed = status { continue }
+            seeksCarrier = false
+            if case var .message(message) = rows[index].kind, TransferStatus.isSettled(status) {
+                message.showsRunTime = true
+                rows[index] = TranscriptRow(id: rows[index].id, kind: .message(message))
+            }
+        }
+        return rows
     }
 
     /// Draws two or more consecutive images of one run of files as a grid row.
@@ -129,7 +162,7 @@ enum TranscriptRows {
     }
 
     /// The row as a grid's tile: a lone image in a run of files, with nothing to report beside it that a tile could not
-    /// show over itself.
+    /// show over itself. One that may not have been sent still becomes a tile, since the grid carries that mark.
     private static func gridTile(_ row: TranscriptRow) -> TranscriptRow.ImageGrid.Tile? {
         switch row.kind {
         case let .message(message):
@@ -200,7 +233,8 @@ enum TranscriptRows {
         items: [TimelineItem],
         positions: [UUID: MessagePosition],
         details: Details,
-        transfers: [FileTransferService.ActiveTransfer]
+        transfers: [FileTransferService.ActiveTransfer],
+        liveSendState: (UUID) -> ChatService.LiveSendState?
     ) -> [TranscriptRow] {
         let transfersByID = Dictionary(transfers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return items.map { item in
@@ -214,6 +248,7 @@ enum TranscriptRows {
                     replyQuote: nil,
                     linkPreview: nil,
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: details.displayName),
+                    sendState: message.sendState(live: liveSendState(message.id)),
                     actionSenderName: actionSenderName(of: message, chat: details),
                     loadsIncomingImagesOnSight: false,
                     searchMatch: searchMatch(of: message, details: details),

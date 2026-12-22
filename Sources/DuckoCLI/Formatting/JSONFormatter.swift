@@ -11,11 +11,11 @@ struct JSONFormatter: CLIFormatter {
 
     // MARK: - CLIFormatter
 
-    func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil) -> String {
-        encode(messageFields(message, accountJID: accountJID))
+    func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil, liveSendState: ChatService.LiveSendState? = nil) -> String {
+        encode(messageFields(message, accountJID: accountJID, liveSendState: liveSendState))
     }
 
-    private func messageFields(_ message: ChatMessage, accountJID: BareJID?) -> [String: String] {
+    private func messageFields(_ message: ChatMessage, accountJID: BareJID?, liveSendState: ChatService.LiveSendState?) -> [String: String] {
         var dict: [String: String] = [
             "type": "message",
             "direction": message.isOutgoing ? "outgoing" : "incoming",
@@ -28,6 +28,11 @@ struct JSONFormatter: CLIFormatter {
             if message.isOutgoing, let accountJID {
                 dict["actor"] = accountJID.description
             }
+        }
+        switch message.sendState(live: liveSendState) {
+        case .read, .delivered, .sent: dict["sent"] = "true"
+        case .unconfirmed: dict["unconfirmed"] = "true"
+        case .sending, nil: break
         }
         if message.isDelivered {
             dict["delivered"] = "true"
@@ -246,6 +251,7 @@ struct JSONFormatter: CLIFormatter {
         case let .presenceSubscriptionRequest(from: jid): encode(["type": "subscription_request", "from": jid.description])
         case let .presenceSubscriptionApproved(from: jid): encode(["type": "subscription_approved", "from": jid.description])
         case let .presenceSubscriptionRevoked(from: jid): encode(["type": "subscription_revoked", "from": jid.description])
+        case let .messageAcknowledged(messageID): encode(["type": "server_ack", "message_id": messageID, "account": account])
         case let .deliveryReceiptReceived(messageID, from): encode(["type": "delivery_receipt", "message_id": messageID, "from": from.bareJID.description, "account": account])
         case let .chatMarkerReceived(messageID, .displayed, from): encode(["type": "read_marker", "message_id": messageID, "from": from.bareJID.description, "account": account])
         case let .messageCorrected(originalID, newBody, _, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_corrected", "original_id": originalID, "new_body": newBody], from: from, messageType: messageType, roomAuthor: roomAuthor, account: account)
@@ -275,13 +281,12 @@ struct JSONFormatter: CLIFormatter {
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .jingleChecksumReceived,
-             .blockListLoaded, .contactBlocked, .contactUnblocked:
+             .blockListLoaded, .contactBlocked, .contactUnblocked, .omemoEncryptedMessageReceived, .omemoSessionAdvanced:
             nil
         case let .omemoDeviceListReceived(jid, devices, version): formatOMEMODeviceList(jid: jid, devices: devices, version: version, account: account)
         case let .omemoSessionEstablished(jid, deviceID, version, identityKey, _): formatOMEMOSession(jid: jid, deviceID: deviceID, version: version, identityKey: identityKey, account: account)
         case let .omemoRecipientsPartial(conversation, dropped): formatOMEMORecipientsPartial(conversation: conversation, dropped: dropped, account: account)
         case let .omemoSetupChanged(status): formatOMEMOSetup(status, account: account)
-        case .omemoEncryptedMessageReceived, .omemoSessionAdvanced: nil
         }
     }
 
@@ -448,7 +453,7 @@ struct JSONFormatter: CLIFormatter {
     /// A room's message is a `room_message` record, and one in a room's private chat a `muc_private_message` record, as
     /// a plaintext one is, with the room and the nickname.
     func formatEncryptedMessage(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
-        var dict = messageFields(message, accountJID: nil)
+        var dict = messageFields(message, accountJID: nil, liveSendState: nil)
         dict["account"] = accountID.uuidString
         if conversation.type == .groupchat || conversation.occupantNickname != nil {
             dict["type"] = conversation.type == .groupchat ? "room_message" : "muc_private_message"
@@ -457,6 +462,18 @@ struct JSONFormatter: CLIFormatter {
             dict["from"] = nil
         }
         return encode(dict)
+    }
+
+    /// The chat is named by its address in `to`, or by `room`, with the occupant's `nickname` in a room's private chat.
+    func formatUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
+        let isRoom = conversation.type == .groupchat || conversation.occupantNickname != nil
+        var dict = [
+            "type": "send_unconfirmed", isRoom ? "room" : "to": conversation.jid.description,
+            "body": message.body, "notice": ChatMessage.unconfirmedNotice, "account": accountID.uuidString
+        ]
+        dict["message_id"] = message.stanzaID
+        dict["nickname"] = conversation.occupantNickname
+        return encode(dict.merging(attachmentFields(message)) { field, _ in field })
     }
 
     private func incomingMessageFields(from: BareJID, body: String, sentTime: Date, account: String) -> [String: String] {

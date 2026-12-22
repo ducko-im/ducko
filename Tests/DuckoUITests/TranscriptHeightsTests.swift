@@ -52,11 +52,8 @@ struct TranscriptHeightsTests {
             timestamp: Date(timeIntervalSince1970: 1_700_000_000), isOutgoing: isOutgoing, isDelivered: isDelivered, isEdited: false,
             type: "chat", attachments: attachments
         )
-        return TranscriptRow(id: message.id, kind: .message(TranscriptRow.Message(
-            message: message, position: MessagePosition(isFirstInGroup: isFirstInGroup, isLastInGroup: true), isGroupchat: false,
-            startsDay: startsDay, replyQuote: nil, linkPreview: nil, transferStatus: transferStatus, actionSenderName: "", loadsIncomingImagesOnSight: false,
-            searchMatch: nil,
-            editText: nil
+        return TranscriptRow(id: message.id, kind: .message(makeMessageRow(
+            message, isFirstInGroup: isFirstInGroup, startsDay: startsDay, transferStatus: transferStatus
         )))
     }
 
@@ -154,6 +151,20 @@ struct TranscriptHeightsTests {
         ])
 
         #expect(fixture.height(of: sending) == fixture.height(of: stored))
+    }
+
+    @Test func `a file in the middle of a run is taller by the line that shows the run's time`() {
+        let fixture = HeightsFixture()
+        fixture.drawAsChat()
+        let file = DuckoCore.Attachment(id: UUID(), url: "https://upload.example.com/notes.txt", mimeType: "text/plain", fileName: "notes.txt", fileSize: 3)
+        let height = { (showsRunTime: Bool) -> CGFloat? in
+            guard case var .message(message) = row(isOutgoing: true, attachments: [file]).kind else { return nil }
+            message.fileGroup = MessagePosition(isFirstInGroup: false, isLastInGroup: false)
+            message.showsRunTime = showsRunTime
+            return fixture.height(of: TranscriptRow(id: message.message.id, kind: .message(message)))
+        }
+
+        #expect(height(true) == height(false).map { $0 + 4 + TransferSlotView.lineHeight })
     }
 
     @Test func `a row that continues a group sits closer to the one before it than a row that starts one`() {

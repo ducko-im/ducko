@@ -429,7 +429,6 @@ struct AccountConnectionResourceTests {
         let held = try await boundedOutcome { await entered.wait() }
         #expect(held != nil)
 
-        // Rejecting publishes `.disconnected` without replacing the attempt, so only the state tells the read apart.
         await service.rejectNewCertificate(for: id)
         await store.setFetchAccountsError(AccountConnectionFactoryProbe.Failure.connect)
         await release.signal()

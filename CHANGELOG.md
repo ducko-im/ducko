@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Show your status in the Dock icon, as a straw hat for Away and Extended Away, headphones for Do Not Disturb, closed eyes for Offline and an upward gaze for automatic Away
 - Add `/omemo-trust`, `/omemo-untrust`, `/group-add`, `/group-remove` and `/ask-to-see` to `ducko interactive`
+- Mark a message in orange when the connection ended before the server confirmed it, since it may not have been sent
+- Show `[sent]` and `[unconfirmed]` in the CLI's history, and warn when a message may not have been sent
 
 ### Changed
 
@@ -17,6 +19,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Draw the send button in Ducko's blue, and show it and Save Edit in gray while they can't be used
 - Make the message bar shorter, with a single line of text centered between its buttons
 - Title Contact Info's block button Block Contact… instead of naming the contact
+- Show how far a sent message has come as one circle: dashed while sending, outlined once sent, with a check once delivered and filled once read
+- Show the time in message bubbles in smaller text
+- Show link previews at the top of the bubble with the page's picture, and leave out a link that the preview stands for
+- Cut long file names in the middle so the extension always shows, and leave out the file symbol where space is short
+- Show Retry and Remove as symbols on a photo in a grid
 
 ### Fixed
 
@@ -35,6 +42,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show the inviter's nickname in the invitation from a room that hides addresses
 - Show long sign-in and registration errors in full instead of cutting them off
 - Keep an imported account's sign-in error, and the accounts you switched off, when you change tabs in Welcome
+- Show the time of files sent together when the last of them failed to upload
+- Round the search highlight of a photo in a grid at the grid's corners
+- Stop the time from covering the last word of a message in a narrow window
+- Show a link's preview even when the page's picture takes too long to load
+- Load only the page a received message shows a preview of, instead of every page it links to
+- Stop a reply from showing a preview of a link that is only in its quote
+- Stop loading a photo sent as a reply before you ask for it
+- Stop a room message you edited from appearing a second time when history is loaded from the server
+- Show the account as offline right away when you choose Disconnect after a server's certificate changed
+- Stop VoiceOver from reading some buttons and marks twice
 
 ## [0.21.0] - 2026-12-16
 

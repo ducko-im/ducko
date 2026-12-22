@@ -37,21 +37,14 @@ extension ChatService {
             replyFallbackRange: reply?.fallbackRange,
             attachments: attachments
         )
-        try await persistMessage(message, in: chat.conversation, accountID: accountID)
-
-        // Persist-before-send + retract-on-failure (MUC PMs aren't echoed back to the sender, so the
-        // optimistic row is never doubled).
-        let chatState = attachedChatState(for: .occupant(chat.occupant), accountID: accountID)
-        do {
+        try await storeAndSend(message, in: chat.conversation, over: chat.client, accountID: accountID) {
+            let chatState = attachedChatState(for: .occupant(chat.occupant), accountID: accountID)
             try await chat.mucModule.sendPrivateMessage(
                 to: chat.room, nickname: chat.nickname, body: wireBody, id: stanzaID,
                 additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? []) + chatState
             )
-        } catch {
-            try? await recordLocalRetraction(of: message, stanzaID: stanzaID, in: chat.conversation.id)
-            throw error
+            didSendContentMessage(to: .occupant(chat.occupant), carryingChatState: !chatState.isEmpty, accountID: accountID)
         }
-        didSendContentMessage(to: .occupant(chat.occupant), carryingChatState: !chatState.isEmpty, accountID: accountID)
     }
 
     /// Sends the correction (XEP-0308) of the user's own `original`, sent as `stanzaID`, in the private chat `conversation`.

@@ -46,7 +46,7 @@ extension ChatService {
     /// saw it. Where the room's features are known, `OwnRoomIdentity` decides. Where they are unknown, an undelayed
     /// message under the nickname the room confirmed as the user's is theirs, since no one else holds that nickname
     /// meanwhile. Otherwise it must come under the user's nickname and match the row this device stored when sending
-    /// it, by `body` unless it is encrypted.
+    /// it, as `ownOptimisticGroupRow` matches it.
     func isOwnRoomEcho(
         _ message: XMPPMessage, ofEncrypted isEncrypted: Bool = false, body: String, author: RoomAuthorIdentity?, accountID: UUID
     ) async -> Bool {
@@ -60,15 +60,18 @@ extension ChatService {
         return await ownRow(echoedBy: InboundMessageMetadata(message), ofEncrypted: isEncrypted, body: body, in: room, accountID: accountID) != nil
     }
 
-    /// Records `serverID`, the stanza-id `room` stamped on its echo of the user's own message, on the row stored when the
-    /// message was sent.
-    func recordEchoedServerID(_ serverID: String, echo metadata: InboundMessageMetadata, body: String, in room: BareJID, accountID: UUID) async {
-        guard let ownRow = await ownRow(echoedBy: metadata, body: body, in: room, accountID: accountID) else { return }
-        try? await recordServerID(serverID, on: ownRow)
+    /// Records that the room has the user's own message `row`, which it echoed: by `serverID`, the stanza-id the room
+    /// stamped on the echo, or as acknowledged when the echo carries none that is trusted and nothing else proved it yet.
+    func recordEcho(of row: ChatMessage, serverID: String?) async throws {
+        if let serverID {
+            try await recordServerID(serverID, on: row)
+        } else if row.deliveryState == nil {
+            try await recordAcknowledgement(ofMessage: row.id, in: row.conversationID)
+        }
     }
 
     /// The row stored when the user sent the message `room` echoes, if this device sent it. The echo is matched by its
-    /// origin-id, else its message id, and by its body unless it is encrypted.
+    /// origin-id, else its message id, and as `ownOptimisticGroupRow` compares the two.
     func ownRow(
         echoedBy metadata: InboundMessageMetadata, ofEncrypted isEncrypted: Bool = false, body: String, in room: BareJID, accountID: UUID
     ) async -> ChatMessage? {
@@ -100,19 +103,25 @@ extension ChatService {
     /// The un-reconciled optimistic own-MUC row (`serverID == nil`) that a copy of the user's own room message with
     /// `stanzaID` matches, so neither the room's echo nor a MAM replay of it is imported again. A plaintext copy
     /// matches on body equality. An encrypted copy matches on `isEncrypted` alone, since the row stores the plaintext
-    /// and the copy carries none. Uses the all-candidates `findMessages` query so a stanza ID collision can't make
-    /// `findMessage`'s first-match return an older, wrong row.
+    /// and the copy carries none. An edited or retracted row matches either by its id alone, since it no longer has the
+    /// body the copy carries.
+    ///
+    /// Looks among the newest messages first, where a live echo finds its row, since `findMessages` reads the whole
+    /// transcript. `findMessages` returns every candidate, so a stanza ID collision can't hide the row behind an older,
+    /// wrong one.
     func ownOptimisticGroupRow(
         stanzaID: String, isEncryptedCopy: Bool, body: String, conversationID: UUID
     ) async throws -> ChatMessage? {
-        let candidates = try await transcripts.findMessages(stanzaID: stanzaID, conversationID: conversationID)
-        return candidates.first { candidate in
-            guard candidate.isOutgoing, candidate.serverID == nil else { return false }
+        func isMatch(_ candidate: ChatMessage) -> Bool {
+            guard candidate.stanzaID == stanzaID, candidate.isOutgoing, candidate.serverID == nil else { return false }
             // A retracted optimistic row has its body cleared, so the body/isEncrypted disambiguation
             // below can't recognize it. Suppress the MAM replay anyway: a stanza we retracted must stay
             // gone, not re-import as a fresh unretracted row.
-            if candidate.isRetracted { return true }
+            if candidate.isRetracted || candidate.isEdited { return true }
             return isEncryptedCopy ? candidate.isEncrypted : candidate.body == body
         }
+        let recent = try await transcripts.fetchMessages(for: conversationID, before: nil, limit: Self.sentLookback)
+        if let match = recent.first(where: isMatch) { return match }
+        return try await transcripts.findMessages(stanzaID: stanzaID, conversationID: conversationID).first(where: isMatch)
     }
 }

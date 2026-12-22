@@ -12,11 +12,19 @@ func makeTranscriptRow(id: UUID = UUID(), body: String = "A line of text", attac
         id: id, conversationID: transcriptRowConversationID, fromJID: "bob@example.com", body: body, timestamp: Date(timeIntervalSince1970: 1_700_000_000),
         isOutgoing: false, isDelivered: true, isEdited: false, type: "chat", attachments: attachments
     )
-    return TranscriptRow(id: id, kind: .message(TranscriptRow.Message(
-        message: message, position: MessagePosition(isFirstInGroup: true, isLastInGroup: true), isGroupchat: false, startsDay: false,
-        replyQuote: nil, linkPreview: nil, transferStatus: nil, actionSenderName: "", loadsIncomingImagesOnSight: false, searchMatch: nil,
-        editText: nil
-    )))
+    return TranscriptRow(id: id, kind: .message(makeMessageRow(message)))
+}
+
+/// What a row holds for `message` in a one-to-one chat, with nothing beside it but what is given.
+func makeMessageRow(
+    _ message: ChatMessage, isFirstInGroup: Bool = true, startsDay: Bool = false, transferStatus: TransferStatus? = nil,
+    sendState: ChatMessage.SendState? = nil, showsRunTime: Bool = false
+) -> TranscriptRow.Message {
+    TranscriptRow.Message(
+        message: message, position: MessagePosition(isFirstInGroup: isFirstInGroup, isLastInGroup: true), isGroupchat: false,
+        startsDay: startsDay, replyQuote: nil, linkPreview: nil, transferStatus: transferStatus, sendState: sendState, actionSenderName: "",
+        loadsIncomingImagesOnSight: false, searchMatch: nil, editText: nil, showsRunTime: showsRunTime
+    )
 }
 
 /// Stands in for the list: it is at rest when told so, and reports a position only when the test has it do so, as a

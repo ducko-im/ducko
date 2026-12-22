@@ -22,7 +22,7 @@ struct EncryptedFileFormatterTests {
 
     @Test(arguments: OutputFormat.allCases)
     func `a history row names its encrypted files and never prints their links`(format: OutputFormat) throws {
-        let output = format.makeFormatter().formatMessage(Self.message, accountJID: nil)
+        let output = format.makeFormatter().formatMessage(Self.message, accountJID: nil, liveSendState: nil)
 
         #expect(output.contains("first.pdf"))
         #expect(output.contains("second.pdf"))

@@ -269,7 +269,7 @@ enum SASL2AuthenticatorTests {
 
             let success = sasl2Success(jid: "user@example.com/res1")
             let response = auth.receive(success)
-            guard case let .success(.session(fullJID, _)) = response else {
+            guard case let .success(.session(fullJID, _, _)) = response else {
                 Issue.record("Expected a new session, got \(response)")
                 return
             }
@@ -300,7 +300,7 @@ enum SASL2AuthenticatorTests {
             #expect(authElement.child(named: "bind", namespace: XMPPNamespaces.bind2) != nil)
 
             let response = auth.receive(sasl2Success(jid: "user@example.com/res1", bound: XMLElement(name: "bound", namespace: XMPPNamespaces.bind2)))
-            guard case let .success(.session(fullJID, bound)) = response else {
+            guard case let .success(.session(fullJID, bound, _)) = response else {
                 Issue.record("Expected a new session, got \(response)")
                 return
             }
@@ -406,7 +406,7 @@ enum SASL2AuthenticatorTests {
 
             let success = sasl2Success(jid: "user@example.com/ducko-abc")
             let response = auth.receive(success)
-            guard case let .success(.session(fullJID, _)) = response else {
+            guard case let .success(.session(fullJID, _, _)) = response else {
                 Issue.record("Expected a new session, got \(response)")
                 return
             }
@@ -466,7 +466,7 @@ enum SASL2AuthenticatorTests {
             let bound = XMLElement(name: "bound", namespace: XMPPNamespaces.bind2)
             let success = sasl2Success(jid: "user@example.com/res", bound: bound)
             let response = auth.receive(success)
-            guard case let .success(.session(_, bound)) = response else {
+            guard case let .success(.session(_, bound, _)) = response else {
                 Issue.record("Expected a new session, got \(response)")
                 return
             }
@@ -486,7 +486,7 @@ enum SASL2AuthenticatorTests {
 
             let success = sasl2Success(jid: "user@example.com/res")
             let response = auth.receive(success)
-            guard case let .success(.session(_, bound)) = response else {
+            guard case let .success(.session(_, bound, _)) = response else {
                 Issue.record("Expected a new session, got \(response)")
                 return
             }

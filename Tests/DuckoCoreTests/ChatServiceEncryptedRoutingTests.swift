@@ -664,20 +664,26 @@ struct ChatServiceEncryptedRoutingTests {
     }
 
     /// The device that sent a room message never encrypts it for itself, so the room's echo cannot be read here.
-    @Test func `the room's echo of the user's own encrypted message records its stanza-id on the sent row and adds none`() async throws {
+    @Test(arguments: [true, false])
+    func `the room's echo of the user's own encrypted message records its stanza-id, else that it was sent, and adds no row`(
+        isStamped: Bool
+    ) async throws {
         let own = ChatMessage(
             id: UUID(), conversationID: roomChat.id, stanzaID: "e1", fromJID: room.description, body: "mine", timestamp: Date(),
             isOutgoing: true, isDelivered: false, isEdited: false, type: "groupchat", isEncrypted: true
         )
         await transcripts.addMessage(own)
         var echo = encryptedStanza(type: .groupchat, from: "\(room)/me", to: testJIDString, id: "e1")
-        echo.element.addChild(DuckoXMPP.XMLElement(name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R9", "by": room.description]))
+        if isStamped {
+            echo.element.addChild(DuckoXMPP.XMLElement(name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R9", "by": room.description]))
+        }
 
         await omemoService.handleEvent(encryptedMessageEvent(echo, body: nil, reason: .notForThisDevice), accountID: accountID)
 
         let stored = try await messages(in: roomChat)
         #expect(stored.map(\.id) == [own.id])
-        #expect(stored.first?.serverID == "R9")
+        #expect(stored.first?.serverID == (isStamped ? "R9" : nil))
+        #expect(stored.first?.deliveryState == .sent)
     }
 
     /// Another of the user's devices, writing under the same nickname, did not encrypt for this one.

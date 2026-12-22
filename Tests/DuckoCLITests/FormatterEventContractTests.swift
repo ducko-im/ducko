@@ -30,6 +30,7 @@ struct FormatterEventContractTests {
                   ["type": "subscription_approved", "from": peer.description]),
             .init(.presenceSubscriptionRevoked(from: peer), "Subscription revoked by alice@example.com", "\u{001B}[33m✗ Subscription revoked by alice@example.com\(reset)",
                   ["type": "subscription_revoked", "from": peer.description]),
+            .init(.messageAcknowledged(messageID: "m1"), nil, nil, ["type": "server_ack", "message_id": "m1", "account": account]),
             .init(.messageRetracted(originalID: "m1", from: .full(full), messageType: .chat), "[retracted] message retracted by alice@example.com (id: m1)", "\u{001B}[2m⊘ message retracted by alice@example.com (id: m1)\(reset)",
                   ["type": "message_retracted", "original_id": "m1", "from": peer.description, "message_type": "chat", "account": account]),
             .init(.messageCorrected(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: .full(occupant), messageType: .groupchat), "message corrected by alice: fixed", "\u{001B}[33mmessage corrected by alice: fixed\(reset)",
@@ -495,11 +496,11 @@ struct FormatterEventContractTests {
 
 private struct EventExpectation {
     let event: XMPPEvent
-    let plain: String
-    let ansi: String
+    let plain: String?
+    let ansi: String?
     let json: [String: String]
 
-    init(_ event: XMPPEvent, _ plain: String, _ ansi: String, _ json: [String: String]) {
+    init(_ event: XMPPEvent, _ plain: String?, _ ansi: String?, _ json: [String: String]) {
         self.event = event
         self.plain = plain
         self.ansi = ansi

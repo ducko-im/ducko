@@ -17,7 +17,7 @@ struct ANSIFormatter: CLIFormatter {
 
     // MARK: - CLIFormatter
 
-    func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil) -> String {
+    func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil, liveSendState: ChatService.LiveSendState? = nil) -> String {
         let timestamp = iso8601(message.timestamp)
         let direction = message.isOutgoing ? "->" : "<-"
         let color = message.isOutgoing ? Color.cyan : Color.green
@@ -40,10 +40,12 @@ struct ANSIFormatter: CLIFormatter {
         if message.isEdited {
             line += " \(Color.dim)[edited]\(Color.reset)"
         }
-        if message.isOutgoing, message.isDisplayed {
-            line += " \(Color.green)\u{2713}\u{2713}\(Color.reset)"
-        } else if message.isOutgoing, message.isDelivered {
-            line += " \(Color.green)\u{2713}\(Color.reset)"
+        switch message.sendState(live: liveSendState) {
+        case .read: line += " \(Color.green)\u{2713}\u{2713}\(Color.reset)"
+        case .delivered: line += " \(Color.green)\u{2713}\(Color.reset)"
+        case .sent: line += " \(Color.dim)[sent]\(Color.reset)"
+        case .unconfirmed: line += " \(Color.yellow)[unconfirmed]\(Color.reset)"
+        case .sending, nil: break
         }
         if let errorText = message.errorText {
             line += " \(Color.red)[error: \(errorText)]\(Color.reset)"
@@ -56,6 +58,10 @@ struct ANSIFormatter: CLIFormatter {
 
     func formatEncryptedMessage(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
         formatMessage(namingRoomSender(of: message, in: conversation))
+    }
+
+    func formatUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
+        "\(Color.yellow)⚠ \(unconfirmedSendLine(message, in: conversation))\(Color.reset)"
     }
 
     func formatNote(_ note: TimelineNote, contactName: String) -> String {
@@ -181,7 +187,7 @@ struct ANSIFormatter: CLIFormatter {
              .rosterUpdated,
              .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
              .archivedMessagesLoaded,
-             .chatStateChanged, .chatMarkerReceived,
+             .chatStateChanged, .messageAcknowledged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .jingleChecksumReceived,

@@ -34,6 +34,7 @@ struct SendingFileRow: View {
                 actionSenderName: "",
                 loadsIncomingImagesOnSight: false,
                 transferStatus: file.status,
+                sendState: nil,
                 fileGroup: file.fileGroup,
                 stopTransfer: file.canStop ? { Task { await windowState.cancelTransfer(id: id) } } : nil,
                 retryTransfer: file.canRetry ? { Task { await windowState.retryTransfer(id: id) } } : nil,

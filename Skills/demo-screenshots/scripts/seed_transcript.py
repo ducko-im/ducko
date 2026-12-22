@@ -6,10 +6,10 @@ Usage: python3 seed_transcript.py <conversation dir> <variant> [--last-outgoing-
   --last-outgoing-status S   sent, delivered or read, replacing the last outgoing message's status
   --content                  defaults to the skill's own content.json
 
-Times are on presentation.date, or on a message's own date, in presentation.timeZone. Writes a day file per UTC
-date, as the app names them, and removes the folder's other day files. An edit's time is relative to now, so its
-"Edited" accessibility label, such as "Edited 2 minutes ago", reads the same on every run unless a minute rolls over
-before the capture.
+An outgoing message without a status is sent: the server has it, and its bubble shows the outlined circle. Times are on
+presentation.date, or on a message's own date, in presentation.timeZone. Writes a day file per UTC date, as the app
+names them, and removes the folder's other day files. An edit's time is relative to now, so its "Edited" accessibility
+label, such as "Edited 2 minutes ago", reads the same on every run unless a minute rolls over before the capture.
 """
 import argparse
 import datetime
@@ -17,7 +17,7 @@ import json
 import os
 import zoneinfo
 
-STATUS_AMENDMENT = {"sent": None, "delivered": "delivery", "read": "displayed"}
+STATUS_AMENDMENT = {"sent": "acknowledged", "delivered": "delivery", "read": "displayed"}
 
 parser = argparse.ArgumentParser()
 parser.add_argument("directory")
@@ -91,8 +91,8 @@ for message in messages:
     days.setdefault(day_of[message["id"]], []).append(line)
 for message in messages:
     lines = days[day_of[message["id"]]]
-    action = STATUS_AMENDMENT[message["status"]] if "status" in message else None
-    if action:
+    if message["from"] == "me":
+        action = STATUS_AMENDMENT[message.get("status", "sent")]
         lines.append({"action": action, "targetMessageID": message["id"], "timestamp": iso(now), "type": "amend"})
     if "editedSecondsAgo" in message:
         edited = now - datetime.timedelta(seconds=message["editedSecondsAgo"])

@@ -15,11 +15,12 @@ struct MessageBubbleView: View {
         message.type == "groupchat" && !message.isOutgoing
     }
 
-    /// Whether the bubble is one accessibility element. Attachments, link previews, code blocks, links and the mark of a
-    /// failed send keep theirs apart, since a combined element would hide their controls, links and reason from assistive
-    /// tech.
+    /// Whether the bubble is one accessibility element. Attachments, link previews, code blocks, links and the mark
+    /// beside a bubble keep theirs apart, since a combined element would hide their controls, links and reason from
+    /// assistive tech.
     private var combinesAccessibility: Bool {
-        guard message.attachments.isEmpty, row.linkPreview == nil, message.errorText == nil else { return false }
+        guard message.attachments.isEmpty, row.linkPreview == nil, message.errorText == nil,
+              row.sendState != .unconfirmed else { return false }
         guard let shownBody = message.shownBody else { return true }
         return !shownBody.containsCodeBlock && !shownBody.containsLink
     }
@@ -47,7 +48,9 @@ struct MessageBubbleView: View {
                     actionSenderName: row.actionSenderName,
                     loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
                     transferStatus: row.transferStatus,
+                    sendState: row.sendState,
                     fileGroup: row.fileGroup,
+                    showsRunTime: row.showsRunTime,
                     linkPreview: row.linkPreview,
                     stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
                     retryTransfer: row.canRetry ? { Task { await windowState.retryTransfer(id: message.id) } } : nil,
@@ -66,6 +69,9 @@ struct MessageBubbleView: View {
         // Selectable text is not static text to assistive tech, so the combined element says that it is.
         .accessibilityAddTraits(combinesAccessibility ? .isStaticText : [])
         .accessibilityIdentifier("message-bubble-\(message.id)")
+        // When the mark beside a bubble goes, the bubble turns from a container into one combined element. The same view
+        // would then keep its text apart as well, and VoiceOver would read it twice, so a new view takes its place.
+        .id(combinesAccessibility)
         // The editor's own menu, with Paste and spelling, takes the right-click of an edited bubble.
         .contextMenu {
             if !isEditing {

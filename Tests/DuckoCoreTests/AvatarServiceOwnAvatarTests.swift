@@ -18,7 +18,7 @@ private func jpegData(width: Int, height: Int, properties: [CFString: Any] = [:]
 }
 
 /// A solid-colour picture of the given size and type.
-private func imageData(width: Int, height: Int, type: UTType, properties: [CFString: Any] = [:]) throws -> Data {
+func imageData(width: Int, height: Int, type: UTType, properties: [CFString: Any] = [:]) throws -> Data {
     let context = try #require(CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue

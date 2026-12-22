@@ -56,6 +56,11 @@ enum CLIBootstrap {
                 await eventHandler.handleEvent(event, accountID: accountID)
             }
         }
+        // Awaited, so a one-shot command, whose message settles as it disconnects, prints the warning before it exits.
+        environment.chatService.onSendUnconfirmed = { message, conversation in
+            guard let accountID = conversation.accountID else { return }
+            await eventHandler.handleUnconfirmedSend(message, in: conversation, accountID: accountID)
+        }
 
         return CLIContext(environment: environment)
     }

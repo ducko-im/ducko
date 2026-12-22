@@ -119,13 +119,6 @@ struct ChatContainerStateTests {
         Issue.record("tab \(jid) did not finish loading within budget")
     }
 
-    /// Gives an activation that was scheduled the turns it needs, before a test asserts that none happened.
-    private func letScheduledActivationsRun() async {
-        for _ in 0 ..< 200 {
-            await Task.yield()
-        }
-    }
-
     @Test func `open appends a tab and selects it`() async throws {
         let fixture = try await Self.makeFixture()
         let container = fixture.container
@@ -398,7 +391,7 @@ struct ChatContainerStateTests {
         container.close(key("b@example.com", id))
         // Armed: the neighbor took the selection, so only the window's focus stands between it and activation.
         #expect(container.selectedKey == key("a@example.com", id))
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
 
         #expect(chatService.activeConversationID == nil)
     }
@@ -479,7 +472,7 @@ struct ChatContainerStateTests {
         container.isWindowFocused = true
         // Armed: the tab is selected and loaded in a focused window, so only the quiet opening keeps it inactive.
         #expect(container.selectedKey == key("a@example.com", id))
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
         #expect(chatService.activeConversationID == nil)
 
         // The user goes to the window, which ends the quiet opening.
@@ -499,7 +492,7 @@ struct ChatContainerStateTests {
         try await eventually { stateA.conversation != nil && !stateA.isLoading }
 
         container.isOpeningQuietly = false
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
 
         #expect(chatService.activeConversationID == nil)
     }
@@ -612,7 +605,7 @@ struct ChatContainerStateTests {
         _ = relaunched.restoreTabs()
         let state = try #require(relaunched.state(for: key("a@example.com", id)))
         try await eventually { state.conversation != nil && !state.isLoading }
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
         #expect(chatService.activeConversationID == nil)
 
         relaunched.isWindowFocused = true
@@ -748,7 +741,7 @@ struct ChatContainerStateTests {
         try #require(reached != nil, "The tab's load never reached the store")
 
         try await fixture.environment.chatService.loadConversations(for: fixture.accountID2)
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
 
         #expect(container.orderedTabs == [key("bob@example.com", fixture.accountID)])
         await release.signal()
@@ -781,7 +774,7 @@ struct ChatContainerStateTests {
         await openAndAwaitLoad(container, "bob@example.com", fixture.accountID)
 
         accountService.connectionStates[fixture.accountID] = .error("Temporary sign-in failure")
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
         #expect(container.orderedTabs == [key("bob@example.com", fixture.accountID)])
 
         await accountService.disconnect(accountID: fixture.accountID)
@@ -820,7 +813,7 @@ struct ChatContainerStateTests {
 
         // Asking for the newest message is not being there yet.
         stateA.scroller.scrollToNewest()
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
         #expect(chatService.activeConversationID == nil)
 
         list.arrive(at: .newest)
@@ -868,7 +861,7 @@ struct ChatContainerStateTests {
 
         try await eventually { stateA.messages.contains { $0.id == arrival.id } }
         try await eventually { chatService.activeConversationID == nil }
-        await letScheduledActivationsRun()
+        await leaveTimeForUnwantedWork()
         #expect(chatService.activeConversationID == nil)
     }
 

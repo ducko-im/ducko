@@ -378,18 +378,53 @@ public final class TranscriptViewerState {
         isLoadingDetail = false
     }
 
-    private func loadDay(_ day: TranscriptDay, revision: Int) async throws {
+    /// Reads the open day again where the reader is, after its conversation's stored messages changed, as when a
+    /// message marked as one that may not have been sent turns out to have arrived.
+    /// A call made while one is running does not run beside it: the running one goes round once more when it is done.
+    func refreshDay() async {
+        guard !isRefreshingDay else {
+            needsAnotherDayRefresh = true
+            return
+        }
+        isRefreshingDay = true
+        defer { isRefreshingDay = false }
+        repeat {
+            needsAnotherDayRefresh = false
+            guard let selectedDay else { return }
+            let revision = selectionRevision
+            do {
+                try await loadDay(selectedDay, revision: revision, keepsPlace: true)
+            } catch {
+                guard revision == selectionRevision else { continue }
+                log.error("Failed to refresh messages for date: \(error)")
+            }
+        } while needsAnotherDayRefresh
+    }
+
+    @ObservationIgnored private var isRefreshingDay = false
+    @ObservationIgnored private var needsAnotherDayRefresh = false
+    /// Numbers the reads of days, so that one a later read has overtaken does not take its messages back.
+    @ObservationIgnored private var lastDayRead = 0
+    @ObservationIgnored private var publishedDayRead = 0
+
+    private func loadDay(_ day: TranscriptDay, revision: Int, keepsPlace: Bool = false) async throws {
+        lastDayRead += 1
+        let read = lastDayRead
         let dayMessages = try await environment.chatService.fetchMessageHistory(for: day.conversationID, on: day.date)
         // A transcript day is a UTC day, the span one transcript file covers.
         let dayNotes = await environment.chatService.fetchNotes(
             for: day.conversationID, since: day.date, before: day.date.addingTimeInterval(24 * 60 * 60)
         )
         guard revision == selectionRevision else { return }
-        messages = dayMessages
-        notes = dayNotes
-        positions = computeMessagePositions(timelineItems)
+        if read > publishedDayRead {
+            publishedDayRead = read
+            messages = dayMessages
+            notes = dayNotes
+            positions = computeMessagePositions(timelineItems)
+        }
+        guard !keepsPlace else { return }
         scroller.reset(to: .oldest)
-        if let currentMatchID, dayMessages.contains(where: { $0.id == currentMatchID }) {
+        if let currentMatchID, messages.contains(where: { $0.id == currentMatchID }) {
             scroller.revealWhenShown(currentMatchID)
         }
     }

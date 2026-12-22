@@ -17,7 +17,7 @@ public final class AppEnvironment {
     public let linkPreviewService: LinkPreviewService
     public let omemoService: OMEMOService
 
-    private let filterPipeline: MessageFilterPipeline
+    let filterPipeline: MessageFilterPipeline
     private let onExternalEvent: (@Sendable (XMPPEvent, UUID) -> Void)?
     /// One-shot tasks not tied to an account (filter registration, test seam), each keyed by a UUID and
     /// self-removing on completion. Drained by `shutdown(within:)` so they can't race teardown.
@@ -129,6 +129,9 @@ public final class AppEnvironment {
             fileTransferService.purgeAccount(accountID)
             omemoService.clearSetupState(accountID: accountID)
         }
+        accountService.onSessionClosing = { [chatService] accountID in
+            chatService.closeSends(accountID: accountID)
+        }
         accountService.onAccountDisabled = { [weak rosterService] accountID in
             rosterService?.removeFromContactList(accountID)
         }
@@ -153,6 +156,7 @@ public final class AppEnvironment {
             guard let self else { return }
             rosterService.receiveRosterEvent(event, accountID: accountID)
             omemoService.receiveSetupEvent(event, accountID: accountID)
+            chatService.receiveSendOutcome(event, accountID: accountID)
             let taskID = UUID()
             dispatchTasksByAccount[accountID, default: [:]][taskID] = Task { @MainActor [weak self] in
                 defer { self?.dispatchTasksByAccount[accountID]?[taskID] = nil }
@@ -185,8 +189,8 @@ public final class AppEnvironment {
 
     /// Cancels and bounded-awaits the fire-and-forget service tasks spawned outside the account-teardown
     /// path (per-event dispatch, filter registration, ChatService MAM/nick/typing-debounce tasks,
-    /// FileTransferService Jingle tasks). Does not disconnect accounts — that stays with
-    /// `AccountService.disconnectAll`.
+    /// FileTransferService Jingle tasks). The tasks that record how sends ended are awaited too, but never cancelled.
+    /// Does not disconnect accounts — that stays with `AccountService.disconnectAll`.
     public func shutdown(within deadline: Duration) async {
         accountService.stopNetworkMonitoring()
         let tasks = takePendingTasks()
@@ -196,8 +200,9 @@ public final class AppEnvironment {
         for task in tasks {
             task.cancel()
         }
+        let settlements = chatService.pendingSendSettlements
         await runBounded(within: deadline) {
-            for task in tasks {
+            for task in tasks + settlements {
                 _ = await task.value
             }
         }

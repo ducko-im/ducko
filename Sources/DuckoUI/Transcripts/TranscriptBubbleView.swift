@@ -20,6 +20,7 @@ struct TranscriptBubbleView: View {
                 actionSenderName: row.actionSenderName,
                 loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
                 transferStatus: row.transferStatus,
+                sendState: row.sendState,
                 highlight: row.searchMatch?.query
             )
             .contextMenu {

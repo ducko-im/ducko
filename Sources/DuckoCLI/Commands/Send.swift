@@ -55,7 +55,7 @@ extension DuckoCLI {
 
                     print(formatter.formatMessage(ChatMessage.displayPlaceholder(
                         fromJID: recipientJID.description, body: body
-                    ), accountJID: selectedAccount.jid))
+                    ), accountJID: selectedAccount.jid, liveSendState: nil))
                 }
             }
         }

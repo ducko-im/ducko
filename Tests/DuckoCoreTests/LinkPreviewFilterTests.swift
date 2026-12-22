@@ -18,11 +18,7 @@ enum LinkPreviewFilterTests {
             let content = MessageContent(body: "see https://example.com", detectedURLs: [url])
 
             _ = await filter.filter(content, direction: .incoming, context: context)
-            // The guard returns before spawning any fetch task, so there is nothing to await; yield a few times
-            // to be sure no background fetch sneaks in.
-            for _ in 0 ..< 5 {
-                await Task.yield()
-            }
+            await leaveTimeForUnwantedWork()
             #expect(await fetcher.invocationCount == 0)
         }
 
@@ -41,6 +37,22 @@ enum LinkPreviewFilterTests {
             let fired = await pollUntil({ await fetcher.invocationCount >= 1 }, timeout: .seconds(5))
             #expect(fired)
             #expect(await fetcher.invocationCount == 1)
+        }
+
+        /// A chat previews no other link of the message.
+        @Test(arguments: [[], ["mailto:bob@example.com"], ["https://example.org/open?file=aesgcm://upload.example.com/photo.png"]])
+        func `fetches only a message's first previewable link`(linksBefore: [String]) async {
+            let fetcher = CountingLinkPreviewFetcher()
+            let service = LinkPreviewService(fetcher: fetcher, store: MockPersistenceStore())
+            let filter = LinkPreviewFilter(previewService: service)
+            let pages = (1 ... 20).map { "https://example.com/\($0)" }
+            let content = MessageContent(body: "", detectedURLs: (linksBefore + pages).compactMap(URL.init(string:)))
+
+            _ = await filter.filter(content, direction: .incoming, context: FilterContext(accountJID: filterAccountJID))
+
+            #expect(await pollUntil({ await !fetcher.requestedURLs.isEmpty }, timeout: arrivalTimeout))
+            await leaveTimeForUnwantedWork()
+            #expect(await fetcher.requestedURLs == [pages[0]])
         }
     }
 }

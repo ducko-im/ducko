@@ -79,10 +79,8 @@ private struct PendingAttachmentChip: View {
             thumbnail
                 .frame(width: Self.thumbnailSize, height: Self.thumbnailSize)
 
-            Text(attachment.fileName)
+            FileNameText(name: attachment.fileName)
                 .font(.callout)
-                .singleLine()
-                .truncationMode(.middle)
                 .frame(maxWidth: 180)
 
             Button {

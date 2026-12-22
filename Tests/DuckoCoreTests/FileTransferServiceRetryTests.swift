@@ -121,7 +121,7 @@ struct FileTransferServiceRetryTests {
         try await Self.withFile { fileURL in
             let fixture = try await Self.fixture(fileURL: fileURL)
             let release = AsyncSemaphore()
-            await fixture.transcripts.installFailingAmendmentGate(entered: AsyncSemaphore(), release: release, error: ClearingError())
+            await fixture.transcripts.installAmendmentGate(entered: AsyncSemaphore(), release: release, error: ClearingError())
             await release.signal()
 
             fixture.service.retryDirectTransfer(messageID: fixture.message.id, fileURL: fileURL, in: fixture.conversation, accountID: fixture.accountID)
@@ -137,7 +137,7 @@ struct FileTransferServiceRetryTests {
             let fixture = try await Self.fixture(fileURL: fileURL)
             let entered = AsyncSemaphore()
             let release = AsyncSemaphore()
-            await fixture.transcripts.installFailingAmendmentGate(entered: entered, release: release, error: ClearingError())
+            await fixture.transcripts.installAmendmentGate(entered: entered, release: release, error: ClearingError())
 
             fixture.service.retryDirectTransfer(messageID: fixture.message.id, fileURL: fileURL, in: fixture.conversation, accountID: fixture.accountID)
             await entered.wait()

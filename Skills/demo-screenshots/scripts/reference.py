@@ -231,8 +231,8 @@ def unread_value(count):
 
 def reads_delivery(value, body, own_name, mark):
     """Whether a message bubble's value is `body` as shown, an edited message's "Edited" with how long ago it was edited,
-    its time and `mark`, joined with ", ", as in "Sounds good!, 4:03 PM, Read". A /me message shows as "* <own_name> waves", and a `mark` of None
-    shows neither Delivered nor Read."""
+    its time and `mark`, joined with ", ", as in "Sounds good!, 4:03 PM, Read". `mark` is the delivery icon's label: Sent,
+    Delivered or Read. A /me message shows as "* <own_name> waves"."""
     shown = "* %s %s" % (own_name, body[len("/me "):]) if body.startswith("/me ") else body
     prefix = shown + ", "
     if not (value or "").startswith(prefix):
@@ -240,7 +240,7 @@ def reads_delivery(value, body, own_name, mark):
     parts = value[len(prefix):].split(", ")
     if parts and (parts[0] == "Edited" or parts[0].startswith("Edited ")):
         parts = parts[1:]
-    return bool(parts) and bool(re.match(r"^\d{1,2}:\d{2}", parts[0])) and parts[1:] == ([mark] if mark else [])
+    return bool(parts) and bool(re.match(r"^\d{1,2}:\d{2}", parts[0])) and parts[1:] == [mark]
 
 
 def build_info(work):
@@ -791,7 +791,7 @@ class Run:
             checks.append(("%s shown" % last, lambda: self.quiet(pid, "exists", last) == "true", 5))
         if outgoing and not spec["closeAllTabs"]:
             status = spec["lastOutgoingStatus"] or outgoing[-1].get("status", "sent")
-            mark = {"sent": None, "delivered": "Delivered", "read": "Read"}[status]
+            mark = {"sent": "Sent", "delivered": "Delivered", "read": "Read"}[status]
             bubble = "message-bubble-%s" % outgoing[-1]["id"]
             # Your /me lines call you by your room nickname in a room, otherwise by your account's name.
             conversation = conversations[spec["tabs"][0]]
@@ -802,7 +802,7 @@ class Run:
             # The message open in the editor shows the editor in place of its text, so its bubble's value carries no
             # time or delivery state.
             if spec["editing"] != outgoing[-1]["id"]:
-                checks.append(("%s reads %s" % (bubble, mark or "neither Delivered nor Read"),
+                checks.append(("%s reads %s" % (bubble, mark),
                                lambda bubble=bubble, body=outgoing[-1]["body"], own_name=own_name, mark=mark:
                                reads_delivery(self.quiet(pid, "value", bubble), body, own_name, mark), 5))
         if spec["input"]:

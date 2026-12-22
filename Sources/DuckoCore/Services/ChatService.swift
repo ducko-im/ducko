@@ -43,6 +43,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// account.
     public var onDecryptedAmendment: ((XMPPEvent, UUID) -> Void)?
     public var onHeadlineMessage: (@Sendable (XMPPMessage) -> Void)?
+    /// A stored message whose session ended without proof that the server has it, and its conversation. A requested
+    /// disconnect waits for it, so it must not disconnect the account itself.
+    public var onSendUnconfirmed: (@MainActor (ChatMessage, Conversation) async -> Void)?
 
     let store: any PersistenceStore
     let transcripts: any TranscriptStore
@@ -59,7 +62,16 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// call that spawned them. Drained by `AppEnvironment.shutdown(within:)` so they can't race transcript
     /// teardown; each task removes its own handle on completion via `defer`.
     private var pendingTasks: [UUID: Task<Void, Never>] = [:]
-    /// Where each account's catch-up starts reading the archives, noted on connect and kept until a catch-up completes.
+    /// Per account, the messages on their way in its present session, or in one that can still be resumed, by stanza id.
+    var outstandingSends: [UUID: [String: OutstandingSend]] = [:]
+    /// By message id, `.sending` for each outstanding send, and `.sent` for each message acknowledged since the app
+    /// started, whose stored proof a view may not have read yet.
+    var liveSendStates: [UUID: LiveSendState] = [:]
+    /// Per account, the tasks that record how its sends ended. They are never cancelled, since a dropped write would
+    /// lose an acknowledgement. Each removes itself once done.
+    var sendSettlements: [UUID: [UUID: Task<Void, Never>]] = [:]
+    /// Where each account's catch-up starts reading the archives, noted on connect, moved back before sends that may be
+    /// lost, and kept until a catch-up completes.
     var catchUpStarts: [UUID: CatchUpStart] = [:]
     /// Per account, the rooms whose catch-up waits for their join to confirm the user's own occupant id.
     var deferredRoomCatchUps: [UUID: Set<UUID>] = [:]
@@ -281,9 +293,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         }
         let wireBody = reply?.body(replying: filtered.body) ?? filtered.body
 
-        // Persist before sending so the server's carbon copy finds the stanzaID
-        // via isDuplicate and is correctly skipped. Without this, handleCarbon
-        // can persist a duplicate before persistMessage runs.
         let message = ChatMessage(
             id: messageID, conversationID: conversation.id, stanzaID: stanzaID,
             fromJID: jid.description, body: wireBody, htmlBody: filtered.htmlBody,
@@ -291,17 +300,12 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             type: "chat", replyToID: reply?.id, replyToJID: reply?.author.description, replyFallbackRange: reply?.fallbackRange,
             isEncrypted: trustedDeviceIDs != nil, attachments: attachments
         )
-        try await persistMessage(message, in: conversation, accountID: accountID)
-
-        do {
+        try await storeAndSend(message, in: conversation, over: client, accountID: accountID) {
             try await dispatchSend(SendDispatchContext(
                 jid: jid, body: wireBody, stanzaID: stanzaID,
                 trustedDeviceIDs: trustedDeviceIDs, accountID: accountID,
                 chatModule: chatModule, additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? [])
             ))
-        } catch {
-            try? await recordLocalRetraction(of: message, stanzaID: stanzaID, in: conversation.id)
-            throw error
         }
     }
 
@@ -354,7 +358,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             Self.envelopeContent(
                 body: context.body, context.additionalElements, requestsReceipt: true, isMarkable: true, carriesChatState: attachesChatState
             ),
-            to: context.jid, id: context.stanzaID, trustedDeviceIDs: trustedDeviceIDs, accountID: context.accountID
+            to: (context.jid, trustedDeviceIDs), id: context.stanzaID, over: context.chatModule, accountID: context.accountID
         )
         didSendContentMessage(to: .contact(context.jid), carryingChatState: attachesChatState, accountID: context.accountID)
     }
@@ -647,7 +651,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
         let stanzaID = client.generateID()
         // Resolve encryption before persisting so a "no trusted devices" throw leaves nothing persisted
-        // (mirrors 1:1). Only the transport send sits inside the do/catch rollback below.
+        // (mirrors 1:1).
         let prepared = try await prepareGroupMessage(
             room: room, body: wireBody, conversation: conversation,
             additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? [])
@@ -673,16 +677,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             isEncrypted: prepared.isEncrypted,
             attachments: attachments
         )
-        try await persistMessage(message, in: conversation, accountID: accountID)
-
-        // Persist-before-send: roll back with a local retract if the send fails, so a transport error
-        // doesn't leave a ghost message that the server never received. The nickname guard in
-        // `handleRoomMessageReceived` already prevents the room's echo from double-counting this row.
-        do {
+        try await storeAndSend(message, in: conversation, over: client, accountID: accountID) {
             try await sendPreparedGroupMessage(prepared, room: room, stanzaID: stanzaID, mucModule: mucModule)
-        } catch {
-            try? await recordLocalRetraction(of: message, stanzaID: stanzaID, in: conversation.id)
-            throw error
         }
         didSendContentMessage(to: .room(room), carryingChatState: false, accountID: accountID)
     }
@@ -979,7 +975,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case .authenticationFailed, .plainSignInRefused,
              .presenceReceived, .iqReceived,
              .presenceSubscriptionRequest, .presenceSubscriptionApproved, .presenceSubscriptionRevoked,
-             .archivedMessagesLoaded,
+             .archivedMessagesLoaded, .messageAcknowledged,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
@@ -1048,12 +1044,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     /// How many of a chat's newest messages, received ones included, a sent message is looked up in, and a displayed
     /// marker is carried back through.
-    private static let sentLookback = 200
+    static let sentLookback = 200
 
     /// Marks the sent message a displayed marker names as read, and the ones sent before it: a marker covers every
-    /// message up to the one it names (XEP-0333). Messages already read are left alone, which makes a repeated marker
-    /// a no-op. Beyond the lookback, only the named message is marked and the rest keep the mark they have. Returns
-    /// whether any message was marked.
+    /// message up to the one it names (XEP-0333). One before it that may be lost is left out, since a later message's
+    /// marker does not prove that it arrived. So is a retracted one without proof that it arrived, since a message whose
+    /// send failed is stored as retracted too. Messages already read are left alone, which makes a repeated marker a
+    /// no-op. Beyond the lookback, only the named message is marked and the rest keep the mark they have. Returns whether
+    /// any message was marked.
     private func markDisplayed(upTo stanzaID: String, in conversationID: UUID) async -> Bool {
         guard let recent = try? await transcripts.fetchMessages(for: conversationID, before: nil, limit: Self.sentLookback),
               let named = await sentMessage(stanzaID: stanzaID, among: recent, in: conversationID) else { return false }
@@ -1062,7 +1060,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         // A marker speaks only for messages the contact received: one that failed, and a directly sent file, which has
         // no stanza, keep their own outcome. A read message does not end the walk, since an older one can turn up
         // behind it later, when the archive delivers what another of the user's devices sent.
-        let unread = covered.filter { $0.isOutgoing && $0.stanzaID != nil && $0.errorText == nil && !$0.isDisplayed }
+        let unread = covered.filter {
+            $0.isOutgoing && $0.stanzaID != nil && $0.errorText == nil && !$0.isDisplayed
+                && ($0.id == named.id || $0.deliveryState != nil || (!$0.awaitsAcknowledgement && !$0.isRetracted))
+        }
         for message in unread {
             try? await transcripts.appendAmendment(
                 TranscriptAmendment(action: .displayed, targetMessageID: message.id),
@@ -1150,8 +1151,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
         // The room echoes the user's own messages, which were stored when sent.
         if await isOwnRoomEcho(xmppMessage, body: body, author: author, accountID: accountID) {
-            if let serverID {
-                await recordEchoedServerID(serverID, echo: metadata, body: body, in: roomJID, accountID: accountID)
+            if let ownRow = await ownRow(echoedBy: metadata, body: body, in: roomJID, accountID: accountID) {
+                try? await recordEcho(of: ownRow, serverID: serverID)
             }
             return
         }
@@ -1442,8 +1443,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Drops what a disconnect keeps of a deleted account: its published conversations and which of its peers send no
-    /// chat states.
+    /// chat states. The messages it still had on their way go too.
     func forgetAccount(_ accountID: UUID) {
+        removeOutstandingSends(accountID: accountID)
         conversationsByAccount.removeValue(forKey: accountID)
         rebuildOpenConversations()
         forgetChatStateUse(of: accountID)
@@ -1555,8 +1557,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         try await sendPreparedGroupMessage(prepared, room: room, stanzaID: stanzaID, mucModule: mucModule)
     }
 
-    /// Throws `notInRoom` unless the user is joined to `room`.
+    /// Throws `notInRoom` unless the user is joined to `room`, or `notConnected` when the account is offline.
     func requireJoined(_ room: BareJID, accountID: UUID) throws {
+        guard accountService?.connectedClient(for: accountID) != nil else { throw ChatServiceError.notConnected(accountID) }
         guard roomService.membership(forRoomJIDString: room.description, accountID: accountID) == .joined else {
             throw ChatServiceError.notInRoom(room)
         }
@@ -1591,11 +1594,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         attachments: [Attachment] = [],
         replyFallbackRange: Range<Int>? = nil
     ) async -> MessageContent {
-        // A body that only repeats an attachment's link is shown as the attachment, which decides for itself when
-        // the link is fetched, so no preview is fetched for it. Nor is one fetched for an encrypted body's links.
+        // No preview is fetched for an encrypted body's links.
         await filterBody(
             body, direction: direction, accountJID: accountJID(for: accountID, fallback: fallback), isUnstyled: isUnstyled,
-            allowLinkPreviewFetches: !isEncrypted && !attachments.areLinked(by: body), replyFallbackRange: replyFallbackRange
+            allowLinkPreviewFetches: !isEncrypted, attachments: attachments, replyFallbackRange: replyFallbackRange
         )
     }
 
@@ -1605,23 +1607,26 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         accountJID: BareJID,
         isUnstyled: Bool = false,
         allowLinkPreviewFetches: Bool = true,
+        attachments: [Attachment] = [],
         allowBodyMutation: Bool = true,
         replyFallbackRange: Range<Int>? = nil
     ) async -> MessageContent {
-        // A reply's body is kept as it came, so the range of its quote still fits it, and the display-only HTML covers
-        // only the reply's own text.
+        // A reply's body is kept as it came, so the range of its quote still fits it. The display-only HTML and the
+        // links to preview are those of the reply's own text.
         if let replyFallbackRange {
             var content = await filterBody(
                 body.removingUnicodeScalars(at: replyFallbackRange), direction: direction, accountJID: accountJID,
-                isUnstyled: isUnstyled, allowLinkPreviewFetches: allowLinkPreviewFetches, allowBodyMutation: false
+                isUnstyled: isUnstyled, allowLinkPreviewFetches: allowLinkPreviewFetches, attachments: attachments, allowBodyMutation: false
             )
             content.body = body
             return content
         }
         let content = MessageContent(body: body, isUnstyled: isUnstyled)
+        // A body that only repeats an attachment's link is shown as the attachment, which decides for itself when the
+        // link is fetched, so no preview is fetched for it.
         let context = FilterContext(
             accountJID: accountJID,
-            allowLinkPreviewFetches: allowLinkPreviewFetches,
+            allowLinkPreviewFetches: allowLinkPreviewFetches && !attachments.areLinked(by: body),
             allowBodyMutation: allowBodyMutation
         )
         return await filterPipeline.process(content, direction: direction, context: context)

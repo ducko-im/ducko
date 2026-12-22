@@ -22,7 +22,7 @@ struct JumpToNewestButton: View {
         .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
         // The button floats over selectable text, whose text cursor would otherwise show through it.
         .pointerStyle(.default)
-        .help("Jump to Newest Message")
+        .tooltip("Jump to Newest Message")
         .accessibilityLabel("Jump to Newest Message")
         .accessibilityIdentifier("jump-to-newest")
     }

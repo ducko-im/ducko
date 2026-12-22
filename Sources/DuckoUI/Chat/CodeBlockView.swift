@@ -24,7 +24,7 @@ struct CodeBlockView: View {
                 Button(didCopy ? "Copied" : "Copy Code", systemImage: didCopy ? "checkmark" : "doc.on.doc", action: copy)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
-                    .help("Copy Code")
+                    .tooltip("Copy Code")
                     .padding(8)
                     .accessibilityIdentifier("code-block-copy-button")
             }

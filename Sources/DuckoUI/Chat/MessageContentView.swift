@@ -10,8 +10,11 @@ struct MessageContentView<Header: View>: View {
     /// Whether a received remote image is fetched without the viewer asking for it.
     let loadsIncomingImagesOnSight: Bool
     let transferStatus: TransferStatus?
+    let sendState: ChatMessage.SendState?
     /// Where the message stands in a run of files drawn as one bubble, or nil outside one.
     var fileGroup: MessagePosition?
+    /// Whether the message shows the time of its run of files.
+    var showsRunTime = false
     var linkPreview: LinkPreview?
     /// Stop, Retry and Remove for the transfer `transferStatus` reports on. The History window has none to give.
     var stopTransfer: (() -> Void)?
@@ -35,28 +38,34 @@ struct MessageContentView<Header: View>: View {
     }
 
     private var isFileBubble: Bool {
-        !message.isRetracted && !message.isUndecryptable && message.shownBody == nil && !isBareImage
+        !message.isRetracted && !message.isUndecryptable && message.shownBody == nil && !message.attachments.isEmpty && !isBareImage
     }
 
-    /// A run of files shows its time once, below its last file. The others keep their slot only while it reports a
-    /// transfer under way or failed.
+    /// The body without the link a titled preview stands for. The link stays in a message a search found, since it may
+    /// be what was found, and in a reply that draws its quote as text.
+    private var bodyBesidePreview: ShownMessageBody? {
+        guard let linkPreview, linkPreview.shownTitle != nil, highlight == nil, message.replyFallbackRange == nil else {
+            return message.shownBody
+        }
+        return message.shownBody?.hidingLink(to: linkPreview.url)
+    }
+
+    /// A run of files shows its time once. The other files keep their slot only while it reports a transfer under way
+    /// or failed.
     private var showsFileSlot: Bool {
-        guard fileGroup?.isLastInGroup == false else { return true }
-        return !TransferStatus.isSettled(transferStatus)
+        fileGroup == nil || showsRunTime || !TransferStatus.isSettled(transferStatus)
     }
 
     private var metadata: MessageMetadataView {
-        MessageMetadataView(message: message, style: .bubble(isOutgoing: message.isOutgoing))
+        MessageMetadataView(message: message, sendState: sendState, style: .bubble(isOutgoing: message.isOutgoing))
     }
 
     var body: some View {
         HStack(spacing: 6) {
             if TransferStatus.marksFailureBeside(message, status: transferStatus), let errorText = message.errorText {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(.red)
-                    .help(errorText)
-                    .accessibilityLabel(errorText)
-                    .accessibilityIdentifier("message-error-indicator")
+                MessageProblemMark.failed(errorText)
+            } else if sendState == .unconfirmed {
+                MessageProblemMark.unconfirmed
             }
 
             VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 4) {
@@ -93,7 +102,7 @@ struct MessageContentView<Header: View>: View {
     private var bareImage: some View {
         attachmentView(message.attachments[0])
             .overlay(alignment: .bottomTrailing) {
-                ImageTimeStrip(message: message)
+                ImageTimeStrip(message: message, sendState: sendState)
             }
     }
 
@@ -104,7 +113,7 @@ struct MessageContentView<Header: View>: View {
             }
             if showsFileSlot {
                 TransferSlotView(
-                    status: transferStatus, metadata: message, isOutgoing: message.isOutgoing,
+                    status: transferStatus, metadata: metadata, isOutgoing: message.isOutgoing,
                     stopTransfer: stopTransfer, retryTransfer: retryTransfer, removeTransfer: removeTransfer
                 )
             }
@@ -116,32 +125,54 @@ struct MessageContentView<Header: View>: View {
     }
 
     private var textBubble: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        Group {
+            let shownBody = bodyBesidePreview
+            if let linkPreview {
+                let isPreviewAlone = shownBody == nil && message.attachments.isEmpty && transferStatus == nil
+                LinkPreviewLayout {
+                    LinkPreviewCard(
+                        preview: linkPreview, isOutgoing: message.isOutgoing, metadata: isPreviewAlone ? metadata : nil
+                    )
+                    if !isPreviewAlone {
+                        textBubbleContent(shownBody, minWidth: LinkPreviewLayout.minWidth - 2 * BubbleChrome.horizontalPadding)
+                            .padding(.horizontal, BubbleChrome.horizontalPadding)
+                            .padding(.top, LinkPreviewCard.topPadding)
+                            .padding(.bottom, BubbleChrome.verticalPadding)
+                    }
+                }
+                .background(Palette.bubble(isOutgoing: message.isOutgoing))
+                .clipShape(.rect(cornerRadius: BubbleChrome.cornerRadius))
+            } else {
+                textBubbleContent(shownBody, minWidth: 0)
+                    .modifier(BubbleChrome(isOutgoing: message.isOutgoing))
+            }
+        }
+        .foregroundStyle(Palette.bubbleText(isOutgoing: message.isOutgoing))
+    }
+
+    /// The attachments, then the text with the time and marks in its corner. A message without text, such as a reply
+    /// that was all quote, still has its time and marks.
+    private func textBubbleContent(_ shownBody: ShownMessageBody?, minWidth: CGFloat) -> some View {
+        VStack(alignment: shownBody == nil ? .trailing : .leading, spacing: 4) {
             ForEach(message.attachments) { attachment in
                 attachmentView(attachment)
             }
 
-            if let shownBody = message.shownBody {
-                if let linkPreview {
-                    BubbleCornerLayout(besideLastLine: false) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            bodyView(shownBody)
-                            LinkPreviewCard(preview: linkPreview)
-                        }
-                        metadata
-                    }
-                } else if let text = singleText(of: shownBody) {
-                    BubbleCornerLayout(besideLastLine: true) {
-                        probe(text)
+            if let shownBody {
+                if let text = singleText(of: shownBody), let probedText = singleText(of: shownBody.joiningLastWords) {
+                    BubbleCornerLayout(besideLastLine: true, minWidth: minWidth) {
+                        probe(probedText)
                         selectable(text)
                         metadata
                     }
                 } else {
-                    BubbleCornerLayout(besideLastLine: false) {
+                    BubbleCornerLayout(besideLastLine: false, minWidth: minWidth) {
                         bodyView(shownBody)
                         metadata
                     }
                 }
+            } else {
+                metadata
             }
 
             if transferStatus != nil {
@@ -151,8 +182,6 @@ struct MessageContentView<Header: View>: View {
                 )
             }
         }
-        .modifier(BubbleChrome(isOutgoing: message.isOutgoing))
-        .foregroundStyle(Palette.bubbleText(isOutgoing: message.isOutgoing))
     }
 
     private func attachmentView(_ attachment: Attachment) -> AttachmentView {
@@ -198,8 +227,8 @@ struct MessageContentView<Header: View>: View {
         text.modifier(MessageTextBehavior(isOutgoing: message.isOutgoing))
     }
 
-    /// The text followed by the metadata's reserve, laid out but never shown, read or clicked. It decides whether the
-    /// metadata fits after the text's last line.
+    /// The text, given with its last words joined, followed by the metadata's reserve. It is laid out but never shown,
+    /// read or clicked, and decides whether the metadata fits after the text's last line.
     private func probe(_ text: Text) -> some View {
         Text("\(text)\(MessageMetadataView.reserveText(for: message))")
             .opacity(0)
@@ -216,8 +245,9 @@ struct MessageContentView<Header: View>: View {
     /// in its tooltip and its accessibility label rather than the notice, so the bubble's width never changes with them.
     private func noticeBubble(_ notice: String, tooltip: String = "", accessibilityLabel: String? = nil) -> some View {
         let text = Text(notice).italic()
+        let probedText = Text(AttributedString(notice).joiningLastWords).italic()
         return BubbleCornerLayout(besideLastLine: true) {
-            probe(text)
+            probe(probedText)
             text
                 .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: message.isOutgoing))
                 .accessibilityLabel(accessibilityLabel ?? notice)
@@ -246,6 +276,7 @@ extension MessageContentView where Header == EmptyView {
         actionSenderName: String,
         loadsIncomingImagesOnSight: Bool,
         transferStatus: TransferStatus?,
+        sendState: ChatMessage.SendState?,
         fileGroup: MessagePosition? = nil,
         stopTransfer: (() -> Void)? = nil,
         retryTransfer: (() -> Void)? = nil,
@@ -258,6 +289,7 @@ extension MessageContentView where Header == EmptyView {
             actionSenderName: actionSenderName,
             loadsIncomingImagesOnSight: loadsIncomingImagesOnSight,
             transferStatus: transferStatus,
+            sendState: sendState,
             fileGroup: fileGroup,
             stopTransfer: stopTransfer,
             retryTransfer: retryTransfer,

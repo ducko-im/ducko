@@ -18,6 +18,8 @@ enum TranscriptRecord: Codable {
         var htmlBody: String?
         var timestamp: Date
         var isOutgoing: Bool
+        /// Optional so records written before the flag existed decode. Written only when set.
+        var awaitsAcknowledgement: Bool?
         var isEncrypted: Bool
         /// Optional so records written before the flag existed decode. Those carry no key at all.
         var isUndecryptable: Bool?
@@ -113,6 +115,7 @@ enum TranscriptRecord: Codable {
             htmlBody: message.htmlBody,
             timestamp: message.timestamp,
             isOutgoing: message.isOutgoing,
+            awaitsAcknowledgement: message.awaitsAcknowledgement ? true : nil,
             isEncrypted: message.isEncrypted,
             isUndecryptable: message.isUndecryptable,
             undecryptableReason: message.undecryptableReason,
@@ -168,6 +171,7 @@ enum TranscriptRecord: Codable {
             htmlBody: entry.htmlBody,
             timestamp: entry.timestamp,
             isOutgoing: entry.isOutgoing,
+            awaitsAcknowledgement: entry.awaitsAcknowledgement ?? false,
             isDelivered: false,
             isEdited: false,
             type: entry.messageType,

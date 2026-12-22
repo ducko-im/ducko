@@ -672,3 +672,91 @@ extension TranscriptViewerStateScopeTests {
         #expect(await library.listedConversations.isEmpty)
     }
 }
+
+// MARK: - Reading the open day again
+
+extension TranscriptViewerStateScopeTests {
+    /// A window on alice's conversation, whose newer day is open.
+    private static func openedOnAlice() async throws -> TranscriptLibraryFixture {
+        let library = try TranscriptLibraryFixture()
+        await library.seed()
+        await library.state.load()
+        await library.state.select(.conversation(library.alice.id))?.value
+        try #require(library.state.selectedDay == library.day(3, of: library.alice))
+        return library
+    }
+
+    private static func retract(_ body: String, in library: TranscriptLibraryFixture) async throws {
+        try await library.transcripts.appendAmendment(
+            TranscriptAmendment(action: .retract, targetMessageID: library.id(body)), conversationID: library.alice.id
+        )
+    }
+
+    @Test
+    func `a day read again while another one is opened never shows under that one`() async throws {
+        let library = try await Self.openedOnAlice()
+        let (newer, older) = (library.day(3, of: library.alice), library.day(1, of: library.alice))
+        let refreshGate = await library.gates.suspendNext(.day(library.alice.id, newer.date))
+        let refresh = Task { await library.state.refreshDay() }
+        try await refreshGate.waitForArrival()
+        let openingGate = await library.gates.suspendNext(.day(library.alice.id, older.date))
+        let opening = library.state.selectDay(older)
+        try await openingGate.waitForArrival()
+
+        await refreshGate.open()
+        await refresh.value
+        #expect(library.state.selectedDay == older)
+        #expect(library.state.messages.isEmpty)
+
+        await openingGate.open()
+        await opening?.value
+        #expect(library.state.messages.map(\.body) == ["alpha one", "beta", "alpha two"])
+    }
+
+    @Test
+    func `a day's first load that a refresh overtakes keeps the newer messages, starts at the first and reveals the match`() async throws {
+        let library = try await Self.openedOnAlice()
+        library.state.toggleFind()
+        library.state.setFindText("alpha")
+        try await library.settle()
+        library.state.findNext()
+        try #require(try library.state.currentMatchID == library.id("alpha three"))
+        let list = StandInTranscriptList(attachedTo: library.state.scroller)
+        let gate = await library.gates.suspendNext(.day(library.alice.id, library.day(1, of: library.alice).date))
+        let opening = library.state.findNext()
+        try await gate.waitForArrival()
+        let isRetracted = { library.state.messages.map(\.isRetracted) }
+
+        try await Self.retract("beta", in: library)
+        await library.state.refreshDay()
+        #expect(isRetracted() == [false, true, false])
+        #expect(list.settledPositions == [.oldest])
+        #expect(list.takenRequests.isEmpty)
+
+        await gate.open()
+        await opening?.value
+        #expect(isRetracted() == [false, true, false])
+        #expect(list.settledPositions == [.oldest, .oldest])
+        #expect(try list.takenRequests == [.revealWhenShown(library.id("alpha one"))])
+    }
+
+    @Test
+    func `refreshes asked for while one is reading lead to one more, which brings in what they were asked for`() async throws {
+        let library = try await Self.openedOnAlice()
+        let read = TranscriptRead.day(library.alice.id, library.day(3, of: library.alice).date)
+        let gate = await library.gates.suspendNext(read)
+        let refresh = Task { await library.state.refreshDay() }
+        try await gate.waitForArrival()
+        let readsBefore = await library.gates.seen.count { $0 == read }
+
+        try await Self.retract("alpha three", in: library)
+        for _ in 0 ..< 3 {
+            await library.state.refreshDay()
+        }
+        await gate.open()
+        await refresh.value
+
+        #expect(await library.gates.seen.count { $0 == read } == readsBefore + 1)
+        #expect(library.state.messages.map(\.isRetracted) == [true])
+    }
+}

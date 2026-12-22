@@ -234,10 +234,8 @@ struct AttachmentView: View {
             Image(systemName: systemName)
                 .font(.largeTitle)
 
-            Text(attachment.displayFileName)
+            FileNameText(name: attachment.displayFileName)
                 .font(.caption)
-                .singleLine()
-                .truncationMode(.middle)
         }
         .foregroundStyle(Palette.bubbleText(isOutgoing: isOutgoing).opacity(0.6))
         .padding(12)
@@ -246,13 +244,24 @@ struct AttachmentView: View {
         .background(fillsFrame ? Palette.fileCard(isOutgoing: isOutgoing) : Palette.bubble(isOutgoing: isOutgoing), in: .rect(cornerRadius: fillsFrame ? 0 : 8))
     }
 
+    /// The narrowest card that shows its file symbol. A narrower one leaves the room to the name.
+    private static let minWidthWithSymbol: CGFloat = 180
+
     private var fileAttachment: some View {
+        ViewThatFits(in: .horizontal) {
+            fileCard(showsSymbol: true)
+                .frame(idealWidth: Self.minWidthWithSymbol)
+            fileCard(showsSymbol: false)
+        }
+    }
+
+    private func fileCard(showsSymbol: Bool) -> some View {
         HStack(spacing: 8) {
             if let localFileURL {
                 Button {
                     openPreview()
                 } label: {
-                    fileSummary
+                    fileSummary(showsSymbol: showsSymbol)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("attachment-preview-button")
@@ -263,7 +272,7 @@ struct AttachmentView: View {
                     revealButton(localFileURL)
                 }
             } else {
-                fileSummary
+                fileSummary(showsSymbol: showsSymbol)
 
                 if let encryptedFile {
                     Button {
@@ -274,7 +283,7 @@ struct AttachmentView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isOpeningEncryptedFile)
-                    .help("Open")
+                    .tooltip("Open")
                     .accessibilityLabel("Open")
                     .accessibilityIdentifier("encrypted-file-open-button")
                 } else if let remoteURL = attachment.remoteURL {
@@ -293,42 +302,53 @@ struct AttachmentView: View {
         .background(Palette.fileCard(isOutgoing: isOutgoing), in: .rect(cornerRadius: 8))
     }
 
-    private var fileSummary: some View {
+    private func fileSummary(showsSymbol: Bool) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: fileIcon)
-                .font(.title2)
-                .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOutgoing))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(attachment.displayFileName)
-                    .font(.callout)
-                    .singleLine()
-
-                if let oobDescription = attachment.oobDescription, !oobDescription.isEmpty {
-                    Text(oobDescription)
-                        .font(.caption)
-                        .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOutgoing))
-                        .lineLimit(2)
-                }
-
-                if let size = attachment.formattedFileSize {
-                    Text(size)
-                        .font(.caption)
-                        .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOutgoing))
-                }
-
-                // One line in every state, so the card keeps the height its row was measured at.
-                if encryptedFile != nil {
-                    Text(encryptedFileStatus)
-                        .font(.caption)
-                        .foregroundStyle(encryptedFileFailure == nil ? Palette.bubbleSecondaryText(isOutgoing: isOutgoing) : AnyShapeStyle(.orange))
-                        .singleLine()
-                }
+            if showsSymbol {
+                fileSymbol
             }
 
-            Spacer()
+            ZStack(alignment: .leading) {
+                // Keeps the card as tall without its symbol as with it.
+                fileSymbol
+                    .hidden()
+
+                VStack(alignment: .leading, spacing: 2) {
+                    FileNameText(name: attachment.displayFileName)
+                        .font(.callout)
+
+                    if let oobDescription = attachment.oobDescription, !oobDescription.isEmpty {
+                        Text(oobDescription)
+                            .font(.caption)
+                            .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOutgoing))
+                            .lineLimit(2)
+                    }
+
+                    if let size = attachment.formattedFileSize {
+                        Text(size)
+                            .font(.caption)
+                            .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOutgoing))
+                    }
+
+                    // One line in every state, so the card keeps the height its row was measured at.
+                    if encryptedFile != nil {
+                        Text(encryptedFileStatus)
+                            .font(.caption)
+                            .foregroundStyle(encryptedFileFailure == nil ? Palette.bubbleSecondaryText(isOutgoing: isOutgoing) : AnyShapeStyle(.orange))
+                            .singleLine()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .contentShape(.rect)
+    }
+
+    private var fileSymbol: some View {
+        Image(systemName: fileIcon)
+            .font(.title2)
+            .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOutgoing))
+            .accessibilityHidden(true)
     }
 
     private var localFileURL: URL? {

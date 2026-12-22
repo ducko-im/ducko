@@ -23,12 +23,13 @@ struct TranscriptRowsTests {
         transfers: [FileTransferService.ActiveTransfer] = [],
         sending: [FileTransferService.ActiveTransfer] = [],
         running: Set<UUID> = [],
+        liveSendStates: [UUID: ChatService.LiveSendState] = [:],
         previews: [UUID: LinkPreview] = [:]
     ) -> [TranscriptRow] {
         TranscriptRows.chat(
             items: messages.map(TimelineItem.message), details: chat,
             transfers: TranscriptRows.Transfers(all: transfers, sending: sending, isRunning: { running.contains($0) }),
-            linkPreview: { previews[$0.id] }
+            liveSendState: { liveSendStates[$0] }, linkPreview: { previews[$0.id] }
         )
     }
 
@@ -82,6 +83,22 @@ struct TranscriptRowsTests {
         #expect(changed(rows(messages, transfers: [transfer(0.2)]), rows(messages, transfers: [transfer(0.6)])) == [3])
     }
 
+    @Test func `how far a message's send is changes exactly its row, in the chat and in History`() {
+        let messages = (0 ..< 5).map { message(at: TimeInterval($0 * 10), isOutgoing: true) }
+        let history = { (states: [UUID: ChatService.LiveSendState]) in
+            TranscriptRows.history(
+                items: messages.map(TimelineItem.message), positions: [:], details: TranscriptRows.Details(), transfers: [],
+                liveSendState: { states[$0] }
+            )
+        }
+        let sending = [messages[2].id: ChatService.LiveSendState.sending], sent = [messages[2].id: ChatService.LiveSendState.sent]
+
+        #expect(changed(rows(messages), rows(messages, liveSendStates: sending)) == [2])
+        #expect(changed(rows(messages, liveSendStates: sending), rows(messages, liveSendStates: sent)) == [2])
+        #expect(changed(history([:]), history(sending)) == [2])
+        #expect(changed(history(sending), history(sent)) == [2])
+    }
+
     @Test func `a search result changes exactly its message's row`() {
         let messages = (0 ..< 5).map { message(at: TimeInterval($0 * 10)) }
         var chat = TranscriptRows.Details()
@@ -120,7 +137,7 @@ struct TranscriptRowsTests {
             guard case let .message(message) = row.kind else { return nil }
             return message.editText
         }
-        let historyEditTexts = TranscriptRows.history(items: messages.map(TimelineItem.message), positions: [:], details: chat, transfers: [])
+        let historyEditTexts = TranscriptRows.history(items: messages.map(TimelineItem.message), positions: [:], details: chat, transfers: [], liveSendState: { _ in nil })
             .map { row -> String? in
                 guard case let .message(message) = row.kind else { return nil }
                 return message.editText
@@ -149,7 +166,7 @@ struct TranscriptRowsTests {
 
         let rows = TranscriptRows.chat(
             items: items, details: TranscriptRows.Details(),
-            transfers: TranscriptRows.Transfers(all: [], receiving: []), linkPreview: { _ in nil }
+            transfers: TranscriptRows.Transfers(all: [], receiving: []), liveSendState: { _ in nil }, linkPreview: { _ in nil }
         )
 
         guard case let .note(_, _, noteStartsDay) = rows[1].kind, case let .message(after) = rows[2].kind else {
@@ -194,7 +211,7 @@ struct TranscriptRowsTests {
 
         let rows = TranscriptRows.chat(
             items: [.message(sent)], details: TranscriptRows.Details(displayName: "Bob"),
-            transfers: TranscriptRows.Transfers(all: [transfer(sent.id, .negotiating, .outgoing)], receiving: [receiving]), linkPreview: { _ in nil }
+            transfers: TranscriptRows.Transfers(all: [transfer(sent.id, .negotiating, .outgoing)], receiving: [receiving]), liveSendState: { _ in nil }, linkPreview: { _ in nil }
         )
 
         guard case let .message(row) = rows[0].kind else {
@@ -218,7 +235,7 @@ struct TranscriptRowsTests {
         )
 
         let rows = TranscriptRows.chat(
-            items: [], details: TranscriptRows.Details(), transfers: TranscriptRows.Transfers(all: [], receiving: [receiving]), linkPreview: { _ in nil }
+            items: [], details: TranscriptRows.Details(), transfers: TranscriptRows.Transfers(all: [], receiving: [receiving]), liveSendState: { _ in nil }, linkPreview: { _ in nil }
         )
 
         guard case let .receivingFile(file) = rows.last?.kind else {
@@ -306,7 +323,7 @@ struct TranscriptRowsTests {
 
         let chatRows = rows([sent, received], chat: TranscriptRows.Details(contactName: "Bob", ownName: "Alice"))
         let historyRows = TranscriptRows.history(
-            items: [.message(sent)], positions: [:], details: TranscriptRows.Details(ownName: "Alice"), transfers: []
+            items: [.message(sent)], positions: [:], details: TranscriptRows.Details(ownName: "Alice"), transfers: [], liveSendState: { _ in nil }
         )
 
         #expect(names(chatRows) == ["Alice", "Bob"])
@@ -324,7 +341,7 @@ struct TranscriptRowsTests {
             details: TranscriptRows.Details(
                 isGroupchat: true, displayName: "Bob", searchResults: [quoted.id, reply.id], searchQuery: "needle", currentSearchResult: reply.id
             ),
-            transfers: []
+            transfers: [], liveSendState: { _ in nil }
         )
 
         guard case let .message(row) = rows[1].kind else {
@@ -353,7 +370,8 @@ struct TranscriptRowsTests {
         transfer.rate = rate
 
         let rows = TranscriptRows.history(
-            items: [.message(sent)], positions: [:], details: TranscriptRows.Details(displayName: "Bob"), transfers: [transfer]
+            items: [.message(sent)], positions: [:], details: TranscriptRows.Details(displayName: "Bob"), transfers: [transfer],
+            liveSendState: { _ in nil }
         )
 
         guard case let .message(row) = rows[0].kind else {
@@ -495,6 +513,60 @@ struct TranscriptRowsTests {
             MessagePosition(isFirstInGroup: true, isLastInGroup: false), MessagePosition(isFirstInGroup: false, isLastInGroup: false),
             MessagePosition(isFirstInGroup: false, isLastInGroup: true)
         ])
+    }
+
+    struct RunOutcome {
+        /// The uploads after two delivered files.
+        let uploads: [FileTransferService.TransferState]
+        /// The delivered file that shows the run's time, by its place in the run.
+        let carrier: Int?
+    }
+
+    /// The messages that show their run's time, a grid's tiles among them.
+    private func timeCarriers(_ rows: [TranscriptRow]) -> [UUID] {
+        rows.flatMap { row -> [TranscriptRow.Message] in
+            switch row.kind {
+            case let .message(message): [message]
+            case let .imageGrid(grid): grid.tiles.compactMap { if case let .message(message) = $0 { message } else { nil } }
+            case .note, .sendingFile, .receivingFile, .topSlot: []
+            }
+        }.filter(\.showsRunTime).map(\.message.id)
+    }
+
+    @Test(arguments: [
+        RunOutcome(uploads: [], carrier: 1),
+        RunOutcome(uploads: [.uploading(progress: 0.5)], carrier: nil),
+        RunOutcome(uploads: [.requestingSlot], carrier: nil),
+        RunOutcome(uploads: [.failed("Refused")], carrier: 1),
+        RunOutcome(uploads: [.failed("Refused"), .failed("Refused")], carrier: 1),
+        RunOutcome(uploads: [.failed("Refused"), .uploading(progress: 0.5)], carrier: nil),
+        RunOutcome(uploads: [.uploading(progress: 0.5), .failed("Refused")], carrier: nil)
+    ], ["application/pdf", "image/png"])
+    func `a run's time is on its last delivered file once every file after it has failed`(outcome: RunOutcome, mimeType: String) {
+        let stored = sentFiles([mimeType, mimeType])
+
+        let rows = rows(stored, sending: outcome.uploads.map { upload($0, mimeType: mimeType, at: 40) })
+
+        #expect(rows.count == (mimeType == "image/png" ? 1 : 2 + outcome.uploads.count))
+        #expect(timeCarriers(rows) == outcome.carrier.map { [stored[$0].id] } ?? [])
+    }
+
+    @Test(arguments: [([1, 2], 0), ([0, 2], 1), ([0, 1], 2), ([0, 1, 2], nil)] as [([Int], Int?)])
+    func `a run's time skips failed files sent directly, and no file shows it when all failed`(failed: [Int], carrier: Int?) {
+        var sent = (0 ..< 3).map { message(at: TimeInterval($0 * 10), body: "", isOutgoing: true, localFile: true) }
+        for index in failed {
+            sent[index].errorText = "Declined"
+        }
+
+        #expect(timeCarriers(rows(sent)) == carrier.map { [sent[$0].id] } ?? [])
+    }
+
+    @Test func `each run shows its own time, and a file outside a run is marked for none`() {
+        let own = sentFiles(["application/pdf", "application/pdf"])
+        let theirs = (0 ..< 2).map { message(at: TimeInterval(40 + $0), body: "", localFile: true) }
+        let alone = message(at: 60, body: "", isOutgoing: true, localFile: true)
+
+        #expect(timeCarriers(rows(own + theirs + [alone])) == [own[1].id, theirs[1].id])
     }
 
     @Test func `consecutive images of a run share one grid row, each still its own tile, an upload among them`() {

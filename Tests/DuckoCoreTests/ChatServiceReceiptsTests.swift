@@ -35,13 +35,13 @@ private func seedChat(_ rows: [ChatMessage], in conversationID: UUID, store: Moc
 /// A message in the chat with the contact, `offset` seconds into it.
 private func row(
     _ stanzaID: String?, in conversationID: UUID, at offset: Double, isOutgoing: Bool = true,
-    errorText: String? = nil, attachments: [DuckoCore.Attachment] = []
+    awaitsAcknowledgement: Bool = false, errorText: String? = nil, attachments: [DuckoCore.Attachment] = []
 ) -> ChatMessage {
     ChatMessage(
         id: UUID(), conversationID: conversationID, stanzaID: stanzaID,
         fromJID: contactJID.description, body: stanzaID ?? "",
         timestamp: Date(timeIntervalSince1970: 1_700_000_000 + offset), isOutgoing: isOutgoing,
-        isDelivered: false, isEdited: false, type: "chat", errorText: errorText, attachments: attachments
+        awaitsAcknowledgement: awaitsAcknowledgement, isDelivered: false, isEdited: false, type: "chat", errorText: errorText, attachments: attachments
     )
 }
 
@@ -306,6 +306,62 @@ enum ChatServiceReceiptsTests {
             let messages = try await transcripts.fetchMessages(for: conversationID, before: nil, limit: 50)
             let displayed = Set(messages.filter(\.isDisplayed).compactMap(\.stanzaID))
             #expect(displayed == ["sent-1", "sent-2", "sent-3"])
+        }
+
+        /// The messages sent before it that nobody confirmed may be lost, and reading a later one does not say otherwise.
+        @Test
+        @MainActor
+        func `Displayed chat marker leaves an earlier message that may be lost as it is, until one names it`() async throws {
+            let store = makeStore()
+            let transcripts = makeTranscripts()
+            let service = makeChatService(store: store, transcripts: transcripts)
+            let conversationID = UUID()
+            let rows = [
+                row("unconfirmed", in: conversationID, at: 0, awaitsAcknowledgement: true),
+                row("acknowledged", in: conversationID, at: 1, awaitsAcknowledgement: true),
+                row("untracked", in: conversationID, at: 2),
+                row("named", in: conversationID, at: 3, awaitsAcknowledgement: true)
+            ]
+            await seedChat(rows, in: conversationID, store: store, transcripts: transcripts)
+            try await transcripts.appendAmendment(
+                TranscriptAmendment(action: .acknowledged, targetMessageID: rows[1].id), conversationID: conversationID
+            )
+
+            try await deliverMarker("named", to: service)
+
+            let marked = try await transcripts.fetchMessages(for: conversationID, before: nil, limit: 50)
+            #expect(Set(marked.filter(\.isDisplayed).compactMap(\.stanzaID)) == ["acknowledged", "untracked", "named"])
+            #expect(marked.filter(\.mayNotHaveBeenSent).map(\.stanzaID) == ["unconfirmed"])
+
+            try await deliverMarker("unconfirmed", to: service)
+
+            let cleared = try await transcripts.fetchMessages(for: conversationID, before: nil, limit: 50)
+            #expect(cleared.allSatisfy { $0.deliveryState == .read && !$0.mayNotHaveBeenSent })
+        }
+
+        /// A message whose send failed is stored as retracted. Without stream management, nothing else tells it from one that
+        /// arrived.
+        @Test
+        @MainActor
+        func `Displayed chat marker covers an earlier retracted message only when it is known to have arrived`() async throws {
+            let store = makeStore()
+            let transcripts = makeTranscripts()
+            let service = makeChatService(store: store, transcripts: transcripts)
+            let conversationID = UUID()
+            let rows = ["failed", "arrived", "named"].enumerated().map { row($1, in: conversationID, at: Double($0)) }
+            await seedChat(rows, in: conversationID, store: store, transcripts: transcripts)
+            for amendment in [
+                TranscriptAmendment(action: .retract, targetMessageID: rows[0].id),
+                TranscriptAmendment(action: .delivery, targetMessageID: rows[1].id),
+                TranscriptAmendment(action: .retract, targetMessageID: rows[1].id)
+            ] {
+                try await transcripts.appendAmendment(amendment, conversationID: conversationID)
+            }
+
+            try await deliverMarker("named", to: service)
+
+            let messages = try await transcripts.fetchMessages(for: conversationID, before: nil, limit: 50)
+            #expect(Set(messages.filter(\.isDisplayed).compactMap(\.stanzaID)) == ["arrived", "named"])
         }
 
         @Test

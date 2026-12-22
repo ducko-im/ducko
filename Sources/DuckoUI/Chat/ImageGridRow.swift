@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Consecutive images in a run of files, as a grid of square tiles in one bubble, two to a line. With an odd count, the
 /// first spans its line. Each tile is still its own message, with its own menu, or its own upload, and carries its
-/// transfer's state and buttons while that is under way or failed. A grid that ends its run carries the run's time over
-/// its last tile.
+/// transfer's state and buttons while that is under way or failed. The tile whose message shows its run's time carries it
+/// in its corner. One mark beside the grid says that at least one of its messages may not have been sent.
 struct ImageGridRow: View {
     let grid: TranscriptRow.ImageGrid
     let windowState: ChatWindowState
@@ -12,6 +12,13 @@ struct ImageGridRow: View {
     private var lastMessage: TranscriptRow.Message? {
         guard case let .message(message) = grid.tiles.last else { return nil }
         return message
+    }
+
+    private var marksUnconfirmed: Bool {
+        grid.tiles.contains { tile in
+            guard case let .message(row) = tile else { return false }
+            return row.sendState == .unconfirmed
+        }
     }
 
     /// An upload is always the user's own.
@@ -38,23 +45,25 @@ struct ImageGridRow: View {
                     .frame(width: AvatarView.defaultSize, height: AvatarView.defaultSize)
             }
 
-            VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 4) {
-                if let senderName {
-                    SenderNameLabel(nickname: senderName)
+            HStack(spacing: 6) {
+                if marksUnconfirmed {
+                    MessageProblemMark.unconfirmed
                 }
 
-                ImageGridLayout {
-                    ForEach(grid.tiles, id: \.id) { tile in
-                        ImageGridTile(tile: tile, windowState: windowState)
+                VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 4) {
+                    if let senderName {
+                        SenderNameLabel(nickname: senderName)
                     }
-                }
-                .clipShape(.rect(cornerRadius: 8))
-                .overlay(alignment: .bottomTrailing) {
-                    if grid.fileGroup.isLastInGroup, let lastMessage, TransferStatus.isSettled(lastMessage.transferStatus) {
-                        ImageTimeStrip(message: lastMessage.message)
+
+                    ImageGridLayout {
+                        ForEach(grid.tiles, id: \.id) { tile in
+                            ImageGridTile(tile: tile, windowState: windowState)
+                        }
                     }
+                    .clipShape(.rect(cornerRadius: 8))
+                    .containerShape(.rect(cornerRadius: 8))
+                    .modifier(BubbleChrome(isOutgoing: isOutgoing, groupPosition: grid.fileGroup))
                 }
-                .modifier(BubbleChrome(isOutgoing: isOutgoing, groupPosition: grid.fileGroup))
             }
             // The grid takes the width it is offered before the spacer takes the rest.
             .layoutPriority(1)
@@ -69,6 +78,8 @@ struct ImageGridRow: View {
 private struct ImageGridTile: View {
     let tile: TranscriptRow.ImageGrid.Tile
     let windowState: ChatWindowState
+
+    private static let searchMarkWidth: CGFloat = 3
 
     var body: some View {
         switch tile {
@@ -89,8 +100,15 @@ private struct ImageGridTile: View {
             }
             .overlay {
                 if let searchMatch = row.searchMatch {
-                    Rectangle()
-                        .strokeBorder(Color.yellow.opacity(searchMatch.isCurrent ? 0.9 : 0.5), lineWidth: 3)
+                    // Rounded only where the tile meets a corner of the grid.
+                    ConcentricRectangle()
+                        .stroke(Color.yellow.opacity(searchMatch.isCurrent ? 0.9 : 0.5), lineWidth: Self.searchMarkWidth)
+                        .padding(Self.searchMarkWidth / 2)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if row.showsRunTime {
+                    ImageTimeStrip(message: message, sendState: row.sendState)
                 }
             }
             .accessibilityElement(children: .contain)

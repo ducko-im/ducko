@@ -173,14 +173,20 @@ struct ChatServiceRoomArchiveTests {
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
-    @Test
-    func `The user's own room message whose echo was missed gets the archive's id, not a second row`() async throws {
+    /// The archive returns an edited message as it was first sent.
+    @Test(arguments: [false, true])
+    func `The user's own room message whose echo was missed gets the archive's id, not a second row`(isEdited: Bool) async throws {
         let harness = try await ArchiveHarness.connect()
         let ownID = UUID()
         await harness.transcripts.addMessage(ChatMessage(
             id: ownID, conversationID: harness.room.id, stanzaID: "m1", fromJID: roomJID.description, body: "hello",
             timestamp: Date(timeIntervalSince1970: 1_772_272_800), isOutgoing: true, isDelivered: false, isEdited: false, type: "groupchat"
         ))
+        if isEdited {
+            try await harness.transcripts.appendAmendment(
+                TranscriptAmendment(action: .edit, targetMessageID: ownID, body: "hello again"), conversationID: harness.room.id
+            )
+        }
         let echo = RoomEntry(nick: "alice", occupantID: "occupant-alice", id: "m1", stamp: "10:00:00", body: "hello")
 
         let fetch = harness.fetchHistory()
@@ -188,7 +194,9 @@ struct ChatServiceRoomArchiveTests {
         try await harness.answerNextQuery(with: [echo], complete: true, answered: &answered)
         _ = try await fetch.value
 
-        #expect(try await harness.storedMessages().map(\.id) == [ownID])
+        let stored = try await harness.storedMessages()
+        #expect(stored.map(\.id) == [ownID])
+        #expect(stored.first?.body == (isEdited ? "hello again" : "hello"))
         #expect(try await harness.transcripts.findMessage(serverID: "arch-m1", conversationID: harness.room.id)?.id == ownID)
         await harness.accountService.disconnect(accountID: harness.accountID)
     }

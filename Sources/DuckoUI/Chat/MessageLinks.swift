@@ -6,6 +6,7 @@ import SwiftUI
 /// as a path on this Mac, stays plain text.
 enum MessageLinks {
     private nonisolated(unsafe) static let memo = StringMemo<AttributedString>()
+    private nonisolated(unsafe) static let addressMemo = StringMemo<String?>()
 
     static let detector: NSDataDetector = {
         do {
@@ -54,5 +55,49 @@ enum MessageLinks {
             text[run.range].swiftUI.underlineStyle = .single
         }
         return text
+    }
+
+    /// `text` without its link to `previewedURL`, for a bubble that shows a preview of that link. It is empty when the
+    /// link was all there was, and `text` itself when the link has to stay.
+    ///
+    /// Only the first previewable link goes, since that is the one a message is previewed by. Beside other text it has
+    /// to be a spelled-out address at the start or end, set apart by white space. Anywhere else, or written as
+    /// `example.com`, it may be part of a sentence. An imported link also stays when its label says anything but its
+    /// address.
+    static func hidingLink(to previewedURL: String, in text: AttributedString) -> AttributedString {
+        let previewedLink = text.runs[\.link].first { link, _ in link?.isPreviewable == true }
+        guard let (link, range) = previewedLink, link?.absoluteString == previewedURL else { return text }
+        // Compared by code point, since a link can end within a character, as before a combining accent.
+        let scalars = text.unicodeScalars
+        let label = String(String.UnicodeScalarView(scalars[range]))
+        guard address(spelledOutBy: label) == previewedURL else { return text }
+        let isFirst = scalars[..<range.lowerBound].allSatisfy(\.properties.isWhitespace)
+        let isLast = scalars[range.upperBound...].allSatisfy(\.properties.isWhitespace)
+        if isFirst, isLast { return AttributedString() }
+
+        guard ["http://", "https://"].contains(where: label.lowercased().hasPrefix) else { return text }
+        if isFirst, scalars[range.upperBound].properties.isWhitespace {
+            return trimmingWhitespace(range.upperBound ..< text.endIndex, in: text)
+        }
+        if isLast, scalars[scalars.index(before: range.lowerBound)].properties.isWhitespace {
+            return trimmingWhitespace(text.startIndex ..< range.lowerBound, in: text)
+        }
+        return text
+    }
+
+    /// The address `label` is, or nil when it is not one address and nothing else. Kept like `linked(_:)`'s result.
+    private static func address(spelledOutBy label: String) -> String? {
+        addressMemo.value(for: label) { label in
+            let wholeLabel = NSRange(label.startIndex..., in: label)
+            guard let match = detector.firstMatch(in: label, range: wholeLabel), match.range == wholeLabel else { return nil }
+            return match.url?.absoluteString
+        }
+    }
+
+    private static func trimmingWhitespace(_ range: Range<AttributedString.Index>, in text: AttributedString) -> AttributedString {
+        let scalars = text.unicodeScalars[range]
+        guard let first = scalars.firstIndex(where: { !$0.properties.isWhitespace }),
+              let last = scalars.lastIndex(where: { !$0.properties.isWhitespace }) else { return AttributedString() }
+        return AttributedString(text[first ..< scalars.index(after: last)])
     }
 }

@@ -8,11 +8,14 @@ public actor MockTranscriptStore: TranscriptStore {
     public private(set) var deletedTranscriptConversationIDs: [UUID] = []
     /// The days `matchingMessages` was asked for, in the order asked.
     public private(set) var matchedDays: [TranscriptDay] = []
+    /// The stanza ids `findMessages(stanzaID:conversationID:)` was asked for, for which the file store reads the whole
+    /// transcript.
+    public private(set) var searchedStanzaIDs: [String] = []
     private var fetchMessagesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchNotesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var deleteTranscriptsError: (any Error)?
     private var findMessageByIDError: (any Error)?
-    private var failingAmendmentGate: (entered: AsyncSemaphore, release: AsyncSemaphore, error: any Error)?
+    private var amendmentGate: (entered: AsyncSemaphore, release: AsyncSemaphore, error: (any Error)?)?
 
     /// The file store keeps one file per GMT day.
     private static let dayCalendar: Calendar = {
@@ -46,9 +49,9 @@ public actor MockTranscriptStore: TranscriptStore {
     }
 
     /// Holds the next `appendAmendment(_:conversationID:)` until `release` is signaled, signaling `entered` once it is
-    /// held, then throws `error`, appending nothing.
-    public func installFailingAmendmentGate(entered: AsyncSemaphore, release: AsyncSemaphore, error: any Error) {
-        failingAmendmentGate = (entered, release, error)
+    /// held. With `error`, or for a caller cancelled meanwhile, it then throws, appending nothing.
+    public func installAmendmentGate(entered: AsyncSemaphore, release: AsyncSemaphore, error: (any Error)? = nil) {
+        amendmentGate = (entered, release, error)
     }
 
     public func addMessage(_ message: ChatMessage) {
@@ -66,11 +69,12 @@ public actor MockTranscriptStore: TranscriptStore {
     }
 
     public func appendAmendment(_ amendment: TranscriptAmendment, conversationID: UUID) async throws {
-        if let gate = failingAmendmentGate {
-            failingAmendmentGate = nil
+        if let gate = amendmentGate {
+            amendmentGate = nil
             await gate.entered.signal()
             await gate.release.wait()
-            throw gate.error
+            if let error = gate.error { throw error }
+            try Task.checkCancellation()
         }
         amendments.append((amendment, conversationID))
     }
@@ -160,6 +164,7 @@ public actor MockTranscriptStore: TranscriptStore {
     }
 
     public func findMessages(stanzaID: String, conversationID: UUID) async throws -> [ChatMessage] {
+        searchedStanzaIDs.append(stanzaID)
         let matched = messages.filter { $0.stanzaID == stanzaID && $0.conversationID == conversationID }
         // As in the file store: the newest day's matches first, and within a day in the order they were appended.
         let newestDayFirst = matched.enumerated().sorted { lhs, rhs in

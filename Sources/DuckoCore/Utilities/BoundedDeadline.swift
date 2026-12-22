@@ -9,7 +9,7 @@ func runBounded(within deadline: Duration, _ work: @escaping @Sendable () async 
 }
 
 /// Runs `work` as `runBounded(within:_:)` does, and returns its result, or `fallback` when the deadline elapses first.
-func runBounded<Value: Sendable>(
+package func runBounded<Value: Sendable>(
     within deadline: Duration,
     orElse fallback: Value,
     _ work: @escaping @Sendable () async -> Value

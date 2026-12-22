@@ -31,16 +31,27 @@ func playSCRAMSession(on transport: MockTransport, bindReply: String = testBindR
 
 /// Simulates a connect handshake without TLS.
 func simulateNoTLSConnect(_ transport: MockTransport, postAuthFeatures: String = testFeaturesBind) async {
+    await authenticate(on: transport, postAuthFeatures: postAuthFeatures)
+    await transport.waitForSent(count: 4) // bind IQ sent
+    await transport.simulateReceive(testBindResult)
+}
+
+/// Plays a sign-in without TLS on `transport` until the server offers `postAuthFeatures` on the authenticated stream.
+func authenticate(on transport: MockTransport, postAuthFeatures: String) async {
     await transport.waitForSent(count: 1) // stream opening sent
-    await transport.simulateReceive(testServerStreamOpen)
-    await transport.simulateReceive(testFeaturesNoTLS)
+    await transport.simulateReceive(testServerStreamOpen + testFeaturesNoTLS)
     await transport.waitForSent(count: 2) // auth element sent
     await transport.simulateReceive("<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>")
     await transport.waitForSent(count: 3) // post-auth stream opening sent
-    await transport.simulateReceive(testServerStreamOpen)
-    await transport.simulateReceive(postAuthFeatures)
-    await transport.waitForSent(count: 4) // bind IQ sent
+    await transport.simulateReceive(testServerStreamOpen + postAuthFeatures)
+}
+
+/// Answers the bind request on `transport`, which sent `count` times before it, and waits for the `<enable/>` that
+/// follows.
+func bindAwaitingEnable(on transport: MockTransport, sentBefore count: Int) async {
+    await transport.waitForSent(count: count + 1) // bind IQ sent
     await transport.simulateReceive(testBindResult)
+    await transport.waitForSent(count: count + 2) // SM <enable> sent
 }
 
 /// Drives a full mock handshake for an already-loaded account until its client reaches `.connected`, returning

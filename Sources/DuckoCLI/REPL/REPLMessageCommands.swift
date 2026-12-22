@@ -68,7 +68,7 @@ func handleHistoryCommand(_ arguments: String, context: REPLContext) async {
             jid: bareJID, among: messages, before: nil,
             environment: context.environment, accountID: context.accountID
         )
-        printHistory(messages, notes: notes, formatter: context.formatter, accountJID: context.accountJID)
+        await printHistory(messages, notes: notes, environment: context.environment, formatter: context.formatter, accountJID: context.accountJID)
     } catch {
         print(context.formatter.formatError(error))
     }
@@ -130,7 +130,7 @@ func handleReplyREPLCommand(_ arguments: String, context: REPLContext) async {
         try await context.environment.chatService.sendMessage(body, in: conversation, replyingTo: lastIncoming, accountID: context.accountID)
         print(context.formatter.formatMessage(ChatMessage.displayPlaceholder(
             fromJID: jidString, body: body, replyToID: replyReference
-        ), accountJID: context.accountJID))
+        ), accountJID: context.accountJID, liveSendState: nil))
     } catch {
         print(context.formatter.formatError(error))
     }
@@ -153,7 +153,7 @@ func handleSearchREPLCommand(_ arguments: String, context: REPLContext) async {
             jid: bareJID, query: query, limit: 20,
             environment: context.environment, accountID: context.accountID
         )
-        printSearchResults(days, ofAllConversations: false, formatter: context.formatter, accountJID: context.accountJID)
+        await printSearchResults(days, ofAllConversations: false, environment: context.environment, formatter: context.formatter, accountJID: context.accountJID)
     } catch {
         print(context.formatter.formatError(error))
     }
@@ -165,7 +165,7 @@ func handleSearchAllREPLCommand(_ query: String, context: REPLContext) async {
             jid: nil, query: query, limit: 20,
             environment: context.environment, accountID: context.accountID
         )
-        printSearchResults(days, ofAllConversations: true, formatter: context.formatter, accountJID: context.accountJID)
+        await printSearchResults(days, ofAllConversations: true, environment: context.environment, formatter: context.formatter, accountJID: context.accountJID)
     } catch {
         print(context.formatter.formatError(error))
     }

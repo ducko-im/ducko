@@ -495,19 +495,25 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
 
         let fullJID: FullJID
         let bound: XMLElement?
+        let resumeFailed: XMLElement?
         switch authResult {
         case let .resumed(resumed, identifier):
             try checkBoundIdentity(identifier.bareJID)
             return try await completeInlineResume(resumed, sm: sm)
-        case let .session(jid, boundElement):
+        case let .session(jid, boundElement, failedElement):
             try checkBoundIdentity(jid.bareJID)
             fullJID = jid
             bound = boundElement
+            resumeFailed = failedElement
         }
         // The resume failed or went unanswered, so the session `<bound/>` started takes over.
         if resumeElement != nil {
             log.info("Stream resumption failed, continuing with a new session")
-            sm?.resetResumption()
+            if let resumeFailed {
+                _ = sm?.processResumeResponse(resumeFailed)
+            } else {
+                sm?.resetResumption()
+            }
         }
         try await awaitSASL2PostAuthFeatures(reader: reader)
 
@@ -530,14 +536,18 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
         }
         let sessionFeatures = sm.sessionFeatures
         serverStreamLock.withLock { $0.features = sessionFeatures }
-        try await adoptResumedStream(jid: jid, retransmitQueue: retransmitQueue)
+        try await adoptResumedStream(jid: jid, retransmitQueue: retransmitQueue, sm: sm)
         return true
     }
 
-    /// Resends what the server had not acknowledged before the drop and carries the stream on as `jid`.
-    private func adoptResumedStream(jid: FullJID, retransmitQueue: [XMLElement]) async throws {
+    /// Resends what the server had not acknowledged before the drop and carries the stream on as `jid`. One `<r/>` asks
+    /// for the acknowledgement of all content messages among it.
+    private func adoptResumedStream(jid: FullJID, retransmitQueue: [XMLElement], sm: StreamManagementModule) async throws {
         for stanza in retransmitQueue {
             try await connection.send(XMPPStreamWriter.stanza(stanza))
+        }
+        if let ackRequest = retransmitQueue.lazy.compactMap(sm.ackRequest).first {
+            try await connection.send(XMPPStreamWriter.stanza(ackRequest))
         }
         log.notice("Stream resumed")
         log.debug("The resumed stream's JID is \(jid)")
@@ -692,7 +702,7 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
 
     /// `onAccepted` runs once the stanza is taken for this session, before the write. See `ModuleContext.sendStanza`.
     /// A `<message>` waits until the session's setup has completed, so it never goes out on a session that ends before
-    /// it is set up.
+    /// it is set up. While stream management is enabled, a content message goes out with an `<r/>` in the same write.
     public func send(_ stanza: any XMPPStanza, onAccepted: ModuleContext.StanzaAcceptanceHandler? = nil) async throws {
         if stanza.element.name == "message" {
             try await awaitSessionReady()
@@ -704,7 +714,12 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
             interceptor.processOutgoing(stanza.element)
         }
         onAccepted?()
-        try await connection.send(XMPPStreamWriter.stanza(stanza.element))
+        var bytes = XMPPStreamWriter.stanza(stanza.element)
+        let sm = modules[ObjectIdentifier(StreamManagementModule.self)] as? StreamManagementModule
+        if let ackRequest = sm?.ackRequest(after: stanza.element) {
+            bytes += XMPPStreamWriter.stanza(ackRequest)
+        }
+        try await connection.send(bytes)
     }
 
     /// Sends an IQ and awaits the matching result. Returns the result's child element or `nil`.
@@ -801,7 +816,7 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
 
         switch result {
         case let .resumed(jid, retransmitQueue):
-            try await adoptResumedStream(jid: jid, retransmitQueue: retransmitQueue)
+            try await adoptResumedStream(jid: jid, retransmitQueue: retransmitQueue, sm: sm)
             return true
         case .failed:
             log.info("Stream resumption failed, continuing with a new session")

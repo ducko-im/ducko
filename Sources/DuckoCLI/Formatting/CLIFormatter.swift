@@ -3,7 +3,8 @@ import DuckoXMPP
 import Foundation
 
 protocol CLIFormatter: Sendable {
-    func formatMessage(_ message: ChatMessage, accountJID: BareJID?) -> String
+    /// `liveSendState` is what `ChatService` knows of a message this process sent, ahead of what is stored.
+    func formatMessage(_ message: ChatMessage, accountJID: BareJID?, liveSendState: ChatService.LiveSendState?) -> String
     func formatNote(_ note: TimelineNote, contactName: String) -> String
     /// The line that introduces one day of one conversation in the results of a search over all conversations.
     func formatSearchDay(jid: JID, day: Date, matchCount: Int) -> String
@@ -25,6 +26,9 @@ protocol CLIFormatter: Sendable {
     /// message, except that a `/me` line the user sent from another device names the row's sender address rather than
     /// the account's. A room's message names its sender as a room line does, `room/nick`, after `[PM]` in a private chat.
     func formatEncryptedMessage(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String
+    /// The warning that `message`, sent in `conversation`, may be lost: its session ended without a sign that the server
+    /// has it.
+    func formatUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String
     /// `jid` is `room/nick` for an occupant typing in a room, and a bare address otherwise.
     func formatTypingIndicator(from jid: JID, state: ChatState) -> String?
     func formatRoom(_ room: DiscoveredRoom) -> String
@@ -143,6 +147,11 @@ func accountSecurityText(_ account: Account) -> String {
     case .browser:
         return "Sign-in: browser, \(tls)"
     }
+}
+
+/// The line the human-readable formatters print for a message that may not have been sent, with its text on one line.
+func unconfirmedSendLine(_ message: ChatMessage, in conversation: Conversation) -> String {
+    "\(ChatMessage.unconfirmedNotice) to \(conversationAddress(conversation)): \(message.previewText.collapsedToOneLine ?? "")"
 }
 
 /// `message` with its sender written as a room line names them: `room/nick` in a room, after `[PM]` in a room's private

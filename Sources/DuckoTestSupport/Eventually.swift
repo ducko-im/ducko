@@ -16,3 +16,11 @@ public func eventually(
     try #require(result != nil, "Condition did not hold in time", sourceLocation: sourceLocation)
     try result?.get()
 }
+
+/// Gives work that should not happen the time to happen, for a test that then finds it did not. The test proves first
+/// that whatever would start it has run.
+public func leaveTimeForUnwantedWork(isolation _: isolated (any Actor)? = #isolation) async {
+    for _ in 0 ..< 200 {
+        await Task.yield()
+    }
+}

@@ -26,9 +26,16 @@ struct EmptyRoster: LoopbackIQResponder {
     }
 }
 
+/// How a `LoopbackXMPPServer` with stream management (XEP-0198) takes a request for its acknowledgement: it says what it
+/// received, or nothing.
+enum LoopbackAcknowledgement {
+    case answered, withheld
+}
+
 /// A plaintext XMPP server on a loopback port that offers `mechanisms`, signs in any credentials and binds
 /// `alice@example.com/fixture`. It confirms other sets, bounces other gets with `service-unavailable`, and lets
-/// `responder` answer first. A room join is confirmed with the occupant's own presence.
+/// `responder` answer first. A room join is confirmed with the occupant's own presence. It has stream management only
+/// when `acknowledgement` is given.
 actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
     private let queue = DispatchQueue(label: "ducko.loopback-xmpp")
     private var listener: NWListener?
@@ -37,11 +44,15 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
     private(set) var authenticated = false
     private var responder: Responder
     private let mechanisms: [String]
+    private let acknowledgement: LoopbackAcknowledgement?
+    /// The stanzas received since stream management was turned on.
+    private var handledStanzas = 0
     private(set) var sawStreamClose = false
 
-    init(responder: Responder, mechanisms: [String] = ["PLAIN"]) {
+    init(responder: Responder, mechanisms: [String] = ["PLAIN"], acknowledgement: LoopbackAcknowledgement? = nil) {
         self.responder = responder
         self.mechanisms = mechanisms
+        self.acknowledgement = acknowledgement
     }
 
     /// The responder as its replies so far left it.
@@ -88,7 +99,7 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
             for event in parser.parse(Array(data)) {
                 switch event {
                 case .streamOpened:
-                    send("<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='example.com' version='1.0'><stream:features>" + (authenticated ? "<bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/>" : offeredMechanisms) + "</stream:features>")
+                    send("<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='example.com' version='1.0'><stream:features>" + (authenticated ? sessionFeatures : offeredMechanisms) + "</stream:features>")
                 case let .stanzaReceived(element): handle(element)
                 case .streamClosed:
                     sawStreamClose = true
@@ -104,7 +115,20 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
         "<mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>" + mechanisms.map { "<mechanism>\($0)</mechanism>" }.joined() + "</mechanisms>"
     }
 
+    private var sessionFeatures: String {
+        "<bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/>" + (acknowledgement == nil ? "" : "<sm xmlns='urn:xmpp:sm:3'/>")
+    }
+
     private func handle(_ element: DuckoXMPP.XMLElement) {
+        switch element.name {
+        case "enable":
+            handledStanzas = 0
+            send("<enabled xmlns='urn:xmpp:sm:3'/>")
+        case "r":
+            if acknowledgement == .answered { send("<a xmlns='urn:xmpp:sm:3' h='\(handledStanzas)'/>") }
+        case "iq", "message", "presence": handledStanzas += 1
+        default: break
+        }
         if element.name == "auth" {
             authenticated = true
             parser = XMPPStreamParser()
@@ -136,17 +160,18 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
     }
 }
 
-/// Runs `body` against a `LoopbackXMPPServer` answering with `responder` and offering `mechanisms`, in a throwaway
+/// Runs `body` against a `LoopbackXMPPServer` with `responder`, `mechanisms` and `acknowledgement`, in a throwaway
 /// profile named after `profileName` that holds an account signing in to it. The server stops and the profile goes on
 /// every exit.
 @MainActor
 func withLoopbackServer<Responder: LoopbackIQResponder, T>(
     responder: Responder,
     mechanisms: [String] = ["PLAIN"],
+    acknowledgement: LoopbackAcknowledgement? = nil,
     profile profileName: String,
     _ body: (LoopbackXMPPServer<Responder>, ThrowawayProfile) async throws -> T
 ) async throws -> T {
-    let server = LoopbackXMPPServer(responder: responder, mechanisms: mechanisms)
+    let server = LoopbackXMPPServer(responder: responder, mechanisms: mechanisms, acknowledgement: acknowledgement)
     let port = try await server.start()
     do {
         let profile = try ThrowawayProfile(named: profileName)

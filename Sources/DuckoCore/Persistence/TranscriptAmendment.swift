@@ -3,6 +3,8 @@ import Foundation
 public struct TranscriptAmendment: Sendable {
     public enum Action: String, Sendable, Codable {
         case edit, retract, delivery, displayed, error
+        /// Records that the server has a message this device sent.
+        case acknowledged
         /// Fills in the text of a message stored as undecryptable, once another copy of it was decrypted.
         case decrypted
         /// Records `serverID` on a message stored before the server assigned one, such as the user's own room message
@@ -94,6 +96,8 @@ package extension ChatMessage {
             retractedAt = amendment.timestamp
             body = ""
             htmlBody = nil
+        case .acknowledged:
+            isAcknowledged = true
         case .delivery:
             isDelivered = true
         case .displayed:

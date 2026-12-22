@@ -47,7 +47,8 @@ struct SASL2Authenticator {
         /// The `<resumed/>` answering an inline `<resume/>`, with the `<authorization-identifier>` the success named. The
         /// stream keeps the JID of the session it resumes.
         case resumed(XMLElement, identifier: JID)
-        case session(FullJID, bound: XMLElement?)
+        /// A new session. `resumeFailed` is the `<failed/>` answering an inline `<resume/>`.
+        case session(FullJID, bound: XMLElement?, resumeFailed: XMLElement?)
     }
 
     /// Result of a SASL2 exchange step.
@@ -353,7 +354,11 @@ struct SASL2Authenticator {
         guard let fullJID = jid.flatMap(FullJID.parse) else {
             return .failure(.accountAddressMissing)
         }
-        return .success(.session(fullJID, bound: stanza.child(named: "bound", namespace: XMPPNamespaces.bind2)))
+        return .success(.session(
+            fullJID,
+            bound: stanza.child(named: "bound", namespace: XMPPNamespaces.bind2),
+            resumeFailed: stanza.child(named: "failed", namespace: XMPPNamespaces.sm)
+        ))
     }
 
     // MARK: - Active Mechanism
