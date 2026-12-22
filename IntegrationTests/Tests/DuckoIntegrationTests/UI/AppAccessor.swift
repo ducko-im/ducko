@@ -981,7 +981,17 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         ) else {
             throw TestHarnessError.elementNotFound(identifier: "sheet-button[\(label)]")
         }
-        try axDriver.perform(action: kAXPressAction, on: button, identifier: "sheet-button[\(label)]")
+        do {
+            try axDriver.perform(action: kAXPressAction, on: button, identifier: "sheet-button[\(label)]")
+        } catch {
+            // The action can dismiss the sheet while the press is still in flight, so AX reports an error for an action
+            // that committed. Dismissal decides.
+            do {
+                try await waitForSheetDismissed()
+            } catch _ {
+                throw error
+            }
+        }
     }
 
     /// Polls until the application has no `kAXSheetRole` descendant. Use
