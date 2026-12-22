@@ -248,6 +248,8 @@ HStack {
 .accessibilityLabel("4.5 stars, 2,304 reviews")
 ```
 
+When the same view switches between `.contain` and `.combine`, give it a new identity with `.id(_:)` on the condition. Seen on macOS 27: a view that went from `.contain` to `.combine` kept its text as a separate label beside the combined value, which VoiceOver would read twice.
+
 **`.contain`** — Groups elements but still exposes each child individually. Used for containers that need a group label while preserving child navigability.
 
 **`.ignore`** — Hides all children from VoiceOver. Use for decorative containers.
