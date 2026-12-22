@@ -36,7 +36,7 @@ struct DetailSurface: View {
   var body: some View {
     GeometryReader { geometry in
       ScrollViewReader { proxy in
-        ScrollView(.vertical, showsIndicators: false) {
+        ScrollView(.vertical) {
           VStack(spacing: 0) {
             PrimaryContent(progress: revealProgress)
               .frame(height: geometry.size.height)
@@ -52,6 +52,7 @@ struct DetailSurface: View {
           }
           .scrollTargetLayout()
         }
+        .scrollIndicators(.hidden)
         .scrollTargetBehavior(.paging)
         .onScrollGeometryChange(for: CGFloat.self, of: { scroll in
           scroll.contentOffset.y + scroll.contentInsets.top

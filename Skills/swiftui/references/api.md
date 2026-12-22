@@ -25,7 +25,7 @@ Also check the Dynamic Type deprecations in [accessibility.md](accessibility.md)
 - When referencing images from an asset catalog, prefer the generated symbol asset API when the project is configured to use them: `Image(.avatar)` rather than `Image("avatar")`.
 - When targeting iOS 26 and later, SwiftUI has a native `WebView` view type that replaces almost all uses of hand-wrapped `WKWebView` inside `UIViewRepresentable`. To use it, make sure to include `import WebKit`.
 - macOS 26+: `ForEach` over an `enumerated()` sequence should not convert to an array first; use `ForEach(items.enumerated(), id: \.element.id)` directly. The `RandomAccessCollection` conformance that allows this is gated to the 26 releases, so earlier targets keep `ForEach(Array(items.enumerated()), id: \.element.id)`.
-- When hiding scroll indicators, use `.scrollIndicators(.hidden)` rather than `showsIndicators: false` in the initializer.
+- When hiding scroll indicators, use `.scrollIndicators(.hidden)` rather than `showsIndicators: false` in the initializer. On macOS, use `.never` where no scroll bar may appear; see [Hiding Scroll Indicators](scroll-patterns.md#hiding-scroll-indicators).
 - Never concatenate `Text` values or construct a `Text` label by adding strings. For example, use `Text("Folder: \(folderName)")` instead of `Text("Folder: " + folderName)`: interpolation retains a localization key, while string addition produces a plain `String` whose literal prefix is not localized.
 
 For example, the usage of `+` here is bad and deprecated:

@@ -303,7 +303,65 @@ Probed on macOS 27:
 
 On macOS a `DragGesture` can be cancelled (system interruption, view churn mid-drag) with **no callback at all** — there is no `onCancelled`, and `.onEnded` is skipped. Any per-gesture state that only `.onEnded` clears goes stale, and the next press silently continues the dead session.
 
-Defenses: detect a fresh gesture inside `.onChanged` (compare `value.startLocation` against the active session's recorded start; a differing start means the old session was abandoned — reset it), keep one reset function shared by `.onEnded` and that recovery path, and clear live sessions whenever an external mutation (undo, a menu command) invalidates what the session snapshotted. `@GestureState` auto-resets on cancellation and can serve as a cancellation detector, but it cannot drive imperative session state by itself.
+Keep the whole drag state in a `@GestureState`, written in `.updating`. SwiftUI resets it however the drag ends, so there is nothing to clean up. On macOS 27.0.1 it reset after a release, after the dragged view was removed and after the app was hidden mid-drag. Declare it in the container, so that it outlives the dragged item:
+
+```swift
+struct Drag: Equatable {
+    let id: Item.ID
+    let grabOffset: CGFloat
+    var pointerX: CGFloat
+}
+
+@GestureState private var drag: Drag?
+
+private func dragGesture(for item: Item) -> some Gesture {
+    DragGesture(minimumDistance: 3, coordinateSpace: .named("strip"))
+        .updating($drag) { value, drag, _ in
+            if drag == nil {
+                let grabOffset = value.startLocation.x - leadingX(of: item)
+                drag = Drag(id: item.id, grabOffset: grabOffset, pointerX: value.location.x)
+            }
+            drag?.pointerX = value.location.x
+        }
+}
+```
+
+Store only what the grab and the pointer say, and derive the rest from the current model, so that an undo or a menu command mid-drag cannot leave the drag state stale.
+
+For state that must live elsewhere, set a `@GestureState` flag in `.updating` and clean up when it goes back to `false`. This one path covers release and cancellation, provided that the flag and its `onChange` sit on the container: on the dragged item, they would go away with it. Also clear that state when an external change invalidates what it recorded.
+
+```swift
+@GestureState private var isDragging = false
+
+var body: some View {
+    ZStack(alignment: .leading) {
+        ForEach(items) { item in
+            ItemView(item: item)
+                .gesture(DragGesture().updating($isDragging) { _, isDragging, _ in isDragging = true })
+        }
+    }
+    .onChange(of: isDragging) {
+        if !isDragging { endSession() }
+    }
+}
+```
+
+### Reordering by drag
+
+Write the reorder by hand only where `reorderable()` is unavailable or does not fit (see [Reordering and swipe actions](views.md#reordering-and-swipe-actions)). The behavior described here was observed on macOS 27.0.1 with a horizontal strip.
+
+- Hold the drag as described in the previous section.
+- Place the items in a `ZStack(alignment: .leading)`, each by an `.offset` computed from the order and the widths, and give the stack a frame of the total width, since offsets add nothing to its size. The dragged item's offset follows the pointer without animation while the others glide. In an `HStack`, the dragged item's own layout move would animate against the pointer.
+- Put `.geometryGroup()` before the `.offset`, and `.transition(.identity)` on content that is swapped inside the item, such as a close button shown on hover. Otherwise a view that appears during the glide is drawn at the item's destination and fades in there, away from the item.
+- Raise the dragged item with `.zIndex`, and keep it raised until the next drag starts. Keep its ID in `@State`, set in `onChange` of the dragged item's ID when a drag starts, because the gesture state is gone on release. The item still covers its neighbors then, so a `zIndex` that ends with the drag lets their content draw over it during the glide.
+- In a strip that scrolls, turn the glide off when an item is added or removed: `.transaction(value: items.count) { $0.animation = nil }` between the `.offset` and the `.animation`. Removing an item from a strip scrolled to its end corrects the scroll offset at once, and gliding items flicker behind it.
+- Add no special handling for menu shortcuts pressed during a drag, but still derive from the current model as in the previous section, since items can change in other ways mid-drag. While a SwiftUI `DragGesture` was held, posted key events reached no menu item, either then or after the release. They do reach one while a plain `NSView` tracks the mouse. This was seen with synthetic events only.
+- Keep the order in its owner alone. A second order in the view would need its own cleanup after a cancelled drag.
+- Derive the index the item belongs at from the drag state and the scroll offset, and move the item in `onChange` of that index. The gesture's callbacks don't run while the strip scrolls under a resting pointer.
+- Let the item pass a neighbor at the neighbor's middle, measured with the dragged item left out of the row. Measured against the current places, items of unequal width can swap back and forth.
+- When limiting the dragged item to the visible area, let it stick out as far as it did when grabbed. Otherwise a partly visible item jumps on the first movement.
+- Ignore a drag that starts on a `Button` inside the item. Such a drag freezes the item on screen while the gesture's callbacks still run, so the order would change under a frozen item. Decide this once, on the first callback, and keep the answer in the gesture state, such as `enum Press { case ignored, dragging(Drag) }` in place of `Drag`. A state left `nil` is judged again on the next callback, and the drag starts after all when the items have shifted under the held pointer.
+- When the strip scrolls, measure the pointer in the `ScrollView`'s coordinate space and add the scroll offset, so that the item stays under a resting pointer. For scrolling at the edges, see [Horizontal Strips](scroll-patterns.md#horizontal-strips-macos).
 
 ---
 

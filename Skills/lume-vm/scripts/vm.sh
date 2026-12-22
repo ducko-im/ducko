@@ -81,7 +81,8 @@ running() { lume ls --storage "$STORAGE" 2>/dev/null | awk -v vm="$VM" '$1 == vm
 # path, because the share's folder name can match another checkout's.
 require_this_checkout() {
     running || { echo "the VM is not running; run vm.sh start" >&2; exit 1; }
-    local serving=$(guest "cat ${(qq)GUEST_EXCHANGE}/vm-checkout 2>/dev/null" || true)
+    local serving
+    serving=$(guest "cat ${(qq)GUEST_EXCHANGE}/vm-checkout 2>/dev/null || true") || { echo "the VM did not answer over SSH; run the command again" >&2; exit 1; }
     serving=${serving//$'\r'/}
     if [[ $serving != "$REPO" ]]; then
         echo "the VM is serving ${serving:-another checkout}, probably for another session; ask that session if you can message it, otherwise wait or ask the user, and restart it from this checkout (vm.sh stop && vm.sh start) only once that session or the user confirms it is free" >&2

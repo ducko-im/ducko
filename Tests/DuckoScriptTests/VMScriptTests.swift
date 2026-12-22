@@ -12,6 +12,14 @@ struct VMScriptTests {
         #expect(!run.guestCommands.contains { $0.contains("rsync") })
     }
 
+    @Test func `sync tells a VM that does not answer from one started from another checkout`() throws {
+        let run = try runVM(["sync"], servesThisCheckout: true, answers: false)
+        #expect(run.result.exitCode == 1)
+        #expect(run.result.stderr.contains("the VM did not answer over SSH"))
+        #expect(!run.result.stderr.contains("serving"))
+        #expect(!run.guestCommands.contains { $0.contains("rsync") })
+    }
+
     @Test func `sync copies the tree without the credentials file and keeps the build folders`() throws {
         let run = try runVM(["sync"], servesThisCheckout: true)
         #expect(run.result.exitCode == 0, "sync failed: \(run.result.stderr)")
@@ -260,7 +268,9 @@ struct VMScriptTests {
 
     /// Runs a copy of `vm.sh` placed in a stand-in checkout, so the paths it
     /// derives from its own location stay inside the temporary folder.
-    private func runVM(_ arguments: [String], servesThisCheckout: Bool) throws -> (result: ScriptResult, guestCommands: [String]) {
+    private func runVM(
+        _ arguments: [String], servesThisCheckout: Bool, answers: Bool = true
+    ) throws -> (result: ScriptResult, guestCommands: [String]) {
         try ScriptRunner.withCheckout(skill: "lume-vm", scripts: ["vm.sh"]) { checkout in
             let log = checkout.root.appendingPathComponent("guest.log")
             let result = try ScriptRunner.withStubs(["lume": lumeStub]) { stubs in
@@ -269,7 +279,8 @@ struct VMScriptTests {
                     environment: [
                         "PATH": "\(stubs.path):/usr/bin:/bin",
                         "LUME_LOG": log.path,
-                        "LUME_CHECKOUT": servesThisCheckout ? checkout.resolved : "/elsewhere"
+                        "LUME_CHECKOUT": servesThisCheckout ? checkout.resolved : "/elsewhere",
+                        "LUME_SSH_STATUS": answers ? "0" : "1"
                     ]
                 )
             }
@@ -286,6 +297,7 @@ case $1 in
 ls) print "ducko macOS running" ;;
 ssh)
     print -r -- "$7" >> "$LUME_LOG"
+    (( LUME_SSH_STATUS == 0 )) || { print "Error: SSH is not available on VM 'ducko'"; exit $LUME_SSH_STATUS }
     [[ $7 == cat*vm-checkout* ]] && print -r -- "$LUME_CHECKOUT"
     ;;
 esac

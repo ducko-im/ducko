@@ -19,6 +19,8 @@ ScrollView(showsIndicators: false) {
 }
 ```
 
+On macOS, `.hidden` still draws the scroll bar where scroll bars are set to always show (seen on macOS 27.0.1) and, per Apple's documentation, when a mouse is connected. Use `.scrollIndicators(.never)` where none may appear.
+
 ## ScrollViewReader for Programmatic Scrolling
 
 **Use `ScrollViewReader` for scroll-to-top, scroll-to-bottom, and anchor-based jumps.**
@@ -90,7 +92,7 @@ struct FeedView: View {
 }
 ```
 
-**Why**: `ScrollViewReader` provides programmatic scroll control with stable anchors. Always use stable IDs and explicit animations.
+**Why**: `ScrollViewReader` provides programmatic scroll control with stable anchors. Always use stable IDs, and explicit animations except to reveal an item whose size can still change.
 
 ## Scroll Position Tracking
 
@@ -295,6 +297,28 @@ struct SnapScrollView: View {
 }
 ```
 
+## Horizontal Strips (macOS)
+
+These points apply to a row of tabs or chips in a horizontal `ScrollView`. The behavior they describe was observed on macOS 27.0.1.
+
+- **Wheel**: the strip scrolls with a trackpad and with Shift and the wheel, but not with a plain vertical wheel. Offer another way to reach items out of view, such as a menu.
+- **Scroll offset**: read it with `onScrollGeometryChange(for: CGFloat.self)` into `@State`. That updates the view on every scroll frame, so keep it in a small view of its own, apart from expensive work such as measuring names.
+- **Keep an item in view when the layout changes**: in `onChange` of the layout, check whether the item was in view under the old layout at the current offset, and call `scrollTo` if it was, or if the strip's own width changed. Otherwise leave the strip where the user scrolled it. `ScrollPosition.isPositionedByUser` can't tell whether the user scrolled away: it is true after a wheel scroll, but any `scrollTo` of the view's own clears it, and writing `false` to it had no effect.
+- **Reveal without animation** where item widths can change shortly afterwards, such as when names load late. During an animated `scrollTo` the item still counts as out of view, so the check above leaves it there.
+- **Accessibility**: `.accessibilityElement(children: .contain)` followed by `.accessibilityIdentifier(_:)` on the `ScrollView` keeps every item its direct child, those out of view included, and their actions work.
+- **Scroll while a dragged item is held at an edge**: step from a `TimelineView` that is paused unless a step is due. It keeps scrolling while the pointer rests, and leaves no timer or task to clean up. Compute `edgeStep` from the drag state and the offset, as zero without a drag and at the end of the content. For the drag itself, see [Reordering by drag](macos-views.md#reordering-by-drag).
+
+```swift
+.background {
+    TimelineView(.animation(minimumInterval: 1 / 60, paused: edgeStep == 0)) { timeline in
+        Color.clear.onChange(of: timeline.date) {
+            guard edgeStep != 0 else { return }
+            scrollPosition.scrollTo(x: offset + edgeStep)
+        }
+    }
+}
+```
+
 ## Chat Transcripts
 
 Ducko's transcripts are an AppKit table that hosts the SwiftUI rows in its cells (`Sources/DuckoUI/TranscriptList/`), not a SwiftUI scroll view. The list follows the newest row, keeps the reading position when older rows load or the window resizes, and keeps a position per tab. Use it for a new transcript-like surface, and read this section before changing it.
@@ -332,7 +356,7 @@ The figures below were measured on macOS 27.0.1 with real message rows.
 - On a width change every height is a guess again. Measure only the rows on screen while the width keeps changing and the rest of the reach once it has held for a moment, or a resize step re-measures three viewports of rows.
 - Under `swift test`, a table in a scroll view inside an `NSWindow(…, defer: true)` that is never shown has real geometry. Row rects, clip-view notifications, `insertRows`, a window resize, and realized hosted cells all work there. Live-scroll notifications cannot be produced there. The list is 17 pt narrower where the machine shows scroll bars always. That setting can change while the tests run, so a test must not depend on where rows wrap.
 - A reused `NSHostingController` that measures rows keeps the view tree of the last row it measured. Right after an `@Observable` change that row reads, measuring that same row again in the same run-loop turn returns its old height, while other rows come out right. A height cache then keeps the stale value. Keep every height input in the row value, and in tests assert measured heights, not measurement counts.
-- Where scroll bars always show, an offscreen `NSHostingController` measures a horizontal scroll view without its scroller, while the window draws the scroller below the content. The row comes out taller than measured and is clipped, and padding does not even it out. Turn the scroller off in content that rows are measured with: `hasHorizontalScroller = false` on an `NSScrollView`, or `.scrollIndicators(.never)` on a SwiftUI `ScrollView`, since `.hidden` still shows it there.
+- Where scroll bars always show, an offscreen `NSHostingController` measures a horizontal scroll view without its scroller, while the window draws the scroller below the content. The row comes out taller than measured and is clipped, and padding does not even it out. Turn the scroller off in content that rows are measured with: `hasHorizontalScroller = false` on an `NSScrollView`, or `.scrollIndicators(.never)` on a SwiftUI `ScrollView` ([not `.hidden`](#hiding-scroll-indicators)).
 
 ### Row content that keeps its height
 
@@ -349,9 +373,9 @@ A SwiftUI stack that is handed a height shares it out among its children by how 
 
 ## Summary Checklist
 
-- [ ] Use `.scrollIndicators(.hidden)` instead of initializer parameter
+- [ ] Use `.scrollIndicators(.hidden)` instead of initializer parameter, or `.never` on macOS where no scroll bar may appear
 - [ ] Use `ScrollViewReader` with stable IDs for programmatic scrolling
-- [ ] Always use explicit animations with `scrollTo()`
+- [ ] Use explicit animations with `scrollTo()`, except to reveal an item whose size can still change
 - [ ] Use `.visualEffect` for scroll-based visual changes
 - [ ] Use `.scrollTargetBehavior(.paging)` for paging behavior
 - [ ] Use `.scrollTargetBehavior(.viewAligned)` for snap-to-item behavior

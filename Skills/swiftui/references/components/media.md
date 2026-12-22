@@ -20,7 +20,7 @@ struct MediaPreviewRow: View {
   let attachments: [MediaAttachment]
 
   var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
+    ScrollView(.horizontal) {
       HStack {
         ForEach(attachments) { attachment in
           LazyImage(url: attachment.previewURL) { state in
@@ -41,6 +41,7 @@ struct MediaPreviewRow: View {
         }
       }
     }
+    .scrollIndicators(.hidden)
   }
 }
 ```

@@ -49,14 +49,17 @@ struct ConversationView: View {
 ## Example: horizontal chips
 
 ```swift
-ScrollView(.horizontal, showsIndicators: false) {
+ScrollView(.horizontal) {
   LazyHStack(spacing: 8) {
     ForEach(chips) { chip in
       ChipView(chip: chip)
     }
   }
 }
+.scrollIndicators(.never)
 ```
+
+For a strip on macOS that keeps a selected item in view or reorders by drag, see [Horizontal Strips](../scroll-patterns.md#horizontal-strips-macos).
 
 ## Example: adaptive grid
 

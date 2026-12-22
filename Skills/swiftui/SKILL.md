@@ -145,7 +145,7 @@ When a SwiftUI view file grows past ~300 lines, split it using `private` extensi
 | `onChange(of:) { value in }` | `onChange(of:) { old, new in }` or `onChange(of:) { }` |
 | `fontWeight(.bold)` | `bold()` |
 | `GeometryReader` | `containerRelativeFrame()` or `visualEffect()` |
-| `showsIndicators: false` | `.scrollIndicators(.hidden)` |
+| `showsIndicators: false` | `.scrollIndicators(.hidden)`, or `.never` on macOS where no scroll bar may appear |
 | `String(format: "%.2f", value)` | `Text(value, format: .number.precision(.fractionLength(2)))` |
 | `string.contains(search)` | `string.localizedStandardContains(search)` (for user input) |
 
@@ -355,7 +355,7 @@ End of example.
 ### Lists, scrolling, sheets, navigation patterns
 
 - [references/list-patterns.md](references/list-patterns.md) — `ForEach` identity, stability, unary rows (`-LogForEachSlowPath`), list best practices, keyboard focus after a click (macOS), selection painting in a sidebar list (macOS).
-- [references/scroll-patterns.md](references/scroll-patterns.md) — `ScrollView` patterns and programmatic scrolling, probing scroll behavior (macOS).
+- [references/scroll-patterns.md](references/scroll-patterns.md) — `ScrollView` patterns and programmatic scrolling, horizontal strips of tabs or chips (macOS), probing scroll behavior (macOS).
 - [references/sheet-navigation-patterns.md](references/sheet-navigation-patterns.md) — sheet presentation and navigation patterns.
 
 ### Performance
@@ -378,7 +378,7 @@ End of example.
 
 - [references/macos-scenes.md](references/macos-scenes.md) — scene types: `WindowGroup`, `Window`, `UtilityWindow`, `Settings`, `MenuBarExtra`, `DocumentGroup`, `openWindow`.
 - [references/macos-window-styling.md](references/macos-window-styling.md) — window/toolbar styles, `windowResizability`, `defaultSize`/`defaultPosition`, placing a window beside another on every opening (`defaultWindowPlacement` runs only at creation), keeping a window open while it writes (`windowDismissBehavior`), animating a window's frame in AppKit, `Inspector`, `CommandGroup`, keyboard shortcuts.
-- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop, custom-UTI `onCopyCommand`, `onPasteCommand` on a focused `TextField` and `DragGesture` cancellation traps, `NSViewRepresentable` + Coordinator, an `NSTextView` bound to a binding (stale text, undo, input methods), context menus on hosted `NSTableView` rows, drag-destination overrides on an `NSTableView` subclass (`super.draggingEnded(_:)` crash).
+- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop, custom-UTI `onCopyCommand`, `onPasteCommand` on a focused `TextField` and `DragGesture` cancellation traps, reordering by drag, `NSViewRepresentable` + Coordinator, an `NSTextView` bound to a binding (stale text, undo, input methods), context menus on hosted `NSTableView` rows, drag-destination overrides on an `NSTableView` subclass (`super.draggingEnded(_:)` crash).
 
 ### Component patterns (`references/components/`)
 
