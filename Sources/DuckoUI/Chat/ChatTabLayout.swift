@@ -60,9 +60,9 @@ struct ChatTabLayout: Equatable {
     private static let tabSpacing: CGFloat = 4
     /// Footprint reserved for the overflow menu while the bar scrolls.
     private static let controlWidth: CGFloat = 30
-    /// Tabs cut to the scrolling width fill the viewport exactly, so rounding can put one a fraction out of view.
+    /// A tab cut off by less than this counts as in view, since a scroll view rounds its offset to whole pixels.
     private static let viewTolerance: CGFloat = 1
-    /// Shows a piece of the neighbor beside a revealed tab.
+    /// Shows a piece of the neighbor beside a revealed tab. A wide tab gets at most half of the room it leaves.
     private static let revealMargin: CGFloat = 26
     private static let edgeZone: CGFloat = 34
     /// How deep into an edge zone, and past the edge, a pointer still speeds up the scrolling.
@@ -91,9 +91,8 @@ struct ChatTabLayout: Equatable {
         self.scrolls = keys.count > 1 && barWidth > 0 && smallestContent > barWidth
         self.viewportWidth = max(0, scrolls ? barWidth - Self.controlWidth : barWidth)
 
-        let cap = scrolls
-            ? Self.scrollingCap(viewportWidth: viewportWidth)
-            : Self.shrinkingCap(for: naturalWidths, budget: barWidth - Self.gaps(keys.count))
+        // A bar that scrolls has room for every tab, so only the limits apply.
+        let cap = scrolls ? Self.maxTabWidth : Self.shrinkingCap(for: naturalWidths, budget: barWidth - Self.gaps(keys.count))
         self.tabs = Self.place(zip(keys, naturalWidths).map { ($0, min($1, cap)) })
     }
 
@@ -118,12 +117,13 @@ struct ChatTabLayout: Equatable {
         return edges
     }
 
-    /// The offset nearest to `offset` that shows the tab in full, with a margin beside it where there is more to
-    /// scroll to. Nil for a tab the layout does not hold.
+    /// The offset nearest to `offset` that shows the tab in full, provided it fits the viewport, with a margin beside it
+    /// where there is more to scroll to. Nil for a tab the layout does not hold.
     func offset(revealing key: ConversationKey, from offset: CGFloat) -> CGFloat? {
         guard let tab = tab(for: key) else { return nil }
-        let lowest = tab.trailingX + Self.revealMargin - viewportWidth
-        let highest = tab.leadingX - Self.revealMargin
+        let margin = min(Self.revealMargin, (viewportWidth - tab.width) / 2)
+        let lowest = tab.trailingX + margin - viewportWidth
+        let highest = tab.leadingX - margin
         return min(max(min(max(offset, lowest), highest), 0), maxOffset)
     }
 
@@ -212,12 +212,6 @@ struct ChatTabLayout: Equatable {
     /// Width consumed by the gaps between `count` tabs.
     private static func gaps(_ count: Int) -> CGFloat {
         CGFloat(max(0, count - 1)) * tabSpacing
-    }
-
-    /// The width at which as many tabs fill the viewport as fit there at `minTabWidth`.
-    private static func scrollingCap(viewportWidth: CGFloat) -> CGFloat {
-        let fitting = max(1, Int((viewportWidth + tabSpacing) / (minTabWidth + tabSpacing)))
-        return max(minTabWidth, (viewportWidth - gaps(fitting)) / CGFloat(fitting))
     }
 
     /// The width that makes the tabs fit `budget`: short tabs keep their natural width while the longer ones share the

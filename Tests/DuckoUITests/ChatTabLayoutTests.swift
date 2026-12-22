@@ -24,7 +24,7 @@ struct ChatTabLayoutTests {
 
     /// Six tabs of 100 points, starting every 104 points, in a viewport of 308: the content is 620 points wide, so the
     /// last offset is 312.
-    private static let scrolling = layout([200, 200, 200, 200, 200, 200], barWidth: 338)
+    private static let scrolling = layout([100, 100, 100, 100, 100, 100], barWidth: 338)
 
     /// Tabs at 0, 104, 308 and 402, ending at 552.
     private static let uneven = layout([100, 200, 90, 150], barWidth: 600)
@@ -98,13 +98,13 @@ struct ChatTabLayoutTests {
         #expect(Self.layout([200, 200, 200], barWidth: 277).scrolls)
     }
 
-    @Test func `while scrolling, long names are cut to the width that fills the viewport`() {
-        let layout = Self.layout([320, 90, 120, 100, 200], barWidth: 338)
+    @Test func `tabs keep their natural width within the limits while the bar scrolls`() {
+        let layout = Self.layout([400, 50, 120, 100, 200], barWidth: 338)
 
         #expect(layout.scrolls)
         #expect(layout.viewportWidth == 308)
-        #expect(layout.tabs.map(\.width) == [100, 90, 100, 100, 100])
-        #expect(layout.contentWidth == 506)
+        #expect(layout.tabs.map(\.width) == [320, 90, 120, 100, 200])
+        #expect(layout.contentWidth == 846)
     }
 
     @Test func `a bar without a size yet has an empty viewport and does not scroll`() {
@@ -140,24 +140,17 @@ struct ChatTabLayoutTests {
         #expect(Self.uneven.hiddenEdges(at: 0) == [])
     }
 
-    /// Seven of the nine tabs fill the viewport exactly, the second one starting at 97.71 and the eighth ending at 777.71.
     @Test(arguments: [
-        (96.5, [0, 7, 8]), (97.5, [0, 8]), (98.5, [0, 8]), (99, [0, 1, 8])
-    ] as [(CGFloat, [Int])])
-    func `a tab less than a point out of view counts as in view`(offset: CGFloat, hidden: [Int]) {
-        let layout = Self.layout(Array(repeating: 200, count: 9), barWidth: 710)
-
-        #expect(layout.tabsNotFullyInView(at: offset) == hidden.map { layout.tabs[$0].key })
-    }
-
-    /// The last offset is 195.43.
-    @Test(arguments: [
-        (0.5, .trailing), (1.5, [.leading, .trailing]), (194, [.leading, .trailing]), (195, .leading)
-    ] as [(CGFloat, HorizontalEdge.Set)])
-    func `less than a point beyond an edge hides nothing there`(offset: CGFloat, edges: HorizontalEdge.Set) {
-        let layout = Self.layout(Array(repeating: 200, count: 9), barWidth: 710)
-
-        #expect(layout.hiddenEdges(at: offset) == edges)
+        HiddenCase(offset: 0.5, hidden: [d, e, f], edges: .trailing),
+        HiddenCase(offset: 1.5, hidden: [a, d, e, f], edges: [.leading, .trailing]),
+        HiddenCase(offset: 102.5, hidden: [a, d, e, f], edges: [.leading, .trailing]),
+        HiddenCase(offset: 103.5, hidden: [a, e, f], edges: [.leading, .trailing]),
+        HiddenCase(offset: 310.5, hidden: [a, b, c, f], edges: [.leading, .trailing]),
+        HiddenCase(offset: 311.5, hidden: [a, b, c], edges: .leading)
+    ])
+    func `a tab less than a point out of view counts as in view`(testCase: HiddenCase) {
+        #expect(Self.scrolling.tabsNotFullyInView(at: testCase.offset) == testCase.hidden)
+        #expect(Self.scrolling.hiddenEdges(at: testCase.offset) == testCase.edges)
     }
 
     @Test(arguments: [
@@ -173,10 +166,21 @@ struct ChatTabLayoutTests {
         #expect(Self.uneven.offset(revealing: Self.d, from: 0) == 0)
     }
 
+    /// The second tab is 320 points wide in a viewport of 326, which leaves 3 points beside it on each side.
+    @Test(arguments: [0, 400] as [CGFloat])
+    func `revealing a tab with little room beside it shows it in full`(from: CGFloat) throws {
+        let layout = Self.layout([100, 320, 100, 100], barWidth: 356)
+
+        let offset = try #require(layout.offset(revealing: Self.b, from: from))
+
+        #expect(offset == 101)
+        #expect(!layout.tabsNotFullyInView(at: offset).contains(Self.b))
+    }
+
     /// Six tabs of 90 points in the same viewport as `scrolling`: at 94 the second to fourth are in view.
     private static let narrower = layout([90, 90, 90, 90, 90, 90], barWidth: 338)
     /// The tabs of `scrolling` in a viewport of 418.
-    private static let roomier = layout([200, 200, 200, 200, 200, 200], barWidth: 448)
+    private static let roomier = layout([100, 100, 100, 100, 100, 100], barWidth: 448)
 
     @Test(arguments: [
         KeepCase(key: d, from: 94, oldLayout: narrower, to: 130),
@@ -311,7 +315,7 @@ struct ChatTabLayoutTests {
         #expect(Self.uneven.offset(revealing: Self.f, from: 0) == nil)
         #expect(Self.uneven.leadingX(of: drag, at: 0) == nil)
         #expect(Self.uneven.index(of: drag, at: 0) == nil)
-        #expect(Self.layout([200, 200, 200, 200, 200], barWidth: 338).edgeStep(for: held, at: 100) == 0)
+        #expect(Self.layout([100, 100, 100, 100, 100], barWidth: 338).edgeStep(for: held, at: 100) == 0)
     }
 
     // MARK: - Edge scrolling
