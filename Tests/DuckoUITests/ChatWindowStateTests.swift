@@ -66,6 +66,29 @@ struct ChatWindowStateTests {
         #expect(windowState.contact?.name == "Bob-B")
     }
 
+    @Test func `a chat goes by its contact's roster name ahead of its own stored one`() async throws {
+        let fixture = try await ChatWindowFixture.make(loads: false)
+        let bob = try #require(BareJID.parse(Self.jidString))
+        try await fixture.store.upsertConversation(Conversation(
+            id: fixture.conversationID, accountID: fixture.accountID, jid: bob, type: .chat, displayName: "Stored",
+            isMuted: false, unreadCount: 0, createdAt: Date()
+        ))
+        await fixture.windowState.load()
+        #expect(fixture.windowState.displayName == "Stored")
+
+        try await fixture.store.upsertContact(Contact(
+            id: UUID(), accountID: fixture.accountID, jid: bob, name: "Bob", subscription: .both, groups: [], isBlocked: false, createdAt: Date()
+        ))
+        try await fixture.environment.rosterService.loadContacts(for: fixture.accountID)
+
+        #expect(fixture.windowState.displayName == "Bob")
+    }
+
+    @Test func `a room without a stored name goes by its address's local part`() async throws {
+        let fixture = try await ChatWindowFixture.make(jidString: "lobby@conference.example.com", type: .groupchat)
+        #expect(fixture.windowState.displayName == "lobby")
+    }
+
     @Test func `loadOlderMessages in a private chat within a room asks no archive`() async throws {
         let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
         let accountID = UUID()

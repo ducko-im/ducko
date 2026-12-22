@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add `/omemo-trust`, `/omemo-untrust`, `/group-add`, `/group-remove` and `/ask-to-see` to `ducko interactive`
 - Mark a message in orange when the connection ended before the server confirmed it, since it may not have been sent
 - Show `[sent]` and `[unconfirmed]` in the CLI's history, and warn when a message may not have been sent
+- Arrange chat tabs by dragging them, with Move Tab Left and Move Tab Right in the Window menu, or with VoiceOver
 
 ### Changed
 
@@ -24,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show link previews at the top of the bubble with the page's picture, and leave out a link that the preview stands for
 - Cut long file names in the middle so the extension always shows, and leave out the file symbol where space is short
 - Show Retry and Remove as symbols on a photo in a grid
+- Scroll the chat tabs sideways when they don't fit, and always bring the chat you pick into view
+- Call a chat by the same name in its tab, header, notifications and Chat History, and someone without a name by their full address
 
 ### Fixed
 
@@ -34,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show the address as stored in `ducko bookmarks add` and `remove`, and leave out an empty message id in moderation lines
 - Stop Contact Info from briefly showing an empty Profile section while it loads
 - Leave room below the last message in Chat History
-- Show a contact or room name that holds a line break on one line in the contact list
+- Show a contact, account, group or room name that holds a line break on one line everywhere
 - Skip punctuation such as "&" in avatar initials
 - Stop windows such as Add Contact and My Profile from jumping across the screen as they open
 - Keep a second My Profile, Invite, New Group or Room Settings window from opening exactly on top of the first
@@ -52,6 +55,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stop a room message you edited from appearing a second time when history is loaded from the server
 - Show the account as offline right away when you choose Disconnect after a server's certificate changed
 - Stop VoiceOver from reading some buttons and marks twice
+- Open the private chat instead of the room when you click the notification of a private message in a room
+- Name the room in the Invite and Room Settings windows even while you have a private chat with someone in it
+- Follow a contact's new name in an open Chat History window
+- Open the same tab when you type a contact's address in another spelling, such as `Bob@example.com`, in New Chat
+- Tell VoiceOver which chat tab is selected
 
 ## [0.21.0] - 2026-12-16
 

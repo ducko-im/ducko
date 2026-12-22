@@ -59,10 +59,10 @@ public final class ContactInfoWindowState {
         contact?.displayName ?? ref.jid
     }
 
-    /// The contact's roster name as the Name row shows it: the private alias when set, else the server name. Never the
-    /// address that `displayName` falls back to.
+    /// The contact's roster name as the Name row shows it, on one line: the private alias when set, else the server
+    /// name. Never the address that `displayName` falls back to.
     var nameValue: String {
-        contact.map(Self.nameSeed) ?? ""
+        contact?.nameIfSet ?? ""
     }
 
     var presenceDisplay: ContactPresenceDisplay {

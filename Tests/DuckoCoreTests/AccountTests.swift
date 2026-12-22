@@ -11,8 +11,20 @@ struct AccountTests {
         )
     }
 
-    @Test(arguments: [("Work", "Work"), (nil, "alice@example.com"), ("", "alice@example.com"), ("  \n", "alice@example.com")])
-    func `displayTitle is the set name, else the full JID`(displayName: String?, title: String) throws {
-        #expect(try account(displayName: displayName).displayTitle == title)
+    @Test(arguments: ["Work\nHome", "Work\u{2028}Home", " Work  Home "])
+    func `the set name reads on one line`(displayName: String) throws {
+        let account = try account(displayName: displayName)
+
+        #expect(account.nameIfSet == "Work Home")
+        #expect(account.displayTitle == "Work Home")
+        #expect(account.displayName == displayName)
+    }
+
+    @Test(arguments: [nil, "", "  \n"])
+    func `a missing or blank name counts as none, and the title is the full JID`(displayName: String?) throws {
+        let account = try account(displayName: displayName)
+
+        #expect(account.nameIfSet == nil)
+        #expect(account.displayTitle == "alice@example.com")
     }
 }

@@ -114,6 +114,16 @@ struct ContactInfoWindowStateTests {
         #expect(state.draftName == "Bobby")
     }
 
+    @Test func `the Name row is on one line while editing starts from the name as stored`() async throws {
+        let state = try await Self.loadedState(name: "Bob\u{2028}Builder", subscription: .both)
+
+        #expect(state.nameValue == "Bob Builder")
+
+        state.beginEditing()
+
+        #expect(state.draftName == "Bob\u{2028}Builder")
+    }
+
     @Test func `an action that fails says so in the notice with the account and the contact`() async throws {
         // No account is connected, so Share My Status fails before it reaches a server.
         let state = try await Self.loadedState(subscription: .none)

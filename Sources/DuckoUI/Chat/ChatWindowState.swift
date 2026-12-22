@@ -64,7 +64,7 @@ public final class ChatWindowState {
     }
 
     var displayName: String {
-        liveConversation?.displayName ?? knownContact?.displayName ?? jidString
+        liveConversation?.title(with: knownContact) ?? knownContact?.displayName ?? jidString
     }
 
     var unreadCount: Int {

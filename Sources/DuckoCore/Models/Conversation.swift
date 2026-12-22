@@ -120,9 +120,29 @@ public struct Conversation: Sendable, Identifiable {
         occupantNickname == nil
     }
 
-    /// Non-empty title: the set name, else the JID's local part, else the full JID.
+    /// The address that opens this conversation: `room@service/nickname` for a private chat with a room's occupant, else
+    /// the bare address.
+    public var chatAddress: JID {
+        occupantNickname.flatMap { FullJID(bareJID: jid, resourcePart: $0) }.map(JID.full) ?? .bare(jid)
+    }
+
+    /// Non-empty title on one line: the stored name, else the local part of a room's JID or the nickname of a room's
+    /// occupant, else the bare JID. A direct chat's title leaves out the contact's name, which `title(with:)` puts first.
     public var displayTitle: String {
-        displayName ?? jid.localPart ?? jid.description
+        if let name = displayName?.collapsedToOneLine { return name }
+        let fallback = switch type {
+        case .groupchat: jid.localPart
+        case .chat: occupantNickname?.collapsedToOneLine
+        }
+        return fallback ?? jid.description
+    }
+
+    /// The name this conversation is shown under: in a direct chat the contact's name if set, else `displayTitle`.
+    /// `contact` is the one at its address, which can also be a room's. A room and a room's private chat keep their own
+    /// title.
+    public func title(with contact: Contact?) -> String {
+        guard isDirectChat else { return displayTitle }
+        return contact?.nameIfSet ?? displayTitle
     }
 
     /// Makes `message` the last message unless the one stored is newer. Dates compare to the second, the precision
@@ -148,5 +168,11 @@ public extension [Conversation] {
     /// The account's chat with `jid` alone. A room or a room's private chat at the same address is never it.
     func directChat(with jid: BareJID, accountID: UUID) -> Conversation? {
         first { $0.isDirectChat && $0.jid == jid && $0.accountID == accountID }
+    }
+
+    /// The account's room with `jid`. A chat with a contact at the same address or with one of the room's occupants is
+    /// never it.
+    func room(with jid: BareJID, accountID: UUID) -> Conversation? {
+        first { $0.type == .groupchat && $0.jid == jid && $0.accountID == accountID }
     }
 }

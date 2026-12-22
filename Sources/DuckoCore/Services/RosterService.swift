@@ -91,6 +91,12 @@ public final class RosterService {
             ?? groupsBeforeRemoval[accountID].flatMap { Self.contact(jidString: jidString, in: $0) }
     }
 
+    /// Whether `knownContact` has a roster to read for the account. False for one whose roster was not loaded since
+    /// launch, such as an account that was already disabled then, and for a deleted one.
+    public func holdsRoster(for accountID: UUID) -> Bool {
+        groupsByAccount[accountID] != nil || groupsBeforeRemoval[accountID] != nil
+    }
+
     /// The known contact's name for an address that may name one of their devices.
     public func knownContactName(jidString: String, accountID: UUID) -> String? {
         let bareJIDString = JID.parse(jidString)?.bareJID.description ?? jidString

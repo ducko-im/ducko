@@ -77,7 +77,8 @@ public final class TranscriptViewerState {
     private var searchRevision = 0
     /// Counts the reader's own choices of a row or a day, which a scope request that was waiting gives way to.
     private var choiceRevision = 0
-    /// Stored contacts by account and address.
+    /// Stored contacts by account and address, as they were when the window loaded. Read only for an account the roster
+    /// service holds no roster for.
     private var contacts: [UUID: [String: Contact]] = [:]
     /// The search waiting out `searchDelay` or reading.
     @ObservationIgnored private(set) var pendingSearch: Task<Void, Never>?
@@ -204,15 +205,19 @@ public final class TranscriptViewerState {
         storedContact(for: conversation)?.displayName
     }
 
-    /// The name a conversation goes by: its contact's alias or roster name, else the conversation's own title.
+    /// The name a conversation goes by.
     func title(for conversation: Conversation) -> String {
-        storedContact(for: conversation).flatMap { $0.localAlias ?? $0.name } ?? conversation.displayTitle
+        conversation.title(with: storedContact(for: conversation))
     }
 
-    /// A room and a private chat within one have no contact.
+    /// The contact a conversation is with. It comes from the roster service, so a rename shows while the window is open,
+    /// and from the contacts the window loaded when the service holds no roster for the account. A room and a private
+    /// chat within one have no contact.
     private func storedContact(for conversation: Conversation) -> Contact? {
         guard conversation.isDirectChat, let accountID = conversation.accountID else { return nil }
-        return contacts[accountID]?[conversation.jid.description]
+        let jidString = conversation.jid.description
+        guard environment.rosterService.holdsRoster(for: accountID) else { return contacts[accountID]?[jidString] }
+        return environment.rosterService.knownContact(jidString: jidString, accountID: accountID)
     }
 
     private static func importSource(of conversation: Conversation) -> String {

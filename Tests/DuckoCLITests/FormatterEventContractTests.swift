@@ -190,6 +190,36 @@ struct FormatterEventContractTests {
         #expect(json["name"] == "Team\nerror: forged line")
     }
 
+    @Test(arguments: ["\n", "\u{2028}"])
+    func `a contact's name stays on one line in human output and as it is stored in JSON`(lineBreak: String) throws {
+        let raw = "Bob\(lineBreak)error: forged line"
+        let named = Contact(id: UUID(), accountID: UUID(), jid: peer, name: raw, subscription: .both, groups: [], isBlocked: false, createdAt: Date())
+        var aliased = named
+        aliased.name = nil
+        aliased.localAlias = raw
+
+        for contact in [named, aliased] {
+            #expect(PlainFormatter().formatContactWithPresence(contact, presence: nil, conversation: nil) == "[ ] Bob error: forged line (alice@example.com) [both]")
+            let ansi = ANSIFormatter().formatContactWithPresence(contact, presence: nil, conversation: nil)
+            #expect(ansi.contains("\u{001B}[1mBob error: forged line\u{001B}[0m (alice@example.com)"))
+        }
+        func json(_ contact: Contact) throws -> [String: String] {
+            try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatContactWithPresence(contact, presence: nil, conversation: nil).utf8))
+        }
+        #expect(try json(named)["name"] == raw)
+        #expect(try json(aliased)["local_alias"] == raw)
+    }
+
+    @Test(arguments: [("Friends\nerror: forged line", "Friends error: forged line"), ("\n", "")])
+    func `a group's heading stays on one line in human output and as it is stored in JSON`(name: String, heading: String) throws {
+        let group = ContactGroup(id: name, name: name, contacts: [])
+
+        #expect(PlainFormatter().formatGroupHeader(group) == "--- \(heading) (0) ---")
+        #expect(ANSIFormatter().formatGroupHeader(group) == "\u{001B}[1m--- \(heading) (0) ---\u{001B}[0m")
+        let json = try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatGroupHeader(group).utf8))
+        #expect(json["name"] == name)
+    }
+
     @Test(arguments: [false, true])
     func `a contact's pinned, muted and blocked markers show in every format`(isMarked: Bool) throws {
         let accountID = UUID()

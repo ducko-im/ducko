@@ -4,7 +4,8 @@
 # Succeeds once the sheet has closed and the chat window has a tab for the JID, and fails with the sheet's error when
 # it shows one.
 # Usage: ducko-new-chat.sh JID [ACCOUNT]
-#   JID:     the peer JID to start a chat with
+#   JID:     the peer JID to start a chat with, in the lowercase form the app stores. The tab carries that form and is
+#            matched exactly, so for another spelling the script fails although the chat opens
 #   ACCOUNT: optional account label to select in the account picker, which is shown
 #            only when more than one account is enabled. It matches the row named
 #            ACCOUNT, else the one row containing it

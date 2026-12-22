@@ -94,7 +94,7 @@ extension DuckoIntegrationTests.UILayer {
             try await UISeededApp.withSeededApp { app in
                 let roomJID = try await Self.joinAndUnlockRoom(app)
 
-                try await app.activateWindow(named: roomJID)
+                try await app.activateWindow(named: Self.windowTitle(of: roomJID))
 
                 try await app.click(identifier: "toggle-participant-sidebar")
                 try await app.waitForElement(identifier: "participant-sidebar", timeout: TestTimeout.uiElement)
@@ -133,7 +133,7 @@ extension DuckoIntegrationTests.UILayer {
                 // Make Chat the key window so its SwiftUI controls respond to
                 // kAXPress (the pinned Contacts window otherwise keeps key).
                 try await app.setWindowMinimized(named: "Contacts", true)
-                try await app.activateWindow(named: roomJID)
+                try await app.activateWindow(named: Self.windowTitle(of: roomJID))
 
                 let topic = "topic-\(UUID().uuidString.prefix(6))"
                 try await app.click(identifier: "room-topic-edit-button")
@@ -263,9 +263,13 @@ extension DuckoIntegrationTests.UILayer {
             try await app.clickDescendantButton(label: "Save", underIdentifier: window)
             try await app.waitForAbsence(identifier: window, timeout: TestTimeout.event)
 
-            // A fresh room has no display name, so its chat window is titled with the room JID.
-            try await app.activateWindow(named: roomJID)
+            try await app.activateWindow(named: windowTitle(of: roomJID))
             return roomJID
+        }
+
+        /// A fresh room has no display name, so its chat window is titled with the local part of the room JID.
+        private static func windowTitle(of roomJID: String) -> String {
+            String(roomJID.prefix { $0 != "@" })
         }
 
         /// Creates a fresh room through Join Room, which leaves it locked until its configuration is submitted.

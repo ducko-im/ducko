@@ -21,8 +21,13 @@ public struct Contact: Sendable, Identifiable {
         case none, to, from, both
     }
 
+    /// The private alias, else the roster name, on one line. Nil when both are missing or blank.
+    public var nameIfSet: String? {
+        localAlias?.collapsedToOneLine ?? name?.collapsedToOneLine
+    }
+
     public var displayName: String {
-        localAlias ?? name ?? jid.description
+        nameIfSet ?? jid.description
     }
 
     public var isPendingSubscription: Bool {

@@ -153,6 +153,50 @@ struct RoomSettingsWindowStateTests {
         await fixture.tearDown()
     }
 
+    /// The private chat shares the room's address, and another account has the room under another name. Both list first,
+    /// since their last messages are newer.
+    @Test func `the window names the room, not an occupant the user chats with privately`() async throws {
+        let fixture = try await RoomSettingsFixture.connected(lists: [:])
+        #expect(fixture.state.roomName == "pond")
+        let room = try #require(BareJID.parse(roomJID))
+        let otherAccountID = try await fixture.environment.accountService.createAccount(jidString: "alice@example.org")
+        for (index, (accountID, name, nickname)) in [
+            (fixture.accountID, "Pond Club", String?.none), (fixture.accountID, "marco", "marco"), (otherAccountID, "Pond", nil)
+        ].enumerated() {
+            let date = Date(timeIntervalSince1970: Double(index))
+            await fixture.store.addConversation(Conversation(
+                id: UUID(), accountID: accountID, jid: room, type: nickname == nil ? .groupchat : .chat, displayName: name,
+                isMuted: false, lastMessageDate: date, unreadCount: 0, occupantNickname: nickname, createdAt: date
+            ))
+        }
+        for accountID in [fixture.accountID, otherAccountID] {
+            try await fixture.environment.chatService.loadConversations(for: accountID)
+        }
+        try #require(fixture.environment.chatService.openConversations.map(\.displayTitle) == ["Pond", "marco", "Pond Club"])
+
+        #expect(fixture.state.roomName == "Pond Club")
+        await fixture.tearDown()
+    }
+
+    @Test func `a member goes by the contact's name, else their nickname in the room`() async throws {
+        let fixture = try await RoomSettingsFixture.connected(lists: ["member": [
+            "bob@example.com", "carol@example.com", "dave@example.com", "erin@example.com"
+        ]])
+        fixture.server.setNicknames(["bob@example.com": "bobby", "carol@example.com": "caz", "dave@example.com": "dav"])
+        for (jid, name) in [("bob@example.com", "Bob\nBuilder"), ("carol@example.com", " ")] {
+            try await fixture.store.upsertContact(Contact(
+                id: UUID(), accountID: fixture.accountID, jid: #require(BareJID.parse(jid)), name: name, subscription: .both,
+                groups: [], isBlocked: false, createdAt: Date()
+            ))
+        }
+        try await fixture.environment.rosterService.loadContacts(for: fixture.accountID)
+
+        await fixture.state.load()
+
+        #expect(fixture.state.memberRows.map(\.name) == ["Bob Builder", "caz", "dav", nil])
+        await fixture.tearDown()
+    }
+
     @Test(arguments: ["conference.example.com", "not an address"])
     func `Add refuses an entry that is not a person's address and stages nothing`(typed: String) async throws {
         let fixture = try await RoomSettingsFixture.connected(lists: ["owner": ["alice@example.com"]])
@@ -604,6 +648,8 @@ enum RoomRequest: Hashable {
 private final class RoomServer: Sendable {
     private struct Behavior {
         var lists: [String: [String]]
+        /// The registered nicknames by address.
+        var nicknames: [String: String] = [:]
         var refusals: Set<RoomRequest> = []
     }
 
@@ -627,6 +673,10 @@ private final class RoomServer: Sendable {
         behavior.withLock { $0.lists = lists }
     }
 
+    func setNicknames(_ nicknames: [String: String]) {
+        behavior.withLock { $0.nicknames = nicknames }
+    }
+
     /// The room's answer to one of the window's requests; nil for anything else.
     func reply(to stanza: String) -> String? {
         guard let request = RoomRequest(stanza: stanza), let id = quotedValue(after: " id=\"", in: stanza) else { return nil }
@@ -639,7 +689,10 @@ private final class RoomServer: Sendable {
             "<query xmlns=\"http://jabber.org/protocol/muc#owner\">\(form)</query>"
         case let .memberLoad(affiliation):
             "<query xmlns=\"http://jabber.org/protocol/muc#admin\">"
-                + (behavior.lists[affiliation] ?? []).map { "<item affiliation=\"\(affiliation)\" jid=\"\($0)\"/>" }.joined()
+                + (behavior.lists[affiliation] ?? []).map { jid in
+                    let nickname = behavior.nicknames[jid].map { " nick=\"\($0)\"" } ?? ""
+                    return "<item affiliation=\"\(affiliation)\" jid=\"\(jid)\"\(nickname)/>"
+                }.joined()
                 + "</query>"
         case .configSubmit, .acceptDefaults, .destroy, .roleChange:
             ""
@@ -660,6 +713,7 @@ private final class RoomSettingsFixture {
 
     let transport: MockTransport
     let server: RoomServer
+    let store: MockPersistenceStore
     let environment: AppEnvironment
     let accountID: UUID
     private(set) var dismissals = 0
@@ -668,9 +722,12 @@ private final class RoomSettingsFixture {
     private(set) var lateFailures: [any Error] = []
     private(set) lazy var state = makeState()
 
-    private init(transport: MockTransport, server: RoomServer, environment: AppEnvironment, accountID: UUID) {
+    private init(
+        transport: MockTransport, server: RoomServer, store: MockPersistenceStore, environment: AppEnvironment, accountID: UUID
+    ) {
         self.transport = transport
         self.server = server
+        self.store = store
         self.environment = environment
         self.accountID = accountID
     }
@@ -679,13 +736,14 @@ private final class RoomSettingsFixture {
         let transport = MockTransport()
         let server = RoomServer(lists: lists, form: form)
         await transport.autoReply { server.reply(to: $0) }
+        let store = MockPersistenceStore()
         let environment = AppEnvironment(
-            store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(),
+            store: store, transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(),
             clientFactory: MockXMPPClientFactory(transport: transport, modules: [MUCModule()])
         )
         let id = try await environment.accountService.createAccount(jidString: "alice@example.com")
         try await MockServerSession(transport: transport).connect(environment, accountID: id)
-        return RoomSettingsFixture(transport: transport, server: server, environment: environment, accountID: id)
+        return RoomSettingsFixture(transport: transport, server: server, store: store, environment: environment, accountID: id)
     }
 
     /// A Room Settings window's state for the room. `state` holds the first one, and a test calls this again for a

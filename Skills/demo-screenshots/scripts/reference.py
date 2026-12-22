@@ -758,17 +758,10 @@ class Run:
             for variant, jid in zip(spec["tabs"], tab_jids):
                 count = spec["unread"].get(variant, 0)
                 expected = unread_value(count) if count else ("Typing" if conversations[variant]["peer"] in spec["typing"] else "")
-                spills = spec["overflow"] and not expected
-
-                # The bar makes chips only for the tabs that fit and lists the rest in the overflow menu. The menu shows no
-                # badge or typing bubble, so a tab that must show one has to be a chip.
-                def tab(chip="chat-tab-%s" % jid, expected=expected, spills=spills):
-                    value = self.quiet(pid, "value", chip)
-                    if value is not None:
-                        return value == expected
-                    return spills and self.quiet(pid, "exists", chip) == "false"
-                checks.append(("chat-tab-%s reads %r%s" % (jid, expected, " or has no chip" if spills else ""),
-                               tab, 10 if expected == "Typing" else 5))
+                chip = "chat-tab-%s" % jid
+                checks.append(("%s reads %r" % (chip, expected),
+                               lambda chip=chip, expected=expected: self.quiet(pid, "value", chip) == expected,
+                               10 if expected == "Typing" else 5))
         # Contact and room rows read the same as a tab, whether or not the conversation has one. A collapsed group
         # shows no rows.
         collapsed = {c["localpart"] for c in content["contacts"] if c["group"] in spec["collapsedGroups"]}

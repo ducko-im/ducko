@@ -88,11 +88,36 @@ on findInSheets(win, identifierWanted)
 end findInSheets
 
 -- Whether elemId is the id of a chat tab chip for jid, compared exactly. The id is "chat-tab-{jid}", account-qualified
--- as "chat-tab-{jid}|{account-jid}" when the JID is open under more than one account, so a bare JID matches both.
+-- as "chat-tab-{jid}|{account-jid}" when the JID is open under more than one account, so a JID without the account matches
+-- both. A room occupant's nickname can hold a "|" too, so what follows one counts as an account only with an "@" and
+-- without another "|".
 on isChatTabId(elemId, jid)
     set tabId to "chat-tab-" & jid
-    return my isExactly(elemId, tabId) or my startsExactly(elemId, tabId & "|")
+    if my isExactly(elemId, tabId) then return true
+    if not (my startsExactly(elemId, tabId & "|")) or (length of elemId) is (length of tabId) + 1 then return false
+    set accountPart to my idSuffix(tabId & "|", elemId)
+    return accountPart contains "@" and accountPart does not contain "|"
 end isChatTabId
+
+-- Whether newOrder is startOrder with two neighbors swapped, which moves movedTab by stepBy. An empty movedTab stands for
+-- any tab. Tabs opened in the meantime follow the others.
+on isMovedByOne(startOrder, newOrder, movedTab, stepBy)
+    set startCount to count of startOrder
+    if (count of newOrder) < startCount then return false
+    set firstPlace to 1
+    repeat while firstPlace < startCount and my isExactly(item firstPlace of newOrder, item firstPlace of startOrder)
+        set firstPlace to firstPlace + 1
+    end repeat
+    if firstPlace is startCount then return false
+    if not (my isExactly(item firstPlace of newOrder, item (firstPlace + 1) of startOrder)) then return false
+    if not (my isExactly(item (firstPlace + 1) of newOrder, item firstPlace of startOrder)) then return false
+    repeat with laterPlace from (firstPlace + 2) to startCount
+        if not (my isExactly(item laterPlace of newOrder, item laterPlace of startOrder)) then return false
+    end repeat
+    if movedTab is "" then return true
+    if stepBy > 0 then return my isExactly(item firstPlace of startOrder, movedTab)
+    return my isExactly(item (firstPlace + 1) of startOrder, movedTab)
+end isMovedByOne
 
 -- The first chat tab chip for jid (isChatTabId). A chip is a direct child of chat-tab-bar.
 on findChatTab(tabBar, jid)
@@ -1351,6 +1376,27 @@ ducko_trim() {
     local text="$1"
     text="${text#"${text%%[![:space:]]*}"}"
     printf '%s' "${text%"${text##*[![:space:]]}"}"
+}
+
+# Print the text on one line, each run of whitespace as one space and none at either end, as the app shows a name.
+# The whitespace beyond ASCII is spelled out in UTF-8, since bash 3.2 tells it only in some locales.
+# Args: text
+ducko_one_line() {
+    local text="$1"
+    local space
+    local spaces=(
+        $'\t' $'\n' $'\v' $'\f' $'\r' $'\xc2\x85' $'\xc2\xa0' $'\xe1\x9a\x80' $'\xe2\x80\x80' $'\xe2\x80\x81'
+        $'\xe2\x80\x82' $'\xe2\x80\x83' $'\xe2\x80\x84' $'\xe2\x80\x85' $'\xe2\x80\x86' $'\xe2\x80\x87'
+        $'\xe2\x80\x88' $'\xe2\x80\x89' $'\xe2\x80\x8a' $'\xe2\x80\xa8' $'\xe2\x80\xa9' $'\xe2\x80\xaf'
+        $'\xe2\x81\x9f' $'\xe3\x80\x80'
+    )
+    for space in "${spaces[@]}"; do
+        text="${text//"$space"/ }"
+    done
+    while [[ "$text" == *"  "* ]]; do
+        text="${text//  / }"
+    done
+    ducko_trim "$text"
 }
 
 # Print the status menu label for a status key (available, away, xa, dnd, offline), or fail for any other key.

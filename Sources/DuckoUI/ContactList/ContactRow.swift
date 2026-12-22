@@ -52,7 +52,7 @@ struct ContactRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(joiningLines: contact.displayName)
+                    Text(contact.displayName)
                         .fontWeight(.medium)
                         .singleLine()
 

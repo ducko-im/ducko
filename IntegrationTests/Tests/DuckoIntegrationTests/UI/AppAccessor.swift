@@ -595,20 +595,25 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         }
     }
 
-    /// The contact list's identifiers that start with one of `prefixes`, top to bottom.
-    func orderedIdentifiers(matchingPrefixes prefixes: [String]) async throws -> [String] {
-        try await retryOnStaleElement(identifier: "contact-list") {
-            let container = try self.axDriver.resolveElement(identifier: "contact-list")
+    /// The identifiers in `container` that start with one of `prefixes`, in the order it shows them.
+    func orderedIdentifiers(matchingPrefixes prefixes: [String], in container: String = "contact-list") async throws -> [String] {
+        try await retryOnStaleElement(identifier: container) {
+            let container = try self.axDriver.resolveElement(identifier: container)
             var identifiers: [String] = []
             self.axDriver.collectIdentifiers(in: container, matchingPrefix: "", into: &identifiers)
             return identifiers.filter { identifier in prefixes.contains { identifier.hasPrefix($0) } }
         }
     }
 
-    /// Polls until `orderedIdentifiers(matchingPrefixes:)` reads `expected`, or the timeout elapses.
-    func waitForOrderedIdentifiers(_ expected: [String], matchingPrefixes prefixes: [String], timeout: Duration = TestTimeout.uiElement) async throws {
+    /// Polls until `orderedIdentifiers(matchingPrefixes:in:)` reads `expected`, or the timeout elapses.
+    func waitForOrderedIdentifiers(
+        _ expected: [String],
+        matchingPrefixes prefixes: [String],
+        in container: String = "contact-list",
+        timeout: Duration = TestTimeout.uiElement
+    ) async throws {
         try await pollUntil(timeout: timeout) {
-            try await self.orderedIdentifiers(matchingPrefixes: prefixes) == expected
+            try await self.orderedIdentifiers(matchingPrefixes: prefixes, in: container) == expected
         }
     }
 
@@ -1369,16 +1374,27 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// Polls `axDriver.readValue(identifier:)` until it equals `expected`. Absorbs
     /// transient `elementNotFound` during SwiftUI binding commits.
     func waitForValue(_ expected: String, identifier: String, timeout: Duration = TestTimeout.uiElement) async throws {
+        try await waitForText(expected, identifier: identifier, timeout: timeout) { try self.axDriver.readValue(identifier: identifier) }
+    }
+
+    /// Polls `axDriver.readLabel(identifier:)` until it equals `expected`, like `waitForValue(_:identifier:timeout:)`.
+    func waitForLabel(_ expected: String, identifier: String, timeout: Duration = TestTimeout.uiElement) async throws {
+        try await waitForText(expected, identifier: identifier, timeout: timeout) { try self.axDriver.readLabel(identifier: identifier) }
+    }
+
+    private func waitForText(
+        _ expected: String, identifier: String, timeout: Duration, caller: String = #function, read: () throws -> String?
+    ) async throws {
         do {
             try await pollUntil(timeout: timeout) {
                 do {
-                    return try self.axDriver.readValue(identifier: identifier) == expected
+                    return try read() == expected
                 } catch TestHarnessError.elementNotFound {
                     return false
                 }
             }
         } catch TestHarnessError.timeout {
-            log.debug("waitForValue timeout (\(timeout)) for identifier '\(identifier)'")
+            log.debug("\(caller) timeout (\(timeout)) for identifier '\(identifier)'")
             throw TestHarnessError.timeout
         }
     }

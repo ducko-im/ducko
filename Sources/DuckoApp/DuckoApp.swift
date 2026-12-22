@@ -424,6 +424,18 @@ struct DuckoApp: App {
                 .accessibilityIdentifier("previous-tab-menu")
                 .disabled(!canCycleChatTabs)
 
+                Button("Move Tab Left") {
+                    chatContainer.moveSelectedTab(by: -1)
+                }
+                .accessibilityIdentifier("move-tab-left-menu")
+                .disabled(!canMoveChatTab(by: -1))
+
+                Button("Move Tab Right") {
+                    chatContainer.moveSelectedTab(by: 1)
+                }
+                .accessibilityIdentifier("move-tab-right-menu")
+                .disabled(!canMoveChatTab(by: 1))
+
                 Divider()
             }
 
@@ -462,6 +474,10 @@ struct DuckoApp: App {
         focusedChatWindowState != nil && chatContainer.canCycleTabs
     }
 
+    private func canMoveChatTab(by offset: Int) -> Bool {
+        focusedChatWindowState != nil && chatContainer.canMoveSelectedTab(by: offset)
+    }
+
     private func wireNotifications() {
         wireMessageAttention()
         wireFileOfferAttention()
@@ -477,17 +493,14 @@ struct DuckoApp: App {
     private func wireMessageAttention() {
         environment.chatService.onIncomingMessage = { message, conversation in
             let jidString = conversation.jid.description
-            let contact = conversation.accountID.flatMap { environment.rosterService.contact(jidString: jidString, accountID: $0) }
+            let rosterContact = conversation.accountID.flatMap { environment.rosterService.contact(jidString: jidString, accountID: $0) }
+            let knownContact = conversation.accountID.flatMap { environment.rosterService.knownContact(jidString: jidString, accountID: $0) }
             let attention = IncomingAttention.forMessage(
                 message, in: conversation,
-                isFromRosterContact: contact != nil,
+                isFromRosterContact: rosterContact != nil,
                 isInView: conversation.id == environment.chatService.activeConversationID
             )
-            act(
-                on: attention,
-                senderName: IncomingAttention.senderName(in: conversation, rosterName: contact?.displayName, jidString: jidString),
-                body: message.previewText, jidString: jidString, accountID: conversation.accountID
-            )
+            act(on: attention, with: .forMessage(message, in: conversation, contact: knownContact))
         }
     }
 
@@ -498,17 +511,14 @@ struct DuckoApp: App {
             let conversation = IncomingAttention.chat(
                 withSender: offer.fromJIDString, accountID: offer.accountID, among: environment.chatService.openConversations
             )
-            let contact = environment.rosterService.contact(jidString: offer.fromJIDString, accountID: offer.accountID)
+            let rosterContact = environment.rosterService.contact(jidString: offer.fromJIDString, accountID: offer.accountID)
+            let knownContact = environment.rosterService.knownContact(jidString: offer.fromJIDString, accountID: offer.accountID)
             let attention = IncomingAttention.forFileOffer(
                 in: conversation,
-                isFromRosterContact: contact != nil,
+                isFromRosterContact: rosterContact != nil,
                 isInView: conversation.map { $0.id == environment.chatService.activeConversationID } ?? false
             )
-            act(
-                on: attention,
-                senderName: IncomingAttention.senderName(in: conversation, rosterName: contact?.displayName, jidString: offer.fromJIDString),
-                body: "Wants to send you \(offer.fileName)", jidString: offer.fromJIDString, accountID: offer.accountID
-            )
+            act(on: attention, with: .forFileOffer(offer, in: conversation, contact: knownContact))
         }
     }
 
@@ -529,13 +539,13 @@ struct DuckoApp: App {
         }
     }
 
-    private func act(on attention: IncomingAttention, senderName: String, body: String, jidString: String, accountID: UUID?) {
-        if attention.opensChatQuietly, let accountID {
-            openChatQuietly(withJIDString: jidString, accountID: accountID)
+    private func act(on attention: IncomingAttention, with notice: IncomingNotice) {
+        if attention.opensChatQuietly, let accountID = notice.accountID {
+            openChatQuietly(withJIDString: notice.chatAddress, accountID: accountID)
         }
         guard attention.notifies else { return }
         notificationManager.postMessageNotification(
-            from: senderName, body: body, jidString: jidString, accountID: accountID, avatarData: nil
+            from: notice.senderName, body: notice.body, jidString: notice.chatAddress, accountID: notice.accountID, avatarData: nil
         )
         notificationManager.bounceDockIcon()
     }

@@ -14,13 +14,19 @@ struct TranscriptDetailView: View {
         }
     }
 
+    /// The shown conversation's address, left out where the title already is that address.
+    private var subtitle: String {
+        guard let address = state.shownConversation?.jid.description, address != state.shownTitle else { return "" }
+        return address
+    }
+
     var body: some View {
         HSplitView {
             dayList
             messagePane
         }
         .navigationTitle(state.shownTitle ?? "Chat History")
-        .navigationSubtitle(state.shownConversation?.jid.description ?? "")
+        .navigationSubtitle(subtitle)
     }
 
     // MARK: - Day List

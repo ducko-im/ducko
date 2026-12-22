@@ -151,7 +151,7 @@ func accountSecurityText(_ account: Account) -> String {
 
 /// The line the human-readable formatters print for a message that may not have been sent, with its text on one line.
 func unconfirmedSendLine(_ message: ChatMessage, in conversation: Conversation) -> String {
-    "\(ChatMessage.unconfirmedNotice) to \(conversationAddress(conversation)): \(message.previewText.collapsedToOneLine ?? "")"
+    "\(ChatMessage.unconfirmedNotice) to \(conversation.chatAddress): \(message.previewText.collapsedToOneLine ?? "")"
 }
 
 /// `message` with its sender written as a room line names them: `room/nick` in a room, after `[PM]` in a room's private
@@ -160,8 +160,8 @@ func namingRoomSender(of message: ChatMessage, in conversation: Conversation) ->
     var named = message
     if conversation.type == .groupchat {
         named.fromJID = "\(conversation.jid)/\(message.fromJID)"
-    } else if let nickname = conversation.occupantNickname {
-        named.fromJID = "[PM] \(conversation.jid)/\(nickname)"
+    } else if conversation.occupantNickname != nil {
+        named.fromJID = "[PM] \(conversation.chatAddress)"
     }
     return named
 }

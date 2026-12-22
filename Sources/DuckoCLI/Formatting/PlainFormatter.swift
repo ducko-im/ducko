@@ -92,9 +92,8 @@ struct PlainFormatter: CLIFormatter {
         case .offline, .none:
             "[ ]"
         }
-        let displayName = contact.localAlias ?? contact.name ?? contact.jid.description
         let markers = conversationMarkers(isPinned: conversation?.isPinned == true, isMuted: conversation?.isMuted == true, isBlocked: contact.isBlocked)
-        return "\(indicator) \(displayName) (\(contact.jid)) [\(contact.subscription.rawValue)]" + markedSuffix(markers)
+        return "\(indicator) \(contact.displayName) (\(contact.jid)) [\(contact.subscription.rawValue)]" + markedSuffix(markers)
     }
 
     private func markedSuffix(_ markers: [String]) -> String {
@@ -102,7 +101,7 @@ struct PlainFormatter: CLIFormatter {
     }
 
     func formatGroupHeader(_ group: ContactGroup) -> String {
-        "--- \(group.name) (\(group.contacts.count)) ---"
+        "--- \(group.name.collapsedToOneLine ?? "") (\(group.contacts.count)) ---"
     }
 
     func formatPresence(jid: BareJID, status: String, message: String?) -> String {
@@ -346,7 +345,7 @@ struct PlainFormatter: CLIFormatter {
 
     func formatListedRoom(_ conversation: Conversation) -> String {
         let markers = conversationMarkers(isPinned: conversation.isPinned, isMuted: conversation.isMuted, isBlocked: false)
-        return "\(conversation.displayTitle.collapsedToOneLine ?? conversation.jid.description) (\(conversation.jid))" + markedSuffix(markers)
+        return "\(conversation.displayTitle) (\(conversation.jid))" + markedSuffix(markers)
     }
 
     func formatBlockListEntry(_ entry: BlockListEntry) -> String {

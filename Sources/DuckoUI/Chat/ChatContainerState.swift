@@ -4,7 +4,7 @@ import SwiftUI
 /// App-owned state for the single tabbed chat window. Retains each open tab's
 /// `ChatWindowState` in `states` so switching tabs never destroys per-conversation UI
 /// state (draft, search, reply/edit, sidebar). Tabs are keyed by `ConversationKey`
-/// (account + full open-string JID), so the same peer JID under two accounts opens two
+/// (account + full JID, a bare one in its normalized form), so the same peer JID under two accounts opens two
 /// distinct tabs, and a MUC PM (`room@conf/nick`) stays distinct from the room (`room@conf`).
 @MainActor @Observable
 public final class ChatContainerState {
@@ -22,6 +22,10 @@ public final class ChatContainerState {
             states[oldValue]?.isShowingFileImporter = false
         }
     }
+
+    /// Counts the requests to scroll the selected tab into view that can leave the selection as it is: its chat was
+    /// picked again, or the Window menu moved it.
+    private(set) var revealRequests = 0
 
     /// Whether the chat window is open. Saved with the tabs, so a relaunch knows whether to bring it back. Reading
     /// positions last while it is open, so closing it puts every tab back at its newest message.
@@ -130,8 +134,9 @@ public final class ChatContainerState {
 
     // MARK: - Tab Lifecycle
 
+    /// `jidString` may be a bare address in any spelling. A private chat's address with a nickname is taken as it is.
     public func open(_ jidString: String, accountID: UUID?) {
-        let key = ConversationKey(accountID: accountID, jid: jidString)
+        let key = ConversationKey(accountID: accountID, jid: JIDValidation.normalizedBareJID(jidString) ?? jidString)
         if states[key] == nil {
             addTab(key, selecting: true)
         } else {
@@ -163,7 +168,9 @@ public final class ChatContainerState {
     }
 
     public func select(_ key: ConversationKey) {
-        guard states[key] != nil, selectedKey != key else { return }
+        guard states[key] != nil else { return }
+        revealRequests += 1
+        guard selectedKey != key else { return }
         selectedKey = key
         selectedTabChanged()
     }
@@ -179,6 +186,39 @@ public final class ChatContainerState {
     private func selectTab(offsetBy offset: Int) {
         guard orderedTabs.count > 1, let selectedKey, let index = orderedTabs.firstIndex(of: selectedKey) else { return }
         select(orderedTabs[(index + offset + orderedTabs.count) % orderedTabs.count])
+    }
+
+    /// Moves a tab to its final `index`, or to the nearest end when there is no such place.
+    func moveTab(_ key: ConversationKey, to index: Int) {
+        guard let currentIndex = orderedTabs.firstIndex(of: key) else { return }
+        var tabs = orderedTabs
+        tabs.remove(at: currentIndex)
+        tabs.insert(key, at: min(max(index, 0), tabs.count))
+        // Assigning saves the tabs, so a move to the place the tab already has assigns nothing.
+        guard tabs != orderedTabs else { return }
+        orderedTabs = tabs
+    }
+
+    func moveTab(_ key: ConversationKey, by offset: Int) {
+        guard let index = orderedTabs.firstIndex(of: key) else { return }
+        moveTab(key, to: index + offset)
+    }
+
+    func canMoveTab(_ key: ConversationKey, by offset: Int) -> Bool {
+        guard let index = orderedTabs.firstIndex(of: key) else { return false }
+        return orderedTabs.indices.contains(index + offset)
+    }
+
+    public func moveSelectedTab(by offset: Int) {
+        guard let selectedKey else { return }
+        moveTab(selectedKey, by: offset)
+        revealRequests += 1
+    }
+
+    /// False also while tab cycling pauses, since the menu command still reaches the window behind a sheet.
+    public func canMoveSelectedTab(by offset: Int) -> Bool {
+        guard canCycleTabs, let selectedKey else { return false }
+        return canMoveTab(selectedKey, by: offset)
     }
 
     public func close(_ key: ConversationKey) {

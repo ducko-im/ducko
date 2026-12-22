@@ -109,9 +109,8 @@ struct ANSIFormatter: CLIFormatter {
         case .offline, .none:
             Color.dim
         }
-        let displayName = contact.localAlias ?? contact.name ?? contact.jid.description
         let markers = conversationMarkers(isPinned: conversation?.isPinned == true, isMuted: conversation?.isMuted == true, isBlocked: contact.isBlocked)
-        return "\(color)\(dot)\(Color.reset) \(Color.bold)\(displayName)\(Color.reset) (\(contact.jid)) \(Color.dim)[\(contact.subscription.rawValue)]\(Color.reset)"
+        return "\(color)\(dot)\(Color.reset) \(Color.bold)\(contact.displayName)\(Color.reset) (\(contact.jid)) \(Color.dim)[\(contact.subscription.rawValue)]\(Color.reset)"
             + markedSuffix(markers)
     }
 
@@ -121,7 +120,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     func formatGroupHeader(_ group: ContactGroup) -> String {
-        "\(Color.bold)--- \(group.name) (\(group.contacts.count)) ---\(Color.reset)"
+        "\(Color.bold)--- \(group.name.collapsedToOneLine ?? "") (\(group.contacts.count)) ---\(Color.reset)"
     }
 
     func formatPresence(jid: BareJID, status: String, message: String?) -> String {
@@ -246,7 +245,7 @@ struct ANSIFormatter: CLIFormatter {
 
     func formatListedRoom(_ conversation: Conversation) -> String {
         let markers = conversationMarkers(isPinned: conversation.isPinned, isMuted: conversation.isMuted, isBlocked: false)
-        return "\(Color.bold)\(conversation.displayTitle.collapsedToOneLine ?? conversation.jid.description)\(Color.reset) (\(conversation.jid))" + markedSuffix(markers)
+        return "\(Color.bold)\(conversation.displayTitle)\(Color.reset) (\(conversation.jid))" + markedSuffix(markers)
     }
 
     func formatBlockListEntry(_ entry: BlockListEntry) -> String {

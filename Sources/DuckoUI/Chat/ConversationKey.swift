@@ -1,8 +1,8 @@
 import Foundation
 
 /// Open-time identity for a chat tab (and contact-list selection): the account plus the full
-/// open-string JID (`room@conf/nick` for a MUC PM is distinct from the room's `room@conf`). The
-/// same peer JID under two accounts is two distinct keys, so it opens two distinct tabs.
+/// JID, a bare one in its normalized form (`room@conf/nick` for a MUC PM is distinct from the
+/// room's `room@conf`). The same peer JID under two accounts is two distinct keys, so it opens two distinct tabs.
 ///
 /// `hash(into:)` is spelled out explicitly so Periphery sees concrete reads of both fields
 /// (synthesized `Hashable` is flagged non-deterministically as assign-only — see `RoomJoinKey`).

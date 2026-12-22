@@ -20,7 +20,7 @@ enum AccountIndicator {
         guard duplicatedAccountIDs.count > 1,
               let account = accountService.accounts.first(where: { $0.id == accountID }) else { return nil }
 
-        if let displayName = account.displayName { return displayName }
+        if let name = account.nameIfSet { return name }
 
         let localpart = account.jid.localPart ?? account.jid.description
         let localpartCollides = accountService.accounts.contains {

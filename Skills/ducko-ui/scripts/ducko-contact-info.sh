@@ -14,9 +14,12 @@
 #                 For both, when the window showed that outcome before the click, the button must also go away
 #   edit:         click Edit…, type NAME, pick GROUP in the Group pop-up when given (an existing group, or None for no
 #                 group), click Done and wait until editing ends, the contact is still in your contacts, the Name row
-#                 shows NAME, trimmed as the app trims it, and the Group row shows GROUP when given, which happens once
-#                 the server confirms. A NAME that is empty once trimmed saves no name. A group named New Group… stops
-#                 the script, since its name matches the built-in item too, and a group named None cannot be picked
+#                 shows NAME on one line, as the app shows a name that holds a line break, and the Group row shows GROUP
+#                 when given, which happens once the server confirms. A NAME that is empty once trimmed saves no name.
+#                 A NAME that holds a line break or other whitespace the row shows differently is pasted, which replaces
+#                 the clipboard. Prosody returns a line feed as a space, which the app reports as a failure, so use
+#                 U+2028 for a line break there. A group named New Group… stops the script, since its name matches the
+#                 built-in item too, and a group named None cannot be picked
 #   --account:    the account whose contact to open, needed only when the JID is in the contacts of several accounts.
 #                 Their rows then carry the account in their identifier (contact-row-{jid}|{account-jid}).
 # The JID and the account are matched exactly. The actions refuse while the window already shows a notice, and fail
@@ -120,8 +123,8 @@ if [[ -z "$WINDOW_ACCOUNT" ]]; then
     WINDOW_ACCOUNT="${WINDOW_ACCOUNT#|}"
 fi
 
-# The app trims the typed name and saves an empty one as no name, which the Name row then shows empty.
-EXPECTED_NAME=$(ducko_trim "$NAME")
+# The Name row shows the saved name on one line, and nothing for an empty one, which the app saves as no name.
+EXPECTED_NAME=$(ducko_one_line "$NAME")
 
 ACTION_RESULT=$(osascript - "$JID" "$WINDOW_ACCOUNT" "$ACTION" "$BUTTON_ID" "$NAME" "$GROUP" "$EXPECTED_NAME" << APPLESCRIPT
 $(ducko_as_handlers)
@@ -274,7 +277,16 @@ $(ducko_as_confirm_in_dialog infoWin "Remove Contact" "remove")
                 -- While editing, the Name field shows and the button reads Done.
                 if (my findByAttr(infoWin, "AXIdentifier", "contact-info-name-field", 0, 30)) is missing value then click actionButton
                 $(ducko_as_await_element '"contact-info-name-field"' infoWin window 5 'contact-info-name-field not found' nameField)
-                $(ducko_as_fill_element "nameField" "newName")
+                if my isExactly(newName, expectedName) then
+                    $(ducko_as_fill_element "nameField" "newName")
+                else
+                    -- A keystroke drops a line feed and types another line break as a letter, so paste a name whose
+                    -- whitespace the app shows differently.
+                    $(ducko_as_focus_element "nameField")
+                    set the clipboard to newName
+                    keystroke "a" using command down
+                    keystroke "v" using command down
+                end if
                 $(ducko_as_await_field_value "nameField" "newName")
                 if groupName is not "" then
 $(ducko_as_pick_group '"contact-info-group-picker"' infoWin groupName '(my isExactly(groupName, "None"))')

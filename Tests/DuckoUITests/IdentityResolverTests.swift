@@ -1,7 +1,8 @@
-import DuckoCore
+import DuckoTestSupport
 import DuckoXMPP
 import Foundation
 import Testing
+@testable import DuckoCore
 @testable import DuckoUI
 
 struct IdentityResolverTests {
@@ -82,5 +83,19 @@ struct IdentityResolverTests {
 
     @Test func `after a reorder with nothing connected nothing is held`() {
         #expect(IdentityResolver.heldAfterReorder(pickedID: nil, accounts: [second, first], connectionStates: [:]) == nil)
+    }
+
+    @Test(arguments: [
+        ("Work\nHome", "Nick", "Work Home"),
+        (" \n", "Nick\u{2028}Name", "Nick Name"),
+        ("", " ", "first")
+    ])
+    @MainActor func `your own name skips blank ones and is on one line`(displayName: String, nickname: String, expected: String) {
+        let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
+        environment.profileService.setOwnProfileForTesting(ProfileInfo(nickname: nickname), accountID: first.id)
+        var account = first
+        account.displayName = displayName
+
+        #expect(environment.ownName(of: account) == expected)
     }
 }

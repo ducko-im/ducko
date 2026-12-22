@@ -104,7 +104,7 @@ final class ContactListMeasurement {
             case let .contact(_, contact, _):
                 (measuringName(for: contact, environment: environment), ConversationMarks(contact: contact, chatService: environment.chatService))
             case let .room(_, room):
-                (room.displayTitle.joiningLines, ConversationMarks(conversation: room))
+                (room.displayTitle, ConversationMarks(conversation: room))
             }
             guard let measured else { continue }
             names.append(MeasuredName(text: String(measured.name.prefix(maxMeasuredNameLength)), marksWidth: measured.marks.width))
@@ -132,9 +132,9 @@ final class ContactListMeasurement {
             for: contact.accountID, bareJID: contact.jid.description,
             accountService: environment.accountService, rosterService: environment.rosterService
         ) else {
-            return contact.displayName.joiningLines
+            return contact.displayName
         }
-        return "\(contact.displayName.joiningLines)  \(label)"
+        return "\(contact.displayName)  \(label)"
     }
 
     /// The per-row heights and the auto-sized list height, memoized: on a key

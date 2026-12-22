@@ -56,12 +56,8 @@ extension DuckoIntegrationTests.UILayer {
                 // Type a draft into bob's composer but don't send it.
                 try await app.clearAndType(draft, intoIdentifier: "message-field")
 
-                // Open a second chat via New Chat (⌘N) so the draft tab stays open.
-                try await app.pressKey(CGKeyCode(kVK_ANSI_N), modifiers: .maskCommand)
-                try await app.waitForElement(identifier: "new-chat-jid-field", timeout: TestTimeout.uiElement)
-                try await app.type(carol.jid, intoIdentifier: "new-chat-jid-field")
-                try await app.click(identifier: "start-chat-button")
-                try await app.waitForElement(identifier: "chat-tab-\(carol.jid)", timeout: TestTimeout.uiElement)
+                // Open a second chat through New Chat so the draft tab stays open.
+                try await app.openNewChat(with: carol.jid)
 
                 // Switching back to bob's tab must restore the retained draft, not reset it.
                 try await app.click(identifier: "chat-tab-\(bob.jid)")

@@ -64,8 +64,8 @@ extension AppEnvironment {
 
     /// The name you go by on an account.
     func ownName(of account: Account?) -> String {
-        account?.displayName
-            ?? account.flatMap { profileService.ownProfile(for: $0.id)?.nickname }
+        account?.nameIfSet
+            ?? account.flatMap { profileService.ownProfile(for: $0.id)?.nickname?.collapsedToOneLine }
             ?? account?.jid.localPart
             ?? account?.jid.domainPart
             ?? "Me"
@@ -78,9 +78,9 @@ extension AppEnvironment {
             conversation.roomNickname
         } else {
             // A private chat's own record names only the occupant, so your nickname comes from the room's.
-            chatService.openConversations.first {
-                $0.type == .groupchat && $0.jid == conversation.jid && $0.accountID == conversation.accountID
-            }?.roomNickname
+            conversation.accountID.flatMap {
+                chatService.openConversations.room(with: conversation.jid, accountID: $0)?.roomNickname
+            }
         }
         return roomNickname ?? ownName(of: accountService.accounts.first { $0.id == conversation.accountID })
     }

@@ -550,8 +550,13 @@ final class AXDriver {
         }
     }
 
+    func postMove(to point: CGPoint) {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+    }
+
     /// Drags the mouse from `start` to `end` in steps, holding `modifiers` on every event, as a person dragging does.
-    func postDrag(from start: CGPoint, to end: CGPoint, modifiers: CGEventFlags) {
+    /// `beforeRelease` runs while the button is still held at `end`.
+    func postDrag(from start: CGPoint, to end: CGPoint, modifiers: CGEventFlags, beforeRelease: () -> Void = {}) {
         func post(_ type: CGEventType, at point: CGPoint) {
             guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return }
             event.flags = modifiers
@@ -570,7 +575,20 @@ final class AXDriver {
         usleep(300_000)
         post(.leftMouseDragged, at: end)
         usleep(100_000)
+        beforeRelease()
         post(.leftMouseUp, at: end)
+    }
+
+    /// Hides the application, as Hide Ducko does. Returns whether it was hidden within two seconds.
+    func hideApplication() -> Bool {
+        guard let pid else { return false }
+        let application = AXUIElementCreateApplication(pid)
+        _ = AXUIElementSetAttributeValue(application, kAXHiddenAttribute as CFString, kCFBooleanTrue)
+        for _ in 0 ..< 40 {
+            if readAttribute(application, kAXHiddenAttribute) as? Bool == true { return true }
+            usleep(50000)
+        }
+        return false
     }
 
     /// The accessibility element the WindowServer reports as topmost at screen

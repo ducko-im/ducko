@@ -55,10 +55,14 @@ public struct Account: Sendable, Identifiable {
         self.createdAt = createdAt
     }
 
-    /// Non-empty title: the set name, else the full JID when no name is set or the name is blank.
+    /// The set name on one line. Nil when it is missing or blank.
+    public var nameIfSet: String? {
+        displayName?.collapsedToOneLine
+    }
+
+    /// Non-empty title on one line: the set name, else the full JID.
     public var displayTitle: String {
-        guard let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return jid.description }
-        return displayName
+        nameIfSet ?? jid.description
     }
 }
 

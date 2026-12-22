@@ -131,11 +131,12 @@ private struct BookmarkRow: View {
     let onRemove: () -> Void
 
     var body: some View {
+        let name = bookmark.name?.collapsedToOneLine
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(bookmark.name ?? bookmark.jidString)
+                Text(name ?? bookmark.jidString)
                     .fontWeight(.medium)
-                if bookmark.name != nil {
+                if name != nil {
                     Text(bookmark.jidString)
                         .font(.caption)
                         .foregroundStyle(.secondary)

@@ -32,10 +32,4 @@ struct IncomingAttention: Equatable {
     static func chat(withSender jidString: String, accountID: UUID, among conversations: [Conversation]) -> Conversation? {
         conversations.first { $0.isDirectChat && $0.jid.description == jidString && $0.accountID == accountID }
     }
-
-    /// Who a notification says it is from: the chat's own name, else the sender's name in the roster, which is how
-    /// the chat window names them, else the chat's short title, else the sender's address.
-    static func senderName(in conversation: Conversation?, rosterName: String?, jidString: String) -> String {
-        conversation?.displayName ?? rosterName ?? conversation?.displayTitle ?? jidString
-    }
 }

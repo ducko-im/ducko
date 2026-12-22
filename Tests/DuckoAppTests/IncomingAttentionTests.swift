@@ -129,20 +129,6 @@ struct IncomingAttentionTests {
         #expect(IncomingAttention.chat(withSender: jid, accountID: UUID(), among: [chat]) == nil)
         #expect(IncomingAttention.chat(withSender: "other@example.com", accountID: accountID, among: [chat]) == nil)
     }
-
-    @Test func `a notification is titled with the chat's own name, else the roster name, else the chat's short title`() {
-        var named = Self.makeConversation()
-        named.displayName = "Friend at work"
-        let unnamed = Self.makeConversation()
-        let jid = "friend@example.com"
-
-        #expect(IncomingAttention.senderName(in: named, rosterName: "Best Friend", jidString: jid) == "Friend at work")
-        #expect(IncomingAttention.senderName(in: unnamed, rosterName: "Best Friend", jidString: jid) == "Best Friend")
-        #expect(IncomingAttention.senderName(in: nil, rosterName: "Best Friend", jidString: jid) == "Best Friend")
-        // A stranger has no roster name, and keeps the chat's short title.
-        #expect(IncomingAttention.senderName(in: unnamed, rosterName: nil, jidString: jid) == "friend")
-        #expect(IncomingAttention.senderName(in: nil, rosterName: nil, jidString: jid) == jid)
-    }
 }
 
 struct AppStateObserverTests {

@@ -22,10 +22,7 @@ public struct InviteWindow: View {
 
     /// The room's name, so invitations to two rooms open in windows told apart by their titles.
     private var roomName: String {
-        let room = environment.chatService.openConversations.first {
-            $0.accountID == ref.accountID && $0.jid.description == ref.roomJID
-        }
-        return room?.displayTitle ?? ref.roomJID
+        environment.chatService.roomTitle(forRoomJIDString: ref.roomJID, accountID: ref.accountID)
     }
 
     public var body: some View {

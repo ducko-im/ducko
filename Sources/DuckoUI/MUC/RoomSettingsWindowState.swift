@@ -109,12 +109,8 @@ public final class RoomSettingsWindowState {
         !isLoading && configError == nil && !isBusy && form.roomEditorValidationForm.hasRequiredValues
     }
 
-    /// The room's name, else its address's local part.
     var roomName: String {
-        let room = environment.chatService.openConversations.first {
-            $0.accountID == ref.accountID && $0.jid.description == ref.roomJID
-        }
-        return room?.displayTitle ?? ref.roomJID.split(separator: "@").first.map(String.init) ?? ref.roomJID
+        environment.chatService.roomTitle(forRoomJIDString: ref.roomJID, accountID: ref.accountID)
     }
 
     /// The history field the "New arrivals see" row edits: the standard one when the server sends it, else Prosody's.
@@ -356,7 +352,7 @@ public final class RoomSettingsWindowState {
 
     private func name(of jid: String) -> String? {
         let contact = environment.rosterService.contact(jidString: jid, accountID: ref.accountID)
-        return contact?.localAlias ?? contact?.name ?? nicknames[jid]
+        return contact?.nameIfSet ?? nicknames[jid]
     }
 
     private func fetchConfig() async -> Result<DataFormInfo, any Error> {

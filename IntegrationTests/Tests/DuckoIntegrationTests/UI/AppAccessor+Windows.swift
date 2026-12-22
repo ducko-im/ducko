@@ -21,6 +21,16 @@ extension AppAccessor {
         try await pollUntil(timeout: TestTimeout.uiElement) { self.focusedWindowTitle() == "Chat" }
     }
 
+    /// Opens a chat with `jid` through New Chat and waits for its tab.
+    func openNewChat(with jid: String) async throws {
+        try await pressKey(CGKeyCode(kVK_ANSI_N), modifiers: .maskCommand)
+        try await waitForElement(identifier: "new-chat-jid-field")
+        try await type(jid, intoIdentifier: "new-chat-jid-field")
+        try await click(identifier: "start-chat-button")
+        try await waitForElement(identifier: "chat-tab-\(jid)")
+        try await waitForAbsence(identifier: "new-chat-jid-field")
+    }
+
     /// Whether the menu-bar item at `path`, its menu's title and then item titles, exists and is enabled. Only reads,
     /// like `windowTitles()`: it neither presses the item nor opens its menu. Retries and throws like
     /// `isEnabled(identifier:)`, so an item whose enabled state can't be read never reads as disabled.

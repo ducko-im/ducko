@@ -391,5 +391,154 @@ extension DuckoIntegrationTests.UILayer {
                 try await app.waitForElement(identifier: "pending-attachments")
             }
         }
+
+        /// Opens a tab for bob and then one for carol, which leaves carol's selected. Returns their identifiers.
+        @MainActor private static func openTwoTabs(app: AppAccessor) async throws -> (bob: String, carol: String) {
+            try await openChat(app: app)
+            let bobTab = "chat-tab-\(TestCredentials.bob.jid)"
+            let carolTab = "chat-tab-\(TestCredentials.carol.jid)"
+            try await app.waitForElement(identifier: bobTab)
+            try await app.doubleClick(identifier: "contact-row-\(TestCredentials.carol.jid)")
+            try await waitForTabs([bobTab, carolTab], app: app)
+            let carolName = try #require(await app.label(identifier: carolTab))
+            try await app.waitForLabel(carolName, identifier: "chat-header-title")
+            return (bobTab, carolTab)
+        }
+
+        /// Waits until the chat window's bar holds `tabs` in that order. Other tabs in it are ignored.
+        @MainActor private static func waitForTabs(_ tabs: [String], app: AppAccessor) async throws {
+            try await app.waitForOrderedIdentifiers(tabs, matchingPrefixes: tabs, in: "chat-tab-bar")
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `dragging a tab keeps the selected chat, and the menu command moves the selected tab back`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let (bobTab, carolTab) = try await Self.openTwoTabs(app: app)
+                let selectedTitle = try await app.label(identifier: "chat-header-title")
+
+                let slip = try await app.dragTab(bobTab, past: carolTab)
+
+                #expect(slip <= 1)
+                try await Self.waitForTabs([carolTab, bobTab], app: app)
+                let titleAfterDrag = try await app.label(identifier: "chat-header-title")
+                #expect(titleAfterDrag == selectedTitle)
+
+                try await app.clickMenuItem(title: "Move Tab Right")
+
+                try await Self.waitForTabs([bobTab, carolTab], app: app)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `a drag that starts on a tab's close button neither moves nor closes a tab`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let (bobTab, carolTab) = try await Self.openTwoTabs(app: app)
+
+                try await app.dragTabByCloseButton(bobTab, past: carolTab)
+
+                let tabs = try await app.orderedIdentifiers(matchingPrefixes: [bobTab, carolTab], in: "chat-tab-bar")
+                #expect(tabs == [bobTab, carolTab])
+
+                // A click at the same place closes the tab, so the drag did start on the button.
+                try await app.clickCloseButton(ofTab: bobTab)
+                try await app.waitForAbsence(identifier: bobTab)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `hiding the app while a tab is held ends the drag, and the next drag works`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let (bobTab, carolTab) = try await Self.openTwoTabs(app: app)
+                let lastPlace = try await app.frame(identifier: carolTab)
+
+                try await app.dragTabHidingApp(bobTab, past: carolTab)
+
+                try await Self.waitForTabs([carolTab, bobTab], app: app)
+                // A tab still held would be short of its new place.
+                let released = try await app.frame(identifier: bobTab)
+                #expect(abs(released.maxX - lastPlace.maxX) <= 1)
+
+                let slip = try await app.dragTab(bobTab, past: carolTab)
+
+                #expect(slip <= 1)
+                try await Self.waitForTabs([bobTab, carolTab], app: app)
+            }
+        }
+
+        /// Opens a tab for bob and then ones for eight strangers, more than the chat window fits at its default width. The
+        /// last one is selected. Returns their addresses in order.
+        @MainActor private static func openMoreTabsThanFit(app: AppAccessor) async throws -> [String] {
+            try await openChat(app: app)
+            let strangers = (1 ... 8).map { "guest\($0)@\(TestCredentials.testServerDomain)" }
+            for stranger in strangers {
+                try await app.openNewChat(with: stranger)
+            }
+            try await app.waitForElement(identifier: "chat-tab-overflow")
+            return [TestCredentials.bob.jid] + strangers
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `with more tabs than fit, the menu brings a tab into view and a tab held at the edge travels to the end`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let jids = try await Self.openMoreTabsThanFit(app: app)
+                try await app.waitForTabInView("chat-tab-\(jids[8])")
+                var names: [String: String] = [:]
+                for jid in jids {
+                    names["chat-tab-\(jid)"] = try await app.label(identifier: "chat-tab-\(jid)")
+                }
+
+                let listed = try await app.menuItemTitles(identifier: "chat-tab-overflow")
+
+                let outOfView = try await app.tabsOutOfView()
+                #expect(outOfView.contains("chat-tab-\(jids[1])"))
+                #expect(listed == outOfView.compactMap { names[$0] })
+                let menuLabel = try await app.label(identifier: "chat-tab-overflow")
+                #expect(menuLabel == "More Tabs")
+
+                try await app.pressMenuItem(title: jids[1], identifier: "chat-tab-overflow")
+                try await app.waitForTabInView("chat-tab-\(jids[1])")
+                try await app.waitForLabel(jids[1], identifier: "chat-header-title")
+
+                try await app.dragTabToEnd("chat-tab-\(jids[1])")
+
+                let moved = [jids[0]] + jids[2...] + [jids[1]]
+                try await Self.waitForTabs(moved.map { "chat-tab-\($0)" }, app: app)
+                try await app.waitForTabInView("chat-tab-\(jids[1])")
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `hiding the app while a held tab scrolls the bar stops the scrolling`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let jids = try await Self.openMoreTabsThanFit(app: app)
+                let (first, last) = ("chat-tab-\(jids[0])", "chat-tab-\(jids[8])")
+                try await app.pressMenuItem(title: #require(await app.label(identifier: first)), identifier: "chat-tab-overflow")
+                try await app.waitForTabInView("chat-tab-\(jids[0])")
+                let start = try await app.frame(identifier: last)
+
+                try await app.dragTabToTrailingEdgeHidingApp(first)
+
+                let stopped = await app.tabFrames()
+                #expect(try #require(stopped[last]).minX < start.minX, "The bar never scrolled")
+                #expect(try await app.tabsOutOfView().contains(last), "The bar scrolled all the way")
+                try await Task.sleep(for: .seconds(1))
+                #expect(await app.tabFrames() == stopped)
+            }
+        }
     }
 }

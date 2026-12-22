@@ -56,9 +56,8 @@ struct ChatHeaderView: View {
         windowState?.knownContact ?? contact
     }
 
-    /// The name the header shows for a one-to-one chat.
-    private var peerName: String {
-        knownContact?.displayName ?? conversation.displayName ?? conversation.jid.description
+    private var chatName: String {
+        conversation.title(with: knownContact)
     }
 
     var body: some View {
@@ -89,7 +88,7 @@ struct ChatHeaderView: View {
 
     private var roomIdentity: some View {
         VStack(alignment: .leading, spacing: 2) {
-            title(conversation.displayTitle, marks: ConversationMarks(conversation: conversation))
+            title(chatName, marks: ConversationMarks(conversation: conversation))
 
             if let membership = RoomCaption.membership(of: conversation, chatService: environment.chatService), membership != .joined {
                 Text(membership.displayText)
@@ -122,10 +121,7 @@ struct ChatHeaderView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 2) {
-                title(
-                    conversation.displayName ?? conversation.occupantNickname ?? conversation.jid.description,
-                    marks: ConversationMarks(conversation: conversation)
-                )
+                title(chatName, marks: ConversationMarks(conversation: conversation))
                 Text("Private message")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -150,12 +146,12 @@ struct ChatHeaderView: View {
             if let knownContact {
                 AvatarView(contact: knownContact, size: 32)
             } else {
-                AvatarView(imageData: nil, name: conversation.displayTitle, size: 32)
+                AvatarView(imageData: nil, name: chatName, size: 32)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 title(
-                    peerName,
+                    chatName,
                     marks: ConversationMarks(isBlocked: knownContact?.isBlocked == true, isMuted: conversation.isMuted)
                 )
 
@@ -236,7 +232,7 @@ struct ChatHeaderView: View {
             .sheet(isPresented: $showDeviceFingerprints) {
                 DeviceFingerprintsSheet(
                     peerJID: conversation.jid.description,
-                    peerName: isGroupchat ? conversation.displayTitle : peerName,
+                    peerName: chatName,
                     isRoom: isGroupchat,
                     accountID: accountID
                 )

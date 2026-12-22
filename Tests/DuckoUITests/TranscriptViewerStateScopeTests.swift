@@ -1,8 +1,8 @@
-import DuckoCore
 import DuckoTestSupport
 import DuckoXMPP
 import Foundation
 import Testing
+@testable import DuckoCore
 @testable import DuckoUI
 
 @MainActor
@@ -445,15 +445,89 @@ extension TranscriptViewerStateScopeTests {
         let library = try TranscriptLibraryFixture()
         await library.seed()
         await library.state.load()
+        let conversation = try await Self.addAccountWithConversation(to: library)
+
+        await library.state.applyScope(library.scope(conversation))
+
+        #expect(library.state.sidebarSections.map(\.collapseKey).contains(conversation.accountID?.uuidString))
+    }
+
+    @Test
+    func `a contact of an account added while the window is open goes by their name`() async throws {
+        let library = try TranscriptLibraryFixture()
+        await library.seed()
+        await library.state.load()
+        let conversation = try await Self.addAccountWithConversation(to: library)
+        try await Self.publish(Self.contact(of: conversation, name: "Erin"), in: library)
+
+        await library.state.applyScope(library.scope(conversation))
+
+        #expect(library.state.title(for: conversation) == "Erin")
+    }
+
+    /// Adds a third account that holds one conversation, as the user adding one does.
+    private static func addAccountWithConversation(to library: TranscriptLibraryFixture) async throws -> Conversation {
         let added = try Account(id: UUID(), jid: #require(BareJID.parse("new@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
         let conversation = try TranscriptLibraryFixture.conversation("erin@example.com", accountID: added.id)
         await library.store.mock.addAccount(added)
         await library.store.mock.addConversation(conversation)
         try await library.environment.accountService.loadAccounts()
+        return conversation
+    }
 
-        await library.state.applyScope(library.scope(conversation))
+    private static func contact(of conversation: Conversation, name: String) throws -> Contact {
+        try Contact(
+            id: UUID(), accountID: #require(conversation.accountID), jid: conversation.jid, name: name, subscription: .both,
+            groups: [], isBlocked: false, createdAt: Date()
+        )
+    }
 
-        #expect(library.state.sidebarSections.map(\.collapseKey).contains(added.id.uuidString))
+    /// Stores `contact` and has the roster service publish it, as a roster change does.
+    private static func publish(_ contact: Contact, in library: TranscriptLibraryFixture) async throws {
+        try await library.store.mock.upsertContact(contact)
+        try await library.environment.rosterService.loadContacts(for: contact.accountID)
+    }
+
+    /// A window over alice's history whose own copy of her name is out of date: she was renamed after it loaded.
+    private static func makeLibraryWithRenamedContact() async throws -> (library: TranscriptLibraryFixture, contact: Contact) {
+        let library = try TranscriptLibraryFixture()
+        await library.seed()
+        var contact = try contact(of: library.alice, name: "Alice Liddell")
+        try await publish(contact, in: library)
+        await library.state.load()
+        try #require(library.state.title(for: library.alice) == "Alice Liddell")
+        contact.name = "Alice Hargreaves"
+        try await publish(contact, in: library)
+        return (library, contact)
+    }
+
+    @Test
+    func `the open window follows a contact's rename`() async throws {
+        let (library, _) = try await Self.makeLibraryWithRenamedContact()
+
+        #expect(library.state.title(for: library.alice) == "Alice Hargreaves")
+        library.state.sidebarFilter = "Hargreaves"
+        #expect(library.state.sidebarSections.map { $0.conversations.map(\.id) } == [[library.alice.id]])
+    }
+
+    @Test
+    func `a contact removed while the window is open loses their name there`() async throws {
+        let (library, contact) = try await Self.makeLibraryWithRenamedContact()
+
+        try await library.store.mock.deleteContact(contact.id)
+        try await library.environment.rosterService.loadContacts(for: contact.accountID)
+
+        #expect(library.state.title(for: library.alice) == "alice@example.com")
+        #expect(library.state.contactName(for: library.alice) == nil)
+    }
+
+    @Test
+    func `a contact keeps their latest name when their account leaves the contact list`() async throws {
+        let (library, contact) = try await Self.makeLibraryWithRenamedContact()
+
+        library.environment.rosterService.removeFromContactList(contact.accountID)
+
+        #expect(library.state.title(for: library.alice) == "Alice Hargreaves")
     }
 
     @Test
@@ -607,9 +681,12 @@ extension TranscriptViewerStateScopeTests {
 
         #expect(library.state.title(for: library.alice) == "Alice Liddell")
         #expect(library.state.contactName(for: library.alice) == "Alice Liddell")
-        #expect(library.state.title(for: library.bob) == library.bob.displayTitle)
+        #expect(library.state.title(for: library.bob) == "bob@example.com")
         #expect(library.state.contactName(for: library.bob) == nil)
         #expect(library.state.sidebarSections.map { $0.conversations.map(\.id) } == [[library.alice.id]])
+        var stored = library.alice
+        stored.displayName = "Stored"
+        #expect(library.state.title(for: stored) == "Alice Liddell")
         // A private chat within a room has the room's address and no contact, whatever the roster holds for it.
         var privateChat = library.alice
         privateChat.occupantNickname = "nick"

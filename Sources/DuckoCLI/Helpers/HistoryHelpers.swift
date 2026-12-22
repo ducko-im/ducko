@@ -57,18 +57,11 @@ func searchHistory(
     } else {
         try await environment.chatService.fetchAllConversations().filter { $0.accountID == accountID }
     }
-    let jids = Dictionary(conversations.map { ($0.id, conversationAddress($0)) }, uniquingKeysWith: { first, _ in first })
+    let jids = Dictionary(conversations.map { ($0.id, $0.chatAddress) }, uniquingKeysWith: { first, _ in first })
     let found = try await environment.chatService.searchTranscriptMessages(query: query, in: conversations.map(\.id), limit: limit)
     return found.compactMap { day, messages in
         jids[day.conversationID].map { HistorySearchDay(jid: $0, date: day.date, messages: messages) }
     }
-}
-
-/// The address that names `conversation`: a room's private chat has the room's address, so its occupant's names it.
-func conversationAddress(_ conversation: Conversation) -> JID {
-    conversation.occupantNickname
-        .flatMap { FullJID(bareJID: conversation.jid, resourcePart: $0) }
-        .map(JID.full) ?? .bare(conversation.jid)
 }
 
 func resolveConversation(jid: JID, environment: AppEnvironment, accountID: UUID) async throws -> Conversation? {

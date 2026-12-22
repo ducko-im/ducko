@@ -105,6 +105,27 @@ struct ScriptValidationTests {
         #expect(captured.result.stdout == "Account moved, accounts now in this order:\nbob@example.com\nalice@example.com\n")
     }
 
+    @Test(arguments: [
+        [], ["bob@example.com"], ["bob@example.com", "between", "carol@example.com"], ["bob@example.com", "after"],
+        ["bob@example.com", "hold-end", "long"], ["bob@example.com", "hold-start", "1", "extra"]
+    ])
+    func `ducko-drag-tab rejects a missing tab, an unknown place or a hold without a number`(_ arguments: [String]) throws {
+        let captured = try ScriptRunner.capture("ducko-drag-tab.sh", arguments: arguments)
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("Usage:"))
+        #expect(captured.invocations.isEmpty)
+    }
+
+    @Test func `ducko-drag-tab prints the order its Swift helper reports`() throws {
+        let captured = try ScriptRunner.capture(
+            "ducko-drag-tab.sh", arguments: ["bob@example.com", "after", "carol@example.com"],
+            environment: ["DUCKO_PID": "4242", "CAPTURE_SWIFT_STDOUT": "carol@example.com\nbob@example.com"]
+        )
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.result.stdout == "Tab released, tabs now in this order:\ncarol@example.com\nbob@example.com\n")
+        #expect(Array(captured.swiftArguments.dropFirst()) == ["4242", "bob@example.com", "after", "carol@example.com"])
+    }
+
     @Test(arguments: [[], ["bob@example.com"], ["bob@example.com", "block"]])
     func `ducko-contact-menu rejects a missing or unknown action`(_ arguments: [String]) throws {
         let result = try ScriptRunner.run("ducko-contact-menu.sh", arguments: arguments)
@@ -522,13 +543,14 @@ struct ScriptValidationTests {
         #expect(!body.contains("showsStatusLine"))
     }
 
-    /// The edit outcome compares the read-only Name row with the name as the app saves it, trimmed. It first requires
+    /// The edit outcome compares the read-only Name row with the name as the app shows it, on one line. It first requires
     /// the window to still show the contact in your contacts, since a removed contact leaves no Name row, which reads
     /// as no name.
-    @Test func `ducko-contact-info compares the Name row with the trimmed name`() throws {
-        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "edit", " \t Bob \n"])
+    @Test(arguments: [(" \t Bob \n", "Bob"), ("Bob \u{2028}\r\nthe\u{A0}\u{3000} Büilder\u{2029}", "Bob the Büilder"), ("\u{2028}\n", "")])
+    func `ducko-contact-info compares the Name row with the name on one line`(_ name: String, _ shownName: String) throws {
+        let captured = try ScriptRunner.capture("ducko-contact-info.sh", arguments: ["bob@example.com", "edit", name])
         #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
-        #expect(captured.argumentsByCall.last?.last == "Bob")
+        #expect(captured.argumentsByCall.last?.last == shownName)
         let source = try #require(captured.sources.last)
         let branch = try #require(source.range(of: "\n    else if infoAction is \"edit\" then\n"))
         let inContacts = try #require(source.range(of: "if (my findByAttr(infoWin, \"AXIdentifier\", \"contact-info-status\", 0, 30)) is missing value then return", range: branch.upperBound ..< source.endIndex))
@@ -983,6 +1005,11 @@ extension ScriptValidationTests {
         ("my isChatTabId(\"chat-tab-bob@x|alice@y\", \"bob@x\")", true),
         ("my isChatTabId(\"chat-tab-Bob@x\", \"bob@x\")", false),
         ("my isChatTabId(\"chat-tab-bob@xy\", \"bob@x\")", false),
+        ("my isChatTabId(\"chat-tab-room@x/Nick|test\", \"room@x/Nick\")", false),
+        ("my isChatTabId(\"chat-tab-room@x/Nick|test|alice@y\", \"room@x/Nick\")", false),
+        ("my isChatTabId(\"chat-tab-room@x/Nick|test|alice@y\", \"room@x/Nick|test\")", true),
+        ("my isChatTabId(\"chat-tab-room@x/Nick|\", \"room@x/Nick\")", false),
+        ("my isChatTabId(\"chat-tab-room@x/Nick|alice@y\", \"room@x/Nick\")", true),
         ("my isChatTabId(\"chat-tab-stra\" & (character id 223) & \"e@x\", \"strasse@x\")", false),
         ("my isAccountRowId(\"account-row-alice@x\", \"alice@x\")", true),
         ("my isAccountRowId(\"account-row-Alice@x\", \"alice@x\")", false),
@@ -994,6 +1021,28 @@ extension ScriptValidationTests {
         let result = try runHandlers("return \(call)")
         #expect(result.exitCode == 0, "osascript failed: \(result.stderr)")
         #expect(result.stdout == "\(expected)\n", "\(call)")
+    }
+
+    /// A move is one tab changing places with its neighbor in the direction asked for. Without a tab to look for, any such
+    /// change counts, and a tab opened meanwhile sits at the end.
+    @Test(arguments: [
+        TabMoveCase(newOrder: "bac", tab: "a", step: 1, moved: true),
+        TabMoveCase(newOrder: "bac", tab: "b", step: -1, moved: true),
+        TabMoveCase(newOrder: "acb", tab: "", step: 1, moved: true),
+        TabMoveCase(newOrder: "bacd", tab: "a", step: 1, moved: true),
+        TabMoveCase(newOrder: "bac", tab: "b", step: 1, moved: false),
+        TabMoveCase(newOrder: "bac", tab: "c", step: -1, moved: false),
+        TabMoveCase(newOrder: "abc", tab: "a", step: 1, moved: false),
+        TabMoveCase(newOrder: "abc", tab: "", step: 1, moved: false),
+        TabMoveCase(newOrder: "bca", tab: "a", step: 1, moved: false),
+        TabMoveCase(newOrder: "ac", tab: "", step: 1, moved: false),
+        TabMoveCase(newOrder: "abcd", tab: "", step: 1, moved: false)
+    ])
+    func `a tab counts as moved once it changed places with its neighbor`(_ testCase: TabMoveCase) throws {
+        let newOrder = "{" + testCase.newOrder.map { "\"\($0)\"" }.joined(separator: ", ") + "}"
+        let result = try runHandlers("return my isMovedByOne({\"a\", \"b\", \"c\"}, \(newOrder), \"\(testCase.tab)\", \(testCase.step))")
+        #expect(result.exitCode == 0, "osascript failed: \(result.stderr)")
+        #expect(result.stdout == "\(testCase.moved)\n")
     }
 
     /// findChatTab, findAccountRow and collectIdentifiers walk System Events elements, so each is pinned to its exact
@@ -1100,6 +1149,14 @@ private struct CompiledSnippet {
     let source: String
     let exitCode: Int32
     let errors: String
+}
+
+/// Whether the tabs a, b and c, now in `newOrder`, show that `tab` moved by `step`.
+struct TabMoveCase {
+    let newOrder: String
+    let tab: String
+    let step: Int
+    let moved: Bool
 }
 
 /// The matching row ids, the ids listed before the submit, whether the input was a room JID, whether the deadline has

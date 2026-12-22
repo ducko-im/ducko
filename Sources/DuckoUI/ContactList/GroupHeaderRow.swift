@@ -28,7 +28,7 @@ struct GroupHeaderRow: View {
                     // center aligns with the dot column above/below it.
                     .frame(width: 8)
 
-                Text(name)
+                Text(joiningLines: name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .singleLine()

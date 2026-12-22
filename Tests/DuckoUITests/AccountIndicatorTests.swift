@@ -82,15 +82,16 @@ struct AccountIndicatorTests {
         ) == "bob@server-a.example")
     }
 
-    @Test func `display name wins over the JID-derived fallback`() async throws {
+    @Test(arguments: [("Work", "Work"), ("Work\nHome", "Work Home"), (" \n", "bob")])
+    func `a display name wins over the JID-derived fallback unless it is blank`(displayName: String, label: String) async throws {
         let setup = try await Self.makeSetup(
-            accounts: [(jid: "bob@xmpp.example", displayName: "Work"), (jid: "carol@xmpp.example", displayName: nil)],
+            accounts: [(jid: "bob@xmpp.example", displayName: displayName), (jid: "carol@xmpp.example", displayName: nil)],
             peer: "alice@xmpp.example", peerInAccounts: [0, 1]
         )
         #expect(AccountIndicator.label(
             for: setup.accountIDs[0], bareJID: "alice@xmpp.example",
             accountService: setup.accountService, rosterService: setup.rosterService
-        ) == "Work")
+        ) == label)
     }
 
     // MARK: - tabLabel (the direct-1:1 gate)
