@@ -6,41 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-22
+
 ### Added
 
-- Show your status in the Dock icon, as a straw hat for Away and Extended Away, headphones for Do Not Disturb, closed eyes for Offline and an upward gaze for automatic Away
+- Show your status in the Dock icon, such as a straw hat for Away
 - Add `/omemo-trust`, `/omemo-untrust`, `/group-add`, `/group-remove` and `/ask-to-see` to `ducko interactive`
-- Mark a message in orange when the connection ended before the server confirmed it, since it may not have been sent
+- Mark a message in orange when the connection ended before the server confirmed it
 - Show `[sent]` and `[unconfirmed]` in the CLI's history, and warn when a message may not have been sent
-- Arrange chat tabs by dragging them, with Move Tab Left and Move Tab Right in the Window menu, or with VoiceOver
+- Arrange chat tabs by dragging them, from the Window menu or with VoiceOver
 
 ### Changed
 
 - Show a duck with your status's face in the menu bar instead of speech bubbles
-- Draw the send button in Ducko's blue, and show it and Save Edit in gray while they can't be used
+- Draw the send button in Ducko's blue, and in gray while it can't be used
 - Make the message bar shorter, with a single line of text centered between its buttons
 - Title Contact Info's block button Block Contact… instead of naming the contact
-- Show how far a sent message has come as one circle: dashed while sending, outlined once sent, with a check once delivered and filled once read
+- Show how far a sent message has come as one circle: dashed, outlined, checked, then filled once read
 - Show the time in message bubbles in smaller text
-- Show link previews at the top of the bubble with the page's picture, and leave out a link that the preview stands for
-- Cut long file names in the middle so the extension always shows, and leave out the file symbol where space is short
+- Show link previews at the top of the bubble, with the page's picture
+- Leave a link out of the message text when its preview stands for it
+- Cut long file names in the middle so the extension always shows
 - Show Retry and Remove as symbols on a photo in a grid
 - Scroll the chat tabs sideways when they don't fit, and always bring the chat you pick into view
-- Call a chat by the same name in its tab, header, notifications and Chat History, and someone without a name by their full address
+- Call a chat by the same name in its tab, header, notifications and Chat History
+- Show someone without a name by their full address
 
 ### Fixed
 
 - Keep the Dock's unread badge up to date while Contacts is closed
-- Take a removed or disabled account's chats out of the Dock badge and Contacts, and close its chat tabs, right away
+- Take a removed or disabled account's chats out of the Dock badge, Contacts and chat tabs right away
 - Fix `/roster`, `/who`, `/group` and `/rename` in `ducko interactive` finding no contacts right after signing in
-- Name the person rather than the room in the CLI's lines for a room's corrections, retractions and relayed invitations
-- Show the address as stored in `ducko bookmarks add` and `remove`, and leave out an empty message id in moderation lines
+- Name the person rather than the room in the CLI's room corrections, retractions and relayed invitations
+- Show the address as stored in `ducko bookmarks add` and `remove`
+- Leave out an empty message id in the CLI's moderation lines
 - Stop Contact Info from briefly showing an empty Profile section while it loads
 - Leave room below the last message in Chat History
 - Show a contact, account, group or room name that holds a line break on one line everywhere
 - Skip punctuation such as "&" in avatar initials
 - Stop windows such as Add Contact and My Profile from jumping across the screen as they open
-- Keep a second My Profile, Invite, New Group or Room Settings window from opening exactly on top of the first
+- Stop a second My Profile, Invite, New Group or Room Settings window from covering the first
 - Say why a photo chosen in My Profile can't be read, instead of ignoring it
 - Show the inviter's nickname in the invitation from a room that hides addresses
 - Show long sign-in and registration errors in full instead of cutting them off
@@ -55,10 +60,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stop a room message you edited from appearing a second time when history is loaded from the server
 - Show the account as offline right away when you choose Disconnect after a server's certificate changed
 - Stop VoiceOver from reading some buttons and marks twice
-- Open the private chat instead of the room when you click the notification of a private message in a room
-- Name the room in the Invite and Room Settings windows even while you have a private chat with someone in it
+- Open the private chat instead of the room when you click a room private message's notification
+- Name the room in the Invite and Room Settings windows while a private chat there is open
 - Follow a contact's new name in an open Chat History window
-- Open the same tab when you type a contact's address in another spelling, such as `Bob@example.com`, in New Chat
+- Open the same tab when you type a contact's address in another spelling in New Chat
 - Tell VoiceOver which chat tab is selected
 
 ## [0.21.0] - 2026-12-16
@@ -796,7 +801,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.21.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.22.0...HEAD
+[0.22.0]: https://github.com/ducko-im/ducko/compare/0.21.0...0.22.0
 [0.21.0]: https://github.com/ducko-im/ducko/compare/0.20.0...0.21.0
 [0.20.0]: https://github.com/ducko-im/ducko/compare/0.19.0...0.20.0
 [0.19.0]: https://github.com/ducko-im/ducko/compare/0.18.0...0.19.0
