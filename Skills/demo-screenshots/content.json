@@ -136,7 +136,7 @@
     "chat-delivered": { "lastOutgoingStatus": "delivered" },
     "chat-read": { "lastOutgoingStatus": "read" },
     "chat-input-filled": { "input": "Want me to bring bread for the ducks?" },
-    "chat-tabs": { "tabs": ["lena", "marco", "pondclub", "jonas", "mia", "priya"], "overflow": true, "rooms": ["pondclub"], "unread": { "pondclub": 2 } },
+    "chat-tabs": { "tabs": ["lena", "marco", "pondclub", "priya", "mia", "jonas"], "overflow": true, "rooms": ["pondclub"], "unread": { "pondclub": 2 } },
     "chat-tab-hover": { "tabs": ["lena", "marco", "pondclub"], "rooms": ["pondclub"], "unread": { "pondclub": 2 }, "hover": { "tab": "marco" } },
     "chat-lights-hover": { "hover": { "trafficLights": true } },
     "chat-inactive-lights-hover": { "key": "contacts", "hover": { "trafficLights": true } },
