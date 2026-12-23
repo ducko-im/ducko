@@ -59,9 +59,11 @@ OPEN_ARGS=()
 if [[ -n "${DUCKO_PROFILE:-}" ]]; then
   OPEN_ARGS+=(--env "DUCKO_PROFILE=${DUCKO_PROFILE}")
 fi
-if ! open ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "${APP_BUNDLE}"; then
+# macOS would restore the windows of the instance killed above, whatever its profile, instead of opening the app's own.
+APP_ARGS=(-ApplePersistenceIgnoreState YES)
+if ! open ${OPEN_ARGS[@]+"${OPEN_ARGS[@]}"} "${APP_BUNDLE}" --args "${APP_ARGS[@]}"; then
   log "WARN: open failed; launching binary directly."
-  "${APP_BUNDLE}/Contents/MacOS/${EXEC_NAME}" >/dev/null 2>&1 &
+  "${APP_BUNDLE}/Contents/MacOS/${EXEC_NAME}" "${APP_ARGS[@]}" >/dev/null 2>&1 &
   disown
 fi
 

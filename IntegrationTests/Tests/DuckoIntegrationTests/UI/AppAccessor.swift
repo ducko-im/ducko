@@ -832,13 +832,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
             try? await pressKey(CGKeyCode(kVK_Escape), modifiers: [])
             throw TestHarnessError.elementNotFound(identifier: itemIdentifier)
         }
-        if let error = Self.classifyContextMenuPressPick(
-            press: AXUIElementPerformAction(item, kAXPressAction as CFString),
-            pick: AXUIElementPerformAction(item, kAXPickAction as CFString),
-            identifier: itemIdentifier
-        ) {
-            throw error
-        }
+        try axDriver.pressOrPick(item, identifier: itemIdentifier)
     }
 
     /// Opens the pull-down `identifier`, reads its item titles in menu order
@@ -948,13 +942,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
 
     /// Presses `item` of the shown context menu, picking it when press fails, then waits for the menu to close.
     func pressContextMenuItem(_ item: AXUIElement, identifier: String) async throws {
-        if let error = Self.classifyContextMenuPressPick(
-            press: AXUIElementPerformAction(item, kAXPressAction as CFString),
-            pick: AXUIElementPerformAction(item, kAXPickAction as CFString),
-            identifier: identifier
-        ) {
-            throw error
-        }
+        try axDriver.pressOrPick(item, identifier: identifier)
         try await waitForContextMenuDismissed()
     }
 
@@ -1132,13 +1120,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
             self.axDriver.findDialogAction(in: app, dialogText: dialogText, buttonLabel: buttonLabel)
         }
         if axDriver.elementRole(of: action) == kAXMenuItemRole {
-            if let error = Self.classifyContextMenuPressPick(
-                press: AXUIElementPerformAction(action, kAXPressAction as CFString),
-                pick: AXUIElementPerformAction(action, kAXPickAction as CFString),
-                identifier: identifier
-            ) {
-                throw error
-            }
+            try axDriver.pressOrPick(action, identifier: identifier)
         } else if let pressError = Self.mapPerformError(AXUIElementPerformAction(action, kAXPressAction as CFString), identifier: identifier, action: kAXPressAction) {
             // The action can dismiss the dialog while the press is still in
             // flight, so AX reports an error for an action that committed.
@@ -1265,10 +1247,6 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
 
     static func mapPerformError(_ err: AXError, identifier: String, action: String) -> TestHarnessError? {
         AXDriver.mapPerformError(err, identifier: identifier, action: action)
-    }
-
-    static func classifyContextMenuPressPick(press: AXError, pick: @autoclosure () -> AXError, identifier: String) -> TestHarnessError? {
-        AXDriver.classifyContextMenuPressPick(press: press, pick: pick(), identifier: identifier)
     }
 
     typealias SetterOutcome = AXDriver.SetterOutcome

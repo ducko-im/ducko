@@ -294,6 +294,8 @@ struct AttachmentView: View {
                             .font(.title3)
                     }
                     .buttonStyle(.plain)
+                    .tooltip("Open")
+                    .accessibilityLabel("Open")
                     .accessibilityIdentifier("attachment-open-button")
                 }
             }
@@ -390,7 +392,8 @@ struct AttachmentView: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
-        .help("Reveal in Finder")
+        .tooltip("Reveal in Finder")
+        .accessibilityLabel("Reveal in Finder")
         .accessibilityIdentifier("attachment-reveal-button")
     }
 

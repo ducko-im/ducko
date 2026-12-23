@@ -7,7 +7,8 @@ struct ChatTabStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let container: ChatContainerState
     let layout: ChatTabLayout
-    let overflowLabel: (ConversationKey) -> String
+    /// The account-disambiguation labels of the tabs that need one.
+    let accountLabels: [ConversationKey: String]
     @State private var scrollPosition = ScrollPosition()
     /// Where the bar is scrolled to right now, however it got there.
     @State private var offset: CGFloat = 0
@@ -92,6 +93,7 @@ struct ChatTabStrip: View {
                     state: container.state(for: tab.key),
                     isSelected: container.selectedKey == tab.key,
                     width: tab.width,
+                    accountLabel: accountLabels[tab.key],
                     sharesAddress: sharedAddresses.contains(tab.key.jid),
                     isLifted: isDragged,
                     canShowClose: drag == nil,
@@ -134,10 +136,14 @@ struct ChatTabStrip: View {
         }
     }
 
+    private func title(of key: ConversationKey) -> String {
+        AccountIndicator.tabTitle(name: container.state(for: key)?.displayName ?? key.jid, accountLabel: accountLabels[key])
+    }
+
     private var overflowMenu: some View {
         Menu {
             ForEach(layout.tabsNotFullyInView(at: offset), id: \.self) { key in
-                Button(overflowLabel(key)) {
+                Button(title(of: key)) {
                     container.select(key)
                 }
             }
@@ -149,7 +155,8 @@ struct ChatTabStrip: View {
                 .contentShape(Rectangle())
         }
         .menuStyle(.button)
-        .buttonStyle(.borderless)
+        // `.borderless` draws an AppKit pop-up button, which is less tall than the label asks for.
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityIdentifier("chat-tab-overflow")

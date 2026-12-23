@@ -2,7 +2,8 @@ import ApplicationServices
 import Carbon.HIToolbox
 import CoreGraphics
 
-/// The chat window, and whether controls and menu-bar items are enabled, read and driven through Accessibility.
+/// The chat window, any window's title-bar close button, and whether controls and menu-bar items are enabled, read and
+/// driven through Accessibility.
 extension AppAccessor {
     /// Whether a menu-bar item exists and can be chosen.
     enum MenuBarItemState {
@@ -29,6 +30,21 @@ extension AppAccessor {
         try await click(identifier: "start-chat-button")
         try await waitForElement(identifier: "chat-tab-\(jid)")
         try await waitForAbsence(identifier: "new-chat-jid-field")
+    }
+
+    /// Presses the title bar's close button of the window holding `identifier`, as the user closing it does.
+    func closeWindow(containing identifier: String) async throws {
+        let buttonID = "\(identifier)/close-button"
+        try await retryOnStaleElement(identifier: identifier) {
+            let element = try self.axDriver.resolveElement(identifier: identifier)
+            let window = self.axDriver.elementRole(of: element) == kAXWindowRole
+                ? element
+                : self.axDriver.findAncestor(from: element, role: kAXWindowRole)
+            guard let window, let closeButton = self.axDriver.elementAttribute(window, kAXCloseButtonAttribute) else {
+                throw TestHarnessError.elementNotFound(identifier: buttonID)
+            }
+            try self.axDriver.perform(action: kAXPressAction, on: closeButton, identifier: buttonID)
+        }
     }
 
     /// Whether the menu-bar item at `path`, its menu's title and then item titles, exists and is enabled. Only reads,

@@ -442,11 +442,11 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     func formatJingleTransferCompleted(sid: String, transport: JingleTransportKind) -> String {
-        "\(Color.green)\u{2705} Transfer completed: \(sid.collapsedToOneLine ?? "") \u{2014} \(transportLabel(for: transport))\(Color.reset)"
+        "\(Color.green)\u{2705} Transfer completed\(sid.collapsedToOneLine.map { ": \($0)" } ?? "") \u{2014} \(transportLabel(for: transport))\(Color.reset)"
     }
 
     func formatJingleTransferFailed(sid: String, reason: JingleTransferFailureReason) -> String {
-        "\(Color.red)error: \(reason.displayText) (sid: \(sid.collapsedToOneLine ?? ""))\(Color.reset)"
+        "\(Color.red)error: \(reason.displayText)\(idSuffix(sid, label: "sid"))\(Color.reset)"
     }
 
     private func transportLabel(for transport: JingleTransportKind) -> String {

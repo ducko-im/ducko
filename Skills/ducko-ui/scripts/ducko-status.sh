@@ -21,13 +21,14 @@ fi
 
 STATUS="$1"
 MESSAGE="${2:-__none__}"
+# Typing the message as given would let period substitution change trailing spaces.
+MESSAGE=$(ducko_trim "$MESSAGE")
 
 STATUS_LABEL=$(ducko_status_label "$STATUS")
 
 EXPECTED="$STATUS_LABEL"
-if [[ "$MESSAGE" != "__none__" && "$STATUS" != offline ]]; then
-    TRIMMED=$(ducko_trim "$MESSAGE")
-    [[ -z "$TRIMMED" ]] || EXPECTED="$TRIMMED"
+if [[ -n "$MESSAGE" && "$MESSAGE" != "__none__" && "$STATUS" != offline ]]; then
+    EXPECTED="$MESSAGE"
 fi
 
 RESULT=$(osascript - "$STATUS_LABEL" "$MESSAGE" "$EXPECTED" << APPLESCRIPT

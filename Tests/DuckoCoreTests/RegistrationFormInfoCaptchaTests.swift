@@ -41,9 +41,9 @@ struct RegistrationFormInfoCaptchaTests {
         #expect(form.asksOnlyForAccountDetails)
     }
 
-    @Test
-    func `Without the server's JID in the form, the proof of work's answer starts with the JID the form came from`() async throws {
-        let form = try await filled(Fixtures.form(Fixtures.ocr() + Fixtures.proofOfWork(Fixtures.solvableLabel), from: nil))
+    @Test(arguments: [nil, ""])
+    func `Without the server's JID in the form, the proof of work's answer starts with the JID the form came from`(from: String?) async throws {
+        let form = try await filled(Fixtures.form(Fixtures.ocr() + Fixtures.proofOfWork(Fixtures.solvableLabel), from: from))
             .answeringProofOfWork(prefixFallback: "fallback.example", allowsSkippingImage: true)
 
         let answer = try #require(submittedFields(form)["SHA-256"]?.first)

@@ -35,6 +35,8 @@ struct MessageInputView: View {
                         .font(.title3)
                 }
                 .buttonStyle(.plain)
+                .tooltip("Attach File")
+                .accessibilityLabel("Attach File")
                 .accessibilityIdentifier("attachment-button")
 
                 ComposerTextEditor(
@@ -64,6 +66,8 @@ struct MessageInputView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
+                .tooltip("Send")
+                .accessibilityLabel("Send")
                 .accessibilityIdentifier("send-button")
             }
             .padding(.horizontal, 12)
@@ -76,7 +80,7 @@ struct MessageInputView: View {
             allowedContentTypes: [.item],
             allowsMultipleSelection: true
         ) { result in
-            handleFileImporterResult(result)
+            windowState.addPickedFiles(result)
         }
     }
 
@@ -108,22 +112,6 @@ struct MessageInputView: View {
                 windowState.lastSendError = attachmentError
             }
             isSending = false
-        }
-    }
-
-    private func handleFileImporterResult(_ result: Result<[URL], Error>) {
-        guard case let .success(urls) = result else { return }
-        for url in urls {
-            guard url.startAccessingSecurityScopedResource() else { continue }
-            defer { url.stopAccessingSecurityScopedResource() }
-
-            // Copy to temp so the security-scoped bookmark isn't needed later. The copy keeps the file's own name, in a
-            // folder of its own, because that name is what the recipient is shown.
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            let dest = folder.appendingPathComponent(url.lastPathComponent)
-            guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
-                  (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { continue }
-            windowState.addAttachment(url: dest)
         }
     }
 }

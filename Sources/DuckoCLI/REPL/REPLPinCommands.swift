@@ -123,9 +123,16 @@ private func toggledChat(_ jidString: String, context: REPLContext) async throws
     return try await chatService.openConversation(jidString: jidString, accountID: context.accountID)
 }
 
-/// The account's contacts as stored, by address, so a session's first command sees them before the roster is published.
+/// The account's contacts by address, once the roster has synchronized, so a session's first command sees them. While
+/// the account is not connected, they are the ones stored, because a roster session starts with each attempt to
+/// connect and asking for its contacts would wait for that attempt.
 @MainActor
 private func contactsByJID(context: REPLContext) async throws -> [BareJID: Contact] {
-    let contacts = try await context.environment.rosterService.storedContacts(for: context.accountID)
+    let environment = context.environment
+    let contacts = if environment.accountService.connectedClient(for: context.accountID) != nil {
+        try await environment.rosterService.settledContacts(accountID: context.accountID)
+    } else {
+        try await environment.rosterService.storedContacts(for: context.accountID)
+    }
     return Dictionary(contacts.map { ($0.jid, $0) }, uniquingKeysWith: { first, _ in first })
 }

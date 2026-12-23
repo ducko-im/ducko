@@ -240,10 +240,11 @@ public final class AvatarService {
     /// Removes the user's avatar from PEP where the server supports it (XEP-0084 §3.5), and from the vCard unless the
     /// server converts PEP avatars into it.
     public func removeAvatar(accountID: UUID) async throws {
-        guard let client = accountService?.connectedClient(for: accountID), let account = accountService?.accounts.first(where: { $0.id == accountID }) else {
+        guard let client = accountService?.connectedClient(for: accountID), let account = accountService?.accounts.first(where: { $0.id == accountID }),
+              let pepModule = await client.module(ofType: PEPModule.self), let presenceModule = await client.module(ofType: PresenceModule.self),
+              let discoModule = await client.module(ofType: ServiceDiscoveryModule.self) else {
             throw AvatarServiceError.notConnected(accountID)
         }
-        guard let pepModule = await client.module(ofType: PEPModule.self), let presenceModule = await client.module(ofType: PresenceModule.self), let discoModule = await client.module(ofType: ServiceDiscoveryModule.self) else { return }
 
         if try await discoModule.queryInfo(for: .bare(account.jid)).supportsPEPPublishing {
             let metadata = DuckoXMPP.XMLElement(name: "metadata", namespace: XMPPNamespaces.avatarMetadata)

@@ -1,8 +1,33 @@
+import DuckoTestSupport
 import Foundation
 import Testing
 @testable import DuckoCore
+@testable import DuckoXMPP
 
 struct ServerInfoParsingTests {
+    /// A server can list a kind of address and leave its value empty.
+    @Test
+    @MainActor
+    func `Fetched server info leaves out empty addresses`() async throws {
+        let transport = MockTransport()
+        // Asked for while the account signs in.
+        await transport.answerDiscoInfo(of: testJIDString)
+        await transport.autoReply { stanza in
+            guard stanza.contains(XMPPNamespaces.discoInfo), stanza.contains("to=\"example.com\""), let id = extractIQID(from: stanza) else { return nil }
+            return "<iq type='result' id='\(id)' from='example.com'><query xmlns='\(XMPPNamespaces.discoInfo)'>"
+                + "<x xmlns='jabber:x:data' type='result'><field var='FORM_TYPE' type='hidden'><value>\(XMPPNamespaces.serverInfo)</value></field>"
+                + "<field var='abuse-addresses'><value/></field>"
+                + "<field var='admin-addresses'><value/><value>mailto:admin@example.com</value></field></x></query></iq>"
+        }
+        let harness = try await makeFilterHarness(modules: [ServiceDiscoveryModule()], filters: [], transport: transport)
+
+        let info = try await harness.accountService.fetchServerInfo(accountID: harness.accountID)
+
+        #expect(info.contactAddresses.map(\.type) == [.admin])
+        #expect(info.contactAddresses.map(\.address) == ["mailto:admin@example.com"])
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
     @Test
     func `ContactAddressType raw values`() {
         #expect(ContactAddressType.admin.rawValue == "admin-addresses")

@@ -9,16 +9,31 @@ struct BookmarkListView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var isShowingAddSheet = false
     @State private var selection: String?
+    @State private var failedRemoval: FailedRemoval?
+    /// Tells the window's openings apart, so a removal that fails after the window closed shows no error in the next
+    /// one. The window keeps its state when it closes.
+    @State private var opening = 0
     @FocusState private var focusedField: Field?
+
+    private var rowIDs: [String] {
+        environment.accountService.enabledAccounts.flatMap { account in
+            environment.bookmarksService.bookmarks(accountID: account.id).map { AccountBookmark(accountID: account.id, bookmark: $0).id }
+        }
+    }
+
+    /// The enabled accounts without a connection, whose bookmarks are hidden.
+    private var offlineAccountIDs: [UUID] {
+        environment.accountService.enabledAccounts.map(\.id).filter {
+            if case .connected = environment.accountService.connectionStates[$0] { false } else { true }
+        }
+    }
 
     var body: some View {
         let accounts = environment.accountService.enabledAccounts
         let bookmarksService = environment.bookmarksService
-        let rowIDs = accounts.flatMap { account in
-            bookmarksService.bookmarks(accountID: account.id).map { AccountBookmark(accountID: account.id, bookmark: $0).id }
-        }
+        let rowIDs = rowIDs
         let isEmpty = rowIDs.isEmpty
-        Group {
+        VStack(spacing: 0) {
             if isEmpty {
                 ContentUnavailableView {
                     Label("No Bookmarks", systemImage: "bookmark")
@@ -52,6 +67,14 @@ struct BookmarkListView: View {
                 }
                 .focused($focusedField, equals: .list)
             }
+
+            if let failedRemoval {
+                Text("\(failedRemoval.row.name): \(failedRemoval.reason)")
+                    .inlineErrorText()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .accessibilityIdentifier("remove-bookmark-error")
+            }
         }
         // The window's content identifier sits here because one on the enclosing `NavigationStack` does not reach the
         // accessibility tree.
@@ -72,7 +95,21 @@ struct BookmarkListView: View {
         // The button or the list that had the keyboard has just been replaced, which leaves the keyboard nowhere.
         .onChange(of: isEmpty) { focusedField = isEmpty ? .addButton : .list }
         .onChange(of: focusedField) { selectFirstRowIfNeeded(rowIDs) }
-        .onChange(of: rowIDs) { selectFirstRowIfNeeded(rowIDs) }
+        .onChange(of: rowIDs) {
+            selectFirstRowIfNeeded(rowIDs)
+            // A removal that timed out can still go through.
+            if let row = failedRemoval?.row, isGone(row) { failedRemoval = nil }
+        }
+        .onChange(of: offlineAccountIDs) { previous, current in
+            // Back online, the list itself shows whether the bookmark is still there.
+            if let accountID = failedRemoval?.row.accountID, previous.contains(accountID), !current.contains(accountID) {
+                failedRemoval = nil
+            }
+        }
+        .onDisappear {
+            opening += 1
+            failedRemoval = nil
+        }
         .sheet(isPresented: $isShowingAddSheet) {
             AddBookmarkSheet()
         }
@@ -107,11 +144,24 @@ struct BookmarkListView: View {
     }
 
     private func removeBookmark(_ bookmark: RoomBookmark, accountID: UUID) {
+        failedRemoval = nil
+        let row = AccountBookmark(accountID: accountID, bookmark: bookmark)
+        let removalOpening = opening
         Task {
-            try? await environment.bookmarksService.removeBookmark(
-                jidString: bookmark.jidString, accountID: accountID
-            )
+            do {
+                try await environment.bookmarksService.removeBookmark(
+                    jidString: bookmark.jidString, accountID: accountID
+                )
+            } catch {
+                guard opening == removalOpening, !isGone(row) else { return }
+                failedRemoval = FailedRemoval(row: row, reason: error.localizedDescription)
+            }
         }
+    }
+
+    /// Whether the bookmark is no longer in the list, other than for being hidden while its account is offline.
+    private func isGone(_ row: AccountBookmark) -> Bool {
+        !rowIDs.contains(row.id) && !offlineAccountIDs.contains(row.accountID)
     }
 }
 
@@ -124,6 +174,16 @@ private struct AccountBookmark: Identifiable {
     var id: String {
         "\(accountID)|\(bookmark.jidString)"
     }
+
+    /// The bookmark's name, else the room's address, on one line.
+    var name: String {
+        bookmark.name?.collapsedToOneLine ?? bookmark.jidString
+    }
+}
+
+private struct FailedRemoval {
+    let row: AccountBookmark
+    let reason: String
 }
 
 private struct BookmarkRow: View {
@@ -166,6 +226,8 @@ private struct BookmarkRow: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
+            .tooltip("Remove Bookmark")
+            .accessibilityLabel("Remove Bookmark")
             .accessibilityIdentifier("remove-bookmark-button")
         }
         .padding(.vertical, 2)

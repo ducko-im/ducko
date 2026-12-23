@@ -347,9 +347,9 @@ public final class RosterService {
     @discardableResult
     public func loadBlockList(accountID: UUID) async throws -> [BlockListEntry] {
         let (client, blockingModule) = try await blockingModule(for: accountID)
-        let jids = try await blockingModule.loadBlockList()
+        try await blockingModule.loadBlockList()
         if accountService?.connectedClient(for: accountID) === client {
-            blockListByAccount[accountID] = jids
+            blockListByAccount[accountID] = Array(blockingModule.blockedJIDs)
         }
         return blockList(for: accountID)
     }
@@ -422,13 +422,8 @@ public final class RosterService {
         let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
         let contacts = await (try? store.fetchContacts(for: accountID)) ?? []
         let blockedSet = blockedBareJIDs(accountID: accountID)
-        for contact in contacts {
-            let shouldBeBlocked = blockedSet.contains(contact.jid)
-            if contact.isBlocked != shouldBeBlocked {
-                // Re-check before each write: the session may have ended during an earlier await.
-                guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
-                _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .blocked(shouldBeBlocked))
-            }
+        for contact in contacts where contact.isBlocked != blockedSet.contains(contact.jid) {
+            await storeBlockedMark(of: contact, accountID: accountID, generation: generationBeforeAwait)
         }
         // Re-check before the republish so a purge during the writes leaves the list as the ended session left it.
         guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
@@ -444,11 +439,22 @@ public final class RosterService {
         guard case let .bare(bareJID) = jid else { return }
         let generationBeforeAwait = groupsLoadGeneration[accountID, default: 0]
         let contacts = await (try? store.fetchContacts(for: accountID)) ?? []
-        guard let contact = contacts.first(where: { $0.jid == bareJID }), generationUnchanged(generationBeforeAwait, for: accountID) else { return }
-        _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .blocked(isBlocked))
+        guard let contact = contacts.first(where: { $0.jid == bareJID }) else { return }
+        await storeBlockedMark(of: contact, accountID: accountID, generation: generationBeforeAwait)
         // Re-check before the republish so a purge during the metadata update leaves the list as the ended session left it.
         guard generationUnchanged(generationBeforeAwait, for: accountID) else { return }
         try? await loadContacts(for: accountID)
+    }
+
+    /// Stores whether the block list names `contact` now, and again when the list changed during the write, so the mark
+    /// that stays is never older than the list. It stops once the session that `generation` belongs to has ended.
+    private func storeBlockedMark(of contact: Contact, accountID: UUID, generation: UInt64) async {
+        var isBlocked: Bool
+        repeat {
+            guard generationUnchanged(generation, for: accountID) else { return }
+            isBlocked = blockedBareJIDs(accountID: accountID).contains(contact.jid)
+            _ = try? await store.updateContactIfExists(contact.id, accountID: accountID, update: .blocked(isBlocked))
+        } while isBlocked != blockedBareJIDs(accountID: accountID).contains(contact.jid)
     }
 
     // MARK: - Lifecycle

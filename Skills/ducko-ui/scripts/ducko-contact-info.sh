@@ -282,10 +282,7 @@ $(ducko_as_confirm_in_dialog infoWin "Remove Contact" "remove")
                 else
                     -- A keystroke drops a line feed and types another line break as a letter, so paste a name whose
                     -- whitespace the app shows differently.
-                    $(ducko_as_focus_element "nameField")
-                    set the clipboard to newName
-                    keystroke "a" using command down
-                    keystroke "v" using command down
+                    $(ducko_as_paste_into_element "nameField" "newName")
                 end if
                 $(ducko_as_await_field_value "nameField" "newName")
                 if groupName is not "" then

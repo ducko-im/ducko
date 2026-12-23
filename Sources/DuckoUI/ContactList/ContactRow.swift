@@ -58,6 +58,7 @@ struct ContactRow: View {
 
                     if let accountLabel {
                         AccountLabelText(label: accountLabel)
+                            .layoutPriority(-1)
                     }
 
                     marks.fontWeight(.medium)

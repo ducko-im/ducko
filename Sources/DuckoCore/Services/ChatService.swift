@@ -279,8 +279,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         _ body: String, toContactIn conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID,
         attachments: [Attachment] = [], messageID: UUID = UUID()
     ) async throws {
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let chatModule = await client.module(ofType: ChatModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID), let chatModule = await client.module(ofType: ChatModule.self) else {
+            throw ChatServiceError.notConnected(accountID)
+        }
         let jid = conversation.jid
 
         let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: jid)
@@ -636,8 +637,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         _ body: String, inRoom conversation: Conversation, replyingTo quoted: ChatMessage?, accountID: UUID,
         attachments: [Attachment] = [], messageID: UUID = UUID()
     ) async throws {
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID), let mucModule = await client.module(ofType: MUCModule.self) else {
+            throw ChatServiceError.notConnected(accountID)
+        }
         let room = conversation.jid
 
         var reply: MessageReply?

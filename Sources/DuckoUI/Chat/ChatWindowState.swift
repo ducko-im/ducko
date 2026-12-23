@@ -117,16 +117,16 @@ public final class ChatWindowState {
 
     // MARK: - Send Error
 
-    /// Last send-side error message surfaced to the composer; cleared via `clearSendError()` or transparently on next successful send.
+    /// The error shown over the composer, of a send, a room action, a join or a file that could not be attached. It
+    /// stays until it is dismissed, or until a later send or room action clears or replaces it.
     var lastSendError: String?
-    /// The body of the send that failed last. Send Unencrypted sends it when a request for unencrypted messages blocked
-    /// it.
-    var lastFailedSendBody: String?
-    /// The contact's request for unencrypted messages that blocked the last send, shown instead of `lastSendError`.
+    /// The body of the send that a request for unencrypted messages blocked. Send Unencrypted sends it.
+    var blockedSendBody: String?
+    /// The contact's request for unencrypted messages that blocked the last send, shown in a banner of its own.
     var plaintextRequest: (requester: String, reason: String?)?
     /// Whether the blocked send can go out unencrypted. Send Unencrypted resends only text, so a blocked send of files
     /// cannot.
-    var offersSendUnencrypted = false
+    var offersSendUnencrypted: Bool { blockedSendBody != nil }
     /// What the blocked send replied to, so Send Unencrypted sends it as that reply even after the composer moved on.
     @ObservationIgnored private var blockedSendReplyTarget: ChatMessage?
 
@@ -439,9 +439,8 @@ public final class ChatWindowState {
             replyingTo = nil
         } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
             lastSendError = nil
-            lastFailedSendBody = body
+            blockedSendBody = body
             plaintextRequest = (requester, reason)
-            offersSendUnencrypted = true
             blockedSendReplyTarget = replyTarget
             restoreDraft(body)
         } catch ChatService.ChatServiceError.notInRoom {
@@ -455,8 +454,8 @@ public final class ChatWindowState {
                 return
             }
             // A failed send leaves no message in the chat, so the composer keeps the reply and restores the body.
+            clearSendError()
             lastSendError = error.localizedDescription
-            lastFailedSendBody = body
             restoreDraft(body)
             log.warning("Send failed")
             log.debug("The send failed with: \(error)")
@@ -466,7 +465,7 @@ public final class ChatWindowState {
     /// Answers the request that blocked the last send by switching encryption off, then sends the blocked body once, as
     /// the new message or reply it was. Another reply the composer started since stays in the composer.
     func confirmPlaintextAndSend() async {
-        guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation, let body = lastFailedSendBody else { return }
+        guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation, let body = blockedSendBody else { return }
         let replyTarget = blockedSendReplyTarget
         // Taken before the first wait, so pressing Send Unencrypted again meanwhile finds nothing left to send.
         clearSendError()
@@ -474,20 +473,15 @@ public final class ChatWindowState {
             try await environment.chatService.setEncryptionEnabled(false, for: conversation.id, accountID: accountID)
         } catch {
             lastSendError = error.localizedDescription
-            lastFailedSendBody = body
             return
         }
-        // The room may have put the user out while encryption was switched off. The body waits for another try.
-        guard !blocksRoomSend else {
-            lastFailedSendBody = body
-            return
-        }
+        // The room may have put the user out while encryption was switched off. The body waits in the composer.
+        guard !blocksRoomSend else { return }
         scroller.scrollToNewest()
         do {
             try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
         } catch {
             lastSendError = error.localizedDescription
-            lastFailedSendBody = body
             log.warning("Send failed")
             log.debug("The send failed with: \(error)")
             return
@@ -510,7 +504,7 @@ public final class ChatWindowState {
     }
 
     /// Keeps a body the room refused because it put the user out. The membership banner says why, so any earlier send
-    /// error and its failed body are cleared. The body goes back in the composer, ahead of any draft started meanwhile.
+    /// error or blocked send is cleared. The body goes back in the composer, ahead of any draft started meanwhile.
     func keepUnsentRoomMessage(_ body: String) {
         clearSendError()
         restoreDraft(body)
@@ -518,9 +512,8 @@ public final class ChatWindowState {
 
     func clearSendError() {
         lastSendError = nil
-        lastFailedSendBody = nil
+        blockedSendBody = nil
         plaintextRequest = nil
-        offersSendUnencrypted = false
         blockedSendReplyTarget = nil
     }
 
@@ -538,7 +531,20 @@ public final class ChatWindowState {
 
     func setRoomSubject(_ subject: String) async {
         guard let accountID = resolvedAccountID else { return }
-        try? await environment.chatService.setRoomSubject(jidString: jidString, subject: subject, accountID: accountID)
+        await performRoomAction {
+            try await environment.chatService.setRoomSubject(jidString: jidString, subject: subject, accountID: accountID)
+        }
+    }
+
+    /// Runs a room action. An earlier error leaves the send error banner first, and the action's own shows there when
+    /// it fails.
+    func performRoomAction(_ action: @MainActor () async throws -> Void) async {
+        lastSendError = nil
+        do {
+            try await action()
+        } catch {
+            lastSendError = error.localizedDescription
+        }
     }
 
     func userIsTyping() async {

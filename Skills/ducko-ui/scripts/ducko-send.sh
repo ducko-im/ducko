@@ -10,6 +10,12 @@ source "$SCRIPT_DIR/ducko-helpers.sh"
 ducko_require_vm_or_host_opt_in
 
 MESSAGE="${1:?Usage: ducko-send.sh MESSAGE}"
+# The app sends a message trimmed, so the trimmed text is typed and expected.
+MESSAGE=$(ducko_trim "$MESSAGE")
+if [[ -z "$MESSAGE" ]]; then
+    echo "ERROR: the message is empty" >&2
+    exit 1
+fi
 
 RESULT=$(osascript - "$MESSAGE" << APPLESCRIPT
 $(ducko_as_handlers)

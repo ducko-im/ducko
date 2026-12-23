@@ -70,6 +70,18 @@ enum DataFormParserTests {
             ])
             #expect(form.fields.first { $0.variable == "FORM_TYPE" }?.media == [])
         }
+
+        @Test
+        func `Keeps an empty value in its place`() throws {
+            let form = try parseDataForm(stanza("""
+            <x xmlns='jabber:x:data' type='form'>\
+            <field var='rules' type='text-multi'><value>Be kind.</value><value/><value>No spam.</value></field>\
+            <field var='name' type='text-single'><value></value></field>\
+            <field var='topic' type='text-single'/></x>
+            """))
+
+            #expect(form.fields.map(\.values) == [["Be kind.", "", "No spam."], [""], []])
+        }
     }
 
     struct Building {

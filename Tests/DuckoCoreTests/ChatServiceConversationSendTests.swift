@@ -51,6 +51,27 @@ struct ChatServiceConversationSendTests {
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
+    /// A send that returned instead would look as if it had gone out.
+    @Test(arguments: Operation.allCases, [ConversationKind.contact, .room])
+    func `Nothing is sent or stored on a connection without the module that sends`(_ operation: Operation, kind: ConversationKind) async throws {
+        let harness = try await makeFilterHarness(modules: [], filters: [])
+        let kind = operation == .moderate ? operation.kind : kind
+        let conversation = kind.conversation(accountID: harness.accountID)
+        try await harness.store.upsertConversation(conversation)
+        let own = kind.message(in: conversation, stanzaID: "m1", serverID: "t1", body: "Mine", isOutgoing: true)
+        await harness.transcripts.addMessage(own)
+
+        let error = await #expect(throws: ChatService.ChatServiceError.self) {
+            try await operation.run(in: conversation, own: own, chatService: harness.chatService, accountID: harness.accountID)
+        }
+        let isNotConnected = if case .notConnected? = error { true } else { false }
+        #expect(isNotConnected)
+
+        #expect(await harness.transcripts.messages.count == 1)
+        #expect(await harness.transcripts.amendments.isEmpty)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
     /// The copy can predate the user switching encryption on, and must not send in the clear.
     @Test(arguments: [ConversationKind.contact, .room])
     func `A send follows the stored encryption switch, not the copy passed in`(kind: ConversationKind) async throws {

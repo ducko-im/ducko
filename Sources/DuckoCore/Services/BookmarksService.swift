@@ -50,7 +50,7 @@ public final class BookmarksService {
     /// or a read-back or a bookmark edit was overtaken by a later operation and not kept as the server answered. Their
     /// bookmark is read from the server rather than the kept list, and the next write publishes even when that copy
     /// already reads the value.
-    private var unconfirmedAutojoinRooms: [UUID: Set<String>] = [:]
+    private var unconfirmedBookmarkRooms: [UUID: Set<String>] = [:]
     /// Per-account rooms with a bookmark queue whose notification no operation has decided, each with whether a
     /// retraction's notification is among them. A notification stays undecided when its read-back could not finish,
     /// for lack of a connection or a failed fetch, or when a later operation overtook it. The room's next read-back
@@ -99,7 +99,7 @@ public final class BookmarksService {
         removedBookmarksByAccount.removeValue(forKey: accountID)
         settledBookmarkAccounts.remove(accountID)
         bookmarkQueues.removeValue(forKey: accountID)
-        unconfirmedAutojoinRooms.removeValue(forKey: accountID)
+        unconfirmedBookmarkRooms.removeValue(forKey: accountID)
         pendingReadBacks.removeValue(forKey: accountID)
         pendingAutojoins.removeValue(forKey: accountID)
     }
@@ -144,21 +144,24 @@ public final class BookmarksService {
         }
     }
 
-    /// Fetches the bookmarks and joins their auto-join rooms. Returns whether the fetched list replaced the kept one.
+    /// Fetches the bookmarks and joins their auto-join rooms. Returns whether the fetch succeeded on a connection that
+    /// still stands. A server that holds no bookmarks counts as a success.
     @discardableResult
     public func loadBookmarks(accountID: UUID) async -> Bool {
         guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self) else { return false }
 
         do {
-            let items = try await pepModule.retrieveItems(node: XMPPNamespaces.bookmarks2)
-            let parsed = items.compactMap { Bookmark.parse(itemID: $0.id, payload: $0.payload) }
+            let fetched = try await fetchServerBookmarks(pepModule: pepModule)
             // The same client must still be connected after the fetch: a requested disconnect or a purge during the
             // await cleared the account, and storing the list would resurrect its bookmarks.
             guard accountService?.connectedClient(for: accountID) === client else { return false }
-            let bookmarks = parsed.map { mapToRoomBookmark($0) }
-            bookmarksByAccount[accountID] = bookmarks
+            // Another device's first bookmark creates the node, and its notification can be handled ahead of this answer.
+            // A node that did not exist therefore leaves what is kept.
+            if let fetched {
+                bookmarksByAccount[accountID] = fetched.map(mapToRoomBookmark)
+            }
             fetchedBookmarkLists.insert(accountID)
-            await autojoinRooms(bookmarks.map(\.jidString), accountID: accountID)
+            await autojoinRooms((bookmarksByAccount[accountID] ?? []).map(\.jidString), accountID: accountID)
             return true
         } catch {
             log.warning("Failed to load bookmarks: \(error.localizedDescription)")
@@ -184,7 +187,7 @@ public final class BookmarksService {
     /// only while `queueID` is the room's queue: a purge since dropped what was known of the room.
     private func writeAutojoin(_ autojoin: Bool, roomJID: BareJID, accountID: UUID, queueID: UUID) async throws {
         let jidString = roomJID.description
-        let serverUnknown = unconfirmedAutojoinRooms[accountID]?.contains(jidString) == true
+        let serverUnknown = unconfirmedBookmarkRooms[accountID]?.contains(jidString) == true
         guard let existing = try await bookmark(for: roomJID, accountID: accountID) else {
             if serverUnknown, isCurrentQueue(queueID, of: jidString, accountID: accountID) {
                 bookmarksByAccount[accountID]?.removeAll { $0.jidString == jidString }
@@ -286,14 +289,16 @@ public final class BookmarksService {
 
     /// Retracts the account's bookmark for `jidString`, under the room's canonical address, on the room's queue. Its
     /// notification, read back after the retraction on the same queue, keeps the room joined. Without a connection it
-    /// does nothing. A refusal ends this device's removal, leaves the kept bookmark in place, and is thrown.
+    /// throws. A refusal ends this device's removal, leaves the kept bookmark in place, and is thrown.
     /// item-not-found means another device removed the bookmark first, so the server's copy also counts as unknown,
     /// and a later write reads it rather than publishing the kept one again. Any other failure leaves the server's copy
     /// unknown too. The kept bookmark is dropped only while the room's queue is the one the retraction ran on.
     public func removeBookmark(jidString: String, accountID: UUID) async throws {
         let queueKey = BareJID.parse(jidString)?.description ?? jidString
         try await enqueueBookmarkOperation(queueKey, accountID: accountID) { [self] queueID in
-            guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self) else { return }
+            guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self) else {
+                throw BookmarksError.notConnected(accountID)
+            }
 
             removedBookmarksByAccount[accountID, default: []].insert(queueKey)
             do {
@@ -561,12 +566,12 @@ public final class BookmarksService {
     /// Counts the room's server copy as unknown, while `queueID` is still the room's queue.
     private func markUnconfirmed(_ jidString: String, accountID: UUID, ifQueue queueID: UUID) {
         guard isCurrentQueue(queueID, of: jidString, accountID: accountID) else { return }
-        unconfirmedAutojoinRooms[accountID, default: []].insert(jidString)
+        unconfirmedBookmarkRooms[accountID, default: []].insert(jidString)
     }
 
     /// Counts the room's server copy as known, and drops the room's undecided notifications, which it settles.
     private func confirmServerCopy(of jidString: String, accountID: UUID) {
-        unconfirmedAutojoinRooms[accountID]?.remove(jidString)
+        unconfirmedBookmarkRooms[accountID]?.remove(jidString)
         pendingReadBacks[accountID]?.removeValue(forKey: jidString)
     }
 
@@ -610,7 +615,7 @@ public final class BookmarksService {
             } else {
                 removedBookmarksByAccount[accountID]?.contains(jidString) == true
             }
-            unconfirmedAutojoinRooms[accountID]?.remove(jidString)
+            unconfirmedBookmarkRooms[accountID]?.remove(jidString)
             guard let server else {
                 let wasKept = bookmarksByAccount[accountID]?.contains { $0.jidString == jidString } == true
                 bookmarksByAccount[accountID]?.removeAll { $0.jidString == jidString }
@@ -626,7 +631,7 @@ public final class BookmarksService {
     /// copy as unknown until then, while `queueID` is still the room's queue.
     private func deferReadBack(_ jidString: String, retracted: Bool, accountID: UUID, queueID: UUID) {
         guard isCurrentQueue(queueID, of: jidString, accountID: accountID) else { return }
-        unconfirmedAutojoinRooms[accountID, default: []].insert(jidString)
+        unconfirmedBookmarkRooms[accountID, default: []].insert(jidString)
         pendingReadBacks[accountID, default: [:]][jidString] = retracted
     }
 
@@ -690,7 +695,7 @@ public final class BookmarksService {
     /// copy of that bookmark is asked for. item-not-found means there is no copy. Any other fetch error is thrown, so an
     /// edit fails rather than dropping other clients' extensions.
     private func currentBookmark(of jid: BareJID, accountID: UUID, pepModule: PEPModule) async throws -> RoomBookmark? {
-        if fetchedBookmarkLists.contains(accountID), unconfirmedAutojoinRooms[accountID]?.contains(jid.description) != true {
+        if fetchedBookmarkLists.contains(accountID), unconfirmedBookmarkRooms[accountID]?.contains(jid.description) != true {
             return bookmarksByAccount[accountID]?.first { $0.jidString == jid.description }
         }
         return try await fetchServerBookmark(of: jid, pepModule: pepModule)
@@ -698,9 +703,15 @@ public final class BookmarksService {
 
     /// The server's copy of the account's bookmark for `jid`, or nil when item-not-found says it has none.
     private func fetchServerBookmark(of jid: BareJID, pepModule: PEPModule) async throws -> RoomBookmark? {
+        try await fetchServerBookmarks(itemID: jid.description, pepModule: pepModule)?.first { $0.jid == jid }.map(mapToRoomBookmark)
+    }
+
+    /// The bookmarks the server holds for the account, or only the one stored as `itemID`. `nil` for item-not-found, which
+    /// says that it holds none, as before the account's first bookmark creates the node.
+    private func fetchServerBookmarks(itemID: String? = nil, pepModule: PEPModule) async throws -> [Bookmark]? {
         do {
-            let items = try await pepModule.retrieveItems(node: XMPPNamespaces.bookmarks2, itemID: jid.description)
-            return items.lazy.compactMap { Bookmark.parse(itemID: $0.id, payload: $0.payload) }.first { $0.jid == jid }.map(mapToRoomBookmark)
+            return try await pepModule.retrieveItems(node: XMPPNamespaces.bookmarks2, itemID: itemID)
+                .compactMap { Bookmark.parse(itemID: $0.id, payload: $0.payload) }
         } catch let stanzaError as XMPPStanzaError where stanzaError.condition == .itemNotFound {
             return nil
         }

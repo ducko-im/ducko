@@ -46,6 +46,33 @@ struct PinREPLTests {
         #expect(chat?.isDirectChat == true)
     }
 
+    /// The roster session starts with the attempt, so its contacts settle only once the attempt succeeds.
+    @Test func `the stored contacts are used at once while an attempt to connect is under way`() async throws {
+        let transport = MockTransport()
+        let entered = AsyncSemaphore()
+        let release = AsyncSemaphore()
+        await transport.installConnectGate(entered: entered, release: release)
+        let environment = AppEnvironment(
+            store: store, transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(),
+            clientFactory: MockXMPPClientFactory(transport: transport, modules: [RosterModule()])
+        )
+        let accountService = environment.accountService
+        try await accountService.loadAccounts()
+        let accountID = context.accountID
+        let context = REPLContext(formatter: PlainFormatter(), environment: environment, accountID: accountID, accountJID: context.accountJID)
+        try await addContact("bob@example.com")
+        try await addChat("bob@example.com", pinPosition: 0)
+        let connection = Task { try await accountService.connect(accountID: accountID, password: "secret") }
+        await entered.wait()
+
+        let listed = Task { await pinsREPLLines(context: context) }
+        #expect(try await boundedResult(of: listed) == .success(["[ ] bob@example.com (bob@example.com) [both] [pinned]"]))
+
+        await accountService.disconnect(accountID: accountID)
+        await release.signal()
+        _ = await connection.result
+    }
+
     @Test func `pin off unpins the chat`() async throws {
         try await addContact("bob@example.com")
         try await addChat("bob@example.com", pinPosition: 0)

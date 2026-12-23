@@ -1,8 +1,7 @@
 import ApplicationServices
 import Foundation
 
-/// A room's Settings window, opened from Contacts or by a join that creates the room, and pressing any window's
-/// title-bar close button.
+/// A room's Settings window, opened from Contacts or by a join that creates the room.
 extension AppAccessor {
     /// The identifier of `roomJID`'s Settings window for Alice's account. The window always names its account.
     nonisolated static func roomSettingsWindow(_ roomJID: String) -> String {
@@ -40,21 +39,6 @@ extension AppAccessor {
                 throw TestHarnessError.elementNotFound(identifier: tabID)
             }
             try self.axDriver.perform(action: kAXPressAction, on: tab, identifier: tabID)
-        }
-    }
-
-    /// Presses the title bar's close button of the window holding `identifier`, as the user closing it does.
-    func closeWindow(containing identifier: String) async throws {
-        let buttonID = "\(identifier)/close-button"
-        try await retryOnStaleElement(identifier: identifier) {
-            let element = try self.axDriver.resolveElement(identifier: identifier)
-            let window = self.axDriver.elementRole(of: element) == kAXWindowRole
-                ? element
-                : self.axDriver.findAncestor(from: element, role: kAXWindowRole)
-            guard let window, let closeButton = self.axDriver.elementAttribute(window, kAXCloseButtonAttribute) else {
-                throw TestHarnessError.elementNotFound(identifier: buttonID)
-            }
-            try self.axDriver.perform(action: kAXPressAction, on: closeButton, identifier: buttonID)
         }
     }
 }

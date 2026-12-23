@@ -7,6 +7,7 @@
 # Usage: ducko-join-room.sh ROOM_JID [NICKNAME] [ACCOUNT]
 #   ROOM_JID: a room JID, lowercase and precomposed (NFC) as the app stores it, or a precomposed bare room name. Rows
 #             are matched code point by code point, so a decomposed or fullwidth one finds no row and the script fails.
+#             It is pasted, which replaces the clipboard.
 #   ACCOUNT: optional account label to select in the account picker, which is shown only when more than one account
 #            is enabled. It matches the row named ACCOUNT, else the one row containing it.
 #   NICKNAME: pass "" to keep the chosen account's default.
@@ -21,9 +22,8 @@ NICKNAME="${2:-}"
 ACCOUNT="${3:-}"
 
 # The Join Room window trims the input, and turns a name without `@` into a JID at its room service: lowercased, with
-# spaces turned into hyphens. The script types the trimmed input, with a bare name's spaces already turned into hyphens,
-# so text substitution cannot change a run of spaces. The AppleScript lowercases a bare name's row prefix as the Join
-# Room window lowercases the name, since the rows are matched exactly.
+# spaces turned into hyphens. The rows are matched exactly, so a bare name's row prefix gets the same changes. The
+# AppleScript does the lowercasing.
 ROOM_INPUT=$(ducko_trim "$ROOM_JID")
 if [[ "$ROOM_INPUT" == *@* ]]; then
     IS_JID=true
@@ -72,12 +72,16 @@ on run argv
             keystroke "n" using {command down, shift down}
             $(ducko_as_await_scene_window "join-room" 5 "the Join Room window did not open" joinWin)
             $(ducko_as_await_element '"room-jid-field"' joinWin window 5 'room-jid-field not found' roomField)
-            $(ducko_as_fill_element "roomField" "roomJid")
+            $(ducko_as_paste_into_element "roomField" "roomJid")
             -- Pick the account before the nickname: switching accounts refills a nickname the form filled in.
 $(ducko_as_pick_account '"room-join-account-picker"' joinWin acct)
             if nick is not "" then
                 $(ducko_as_fill_field_by_id '"room-nickname-field"' 'joinWin' 'nick' 'room-nickname-field not found')
             end if
+            -- Another room joined by mistake would pass for this one when this one is listed already. The field is found
+            -- again, since the account picker can appear meanwhile and shift what the earlier reference names.
+            $(ducko_as_find_element_by_id '"room-jid-field"' 'joinWin' 'room-jid-field not found' 'roomField')
+            $(ducko_as_await_field_value "roomField" "roomJid")
             -- Join has .defaultAction keyboard shortcut
             keystroke return
             $(ducko_as_await_window_closed join-room '"join-room-error"' 10 "the Join Room window stayed open")

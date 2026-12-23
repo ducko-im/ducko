@@ -17,16 +17,18 @@ ducko_require_vm_or_host_opt_in
 
 USAGE="Usage: ducko-blocked-contacts.sh <open [ACCOUNT_JID]|list|add JID|remove JID>"
 ACTION="${1:-}"
-# The account for open, and the address for add and remove.
-JID="${2:-}"
+ACCOUNT=""
+ADDRESS=""
 
 if [[ $# -gt 2 ]]; then echo "$USAGE" >&2; exit 1; fi
 case "$ACTION" in
-    open) ;;
+    open)
+        ACCOUNT="${2:-}" ;;
     list)
-        if [[ -n "$JID" ]]; then echo "$USAGE" >&2; exit 1; fi ;;
+        if [[ -n "${2:-}" ]]; then echo "$USAGE" >&2; exit 1; fi ;;
     add|remove)
-        if [[ -z "$JID" ]]; then echo "Usage: ducko-blocked-contacts.sh $ACTION JID" >&2; exit 1; fi ;;
+        ADDRESS="${2:-}"
+        if [[ -z "$ADDRESS" ]]; then echo "Usage: ducko-blocked-contacts.sh $ACTION JID" >&2; exit 1; fi ;;
     *)
         echo "$USAGE" >&2; exit 1 ;;
 esac
@@ -36,7 +38,7 @@ if [[ "$ACTION" == open ]]; then
     "$SCRIPT_DIR/ducko-preferences-tab.sh" Accounts > /dev/null
 fi
 
-RESULT=$(osascript - "$ACTION" "$JID" << APPLESCRIPT
+RESULT=$(osascript - "$ACTION" "$ACCOUNT" "$ADDRESS" << APPLESCRIPT
 $(ducko_as_handlers)
 on blockedContactsWindow()
     tell application "System Events"
@@ -49,13 +51,13 @@ end blockedContactsWindow
 
 on run argv
     set blockAction to item 1 of argv
-    set blockJID to item 2 of argv
+    set acct to item 2 of argv
+    set blockJID to item 3 of argv
     tell application "System Events"
         set frontmost of process "DuckoUITest" to true
         delay 0.5
         if blockAction is "open" then
-            -- For open, the second argument is the account, or "" for the first.
-$(ducko_as_click_account_control '"account-blocked-manage-button"' blockJID "Manage… in the Blocked contacts row")
+$(ducko_as_click_account_control '"account-blocked-manage-button"' acct "Manage… in the Blocked contacts row")
 $(ducko_as_await_element '"blocked-contacts-content"' prefsWin sheets 10 'the Blocked Contacts sheet did not finish loading' blockedContent)
             return "ok"
         end if
@@ -86,10 +88,13 @@ $(ducko_as_click_element_by_id '"unblock-button-" & blockJID' 'prefsWin' 'no Unb
         repeat until (current date) > deadline
             delay 0.5
             set rowShown to (my findInSheets(prefsWin, rowId)) is not missing value
+            -- Looked for after the row, since a connection lost during the change hides every row and shows the error.
+            set errorText to my findInSheets(prefsWin, "blocked-contacts-error")
+            if errorText is not missing value then return "ERROR: " & (value of errorText)
+            -- A closed sheet lists no row either.
+            if (my findInSheets(prefsWin, "blocked-contacts-view")) is missing value then return "ERROR: the Blocked Contacts sheet closed before the change showed"
             if rowShown is (blockAction is "add") then return "ok"
         end repeat
-        set errorText to my findInSheets(prefsWin, "blocked-contacts-error")
-        if errorText is not missing value then return "ERROR: " & (value of errorText)
         if blockAction is "add" then return "ERROR: no row for the address appeared"
         return "ERROR: the row for the address stayed"
     end tell
@@ -99,6 +104,6 @@ APPLESCRIPT
 
 case "$RESULT" in
     LIST:*) ENTRIES="${RESULT#LIST:}"; [[ -z "$ENTRIES" ]] || printf '%s\n' "$ENTRIES" ;;
-    ok)     echo "Blocked Contacts action '$ACTION' ${JID:+for $JID }succeeded" ;;
+    ok)     echo "Blocked Contacts action '$ACTION' ${ACCOUNT:+for $ACCOUNT }${ADDRESS:+for $ADDRESS }succeeded" ;;
     *)      echo "$RESULT" >&2; exit 1 ;;
 esac

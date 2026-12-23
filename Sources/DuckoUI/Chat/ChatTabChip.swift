@@ -19,6 +19,8 @@ struct ChatTabChip: View {
     let state: ChatWindowState?
     let isSelected: Bool
     let width: CGFloat
+    /// Tells the tab's account from others with the same address, shown after the name. Nil when the tab needs no label.
+    let accountLabel: String?
     /// Whether another tab has the same address, under another account.
     let sharesAddress: Bool
     /// Whether the chip is being dragged above the others.
@@ -79,13 +81,9 @@ struct ChatTabChip: View {
         return ContactPresenceDisplay.resolve(for: contact, accountID: key.accountID, presenceService: environment.presenceService)
     }
 
-    /// The disambiguation label shown when this is a direct 1:1 whose bare JID is duplicated across
-    /// accounts (MUC tabs are out of scope); nil otherwise.
-    private var accountLabel: String? {
-        AccountIndicator.tabLabel(
-            for: key, conversation: conversation,
-            accountService: environment.accountService, rosterService: environment.rosterService
-        )
+    /// The name and account label as one text, since VoiceOver and the tooltip each take one for the whole chip.
+    private var title: String {
+        AccountIndicator.tabTitle(name: displayName, accountLabel: accountLabel)
     }
 
     /// JID-only when unique; account-qualified while the JID is open under more than one account so the
@@ -106,6 +104,7 @@ struct ChatTabChip: View {
                     .truncationMode(.tail)
 
                 if let accountLabel {
+                    // Two tabs of one address usually share their name, so the label gets no lower layout priority than the name.
                     AccountLabelText(label: accountLabel)
                 }
             }
@@ -119,10 +118,10 @@ struct ChatTabChip: View {
         .contentShape(Rectangle())
         .onTapGesture { onSelect() }
         .onHover { isHovered = $0 }
-        .tooltip(displayName)
+        .tooltip(title)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityLabel(displayName)
+        .accessibilityLabel(title)
         .accessibilityValue(activity.accessibilityDescription)
         .accessibilityAction { onSelect() }
         // The close button only appears on hover, so expose closing as a named action

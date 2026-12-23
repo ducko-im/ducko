@@ -146,8 +146,8 @@ public final class PresenceService {
     /// presence from an overridden account matches its broadcast status.
     public func sendDirectedPresence(to jidString: String, accountID: UUID) async throws {
         guard let jid = JID.parse(jidString) else { throw PresenceServiceError.invalidJID(jidString) }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw PresenceServiceError.notConnected(accountID) }
-        guard let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let presenceModule = await client.module(ofType: PresenceModule.self) else { throw PresenceServiceError.notConnected(accountID) }
 
         try await presenceModule.sendDirectedPresence(to: jid, show: effectiveShow(for: accountID), status: effectivePresence(for: accountID).message)
     }

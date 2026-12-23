@@ -462,7 +462,7 @@ public final class AccountService {
         var addresses: [ContactAddress] = []
         for field in info.form(ofType: XMPPNamespaces.serverInfo) ?? [] {
             guard let variable = field.variable, let type = ContactAddressType(rawValue: variable) else { continue }
-            for value in field.values {
+            for value in field.values where !value.isEmpty {
                 addresses.append(ContactAddress(type: type, address: value))
             }
         }

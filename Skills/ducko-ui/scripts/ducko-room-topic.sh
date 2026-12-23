@@ -19,8 +19,9 @@ if [[ $# -gt 0 ]]; then
         echo "Usage: ducko-room-topic.sh [TEXT] (TEXT must be one line)" >&2
         exit 1
     fi
-    EXPECTED=$(ducko_trim "$TEXT")
-    [[ -n "$EXPECTED" ]] || EXPECTED="No topic set"
+    # Typing the text as given would let period substitution change trailing spaces.
+    TEXT=$(ducko_trim "$TEXT")
+    EXPECTED="${TEXT:-No topic set}"
     ARGS=("$TEXT" "$EXPECTED")
 fi
 

@@ -6,12 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Name the account on the tabs of a room or private chat that is open under two accounts
+- Add tooltips and VoiceOver names to the icon buttons in chats, on file cards and in Bookmarks
+
 ### Fixed
 
 - Stay offline when another session takes over your connection, instead of reconnecting and pushing it out again
 - Show the server's own reason when it ends the connection
 - Stop a detailed avatar photo from ending the connection
 - Stop a contact from being listed twice when it is added while both the app and the CLI are running
+- Say why a kick, a ban, a voice change, a new topic or removing a bookmark failed
+- Say which of the files you picked could not be attached
+- Keep the number of blocked contacts in Preferences right after a short connection loss
+- Keep blank lines in a room's settings when you save them
+- Open the menu beside the chat tabs with a click anywhere on its button
+- Let `/pin`, `/mute` and `/pins` work as the first command in `ducko interactive`
 
 ## [0.22.0] - 2026-12-22
 

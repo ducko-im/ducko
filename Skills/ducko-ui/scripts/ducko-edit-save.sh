@@ -17,15 +17,14 @@ case "$HOW" in
     *) echo "Usage: ducko-edit-save.sh TEXT [return|button]" >&2; exit 1 ;;
 esac
 
-# A correction is sent trimmed, so the bubble shows the text without its outer whitespace.
+# A correction is sent trimmed, so the trimmed text is typed and expected.
 SAVED=$(ducko_trim "$TEXT")
 
-RESULT=$(osascript - "$TEXT" "$HOW" "$SAVED" << APPLESCRIPT
+RESULT=$(osascript - "$SAVED" "$HOW" << APPLESCRIPT
 $(ducko_as_handlers)
 on run argv
-    set newText to item 1 of argv
+    set savedText to item 1 of argv
     set saveWith to item 2 of argv
-    set savedText to item 3 of argv
     tell application "System Events"
         set frontmost of process "DuckoUITest" to true
         delay 0.5
@@ -50,15 +49,10 @@ on run argv
                 end try
             end repeat
             if bubbleID is missing value then return "ERROR: the bubble of the edited message was not found"
-            $(ducko_as_fill_element "editField" "newText")
+            $(ducko_as_fill_element "editField" "savedText")
             -- macOS text substitution can change typed text, such as a double space into a period, which the bubble
-            -- check below could still pass. Compared by character ids: text comparison takes some different
-            -- characters as equal, such as a fullwidth digit and its ASCII form.
-            set typedText to ""
-            try
-                set typedText to (value of editField) as text
-            end try
-            if (id of typedText) is not (id of newText) then return "ERROR: the edit field reads \"" & typedText & "\", not the text typed"
+            -- check below could still pass.
+$(ducko_as_await_field_value "editField" "savedText")
             if saveWith is "button" then
                 $(ducko_as_click_element_by_id '"message-edit-save"' 'chatWin' 'the Save button was not found')
             else

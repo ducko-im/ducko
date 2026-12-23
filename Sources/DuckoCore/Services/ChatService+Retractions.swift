@@ -6,8 +6,9 @@ import Foundation
 extension ChatService {
     /// Retracts the user's own `original`, sent as `stanzaID`, to the contact of the 1:1 `conversation`.
     func retractMessage(_ original: ChatMessage, stanzaID: String, toContactIn conversation: Conversation, accountID: UUID) async throws {
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let chatModule = await client.module(ofType: ChatModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID), let chatModule = await client.module(ofType: ChatModule.self) else {
+            throw ChatServiceError.notConnected(accountID)
+        }
         let jid = conversation.jid
 
         let attachesChatState = sendsChatStates(to: .contact(jid), accountID: accountID)
@@ -33,8 +34,9 @@ extension ChatService {
     /// by the stanza-id the room assigned to it (XEP-0424 §5.1), so only once the room has echoed it.
     func retractGroupMessage(_ original: ChatMessage, stanzaID: String, inRoom conversation: Conversation, accountID: UUID) async throws {
         guard let serverID = original.serverID else { throw ChatServiceError.unconfirmedRoomMessage }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID), let mucModule = await client.module(ofType: MUCModule.self) else {
+            throw ChatServiceError.notConnected(accountID)
+        }
 
         let retractElement = DuckoXMPP.XMLElement(name: "retract", namespace: XMPPNamespaces.messageRetract, attributes: ["id": serverID])
         let fallbackElement = FallbackIndication(for: XMPPNamespaces.messageRetract).element

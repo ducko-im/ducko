@@ -188,7 +188,7 @@ Use `// periphery:ignore` only for real false positives: C callback parameters, 
 ./Scripts/install-hooks.sh     # install pre-commit hook (runs lint.sh unless a commit stages no code or lint config)
 ```
 
-Lint needs Xcode 27. The macOS 27 SDK declares `@State` as a macro, so Periphery reports different unused properties than under Xcode 26, and `--strict` fails on either toolchain's leftovers. CI (`ci.yml`, `release-build.yml`, `release.yml`) runs on the `xcode-27` runner image; bump all three workflows together with the local Xcode.
+Lint needs Xcode 27. The macOS 27 SDK declares `@State` as a macro, so Periphery reports different unused properties than under Xcode 26, and `--strict` fails on either toolchain's leftovers. CI (`ci.yml`, `release-build.yml`, `release.yml`) runs on the `xcode-27` runner image. Its default Xcode can differ from the local one, so each macOS job names the local Xcode in `DEVELOPER_DIR`. Bump all three workflows together with the local Xcode.
 
 ## Agent Skills
 

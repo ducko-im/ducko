@@ -94,7 +94,24 @@ struct AccountIndicatorTests {
         ) == label)
     }
 
-    // MARK: - tabLabel (the direct-1:1 gate)
+    /// The last account is named after the first one's address, which the first one's label falls back to.
+    @Test func `accounts whose names would read the same are labelled by address`() async throws {
+        let setup = try await Self.makeSetup(
+            accounts: [
+                (jid: "bob@a.example", displayName: "Work"), (jid: "carol@b.example", displayName: "Work"),
+                (jid: "work@c.example", displayName: "Home"), (jid: "dave@d.example", displayName: "bob@a.example")
+            ],
+            peer: "alice@xmpp.example", peerInAccounts: [0, 1, 2, 3]
+        )
+        let labels = setup.accountIDs.map {
+            AccountIndicator.label(
+                for: $0, bareJID: "alice@xmpp.example", accountService: setup.accountService, rosterService: setup.rosterService
+            )
+        }
+        #expect(labels == ["bob@a.example", "carol@b.example", "Home", "dave@d.example"])
+    }
+
+    // MARK: - tabLabel
 
     private func makeConversation(
         accountID: UUID, jid: String, type: Conversation.ConversationType, occupantNickname: String? = nil
@@ -113,35 +130,56 @@ struct AccountIndicatorTests {
         let key = ConversationKey(accountID: setup.accountIDs[0], jid: "alice@xmpp.example")
         let conversation = try makeConversation(accountID: setup.accountIDs[0], jid: "alice@xmpp.example", type: .chat)
         #expect(AccountIndicator.tabLabel(
-            for: key, conversation: conversation,
+            for: key, among: [key], conversation: conversation,
             accountService: setup.accountService, rosterService: setup.rosterService
         ) == "bob")
     }
 
-    @Test func `tabLabel returns nil for a groupchat tab`() async throws {
+    /// A room is in no roster, so only its open tabs say that it is there under two accounts. An address both accounts
+    /// roster does not count for it.
+    @Test(arguments: [(Conversation.ConversationType.groupchat, String?.none), (.chat, "nick")], [true, false])
+    func `a room or private chat is labelled only while its address is open under another account`(
+        kind: (type: Conversation.ConversationType, nickname: String?), isOpenTwice: Bool
+    ) async throws {
         let setup = try await Self.makeSetup(
             accounts: [(jid: "bob@xmpp.example", displayName: nil), (jid: "carol@xmpp.example", displayName: nil)],
             peer: "alice@xmpp.example", peerInAccounts: [0, 1]
         )
-        let key = ConversationKey(accountID: setup.accountIDs[0], jid: "alice@xmpp.example")
-        let room = try makeConversation(accountID: setup.accountIDs[0], jid: "alice@xmpp.example", type: .groupchat)
+        let tabs = setup.accountIDs.map { ConversationKey(accountID: $0, jid: "alice@xmpp.example") }
+        let conversation = try makeConversation(
+            accountID: setup.accountIDs[0], jid: "alice@xmpp.example", type: kind.type, occupantNickname: kind.nickname
+        )
         #expect(AccountIndicator.tabLabel(
-            for: key, conversation: room,
+            for: tabs[0], among: isOpenTwice ? tabs : [tabs[0]], conversation: conversation,
+            accountService: setup.accountService, rosterService: setup.rosterService
+        ) == (isOpenTwice ? "bob" : nil))
+    }
+
+    /// One tab and one roster entry leave nothing to tell apart, even under two different accounts.
+    @Test func `tabLabel returns nil for a contact's only tab, open under an account that does not roster them`() async throws {
+        let setup = try await Self.makeSetup(
+            accounts: [(jid: "bob@xmpp.example", displayName: nil), (jid: "carol@xmpp.example", displayName: nil)],
+            peer: "alice@xmpp.example", peerInAccounts: [1]
+        )
+        let key = ConversationKey(accountID: setup.accountIDs[0], jid: "alice@xmpp.example")
+        #expect(AccountIndicator.tabLabel(
+            for: key, among: [key], conversation: nil,
             accountService: setup.accountService, rosterService: setup.rosterService
         ) == nil)
     }
 
-    @Test func `tabLabel returns nil for a MUC private-message tab`() async throws {
+    @Test func `tabLabel tells apart two tabs of a peer in no roster`() async throws {
         let setup = try await Self.makeSetup(
-            accounts: [(jid: "bob@xmpp.example", displayName: nil), (jid: "carol@xmpp.example", displayName: nil)],
-            peer: "alice@xmpp.example", peerInAccounts: [0, 1]
+            accounts: [(jid: "bob@a.example", displayName: nil), (jid: "bob@b.example", displayName: nil), (jid: "bob@c.example", displayName: nil)],
+            peer: "alice@xmpp.example", peerInAccounts: []
         )
-        let key = ConversationKey(accountID: setup.accountIDs[0], jid: "alice@xmpp.example")
-        let pm = try makeConversation(accountID: setup.accountIDs[0], jid: "alice@xmpp.example", type: .chat, occupantNickname: "nick")
-        #expect(AccountIndicator.tabLabel(
-            for: key, conversation: pm,
-            accountService: setup.accountService, rosterService: setup.rosterService
-        ) == nil)
+        let tabs = setup.accountIDs.prefix(2).map { ConversationKey(accountID: $0, jid: "alice@xmpp.example") }
+        let labels = tabs.map {
+            AccountIndicator.tabLabel(
+                for: $0, among: tabs, conversation: nil, accountService: setup.accountService, rosterService: setup.rosterService
+            )
+        }
+        #expect(labels == ["bob@a.example", "bob@b.example"])
     }
 
     @Test func `tabLabel returns nil when the key has no account`() async throws {
@@ -151,7 +189,7 @@ struct AccountIndicatorTests {
         )
         let key = ConversationKey(accountID: nil, jid: "alice@xmpp.example")
         #expect(AccountIndicator.tabLabel(
-            for: key, conversation: nil,
+            for: key, among: [key], conversation: nil,
             accountService: setup.accountService, rosterService: setup.rosterService
         ) == nil)
     }

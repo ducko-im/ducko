@@ -102,6 +102,26 @@ struct PlainFileTransferFormatterTests {
         #expect(ANSIFormatter().formatTransfer(row) == line)
     }
 
+    /// A peer picks the sid, and nothing keeps it from being blank or holding line breaks.
+    @Test(arguments: [("", ""), (" \n", ""), ("s\n1", " (sid: s 1)")])
+    func `a transfer line names its sid on one line and leaves out a blank one`(sid: String, suffix: String) {
+        var row = transfer(in: .transferring(progress: 0.5))
+        row.sid = sid
+        for formatter in [PlainFormatter(), ANSIFormatter()] as [any CLIFormatter] {
+            #expect(formatter.formatTransfer(row) == "  notes.txt (10 MB) [outgoing/jingle] transferring 50%\(suffix)")
+        }
+        let failure = "error: The transfer timed out\(suffix)"
+        #expect(PlainFormatter().formatJingleTransferFailed(sid: sid, reason: .timeout) == failure)
+        #expect(ANSIFormatter().formatJingleTransferFailed(sid: sid, reason: .timeout) == "\u{001B}[31m\(failure)\u{001B}[0m")
+    }
+
+    @Test(arguments: [("", ""), (" \n", ""), ("s\n1", ": s 1")])
+    func `a completed transfer names its sid on one line and leaves out a blank one`(sid: String, name: String) {
+        let completion = "Transfer completed\(name) — IBB"
+        #expect(PlainFormatter().formatJingleTransferCompleted(sid: sid, transport: .ibb) == completion)
+        #expect(ANSIFormatter().formatJingleTransferCompleted(sid: sid, transport: .ibb) == "\u{001B}[32m\u{2705} \(completion)\u{001B}[0m")
+    }
+
     private func transfer(in state: FileTransferService.TransferState) -> FileTransferService.ActiveTransfer {
         FileTransferService.ActiveTransfer(
             id: UUID(), accountID: UUID(), fileName: "notes.txt", fileSize: 10_000_000, state: state, method: .jingle

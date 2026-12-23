@@ -236,7 +236,7 @@ struct ChatWindowEditingTests {
         await transport.failNextSend(matching: "<replace", error: failure)
         windowState.draftText = "draft"
         windowState.lastSendError = "Earlier failure"
-        windowState.lastFailedSendBody = "Blocked earlier"
+        windowState.blockedSendBody = "Blocked earlier"
         await windowState.startEdit(of: ChatWindowStateTests.ownMessage("Mine", stanzaID: "m1", in: fixture))
         windowState.editText = "Fixed"
 
@@ -245,7 +245,7 @@ struct ChatWindowEditingTests {
         #expect(windowState.editError == failure.localizedDescription)
         #expect(windowState.editText == "Fixed")
         #expect(windowState.lastSendError == "Earlier failure")
-        #expect(windowState.lastFailedSendBody == "Blocked earlier")
+        #expect(windowState.blockedSendBody == "Blocked earlier")
         #expect(windowState.plaintextRequest == nil)
         #expect(windowState.draftText == "draft")
     }
@@ -284,7 +284,7 @@ struct ChatWindowEditingTests {
         await windowState.saveEdit()
         #expect(windowState.editError != nil)
         #expect(windowState.offersSendUnencrypted)
-        #expect(windowState.lastFailedSendBody == "Hello")
+        #expect(windowState.blockedSendBody == "Hello")
         await windowState.confirmPlaintextAndSend()
 
         let sent = try await session.next("<reply")

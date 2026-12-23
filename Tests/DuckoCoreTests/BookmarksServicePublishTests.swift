@@ -39,11 +39,13 @@ private struct PublishHarness {
 
 @MainActor
 private func makePublishHarness(
-    ownInfo: String, serverCopy: String? = nil, fetchCondition: String = "item-not-found", retractAnswer: ScriptedAnswer = .result
+    ownInfo: String, serverCopy: String? = nil, fetchCondition: String = "item-not-found", answersListFetch: Bool = true,
+    retractAnswer: ScriptedAnswer = .result
 ) async throws -> PublishHarness {
     let transport = MockTransport()
     let server = ScriptedBookmarkServer(
-        .init(ownInfo: ownInfo, fetchCondition: fetchCondition, retractAnswer: retractAnswer), items: serverCopy.map { [$0] } ?? []
+        .init(ownInfo: ownInfo, fetchCondition: fetchCondition, answersListFetch: answersListFetch, retractAnswer: retractAnswer),
+        items: serverCopy.map { [$0] } ?? []
     )
     await server.serve(on: transport)
     for room in [roomJIDString, "other@conference.example.com"] {
@@ -99,6 +101,43 @@ struct BookmarksServicePublishTests {
 
         #expect(await harness.published())
         #expect(harness.service.bookmarks.map(\.jidString) == ["room@conference.example.com"])
+    }
+
+    /// A server answers item-not-found until the account's first bookmark creates the node.
+    @Test(arguments: [("item-not-found", true), ("internal-server-error", false)])
+    @MainActor
+    func `an account without bookmarks counts as having its list fetched, and a failed fetch does not`(condition: String, isFetched: Bool) async throws {
+        let harness = try await makePublishHarness(ownInfo: pepIdentity + publishOptionsFeature, fetchCondition: condition)
+
+        #expect(await harness.service.loadBookmarks(accountID: harness.accountID) == isFetched)
+        #expect(harness.service.bookmarks.isEmpty)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The service can handle the notification ahead of an answer the server sent before it.
+    @Test
+    @MainActor
+    func `an account's first bookmark, made on another device during the fetch, stays`() async throws {
+        let harness = try await makePublishHarness(ownInfo: pepIdentity + publishOptionsFeature, answersListFetch: false)
+        let service = harness.service
+        let accountID = harness.accountID
+        let load = Task { @MainActor in await service.loadBookmarks(accountID: accountID) }
+        let fetch = try await sentStanza(on: harness.transport, containing: "<items ")
+        let ownJID = try #require(BareJID.parse(testJIDString))
+        let conference = XMLElement(name: "conference", namespace: XMPPNamespaces.bookmarks2)
+
+        await service.handleEvent(
+            .pepItemsPublished(from: ownJID, node: XMPPNamespaces.bookmarks2, items: [PEPItem(id: roomJIDString, payload: conference)]),
+            accountID: accountID
+        )
+        let id = try #require(extractIQID(from: fetch))
+        await harness.transport.simulateReceive(
+            "<iq type='error' id='\(id)'><error type='cancel'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+        )
+
+        #expect(await load.value)
+        #expect(service.bookmarks.map(\.jidString) == [roomJIDString])
+        await harness.accountService.disconnect(accountID: accountID)
     }
 
     enum KnownBookmarks: CaseIterable {

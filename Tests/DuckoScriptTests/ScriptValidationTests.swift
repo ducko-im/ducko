@@ -1094,6 +1094,19 @@ extension ScriptValidationTests {
         #expect(result.stdout == "true\n")
     }
 
+    @Test(arguments: [("ducko-join-room.sh", "JOINED:room@muc.example.com"), ("ducko-add-bookmark.sh", "ok")])
+    func `a script that takes a room pastes it and checks the field before it submits`(script: String, response: String) throws {
+        let captured = try ScriptRunner.capture(script, arguments: ["room@muc.example.com"], response: response)
+        #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")
+        #expect(captured.compilerExitCode == 0, "AppleScript failed: \(captured.compilerErrors)")
+        let source = try #require(captured.sources.last)
+        #expect(!source.contains("keystroke roomJid"))
+        let paste = try #require(source.range(of: "set the clipboard to roomJid"))
+        let check = try #require(source.range(of: "if my isExactly(fieldValue, roomJid) then exit repeat", range: paste.upperBound ..< source.endIndex))
+        #expect(source.range(of: "keystroke return", range: check.upperBound ..< source.endIndex) != nil)
+        #expect(source.range(of: "keystroke return", range: source.startIndex ..< check.lowerBound) == nil)
+    }
+
     @Test func `ducko-join-room matches the lowercased row of a bare name exactly`() throws {
         let captured = try ScriptRunner.capture("ducko-join-room.sh", arguments: ["My Room"], response: "JOINED:my-room@muc.example.com")
         #expect(captured.result.exitCode == 0, "Script failed: \(captured.result.stderr)")

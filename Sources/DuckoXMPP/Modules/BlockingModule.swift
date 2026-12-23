@@ -39,8 +39,15 @@ public final class BlockingModule: XMPPModule, Sendable {
         }
     }
 
-    public func handleDisconnect() async {
-        state.withLock { $0.blockedJIDs.removeAll() }
+    /// Loads the list again, since a resumed stream runs on a new module. The resume does not wait for the answer.
+    public func handleResume() async throws {
+        Task {
+            do {
+                try await handleConnect()
+            } catch {
+                log.warning("Failed to reload the block list after a resume: \(error)")
+            }
+        }
     }
 
     // MARK: - IQ Handling
@@ -70,7 +77,7 @@ public final class BlockingModule: XMPPModule, Sendable {
         let jids = Self.itemJIDs(in: child)
 
         // XEP-0191 §3.5: An <unblock/> with no items clears the entire block list. Announced as an empty list rather than
-        // per contact, since a module built for a resumed stream never loaded the list it would name them from.
+        // per contact, since a module built for a resumed stream may not have loaded the list it would name them from yet.
         if !isBlock, items.isEmpty {
             state.withLock { $0.blockedJIDs.removeAll() }
             log.info("Block list cleared")
@@ -120,23 +127,27 @@ public final class BlockingModule: XMPPModule, Sendable {
 
     // MARK: - Public API
 
+    /// The block list as last known. It outlasts the session, so a caller that resumes while the client is torn down
+    /// still reads the list it loaded. No later session sees it, since every sign-in and resume runs on a new module.
     public var blockedJIDs: Set<JID> {
         state.withLock { $0.blockedJIDs }
     }
 
-    /// Requests the block list from the server, announcing it as `.blockListLoaded`.
-    @discardableResult
-    public func loadBlockList() async throws -> [JID] {
+    /// Requests the block list from the server, announcing it as `.blockListLoaded`. The answer is stored and announced
+    /// before the next stanza is handled, so a push right behind it changes the new list. `blockedJIDs` holds the result,
+    /// since the answer itself can be out of date by the time the caller resumes.
+    public func loadBlockList() async throws {
         let context = try await supportedContext()
 
         var iq = XMPPIQ(type: .get, id: context.generateID())
         iq.element.addChild(XMLElement(name: "blocklist", namespace: XMPPNamespaces.blocking))
-        let jids = try await context.sendIQ(iq).map(Self.itemJIDs) ?? []
-
-        state.withLock { $0.blockedJIDs = Set(jids) }
-        log.info("Block list loaded: \(jids.count) items")
-        context.emitEvent(.blockListLoaded(jids))
-        return jids
+        _ = try await context.sendIQ(iq) { [self] result in
+            guard case let .success(reply) = result else { return }
+            let jids = reply.childElement.map(Self.itemJIDs) ?? []
+            state.withLock { $0.blockedJIDs = Set(jids) }
+            log.info("Block list loaded: \(jids.count) items")
+            context.emitEvent(.blockListLoaded(jids))
+        }
     }
 
     public func blockContact(jid: JID) async throws {

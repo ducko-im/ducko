@@ -25,6 +25,8 @@ jobs:
   build-release:
     name: Build (arm64 release)
     runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
 

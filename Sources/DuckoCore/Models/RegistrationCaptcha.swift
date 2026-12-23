@@ -37,7 +37,7 @@ public struct RegistrationCaptcha: Sendable {
         else { return nil }
 
         func value(of variable: String) -> String? {
-            fields.first { $0.variable == variable }?.values.first
+            fields.first { $0.variable == variable }?.values.first { !$0.isEmpty }
         }
 
         self.challenges = fields.compactMap { field in

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The secondary account-disambiguation label rendered beside a contact/tab name when the same peer
-/// JID is on more than one account. Shared so the contact row and chat tab chip style it identically.
+/// The secondary account-disambiguation label rendered beside a contact or tab name when the same address is
+/// rostered, or open in tabs, under more than one account. Shared so the contact row and chat tab chip style it
+/// identically.
 struct AccountLabelText: View {
     let label: String
 
@@ -10,6 +11,5 @@ struct AccountLabelText: View {
             .font(.caption2)
             .foregroundStyle(.secondary)
             .singleLine()
-            .layoutPriority(-1)
     }
 }

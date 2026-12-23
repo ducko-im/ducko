@@ -51,6 +51,8 @@ struct RoomSubjectView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
+                .tooltip("Edit Topic")
+                .accessibilityLabel("Edit Topic")
                 .accessibilityIdentifier("room-topic-edit-button")
             }
         }

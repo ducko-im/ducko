@@ -12,6 +12,8 @@ struct ParticipantRow: View {
     /// The room's account, threaded down from the owning chat tab so room actions and the PM
     /// open route to the right account rather than re-deriving `accounts.first`.
     let accountID: UUID?
+    /// Runs a kick, ban or voice change, and shows its error.
+    let perform: @MainActor (@MainActor () async throws -> Void) async -> Void
     /// Opens the Change Nickname sheet, which the sidebar hosts: this row goes away when the rename takes effect.
     let changeNickname: () -> Void
 
@@ -76,12 +78,14 @@ struct ParticipantRow: View {
                 Button("Kick") {
                     Task {
                         guard let accountID else { return }
-                        try? await environment.chatService.kickOccupant(
-                            nickname: participant.nickname,
-                            fromRoomJIDString: roomJIDString,
-                            reason: nil,
-                            accountID: accountID
-                        )
+                        await perform {
+                            try await environment.chatService.kickOccupant(
+                                nickname: participant.nickname,
+                                fromRoomJIDString: roomJIDString,
+                                reason: nil,
+                                accountID: accountID
+                            )
+                        }
                     }
                 }
             }
@@ -90,12 +94,14 @@ struct ParticipantRow: View {
                 Button("Ban") {
                     Task {
                         guard let accountID else { return }
-                        try? await environment.chatService.banUser(
-                            jidString: jidString,
-                            fromRoomJIDString: roomJIDString,
-                            reason: nil,
-                            accountID: accountID
-                        )
+                        await perform {
+                            try await environment.chatService.banUser(
+                                jidString: jidString,
+                                fromRoomJIDString: roomJIDString,
+                                reason: nil,
+                                accountID: accountID
+                            )
+                        }
                     }
                 }
             }
@@ -104,11 +110,13 @@ struct ParticipantRow: View {
                 Button("Grant Voice") {
                     Task {
                         guard let accountID else { return }
-                        try? await environment.chatService.grantVoice(
-                            nickname: participant.nickname,
-                            inRoomJIDString: roomJIDString,
-                            accountID: accountID
-                        )
+                        await perform {
+                            try await environment.chatService.grantVoice(
+                                nickname: participant.nickname,
+                                inRoomJIDString: roomJIDString,
+                                accountID: accountID
+                            )
+                        }
                     }
                 }
             }
@@ -117,11 +125,13 @@ struct ParticipantRow: View {
                 Button("Revoke Voice") {
                     Task {
                         guard let accountID else { return }
-                        try? await environment.chatService.revokeVoice(
-                            nickname: participant.nickname,
-                            inRoomJIDString: roomJIDString,
-                            accountID: accountID
-                        )
+                        await perform {
+                            try await environment.chatService.revokeVoice(
+                                nickname: participant.nickname,
+                                inRoomJIDString: roomJIDString,
+                                accountID: accountID
+                            )
+                        }
                     }
                 }
             }

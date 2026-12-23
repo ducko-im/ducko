@@ -161,6 +161,49 @@ struct OMEMOLegacyReceivingTests {
         #expect(recorder.decryptedEvents.map(\.message.body) == ["one", "next"])
     }
 
+    /// A copy can arrive again, as when a room replays its history on rejoin.
+    @Test func `a message on a session delivered again under a new id shows nothing`() async throws {
+        var sender = try await confirmedSender()
+        let encrypted = try sender.encrypted("two")
+
+        try bob.handleMessage(chatMessage(encrypted, id: "m2"))
+        try bob.handleMessage(chatMessage(encrypted, id: "m3"))
+
+        #expect(legacyKey(of: encrypted)?.attribute("prekey") == nil)
+        #expect(recorder.outcomes.map(\.reason) == [nil, nil])
+        #expect(recorder.decryptedEvents.map(\.message.id) == ["m1", "m2"])
+    }
+
+    enum ReplacedPart: CaseIterable {
+        case payload, iv
+    }
+
+    /// Only an exact copy is taken for a repeated delivery, so a read key beside another message's payload or IV is not.
+    @Test(arguments: ReplacedPart.allCases)
+    func `a message on a session read before with another payload or IV shows a notice`(part: ReplacedPart) async throws {
+        var sender = try await confirmedSender()
+        let read = try sender.encrypted("two")
+        let other = try sender.encrypted("three")
+        try bob.handleMessage(chatMessage(read, id: "m2"))
+        var changed = read
+        switch part {
+        case .payload:
+            changed.setChildText(named: "payload", to: other.childText(named: "payload"))
+        case .iv:
+            try changed.mapChild(named: "header") { header in
+                var header = header
+                header.setChildText(named: "iv", to: other.child(named: "header")?.childText(named: "iv"))
+                return header
+            }
+        }
+
+        try bob.handleMessage(chatMessage(changed, id: "m3"))
+
+        #expect(changed != read)
+        #expect(recorder.outcomes.map(\.reason) == [nil, nil, .decryptionFailed])
+        #expect(recorder.decryptedEvents.map(\.message.body) == ["one", "two"])
+    }
+
     /// An archived key exchange can be older than the session this connection took up live in its version, and only
     /// that version's session counts.
     @Test(arguments: [OMEMOWireFormat.omemo2, .legacy])

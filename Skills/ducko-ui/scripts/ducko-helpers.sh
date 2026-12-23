@@ -779,6 +779,20 @@ $(ducko_as_focus_element "$element_var")
 EOF
 }
 
+# Paste a value into a text field element after giving it the focus (ducko_as_focus_element), replacing its contents and
+# the clipboard. For text a keystroke changes, such as a character the keyboard layout lacks, which it types as "a".
+# Args: element_var value_expr
+ducko_as_paste_into_element() {
+    local element_var="$1"
+    local value_expr="$2"
+    cat << EOF
+$(ducko_as_focus_element "$element_var")
+            set the clipboard to ${value_expr}
+            keystroke "a" using command down
+            keystroke "v" using command down
+EOF
+}
+
 # Set the AppleScript variable accountItem to the item of the open menu menu_expr that matches account_expr, as
 # accountMenuItem matches. An unknown or ambiguous account stops the script with an error naming place, such as
 # "picker", after closing the menu with Escape. With submenus_only `true`, only items that open a submenu match.
@@ -1371,11 +1385,15 @@ ducko_require_vm() {
 }
 
 # Print the text without surrounding whitespace and line breaks, as the app trims a typed status message or topic.
+# The C locale would leave whitespace beyond ASCII, such as a no-break space, in place, and no locale counts U+0085
+# and U+200B, which the app trims too.
 # Args: text
 ducko_trim() {
+    local LC_ALL=en_US.UTF-8
     local text="$1"
-    text="${text#"${text%%[![:space:]]*}"}"
-    printf '%s' "${text%"${text##*[![:space:]]}"}"
+    local spaces=$'[:space:]\xc2\x85\xe2\x80\x8b'
+    text="${text#"${text%%[!$spaces]*}"}"
+    printf '%s' "${text%"${text##*[!$spaces]}"}"
 }
 
 # Print the text on one line, each run of whitespace as one space and none at either end, as the app shows a name.

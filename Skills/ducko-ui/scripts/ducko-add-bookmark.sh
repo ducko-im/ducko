@@ -5,6 +5,7 @@
 # Succeeds once the Add Bookmark sheet has closed and the bookmark has a row in the Bookmarks window, and fails with
 # the sheet's error when it shows one.
 # Usage: ducko-add-bookmark.sh [--autojoin] ROOM_JID [NICKNAME] [ACCOUNT]
+#   ROOM_JID: pasted, which replaces the clipboard.
 #   --autojoin: leave the sheet's auto-join on, so the app joins the room on every connect and creates it when it
 #               does not exist. Without it the script turns auto-join off.
 #   ACCOUNT: optional account label to select in the account picker, which is shown only when more than one account
@@ -45,7 +46,7 @@ on run argv
             $(ducko_as_require_front_window "bookmarksWin" "the Bookmarks window")
             $(ducko_as_click_element_by_id '"add-bookmark-button"' 'bookmarksWin' 'add-bookmark-button not found')
             $(ducko_as_await_element '"bookmark-jid-field"' bookmarksWin sheets 5 'bookmark-jid-field not found' jidField)
-            $(ducko_as_fill_element "jidField" "roomJid")
+            $(ducko_as_paste_into_element "jidField" "roomJid")
             -- Pick the account before the nickname: switching accounts refills a nickname the sheet filled in.
 $(ducko_as_pick_account '"bookmark-account-picker"' bookmarksWin acct)
             if nick is not "" then
@@ -58,6 +59,11 @@ $(ducko_as_pick_account '"bookmark-account-picker"' bookmarksWin acct)
                 delay 0.2
                 if (value of autojoinToggle) as integer is not wantedAutojoin then return "ERROR: bookmark-autojoin-toggle did not change"
             end if
+            -- Another room bookmarked by mistake would be joined on every connect with auto-join on. The field is found
+            -- again, since the account picker can appear meanwhile and shift what the earlier reference names.
+            set jidField to my findInSheets(bookmarksWin, "bookmark-jid-field")
+            if jidField is missing value then return "ERROR: bookmark-jid-field not found"
+            $(ducko_as_await_field_value "jidField" "roomJid")
             -- Confirm has .defaultAction keyboard shortcut
             keystroke return
             set bookmarkRowId to "bookmark-row-" & roomJid

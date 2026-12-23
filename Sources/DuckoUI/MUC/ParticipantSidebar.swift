@@ -7,6 +7,8 @@ struct ParticipantSidebar: View {
     let roomJIDString: String
     let roomNickname: String?
     let accountID: UUID?
+    /// Runs a kick, ban or voice change, and shows its error.
+    let perform: @MainActor (@MainActor () async throws -> Void) async -> Void
     /// Called with the error of a nickname change that failed after its sheet was dismissed.
     let onNicknameLateFailure: (any Error) -> Void
     @State private var isChangingNickname = false
@@ -32,7 +34,8 @@ struct ParticipantSidebar: View {
                             participant: participant,
                             myParticipant: me,
                             roomJIDString: roomJIDString,
-                            accountID: accountID
+                            accountID: accountID,
+                            perform: perform
                         ) {
                             isChangingNickname = true
                         }

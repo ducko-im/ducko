@@ -60,8 +60,9 @@ public extension ChatService {
     func moderateMessage(serverID: String, in conversation: Conversation, reason: String?, accountID: UUID) async throws {
         let conversation = try await storedConversation(conversation, accountID: accountID)
         guard conversation.type == .groupchat else { throw ChatServiceError.notRoom }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID), let mucModule = await client.module(ofType: MUCModule.self) else {
+            throw ChatServiceError.notConnected(accountID)
+        }
 
         try await mucModule.moderateMessage(room: conversation.jid, stanzaID: serverID, reason: reason)
         try await recordModeration(of: serverID, in: conversation.id)

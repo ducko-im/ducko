@@ -31,8 +31,9 @@ extension ChatService {
     func sendCorrection(
         of original: ChatMessage, stanzaID: String, newBody: String, toContactIn conversation: Conversation, accountID: UUID
     ) async throws {
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let chatModule = await client.module(ofType: ChatModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID), let chatModule = await client.module(ofType: ChatModule.self) else {
+            throw ChatServiceError.notConnected(accountID)
+        }
         let jid = conversation.jid
 
         let attachesChatState = sendsChatStates(to: .contact(jid), accountID: accountID)
@@ -64,8 +65,9 @@ extension ChatService {
     func sendGroupCorrection(
         of original: ChatMessage, stanzaID: String, newBody: String, inRoom conversation: Conversation, accountID: UUID
     ) async throws {
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID), let mucModule = await client.module(ofType: MUCModule.self) else {
+            throw ChatServiceError.notConnected(accountID)
+        }
         let room = conversation.jid
 
         let correction = try await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: room)

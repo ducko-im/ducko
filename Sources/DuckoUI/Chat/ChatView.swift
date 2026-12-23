@@ -61,6 +61,7 @@ struct ChatView: View {
                         roomJIDString: windowState.jidString,
                         roomNickname: windowState.liveConversation?.roomNickname,
                         accountID: windowState.accountID,
+                        perform: windowState.performRoomAction,
                         onNicknameLateFailure: { windowState.lastSendError = $0.localizedDescription }
                     )
                     .transition(.move(edge: .trailing))

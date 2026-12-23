@@ -23,11 +23,14 @@ concurrency:
   cancel-in-progress: true
 
 # Periphery's unused-code results depend on the SDK: the macOS 27 SDK declares SwiftUI's `@State`
-# as a macro whose `$name` is a separate declaration. Keep these images on the Xcode used locally.
+# as a macro whose `$name` is a separate declaration. The image's default Xcode can be another one, so
+# each job names the Xcode used locally.
 jobs:
   lint:
     name: Lint
     runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
 
@@ -72,6 +75,8 @@ jobs:
   build-and-test:
     name: Build & Test
     runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
 

@@ -2,7 +2,8 @@
 # Remove a bookmark from the Bookmarks window.
 # Opens the Bookmarks window first (via script composition), finds the bookmark row
 # by its AXIdentifier, then clicks that row's remove button.
-# Succeeds once the row is gone, since the app removes the bookmark only after the server confirms.
+# Succeeds once the row is gone, since the app removes the bookmark only after the server confirms, and fails with the
+# window's error when the removal failed.
 #
 # Walks the window via findByAttr rather than `entire contents`, which collapses
 # on the nested bookmark list on macOS 26.
@@ -47,7 +48,11 @@ on run argv
                 delay 0.5
 $(ducko_as_find_scene_window "bookmarks" "bookmarksWin")
                 if bookmarksWin is missing value then return "ERROR: the Bookmarks window closed before the row went"
-                if (my findByAttr(bookmarksWin, "AXIdentifier", targetRowId, 0, 30)) is missing value then return "ok"
+                set rowIsGone to (my findByAttr(bookmarksWin, "AXIdentifier", targetRowId, 0, 30)) is missing value
+                -- Looked for after the row, since a connection lost during the removal hides every row and shows the error.
+                set removeError to my findByAttr(bookmarksWin, "AXIdentifier", "remove-bookmark-error", 0, 30)
+                if removeError is not missing value then return "ERROR: " & (value of removeError as text)
+                if rowIsGone then return "ok"
             end repeat
             return "ERROR: the bookmark row is still listed"
         end tell

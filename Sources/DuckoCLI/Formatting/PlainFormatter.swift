@@ -406,11 +406,11 @@ struct PlainFormatter: CLIFormatter {
     }
 
     func formatJingleTransferCompleted(sid: String, transport: JingleTransportKind) -> String {
-        "Transfer completed: \(sid.collapsedToOneLine ?? "") — \(transportLabel(for: transport))"
+        "Transfer completed\(sid.collapsedToOneLine.map { ": \($0)" } ?? "") — \(transportLabel(for: transport))"
     }
 
     func formatJingleTransferFailed(sid: String, reason: JingleTransferFailureReason) -> String {
-        "error: \(reason.displayText) (sid: \(sid.collapsedToOneLine ?? ""))"
+        "error: \(reason.displayText)\(idSuffix(sid, label: "sid"))"
     }
 
     private func transportLabel(for transport: JingleTransportKind) -> String {

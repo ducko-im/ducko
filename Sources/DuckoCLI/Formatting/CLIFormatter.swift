@@ -264,7 +264,7 @@ func omemoSessionResetHeading(_ report: OMEMOSessionResetReport) -> String {
 
 /// A transfer as `/transfers` lists it in the human-readable formats.
 func transferLineText(_ transfer: FileTransferService.ActiveTransfer) -> String {
-    let sidSuffix = if let sid = transfer.sid, transfer.method == .jingle { " (sid: \(sid))" } else { "" }
+    let sidSuffix = if let sid = transfer.sid, transfer.method == .jingle { idSuffix(sid, label: "sid") } else { "" }
     return "  \(transfer.fileName) (\(formatByteCount(transfer.fileSize))) [\(transferDirectionName(transfer))/\(transferMethodName(transfer))] "
         + formatTransferState(transfer) + sidSuffix
 }
@@ -409,9 +409,9 @@ func byActor(_ actor: String?) -> String {
     actor?.collapsedToOneLine.map { " by \($0)" } ?? ""
 }
 
-/// " (id: " and a message id on one line, or nothing for a blank one.
-func idSuffix(_ id: String) -> String {
-    id.collapsedToOneLine.map { " (id: \($0))" } ?? ""
+/// " (id: " and a message id on one line, or another id under its own `label`, or nothing for a blank one.
+func idSuffix(_ id: String, label: String = "id") -> String {
+    id.collapsedToOneLine.map { " (\(label): \($0))" } ?? ""
 }
 
 /// ": " and a room-supplied reason on one line, or nothing for a blank one.

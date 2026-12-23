@@ -42,7 +42,7 @@ struct CapsDiscoInfo {
 
         var formTypes: Set<String> = []
         var hashedForms: [[DataFormField]] = []
-        for fields in dataForms.map(hashedFields(of:)) {
+        for fields in dataForms.map({ parseDataForm($0).fields }) {
             guard let formTypeField = fields.first(where: { $0.variable == "FORM_TYPE" }) else { continue }
             let values = Set(formTypeField.values)
             guard values.count <= 1 else { return nil }
@@ -71,23 +71,13 @@ struct CapsDiscoInfo {
         var forms: [[DataFormField]] = []
         for form in dataForms {
             guard form.child(named: "reported") == nil, form.child(named: "item") == nil else { return nil }
-            let fields = hashedFields(of: form)
+            let fields = parseDataForm(form).fields
             guard fields.contains(where: { $0.variable == "FORM_TYPE" }) else { return nil }
             forms.append(fields)
         }
         let inheritedLang = query.attribute("xml:lang") ?? iqLang ?? streamLang
         let identities = query.children(named: "identity").map { identity(from: $0, lang: $0.attribute("xml:lang") ?? inheritedLang) }
         return HashInput(identities: identities, features: Set(features), forms: forms)
-    }
-
-    /// The form's fields with every value they hold. `parseDataForm` leaves out an empty `<value/>`, which both hashes
-    /// count as an empty string.
-    private func hashedFields(of form: XMLElement) -> [DataFormField] {
-        zip(parseDataForm(form).fields, form.children(named: "field")).map { field, element in
-            var field = field
-            field.values = element.children(named: "value").map { $0.textContent ?? "" }
-            return field
-        }
     }
 
     private func identity(from element: XMLElement, lang: String?) -> ServiceDiscoveryModule.Identity {

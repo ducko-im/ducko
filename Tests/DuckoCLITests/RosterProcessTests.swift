@@ -49,6 +49,28 @@ struct RosterProcessTests {
         }
     }
 
+    @Test func `the REPL pins and mutes a contact as a session's first commands`() async throws {
+        try await withLoopbackServer(responder: GroupRosterResponder(), profile: "repl-first-pin") { _, profile in
+            let input = "/pin bob@example.com on\n/mute bob@example.com on\n/pins\nquit\n"
+            let run = try await profile.run(["interactive", "--output", "plain"], input: input)
+            #expect(run.reason == .exit, Comment(rawValue: run.errors))
+            #expect(run.exitCode == 0, Comment(rawValue: run.output + run.errors))
+            #expect(run.output.contains("Pinned bob@example.com."), Comment(rawValue: run.output))
+            #expect(run.output.contains("Bob & Co (bob@example.com) [both] [pinned] [muted]"), Comment(rawValue: run.output))
+        }
+    }
+
+    /// The stored contacts of a first sign-in are none, so acting on them would pin a stranger's chat and list nothing.
+    @Test func `the REPL's pin commands say so when the roster cannot be synchronized`() async throws {
+        try await withLoopbackServer(responder: RefusedRosterResponder(), profile: "repl-pin-no-roster") { _, profile in
+            let run = try await profile.run(["interactive", "--output", "plain"], input: "/pin bob@example.com on\n/mute bob@example.com on\n/pins\nquit\n")
+            #expect(run.reason == .exit, Comment(rawValue: run.errors))
+            #expect(run.exitCode == 0, Comment(rawValue: run.output + run.errors))
+            #expect(run.output.components(separatedBy: "Contacts could not be synchronized").count == 4, Comment(rawValue: run.output))
+            #expect(!run.output.contains("Pinned") && !run.output.contains("Muted"), Comment(rawValue: run.output))
+        }
+    }
+
     @Test func `roster group exits 1 when the server refuses the change`() async throws {
         try await withLoopbackServer(responder: GroupRosterResponder(rejectsSets: true), profile: "roster-group-refused") { server, profile in
             let run = try await profile.run(["roster", "group", "bob@example.com", "--clear", "--output", "json"], input: "")
@@ -98,6 +120,14 @@ private struct RosterResponder: LoopbackIQResponder {
         if XMPPIQ(element: element).type == "set" { mutated = true }
         let body = mutated ? "" : "<query xmlns='jabber:iq:roster' ver='initial'/>"
         return "<iq type='result' id='\(id)'>\(body)</iq>"
+    }
+}
+
+/// Refuses every roster request.
+private struct RefusedRosterResponder: LoopbackIQResponder {
+    mutating func reply(to element: DuckoXMPP.XMLElement, id: String) -> String? {
+        guard element.child(named: "query", namespace: XMPPNamespaces.roster) != nil else { return nil }
+        return "<iq type='error' id='\(id)'><error type='cancel'><not-allowed xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
     }
 }
 

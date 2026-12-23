@@ -1,14 +1,14 @@
 import DuckoCore
 import Foundation
 
-/// Resolves the account-disambiguation label shown on a roster row or chat tab when the same peer
-/// JID is rostered under more than one account. The single place this rule lives so the row, the
-/// tab chip, and the width/auto-size measurements all agree.
+/// Resolves the account-disambiguation label shown on a roster row or chat tab when the same address is rostered, or
+/// open in tabs, under more than one account. The single place this rule lives so the row, the tab chip, and the
+/// width/auto-size measurements all agree.
 enum AccountIndicator {
     /// The minimal label distinguishing `accountID` from the other accounts that also roster `bareJID`,
-    /// or `nil` when the peer is on only one account (no indicator needed). Prefers a user-set display
-    /// name; otherwise the localpart, falling back to the full bare JID when another roster-sharing
-    /// account has the same localpart (e.g. `bob@` on two different servers).
+    /// or `nil` when the peer is on only one account (no indicator needed). The label is the user-set display
+    /// name, else the localpart. When another of those accounts has the same label, or has it as its address, the full
+    /// bare JID is used instead (e.g. `bob@` on two different servers, or two accounts named Work).
     @MainActor
     static func label(
         for accountID: UUID,
@@ -16,34 +16,46 @@ enum AccountIndicator {
         accountService: AccountService,
         rosterService: RosterService
     ) -> String? {
-        let duplicatedAccountIDs = rosterService.accountIDs(forBareJID: bareJID)
+        label(for: accountID, among: rosterService.accountIDs(forBareJID: bareJID), accountService: accountService)
+    }
+
+    /// The minimal label distinguishing `accountID` from the others in `duplicatedAccountIDs`, or `nil` when it is alone.
+    @MainActor
+    private static func label(for accountID: UUID, among duplicatedAccountIDs: Set<UUID>, accountService: AccountService) -> String? {
         guard duplicatedAccountIDs.count > 1,
               let account = accountService.accounts.first(where: { $0.id == accountID }) else { return nil }
 
-        if let name = account.nameIfSet { return name }
-
-        let localpart = account.jid.localPart ?? account.jid.description
-        let localpartCollides = accountService.accounts.contains {
-            duplicatedAccountIDs.contains($0.id)
-                && $0.id != accountID
-                && ($0.jid.localPart ?? $0.jid.description) == localpart
+        let name = shortName(of: account)
+        let nameCollides = accountService.accounts.contains {
+            duplicatedAccountIDs.contains($0.id) && $0.id != accountID && [shortName(of: $0), $0.jid.description].contains(name)
         }
-        return localpartCollides ? account.jid.description : localpart
+        return nameCollides ? account.jid.description : name
     }
 
-    /// The disambiguation label for a chat tab: only a direct 1:1 (not a room or MUC PM) whose bare
-    /// JID is duplicated earns one. The single home for the "is this a direct 1:1 tab" gate so the
-    /// tab chip's render and the tab bar's width math agree. `nil` for rooms/PMs or a non-duplicated peer.
+    private static func shortName(of account: Account) -> String {
+        account.nameIfSet ?? account.jid.localPart ?? account.jid.description
+    }
+
+    /// The disambiguation label for a chat tab whose address is open in several `tabs`, each under an account of its
+    /// own, or, for a direct 1:1, is rostered under more than one account. `nil` for any other tab.
     @MainActor
     static func tabLabel(
         for key: ConversationKey,
+        among tabs: [ConversationKey],
         conversation: Conversation?,
         accountService: AccountService,
         rosterService: RosterService
     ) -> String? {
-        let isDirect = conversation?.isDirectChat ?? true
-        guard isDirect, let accountID = key.accountID else { return nil }
-        return label(for: accountID, bareJID: key.jid, accountService: accountService, rosterService: rosterService)
+        guard let accountID = key.accountID else { return nil }
+        let open = Set(tabs.filter { $0.jid == key.jid }.compactMap(\.accountID))
+        let rostered = conversation?.isDirectChat ?? true ? rosterService.accountIDs(forBareJID: key.jid) : []
+        guard open.count > 1 || rostered.count > 1 else { return nil }
+        return label(for: accountID, among: open.union(rostered), accountService: accountService)
+    }
+
+    /// A chat tab's name and its disambiguation label, if it has one, as one text.
+    static func tabTitle(name: String, accountLabel: String?) -> String {
+        accountLabel.map { "\(name) — \($0)" } ?? name
     }
 
     /// Account-qualifies an accessibility identifier (`base|{account-jid}`) when `qualify` is true and

@@ -73,7 +73,7 @@ func parseDataForm(_ element: XMLElement) -> DataForm {
             label: field.attribute("label"),
             description: field.childText(named: "desc"),
             isRequired: field.child(named: "required") != nil,
-            values: field.children(named: "value").compactMap(\.textContent),
+            values: field.children(named: "value").map { $0.textContent ?? "" },
             options: options,
             media: parseMediaURIs(of: field)
         )

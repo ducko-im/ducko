@@ -22,11 +22,10 @@ struct FilterHarness {
 
 @MainActor
 func makeFilterHarness(
-    modules: [any XMPPModule], filters: [any MessageFilter]
+    modules: [any XMPPModule], filters: [any MessageFilter], transport: MockTransport = MockTransport()
 ) async throws -> FilterHarness {
     let store = MockPersistenceStore()
     let transcripts = MockTranscriptStore()
-    let transport = MockTransport()
     let factory = MockXMPPClientFactory(transport: transport, modules: modules)
     let accountService = makeAccountService(store: store, clientFactory: factory)
     let pipeline = MessageFilterPipeline()

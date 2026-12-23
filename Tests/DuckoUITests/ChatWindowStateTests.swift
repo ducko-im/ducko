@@ -144,7 +144,7 @@ struct ChatWindowStateTests {
         await fixture.windowState.sendMessage(typed)
 
         #expect(fixture.windowState.lastSendError != nil)
-        #expect(fixture.windowState.lastFailedSendBody == typed)
+        #expect(fixture.windowState.draftText == typed)
     }
 
     /// A chat tab whose account is connected over a transport that fails the next stanza carrying a body.
@@ -166,7 +166,7 @@ struct ChatWindowStateTests {
         await fixture.windowState.sendMessage(typed)
 
         #expect(fixture.windowState.lastSendError == failure.localizedDescription)
-        #expect(fixture.windowState.lastFailedSendBody == typed)
+        #expect(fixture.windowState.draftText == typed)
     }
 
     @Test func `a reply whose send fails stays a reply for the next try`() async throws {
@@ -287,13 +287,13 @@ struct ChatWindowStateTests {
         try await fixture.store.updateConversation(fixture.conversationID) { $0.encryptionEnabled = true }
         try await fixture.environment.chatService.loadConversations(for: fixture.accountID)
         windowState.lastSendError = "Earlier failure"
-        windowState.lastFailedSendBody = "Blocked earlier"
+        windowState.blockedSendBody = "Blocked earlier"
 
         await windowState.sendMessage("Hello")
         await windowState.confirmPlaintextAndSend()
 
         #expect(windowState.lastSendError == "Earlier failure")
-        #expect(windowState.lastFailedSendBody == "Blocked earlier")
+        #expect(windowState.blockedSendBody == "Blocked earlier")
         let stored = try await fixture.store.fetchConversations(for: fixture.accountID).first { $0.id == fixture.conversationID }
         #expect(stored?.encryptionEnabled == true)
         let sent = await session.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
@@ -305,7 +305,7 @@ struct ChatWindowStateTests {
         let (fixture, session) = try await Self.joinedRoomTab()
         let windowState = fixture.windowState
         windowState.lastSendError = "Earlier failure"
-        windowState.lastFailedSendBody = "Blocked earlier"
+        windowState.blockedSendBody = "Blocked earlier"
         await session.transport.blockSends { $0.hasPrefix("<message") && $0.contains("Hello") }
 
         let send = Task { await windowState.sendMessage("Hello") }
@@ -321,7 +321,7 @@ struct ChatWindowStateTests {
 
         #expect(windowState.draftText == "Hello\nMore")
         #expect(windowState.lastSendError == nil)
-        #expect(windowState.lastFailedSendBody == nil)
+        #expect(windowState.blockedSendBody == nil)
     }
 
     @Test func `files queued in a room the user is not in stay queued`() async throws {
@@ -407,7 +407,7 @@ struct ChatWindowStateTests {
         #expect(fixture.windowState.plaintextRequest?.requester == Self.jidString)
         #expect(fixture.windowState.offersSendUnencrypted)
         #expect(fixture.windowState.lastSendError == nil)
-        #expect(fixture.windowState.lastFailedSendBody == "Hello")
+        #expect(fixture.windowState.blockedSendBody == "Hello")
 
         await fixture.windowState.confirmPlaintextAndSend()
 
@@ -416,8 +416,23 @@ struct ChatWindowStateTests {
         let bodies = await session.transport.sentBytes.filter { String(decoding: $0, as: UTF8.self).contains("<body>Hello</body>") }
         #expect(bodies.count == 1)
         #expect(fixture.windowState.plaintextRequest == nil)
-        #expect(fixture.windowState.lastFailedSendBody == nil)
+        #expect(fixture.windowState.blockedSendBody == nil)
         #expect(try await fixture.store.fetchConversations(for: fixture.accountID).first?.encryptionEnabled == false)
+    }
+
+    @Test func `a send that fails for another reason hides an earlier blocked send's banner`() async throws {
+        let (fixture, _) = try await Self.tabBlockedByPlaintextRequest()
+        let windowState = fixture.windowState
+        await windowState.sendMessage("Blocked")
+        try #require(windowState.offersSendUnencrypted)
+        await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
+
+        await windowState.sendMessage("Second")
+
+        #expect(windowState.lastSendError != nil)
+        #expect(windowState.plaintextRequest == nil)
+        #expect(!windowState.offersSendUnencrypted)
+        #expect(windowState.draftText == "Second\nBlocked")
     }
 
     /// The correction of an encrypted message stays encrypted with encryption off, so it cannot be sent unencrypted.

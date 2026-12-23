@@ -234,7 +234,7 @@ final class RoomService {
             pendingLeaves.insert(RoomJoinKey(accountID: accountID, room: jid))
             throw ChatServiceError.notConnected(accountID)
         }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         do {
             try await mucModule.leaveRoom(jid)
         } catch {
@@ -469,8 +469,8 @@ final class RoomService {
         guard let jid = BareJID.parse(jidString) else {
             throw ChatServiceError.invalidJID(jidString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.setSubject(in: jid, subject: subject)
     }
 
@@ -481,8 +481,8 @@ final class RoomService {
         guard let roomJID = BareJID.parse(roomJIDString) else {
             throw ChatServiceError.invalidJID(roomJIDString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.inviteUser(jid, to: roomJID, reason: reason, password: password)
     }
 
@@ -490,8 +490,8 @@ final class RoomService {
         guard let roomJID = BareJID.parse(roomJIDString) else {
             throw ChatServiceError.invalidJID(roomJIDString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.kickOccupant(nickname: nickname, from: roomJID, reason: reason)
     }
 
@@ -502,8 +502,8 @@ final class RoomService {
         guard let roomJID = BareJID.parse(roomJIDString) else {
             throw ChatServiceError.invalidJID(roomJIDString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.banUser(jid: jid, from: roomJID, reason: reason)
     }
 
@@ -511,8 +511,8 @@ final class RoomService {
         guard let roomJID = BareJID.parse(roomJIDString) else {
             throw ChatServiceError.invalidJID(roomJIDString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.grantVoice(nickname: nickname, in: roomJID)
     }
 
@@ -520,8 +520,8 @@ final class RoomService {
         guard let roomJID = BareJID.parse(roomJIDString) else {
             throw ChatServiceError.invalidJID(roomJIDString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.revokeVoice(nickname: nickname, in: roomJID)
     }
 
@@ -551,8 +551,8 @@ final class RoomService {
         guard let roomJID = BareJID.parse(jidString) else {
             throw ChatServiceError.invalidJID(jidString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         let dataFormFields = fields.map { $0.toDataFormField() }
         try await mucModule.submitRoomConfig(roomJID, fields: dataFormFields)
         // The room unlocks on any configuration the server accepts, its defaults included.
@@ -587,15 +587,15 @@ final class RoomService {
         guard let roomJID = BareJID.parse(roomJIDString) else {
             throw ChatServiceError.invalidJID(roomJIDString)
         }
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         let mucAff = MUCAffiliation(rawValue: affiliation.rawValue) ?? .none
         try await mucModule.setAffiliation(jid: jid, in: roomJID, to: mucAff, reason: reason)
     }
 
     func destroyRoom(jid: BareJID, reason: String? = nil, accountID: UUID) async throws {
-        guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
+        guard let client = accountService?.connectedClient(for: accountID),
+              let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.destroyRoom(jid, reason: reason)
     }
 

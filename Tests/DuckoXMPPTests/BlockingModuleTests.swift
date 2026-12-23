@@ -305,8 +305,8 @@ enum BlockingModuleTests {
     }
 
     struct StreamResume {
-        /// A module built for a resumed stream never loaded the list, so it cannot name the contacts an empty unblock
-        /// frees.
+        /// A module built for a resumed stream may not have loaded the list yet, so it cannot name the contacts an empty
+        /// unblock frees.
         @Test
         func `An empty unblock on a resumed stream announces an empty block list`() throws {
             let module = BlockingModule()
@@ -322,22 +322,90 @@ enum BlockingModuleTests {
             }
             #expect(jids.isEmpty)
         }
+
+        @Test
+        func `A resume loads the block list without waiting for the answer`() async throws {
+            let events = OSAllocatedUnfairLock<[XMPPEvent]>(initialState: [])
+            let answered = AsyncSemaphore()
+            let module = BlockingModule()
+            module.setUp(makeStubModuleContext(
+                sendIQ: { iq, onTerminal in
+                    guard iq.childElement?.namespace == XMPPNamespaces.blocking else {
+                        return try stanza("<query xmlns='\(XMPPNamespaces.discoInfo)'><feature var='\(XMPPNamespaces.blocking)'/></query>")
+                    }
+                    await answered.wait()
+                    let reply = try XMPPIQ(element: stanza("<iq type='result' id='test-1'><blocklist xmlns='\(XMPPNamespaces.blocking)'><item jid='spam@example.com'/></blocklist></iq>"))
+                    onTerminal?(.success(reply))
+                    return reply.childElement
+                },
+                emitEvent: { event in events.withLock { $0.append(event) } }
+            ))
+
+            let resumed = try await boundedOutcome { try await module.handleResume() }
+            #expect(resumed != nil)
+            #expect(events.withLock { $0.isEmpty })
+            await answered.signal()
+
+            try await eventually { events.withLock { !$0.isEmpty } }
+            let loaded = events.withLock { $0 }.compactMap { event -> [JID]? in
+                if case let .blockListLoaded(jids) = event { jids } else { nil }
+            }
+            #expect(loaded.map { $0.map(\.description) } == [["spam@example.com"]])
+            #expect(module.blockedJIDs.map(\.description) == ["spam@example.com"])
+        }
+
+        /// Another device can block or unblock right after the server answered. The app takes the list from the events. A
+        /// reload that took up its answer outside the order of the stanzas would drop the push only in some rounds, so
+        /// there are several.
+        @Test(arguments: [("block", "troll@example.com", ["spam@example.com", "troll@example.com"]), ("unblock", "spam@example.com", [])])
+        func `A push right behind a resume's block list changes that list`(action: String, jid: String, blocked: [String]) async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+            let module = try #require(await client.module(ofType: BlockingModule.self))
+
+            for round in 1 ... 20 {
+                await mock.clearSentBytes()
+                let changes = Task {
+                    try await collectEvents(from: client) { event in
+                        if case let .contactBlocked(jid) = event { jid.description == "last-\(round)@example.com" } else { false }
+                    }
+                }
+                try await module.handleResume()
+                let iqID = try await awaitOutgoingIQ(on: mock, type: .get, namespace: XMPPNamespaces.blocking) { $0.contains("<blocklist") }.id
+                await mock.simulateReceive(
+                    "<iq type='result' id='\(iqID)'><blocklist xmlns='urn:xmpp:blocking'><item jid='spam@example.com'/></blocklist></iq>"
+                        + "<iq type='set' id='push-\(round)'><\(action) xmlns='urn:xmpp:blocking'><item jid='\(jid)'/></\(action)></iq>"
+                        + "<iq type='set' id='last-\(round)'><block xmlns='urn:xmpp:blocking'><item jid='last-\(round)@example.com'/></block></iq>"
+                )
+                let announced = try await changes.value.compactMap { event -> String? in
+                    switch event {
+                    case .blockListLoaded: "list"
+                    case let .contactBlocked(jid), let .contactUnblocked(jid): jid.description
+                    default: nil
+                    }
+                }
+                // The first round also collects the list announced on connect.
+                #expect(announced.suffix(3) == ["list", jid, "last-\(round)@example.com"], "Round \(round)")
+                #expect(Set(module.blockedJIDs.map(\.description)) == Set(blocked + ["last-\(round)@example.com"]), "Round \(round)")
+            }
+
+            await disconnectFast(client)
+        }
     }
 
     struct DisconnectBehavior {
+        /// A caller that resumes from its load while the client is torn down reads the list then.
         @Test
-        func `handleDisconnect clears blocked JIDs`() async throws {
+        func `The block list outlasts the session`() async throws {
             let mock = MockTransport()
 
             let blocklistResponse = "<iq type='result' id='{requestID}'><blocklist xmlns='urn:xmpp:blocking'><item jid='spam@example.com'/></blocklist></iq>"
             let client = try await makeConnectedClient(mock: mock, blocklistResponse: blocklistResponse)
             let module = try #require(await client.module(ofType: BlockingModule.self))
 
-            #expect(!module.blockedJIDs.isEmpty)
-
             await disconnectFast(client)
 
-            #expect(module.blockedJIDs.isEmpty)
+            #expect(module.blockedJIDs.map(\.description) == ["spam@example.com"])
         }
     }
 

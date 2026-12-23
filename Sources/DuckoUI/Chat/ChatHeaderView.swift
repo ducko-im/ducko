@@ -223,11 +223,15 @@ struct ChatHeaderView: View {
                     }
                 }
             } label: {
+                // On the menu itself, the label would leave the symbol's own "lock" or "unlock" in its place.
                 Image(systemName: conversation.encryptionEnabled ? "lock.fill" : "lock.open")
                     .foregroundStyle(conversation.encryptionEnabled ? Color.green : .secondary)
+                    .accessibilityLabel("Encryption")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .tooltip("Encryption")
+            .accessibilityValue(conversation.encryptionEnabled ? "On" : "Off")
             .accessibilityIdentifier("encryption-menu")
             .sheet(isPresented: $showDeviceFingerprints) {
                 DeviceFingerprintsSheet(
@@ -247,6 +251,8 @@ struct ChatHeaderView: View {
                     .foregroundStyle(windowState.showParticipantSidebar ? Color.accentColor : .secondary)
             }
             .buttonStyle(.plain)
+            .tooltip("Participants")
+            .accessibilityLabel("Participants")
             .accessibilityIdentifier("toggle-participant-sidebar")
         }
     }

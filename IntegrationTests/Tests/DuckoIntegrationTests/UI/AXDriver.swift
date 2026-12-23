@@ -227,13 +227,23 @@ final class AXDriver {
         }
     }
 
-    /// Press-then-pick fallback classifier for `contextMenuItem`. `kAXPickAction`
-    /// only fires when `kAXPressAction` returned non-success — `@autoclosure`
-    /// keeps the pick call lazy so a successful press doesn't dispatch a
-    /// second AX action.
+    /// Presses the menu item `item`, and picks it when the press fails for any reason but missing Accessibility trust.
+    func pressOrPick(_ item: AXUIElement, identifier: String) throws {
+        if let error = Self.classifyContextMenuPressPick(
+            press: AXUIElementPerformAction(item, kAXPressAction as CFString),
+            pick: AXUIElementPerformAction(item, kAXPickAction as CFString),
+            identifier: identifier
+        ) {
+            throw error
+        }
+    }
+
+    /// Classifies a press that falls back to a pick. `pick` is an
+    /// `@autoclosure`, so a successful press doesn't dispatch a second AX
+    /// action.
     ///
     /// Routing policy:
-    /// - press `.success` → `nil` (proceed to dismissal poll).
+    /// - press `.success` → `nil` (pick not attempted).
     /// - press `.apiDisabled` → `axTrustMissing` (fatal; pick not attempted).
     /// - press anything else → consult `pick` and route through
     ///   `mapPerformError`. `.cannotComplete` during modal menu tracking is
