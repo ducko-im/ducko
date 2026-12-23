@@ -10,9 +10,24 @@ enum PNGEncoder {
         let height: Int
     }
 
-    /// The longest side a published avatar keeps: sharp at avatar sizes on Retina, and small enough that a camera photo
-    /// stays far below the avatar byte cap once it is PNG.
+    /// The longest side a published avatar keeps when its PNG is small enough: sharp at avatar sizes on Retina.
     static let maxPixelSize = 512
+    /// The longest sides tried in turn for an avatar whose PNG is too large. At the last one even noise stays near the
+    /// byte limit.
+    private static let smallerAvatarPixelSizes = [384, 256, 192, 128]
+
+    /// The first image in `data` as the PNG to publish as an avatar, or nil when `data` is not a picture ImageIO can
+    /// read. A PNG over `AvatarLimits.maxPublishedBytes` is scaled down until it fits or no smaller size is left.
+    @concurrent
+    static func encodeAvatar(_ data: Data) async -> Image? {
+        guard let largest = encode(data) else { return nil }
+        var image = largest
+        for size in smallerAvatarPixelSizes where image.data.count > AvatarLimits.maxPublishedBytes {
+            guard let smaller = encode(largest.data, maxPixelSize: size) else { return nil }
+            image = smaller
+        }
+        return image
+    }
 
     /// The first image in `data` as PNG, upright and with its longest side scaled down to `maxPixelSize`, or nil when
     /// `data` is not a picture ImageIO can read or holds more than `maxSourcePixels`.

@@ -25,12 +25,28 @@ func imageData(width: Int, height: Int, type: UTType, properties: [CFString: Any
     ))
     context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-    let image = try #require(context.makeImage())
+    return try encoded(#require(context.makeImage()), as: type, properties: properties)
+}
+
+private func encoded(_ image: CGImage, as type: UTType, properties: [CFString: Any] = [:]) throws -> Data {
     let data = NSMutableData()
     let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
     CGImageDestinationAddImage(destination, image, properties as CFDictionary)
     try #require(CGImageDestinationFinalize(destination))
     return data as Data
+}
+
+/// A PNG of random colours, which PNG cannot compress.
+private func noisePNG(side: Int) throws -> Data {
+    var generator = SystemRandomNumberGenerator()
+    let pixels = Data((0 ..< side * side).flatMap { _ in withUnsafeBytes(of: generator.next() as UInt32, Array.init) })
+    let provider = try #require(CGDataProvider(data: pixels as CFData))
+    let image = try #require(CGImage(
+        width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+    ))
+    return try encoded(image, as: .png)
 }
 
 /// How `autoAnswerOwnVCardAndDisco` answers an own-vCard get.
@@ -168,6 +184,27 @@ extension AvatarServiceTests {
             let png = try #require(PNGEncoder.encode(avatar.data))
             #expect(png.width == PNGEncoder.maxPixelSize && png.height == PNGEncoder.maxPixelSize)
             #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == avatar.hash)
+
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a detailed picture is scaled down until every stanza carrying it fits a server's limit`() async throws {
+            let fixture = try await connectWithPresenceModule()
+            await autoAnswerWithoutOwnVCard(on: fixture.transport1)
+            let picture = try noisePNG(side: 512)
+            try #require(#require(PNGEncoder.encode(picture)).data.count > AvatarLimits.maxPublishedBytes)
+
+            let avatar = try await fixture.service.publishAvatar(imageData: picture, accountID: fixture.accountID)
+
+            #expect(avatar.data.count <= AvatarLimits.maxPublishedBytes)
+            let carrying = await fixture.transport1.sentBytes.filter {
+                String(decoding: $0, as: UTF8.self).contains(avatar.data.base64EncodedString())
+            }
+            // The PEP publish and the vCard.
+            #expect(carrying.count == 2)
+            #expect(carrying.allSatisfy { $0.count < 256 * 1024 })
 
             await fixture.accountService.disconnect(accountID: fixture.accountID)
         }

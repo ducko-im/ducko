@@ -193,8 +193,8 @@ public final class AvatarService {
     @discardableResult
     public func publishAvatar(imageData: Data, accountID: UUID) async throws -> AvatarData {
         guard imageData.count <= AvatarLimits.maxPictureFileBytes else { throw AvatarServiceError.pictureTooLarge }
-        // Contacts show an avatar only once it decodes. Scaled down, the PNG stays far below the cap they drop one over.
-        guard let png = PNGEncoder.encode(imageData) else { throw AvatarServiceError.notAPicture }
+        // Contacts show an avatar only once it decodes.
+        guard let png = await PNGEncoder.encodeAvatar(imageData) else { throw AvatarServiceError.notAPicture }
         guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self), let presenceModule = await client.module(ofType: PresenceModule.self), let discoModule = await client.module(ofType: ServiceDiscoveryModule.self), let account = accountService?.accounts.first(where: { $0.id == accountID }) else {
             throw AvatarServiceError.notConnected(accountID)
         }
