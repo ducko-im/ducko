@@ -5,7 +5,7 @@ import struct os.OSAllocatedUnfairLock
 import SwiftData
 
 /// A debug profile of its own under Application Support that the built CLI is run against, holding nothing of a real
-/// profile.
+/// profile. It keeps its preferences in its own folder.
 @MainActor
 struct ThrowawayProfile {
     struct Run {
@@ -26,7 +26,6 @@ struct ThrowawayProfile {
 
     func remove() {
         try? FileManager.default.removeItem(at: directory)
-        UserDefaults.standard.removePersistentDomain(forName: "im.ducko.dev.\(name)")
     }
 
     /// The store the CLI reads its accounts and conversations from.
@@ -190,7 +189,7 @@ struct ThrowawayProfile {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: ".build/debug/DuckoCLI")
         process.arguments = arguments
         let parent = ProcessInfo.processInfo.environment
-        process.environment = ["HOME": parent["HOME"] ?? "", "PATH": parent["PATH"] ?? "", "DUCKO_PROFILE": name]
+        process.environment = ["HOME": parent["HOME"] ?? "", "PATH": parent["PATH"] ?? "", "DUCKO_PROFILE": name, "DUCKO_PREFERENCES_IN_PROFILE": "1"]
         return process
     }
 

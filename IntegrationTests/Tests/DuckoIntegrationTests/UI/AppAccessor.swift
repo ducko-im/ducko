@@ -58,22 +58,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
 
     init(profile: String) {
         self.profile = profile
-
-        // Mirror CLIProcess's environment allowlist: only the keys the app
-        // needs to find Foundation bundles, locales, and the user's home
-        // directory. Importantly we never inherit DUCKO_USE_KEYCHAIN, so a
-        // stray "1" in the developer's shell cannot route test passwords
-        // into the real macOS Keychain.
-        let parent = ProcessInfo.processInfo.environment
-        var env: [String: String] = [
-            "DUCKO_PROFILE": profile
-        ]
-        for key in ["HOME", "PATH", "LANG", "LC_ALL"] {
-            if let value = parent[key] {
-                env[key] = value
-            }
-        }
-        self.environment = env
+        self.environment = CLIProcess.profileEnvironment(profile: profile)
     }
 
     // MARK: - Lifecycle

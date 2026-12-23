@@ -35,21 +35,27 @@ actor CLIProcess {
 
     init(profile: String) {
         self.profile = profile
+        self.environment = Self.profileEnvironment(profile: profile)
+    }
 
-        // Inherit only the environment variables the CLI needs to find Foundation
-        // bundles, locales, and the user's home directory; everything else stays
-        // unset so a stray DUCKO_USE_KEYCHAIN=1 in the developer's shell does not
-        // route test passwords into the macOS Keychain.
+    /// The environment for a CLI or app process launched in `profile`. It
+    /// inherits only the variables the process needs to find Foundation
+    /// bundles, locales, and the user's home directory; everything else stays
+    /// unset so a stray DUCKO_USE_KEYCHAIN=1 in the developer's shell does not
+    /// route test passwords into the macOS Keychain.
+    nonisolated static func profileEnvironment(profile: String) -> [String: String] {
         let parent = ProcessInfo.processInfo.environment
         var env: [String: String] = [
-            "DUCKO_PROFILE": profile
+            "DUCKO_PROFILE": profile,
+            // The preferences then go when the profile directory is deleted.
+            "DUCKO_PREFERENCES_IN_PROFILE": "1"
         ]
         for key in ["HOME", "PATH", "LANG", "LC_ALL"] {
             if let value = parent[key] {
                 env[key] = value
             }
         }
-        self.environment = env
+        return env
     }
 
     /// Path to the debug-built CLI binary. Resolved relative to this file via

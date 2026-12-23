@@ -25,6 +25,7 @@ struct BuildEnvironmentTests {
     @Test func `release build uses standard UserDefaults`() {
         #expect(BuildEnvironment.computeUserDefaultsSuiteName(profile: nil, isDebug: false) == nil)
         #expect(BuildEnvironment.computeUserDefaultsSuiteName(profile: "alice", isDebug: false) == nil)
+        #expect(BuildEnvironment.computeUserDefaultsSuiteName(profile: "alice", isDebug: false, directory: URL(filePath: "/profile")) == nil)
     }
 
     @Test func `debug default uses dev UserDefaults suite`() {
@@ -33,6 +34,11 @@ struct BuildEnvironmentTests {
 
     @Test func `debug with profile suffixes the UserDefaults suite`() {
         #expect(BuildEnvironment.computeUserDefaultsSuiteName(profile: "alice", isDebug: true) == "im.ducko.dev.alice")
+    }
+
+    @Test func `debug with a directory keeps the UserDefaults suite inside it`() {
+        let suite = BuildEnvironment.computeUserDefaultsSuiteName(profile: "alice", isDebug: true, directory: URL(filePath: "/profile"))
+        #expect(suite == "/profile/Preferences")
     }
 
     @Test func `release build offers direct Jingle candidates regardless of the proxy-only value`() {

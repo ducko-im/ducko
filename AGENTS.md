@@ -60,7 +60,7 @@ A run that a timeout or a kill ended can leave its `swiftpm-testing-helper` idle
 
 GUI automation (smoke tests, the ducko-ui scripts, the `UILayer` integration suites) runs in the Lume VM, so the user's Mac is not disturbed. Run a ducko-ui script with `zsh Skills/lume-vm/scripts/vm.sh ui <script> [args]` and the integration suites with `vm.sh itest [swift test args]`. Both first copy the working tree into the VM. Run them on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1`. `/preview` runs on the Mac. When another session holds the VM, wait or ask the user; never fall back to the Mac.
 
-`Sources/DuckoTestSupport/` is a regular library target that hosts shared test mocks and helpers (`MockPersistenceStore`, `MockTranscriptStore`, `NullCredentialStore`, `boundedOutcome`). The `DuckoXMPPTests`, `DuckoCoreTests`, `DuckoDataTests`, `DuckoUITests`, `DuckoAppTests` and `DuckoCLITests` targets depend on it via plain `import DuckoTestSupport`. Add new shared fakes here when more than one test target needs them — single-target fakes stay in the target's own folder. When a test needs more from `MockTransport` (a counter, a connect-failure timing, a held send), add a narrow opt-in hook to it rather than an `XMPPTransport` conformer that forwards to it.
+`Sources/DuckoTestSupport/` is a regular library target that hosts shared test mocks and helpers (`MockPersistenceStore`, `MockTranscriptStore`, `NullCredentialStore`, `PreferencesFixture`, `boundedOutcome`). The `DuckoXMPPTests`, `DuckoCoreTests`, `DuckoDataTests`, `DuckoUITests`, `DuckoAppTests` and `DuckoCLITests` targets depend on it via plain `import DuckoTestSupport`. Add new shared fakes here when more than one test target needs them — single-target fakes stay in the target's own folder. When a test needs more from `MockTransport` (a counter, a connect-failure timing, a held send), add a narrow opt-in hook to it rather than an `XMPPTransport` conformer that forwards to it.
 
 ### TLS integration fixtures
 
@@ -167,6 +167,8 @@ Set `DUCKO_PROFILE=<name>` to run multiple isolated instances side by side:
 | Credentials | `Ducko-Dev/credentials.json` | `Ducko-Dev-alice/credentials.json` |
 | UserDefaults | `im.ducko.dev` | `im.ducko.dev.alice` |
 
+With `DUCKO_PREFERENCES_IN_PROFILE=1` as well, a debug build keeps its UserDefaults in `Preferences.plist` inside the profile's folder, so deleting the folder removes them. `ThrowawayProfile`, `CLIProcess` and `AppAccessor` set it for the CLI and app processes they launch.
+
 ## Lint & Format
 
 SwiftFormat and SwiftLint are installed via Homebrew, and CI installs the exact release each pins. SwiftLint is pinned via `swiftlint_version` in `.swiftlint.yml`, which fails lint on any other version. SwiftFormat is pinned via `--minversion` in `.swiftformat`, which locally is only a floor, so `lint.sh` warns when the local SwiftFormat differs. When Homebrew moves past a pin, bump it and fix any new violations in the same commit.
@@ -216,7 +218,7 @@ Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, dire
   - A minimal `@objc` target/action trampoline where AppKit requires a selector (e.g. `NSMenuItem.action`, which can't take a closure)
 - **Value types preferred**: structs and enums over classes, except where reference semantics are required (`@Observable`, `@Model`, actors)
 - **XMLElement naming**: our `XMLElement` struct (in DuckoXMPP) conflicts with Foundation's `NSXMLElement`. In DuckoXMPP files, do not `import Foundation` — use stdlib alternatives instead. In DuckoCore files (which always import Foundation), use `DuckoXMPP.XMLElement` to disambiguate.
-- **Testing**: use Swift Testing (`import Testing`, `@Test`, `#expect`, `#require`), not XCTest. Struct-based suites, parameterized tests via `@Test(arguments:)`.
+- **Testing**: use Swift Testing (`import Testing`, `@Test`, `#expect`, `#require`), not XCTest. Struct-based suites, parameterized tests via `@Test(arguments:)`. For preferences, use `PreferencesFixture` and never create a named `UserDefaults(suiteName:)`, because the preferences daemon writes an empty property list back to `~/Library/Preferences` seconds after the suite is removed, even when the file was deleted in between.
 - **Concurrency**: value types (struct/enum) are automatically `Sendable`. Never use `@unchecked Sendable`. Use actors for mutable shared state.
 - **libxml2 / CLibxml2**: DuckoXMPP uses libxml2 via a `CLibxml2` system library target (`Sources/CLibxml2/`). For C callbacks that need a back-reference to a Swift class, use the `Unmanaged.passUnretained(self).toOpaque()` pattern — do not use NSObject or `@objc`.
 - **CryptoKit**: On macOS 26 it does not re-export Foundation, so `some DataProtocol` is out of scope in DuckoXMPP. Use `[UInt8]` for parameters that feed `HashFunction.hash(data:)`.

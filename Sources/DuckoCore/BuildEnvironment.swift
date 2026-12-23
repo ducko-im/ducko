@@ -10,10 +10,13 @@ public enum BuildEnvironment {
         return "Ducko-Dev"
     }
 
-    /// Pure helper that resolves the UserDefaults suite name from a profile + build flag.
-    /// Returns `nil` for release builds (so callers fall back to `.standard`).
-    static func computeUserDefaultsSuiteName(profile: String?, isDebug: Bool) -> String? {
+    /// Pure helper that resolves the UserDefaults suite name from a profile + build flag + optional directory.
+    /// Returns `nil` for release builds (so callers fall back to `.standard`). With a `directory`, which
+    /// `DUCKO_PREFERENCES_IN_PROFILE` sets to the profile's, the suite is a property list in that folder, so deleting the
+    /// folder deletes the preferences too. A named suite's file in `~/Library/Preferences` outlives the suite's removal.
+    static func computeUserDefaultsSuiteName(profile: String?, isDebug: Bool, directory: URL? = nil) -> String? {
         guard isDebug else { return nil }
+        if let directory { return directory.appending(path: "Preferences").path }
         if let profile { return "im.ducko.dev.\(profile)" }
         return "im.ducko.dev"
     }
@@ -29,7 +32,10 @@ public enum BuildEnvironment {
         private static let profileName = ProcessInfo.processInfo.environment["DUCKO_PROFILE"]
         public static let appSupportDirectoryName = computeAppSupportDirectoryName(profile: profileName, isDebug: true)
         public static let useKeychain = ProcessInfo.processInfo.environment["DUCKO_USE_KEYCHAIN"] == "1"
-        public static let userDefaultsSuiteName: String? = computeUserDefaultsSuiteName(profile: profileName, isDebug: true)
+        private static let preferencesDirectory = ProcessInfo.processInfo.environment["DUCKO_PREFERENCES_IN_PROFILE"] == "1" ? appSupportDirectory : nil
+        public static let userDefaultsSuiteName: String? = computeUserDefaultsSuiteName(
+            profile: profileName, isDebug: true, directory: preferencesDirectory
+        )
         public static let jingleOffersDirectCandidates = computeJingleOffersDirectCandidates(
             proxyOnly: ProcessInfo.processInfo.environment["DUCKO_JINGLE_PROXY_ONLY"], isDebug: true
         )
