@@ -105,12 +105,13 @@ With `UserDefaults`, the problem is that using it as a hidden dependency can cau
 So, switch over to dependency injection with a sensible default value of whatever the project was using previously, then in the test pass in a custom `UserDefaults` instance like this:
 
 ```swift
-let suite = "suite-\(UUID().uuidString)"
-let userDefaults = UserDefaults(suiteName: suite)
-defer { userDefaults?.removePersistentDomain(forName: suite) }
+let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: folder) }
+let userDefaults = try #require(UserDefaults(suiteName: folder.appending(path: "Preferences").path))
 ```
 
-That creates a local `UserDefaults` instance in the test and ensures it's deleted fully before the test completes.
+The absolute path keeps the store in that folder, so deleting the folder deletes the store. Use a path rather than a plain suite name in macOS tests: `removePersistentDomain(forName:)` only empties a named suite, and the preferences daemon then leaves an empty property list for it in `~/Library/Preferences`, even when the test deletes that file right away.
 
 This same concept applies to other things: aim to control time, randomness, and more, so that meaningful tests can be written.
 
