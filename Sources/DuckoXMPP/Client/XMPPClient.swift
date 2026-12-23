@@ -655,10 +655,10 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
 
     /// Sends `</stream:stream>` and waits for the server's matching close, resolving the instant the
     /// `.streamClosed` event arrives (see `handleEvent`) or `timeout` elapses. Best-effort and non-throwing:
-    /// returns `true` if the server replied, `false` on timeout. The waiter slot is registered *before* the close
-    /// is sent so a reply can never arrive before the slot exists; the send is then awaited so a short timeout can
-    /// never let the caller tear down the transport before the close write reaches it. A close the transport refuses
-    /// has no reply to wait for, so a failed write ends the wait at once.
+    /// returns `true` if the server replied, `false` on timeout or when a teardown ends the wait. The waiter slot is
+    /// registered *before* the close is sent so a reply can never arrive before the slot exists; the send is then
+    /// awaited so a short timeout can never let the caller tear down the transport before the close write reaches it. A
+    /// close the transport refuses has no reply to wait for, so a failed write ends the wait at once.
     private func awaitStreamClose(timeout: Duration) async -> Bool {
         var sendTask: Task<Void, Never>?
         let serverReplied = await withCheckedContinuation { continuation in
@@ -1021,7 +1021,12 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
         case .streamOpened:
             break
         case let .stanzaReceived(element):
-            dispatchStanza(element)
+            // Stream errors arrive at depth 1 as <error> within the stream namespace.
+            if element.name == "error" {
+                await handleStreamError(element)
+            } else {
+                dispatchStanza(element)
+            }
         case .streamClosed:
             if let pending = pendingStreamClose {
                 // A `disconnect()` is awaiting this reply. Resolve it and let that path own teardown so `cleanUp`
@@ -1044,33 +1049,22 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
         disconnectInFlight ? .requested : reason
     }
 
-    private func dispatchStanza(_ element: XMLElement) {
-        // Stream errors arrive at depth 1 as <error> within the stream namespace.
-        if element.name == "error" {
-            let condition = XMPPStreamError.parse(from: element)
+    /// Tears down before the reader takes the next event. A server closes the stream right behind its error, and that
+    /// close would otherwise start the teardown without the error's condition.
+    private func handleStreamError(_ element: XMLElement) async {
+        let condition = XMPPStreamError.parse(from: element)
 
-            // Handle see-other-host redirect (RFC 6120 §4.9.3.19)
-            if condition == .seeOtherHost, let (host, port) = Self.parseSeeOtherHost(from: element) {
-                Task { [weak self] in
-                    guard let self else { return }
-                    await cleanUp(reason: mapDisconnectReason(.redirect(host: host, port: port)))
-                }
-                return
-            }
-
-            let text = element.children.compactMap({ node -> String? in
-                guard case let .element(child) = node,
-                      child.name == "text",
-                      child.namespace == XMPPNamespaces.streams else { return nil }
-                return child.textContent
-            }).first
-            Task { [weak self] in
-                guard let self else { return }
-                await cleanUp(reason: mapDisconnectReason(.streamError(condition, text: text)))
-            }
+        // Handle see-other-host redirect (RFC 6120 §4.9.3.19)
+        if condition == .seeOtherHost, let (host, port) = Self.parseSeeOtherHost(from: element) {
+            await cleanUp(reason: mapDisconnectReason(.redirect(host: host, port: port)))
             return
         }
 
+        let text = element.child(named: "text", namespace: XMPPNamespaces.streams)?.textContent
+        await cleanUp(reason: mapDisconnectReason(.streamError(condition, text: text)))
+    }
+
+    private func dispatchStanza(_ element: XMLElement) {
         // Run incoming interceptors first; if any consumes the stanza, stop.
         guard !interceptors.contains(where: { $0.processIncoming(element) }) else { return }
 

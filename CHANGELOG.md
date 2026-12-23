@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Stay offline when another session takes over your connection, instead of reconnecting and pushing it out again
+- Show the server's own reason when it ends the connection
+
 ## [0.22.0] - 2026-12-22
 
 ### Added

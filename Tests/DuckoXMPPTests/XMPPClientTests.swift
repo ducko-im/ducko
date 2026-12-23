@@ -915,6 +915,76 @@ enum XMPPClientTests { // swiftlint:disable:this type_body_length
         }
     }
 
+    /// A server closes the stream right behind its error, so each case repeats to catch the close overtaking the error.
+    struct StreamErrorBeforeClose {
+        enum Ending: CaseIterable {
+            case closeInSameChunk, closeInNextChunk, connectionEnd
+        }
+
+        private static let runs = 20
+
+        @Test(arguments: Ending.allCases)
+        func `The condition and text of a stream error survive the close behind it`(ending: Ending) async throws {
+            for _ in 0 ..< Self.runs {
+                let reason = try await disconnectReason(
+                    after: "<conflict xmlns='urn:ietf:params:xml:ns:xmpp-streams'/><text xmlns='urn:ietf:params:xml:ns:xmpp-streams'>Replaced</text>",
+                    ending: ending
+                )
+                guard case .streamError(.conflict, text: "Replaced") = reason else {
+                    Issue.record("Expected the conflict, got \(reason)")
+                    return
+                }
+            }
+        }
+
+        @Test(arguments: Ending.allCases)
+        func `A redirect survives the close behind it`(ending: Ending) async throws {
+            for _ in 0 ..< Self.runs {
+                let reason = try await disconnectReason(
+                    after: "<see-other-host xmlns='urn:ietf:params:xml:ns:xmpp-streams'>other.example.com:5223</see-other-host>",
+                    ending: ending
+                )
+                guard case .redirect(host: "other.example.com", port: 5223) = reason else {
+                    Issue.record("Expected the redirect, got \(reason)")
+                    return
+                }
+            }
+        }
+
+        private func disconnectReason(after error: String, ending: Ending) async throws -> DisconnectReason {
+            let mock = MockTransport()
+            let client = XMPPClient(
+                domain: "example.com",
+                credentials: .init(username: "user", password: "pass"),
+                transport: mock, requireTLS: false, allowsPLAIN: true
+            )
+            let connectTask = Task { try await client.connect(host: "example.com", port: 5222) }
+            await simulateNoTLSConnect(mock)
+            try await connectTask.value
+
+            let streamError = "<stream:error>\(error)</stream:error>"
+            switch ending {
+            case .closeInSameChunk:
+                await mock.simulateReceive(streamError + "</stream:stream>")
+            case .closeInNextChunk:
+                await mock.simulateReceive(streamError)
+                await mock.simulateReceive("</stream:stream>")
+            case .connectionEnd:
+                await mock.simulateReceive(streamError)
+                await mock.simulateDisconnect()
+            }
+
+            let events = try await collectEvents(from: client) { event in
+                if case .disconnected = event { return true }
+                return false
+            }
+            guard case let .disconnected(reason) = events.last else {
+                throw XMPPClientError.unexpectedStreamState("Expected disconnected event")
+            }
+            return reason
+        }
+    }
+
     struct SeeOtherHost {
         @Test
         func `Stream error see-other-host emits redirect with host and port`() async throws {
