@@ -29,6 +29,7 @@ extension ConversationRecord {
             },
             occupantNickname: occupantNickname,
             lastReadTimestamp: lastReadTimestamp,
+            lastReadMessageID: lastReadMessageID,
             createdAt: createdAt
         )
     }
@@ -55,5 +56,6 @@ extension ConversationRecord {
         plaintextRequestConfirmed = conversation.plaintextRequest?.isConfirmed ?? false
         occupantNickname = conversation.occupantNickname
         lastReadTimestamp = conversation.lastReadTimestamp
+        lastReadMessageID = conversation.lastReadMessageID
     }
 }

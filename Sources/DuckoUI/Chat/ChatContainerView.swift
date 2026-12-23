@@ -60,6 +60,9 @@ public struct ChatContainerView: View {
         .onChange(of: observedMessagesRevision) {
             Task { await container.selectedState?.refreshMessages() }
         }
+        .onChange(of: container.selectedState?.unreadCount) {
+            container.unreadCountChanged()
+        }
         .onChange(of: appearsActive, initial: true) {
             container.isWindowFocused = appearsActive
         }

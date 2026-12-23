@@ -95,6 +95,13 @@ Task {
 **Fix:** Move the expensive work into an explicitly offloaded function using `@concurrent`, or use `Task.detached` as a last resort.
 
 
+## Waiting until a work queue is empty
+
+**Failure:** Code that needs settled state loops until no work is queued (`while let tail = queue.tail { await tail.value }`). While new work arrives faster than the loop gets to look, it never returns, so whatever waits on it, such as a view's refresh, freezes for as long as the work keeps coming. Awaiting the current tail only once does return, but the code then reads state that the next operation may be changing.
+
+**Fix:** Run the read as an operation of the same queue. It waits only for what was queued before it, and no other operation runs while it reads. Code already running as an operation of the queue must not queue such a read and await it: the read waits for that operation to end, and the operation waits for the read, so neither finishes. Read the state directly there.
+
+
 ## Unbounded AsyncStream buffer
 
 **Failure:** A high-throughput producer yields values faster than the consumer processes them. With the default `.unbounded` buffering policy, memory grows without limit.

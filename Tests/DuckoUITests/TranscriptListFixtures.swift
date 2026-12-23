@@ -7,12 +7,16 @@ private let transcriptRowConversationID = UUID()
 /// A transcript row for the list tests: a History message row, which needs no chat behind it. Two rows made with one
 /// id and one body are equal.
 @MainActor
-func makeTranscriptRow(id: UUID = UUID(), body: String = "A line of text", attachments: [Attachment] = []) -> TranscriptRow {
+func makeTranscriptRow(
+    id: UUID = UUID(), body: String = "A line of text", attachments: [Attachment] = [], startsNewMessages: Bool = false
+) -> TranscriptRow {
     let message = ChatMessage(
         id: id, conversationID: transcriptRowConversationID, fromJID: "bob@example.com", body: body, timestamp: Date(timeIntervalSince1970: 1_700_000_000),
         isOutgoing: false, isDelivered: true, isEdited: false, type: "chat", attachments: attachments
     )
-    return TranscriptRow(id: id, kind: .message(makeMessageRow(message)))
+    var row = makeMessageRow(message)
+    row.startsNewMessages = startsNewMessages
+    return TranscriptRow(id: id, kind: .message(row))
 }
 
 /// What a row holds for `message` in a one-to-one chat, with nothing beside it but what is given.

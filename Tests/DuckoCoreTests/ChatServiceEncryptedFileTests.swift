@@ -109,7 +109,7 @@ struct ChatServiceEncryptedFileTests {
             isOutgoing: false, isDelivered: false, isEdited: false, type: "chat", isEncrypted: true
         ))
         var reported: [XMPPEvent] = []
-        chatService.onDecryptedAmendment = { event, _ in reported.append(event) }
+        chatService.onDecryptedAmendment = { event, _, _ in reported.append(event) }
         let replace = DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": "m1"])
 
         let corrected = try await receive(link, elements: [replace])

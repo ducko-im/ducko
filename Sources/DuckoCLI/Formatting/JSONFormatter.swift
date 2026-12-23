@@ -237,7 +237,7 @@ struct JSONFormatter: CLIFormatter {
         ])
     }
 
-    func formatEvent(_ event: XMPPEvent, accountID: UUID) -> String? {
+    func formatEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) -> String? {
         let account = accountID.uuidString
         return switch event {
         case let .connected(jid): encode(["type": "connected", "jid": jid.description, "account": account])
@@ -254,9 +254,9 @@ struct JSONFormatter: CLIFormatter {
         case let .messageAcknowledged(messageID): encode(["type": "server_ack", "message_id": messageID, "account": account])
         case let .deliveryReceiptReceived(messageID, from): encode(["type": "delivery_receipt", "message_id": messageID, "from": from.bareJID.description, "account": account])
         case let .chatMarkerReceived(messageID, .displayed, from): encode(["type": "read_marker", "message_id": messageID, "from": from.bareJID.description, "account": account])
-        case let .messageCorrected(originalID, newBody, _, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_corrected", "original_id": originalID, "new_body": newBody], from: from, messageType: messageType, roomAuthor: roomAuthor, account: account)
+        case let .messageCorrected(originalID, newBody, _, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_corrected", "original_id": originalID, "new_body": newBody, "account": account], from: from, messageType: messageType, roomAuthor: roomAuthor, isFromUntrustedDevice: isFromUntrustedDevice)
         case let .messageError(_, from, error): formatMessageError(from: from, error: error, account: account)
-        case let .messageRetracted(originalID, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_retracted", "original_id": originalID], from: from, messageType: messageType, roomAuthor: roomAuthor, account: account)
+        case let .messageRetracted(originalID, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_retracted", "original_id": originalID, "account": account], from: from, messageType: messageType, roomAuthor: roomAuthor, isFromUntrustedDevice: isFromUntrustedDevice)
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason, account: account)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedEvent(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated, account: account)
         case let .roomOccupantJoined(room, occupant): encode(["type": "room_occupant_joined", "room": room.description, "nickname": occupant.nickname, "account": account])

@@ -88,7 +88,6 @@ public actor MockPersistenceStore: PersistenceStore {
     private var fetchContactsGateRelease: AsyncSemaphore?
 
     private var conversationWriteGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
-    private var markConversationReadGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchAccountsGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchConversationGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchConversationsGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
@@ -140,13 +139,9 @@ public actor MockPersistenceStore: PersistenceStore {
         fetchConversationsGate = (entered, release)
     }
 
+    /// Holds the next conversation write until `release` is signaled, signaling `entered` once it is held.
     public func installConversationWriteGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
         conversationWriteGate = (entered, release)
-    }
-
-    /// Holds the next `markConversationRead` before it writes, signaling `entered` once it is held.
-    public func installMarkConversationReadGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
-        markConversationReadGate = (entered, release)
     }
 
     private func awaitConversationWriteGate() async {
@@ -414,6 +409,16 @@ public actor MockPersistenceStore: PersistenceStore {
         }
     }
 
+    public func findOrInsertConversation(_ candidate: Conversation) async throws -> Conversation {
+        await awaitConversationWriteGate()
+        let stored = conversations.first {
+            $0.accountID == candidate.accountID && $0.jid == candidate.jid && $0.type == candidate.type && $0.occupantNickname == candidate.occupantNickname
+        }
+        if let stored { return stored }
+        conversations.append(candidate)
+        return candidate
+    }
+
     @discardableResult
     public func updateConversation(_ conversationID: UUID, _ change: @Sendable (inout Conversation) -> Void) async throws -> Conversation? {
         await awaitConversationWriteGate()
@@ -424,17 +429,6 @@ public actor MockPersistenceStore: PersistenceStore {
 
     public func fetchAllConversations() async throws -> [Conversation] {
         conversations
-    }
-
-    public func markConversationRead(_ conversationID: UUID) async throws {
-        if let gate = markConversationReadGate {
-            markConversationReadGate = nil
-            await gate.entered.signal()
-            await gate.release.wait()
-        }
-        guard let index = conversations.firstIndex(where: { $0.id == conversationID }) else { return }
-        conversations[index].unreadCount = 0
-        conversations[index].lastReadTimestamp = Date()
     }
 
     public func deleteConversation(_ conversationID: UUID) async throws {

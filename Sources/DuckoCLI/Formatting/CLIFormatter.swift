@@ -21,7 +21,8 @@ protocol CLIFormatter: Sendable {
     func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String
     func formatGroupHeader(_ group: ContactGroup) -> String
     func formatError(_ error: any Error) -> String
-    func formatEvent(_ event: XMPPEvent, accountID: UUID) -> String?
+    /// `isFromUntrustedDevice` marks a correction or retraction that came encrypted from a device the user has not trusted.
+    func formatEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) -> String?
     /// An encrypted message as it was stored on arrival in `conversation`, printed the way `history` prints a stored
     /// message, except that a `/me` line the user sent from another device names the row's sender address rather than
     /// the account's. A room's message names its sender as a room line does, `room/nick`, after `[PM]` in a private chat.
@@ -55,6 +56,12 @@ protocol CLIFormatter: Sendable {
     func formatOMEMODevice(_ device: OMEMODeviceInfo) -> String
     func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel) -> String
     func formatOMEMOSessionReset(_ report: OMEMOSessionResetReport) -> String
+}
+
+extension CLIFormatter {
+    func formatEvent(_ event: XMPPEvent, accountID: UUID) -> String? {
+        formatEvent(event, isFromUntrustedDevice: false, accountID: accountID)
+    }
 }
 
 enum CLIEmptyResult {

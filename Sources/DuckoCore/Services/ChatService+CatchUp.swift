@@ -19,16 +19,79 @@ extension ChatService {
         }
     }
 
+    /// An archive a catch-up reads.
+    enum ArchiveID: Hashable {
+        /// The account's own, which holds every chat but the rooms.
+        case account
+        /// That of the room with this conversation.
+        case room(UUID)
+    }
+
+    /// How far an account's catch-up got on one connection.
+    struct CatchUpProgress {
+        enum ArchiveState {
+            /// Until the task that reads it gets to it. That task also ends this when it cannot read the archive.
+            case waiting
+            case reading
+            /// It was read to its end when `isRead`, and otherwise as far as it could be.
+            case ended(isRead: Bool)
+        }
+
+        /// Tells the connection apart from earlier ones.
+        let id = UUID()
+        /// How far the catch-up on each archive got. A room put off until its join has no state, and neither has one that
+        /// was stored after the catch-up looked which rooms there are.
+        var archives: [ArchiveID: ArchiveState] = [:]
+        /// Whether the catch-up looked which archives there are to read.
+        var knowsArchives = false
+        /// Whether every archive was read as far as it can be, but for rooms put off until their join.
+        var hasEnded = false
+
+        /// Whether the catch-up on `archive` is still to run, or runs now. A room put off until its join is not waited
+        /// for.
+        func isCatchingUp(on archive: ArchiveID) -> Bool {
+            switch archives[archive] {
+            case .waiting, .reading: true
+            case .ended: false
+            case nil: !knowsArchives
+            }
+        }
+    }
+
     /// The connection a catch-up reads the archives over.
     private struct CatchUpSession {
         let client: XMPPClient
         let mamModule: MAMModule
         let accountID: UUID
         let accountJID: BareJID
+        let progressID: UUID
+    }
+
+    /// What a catch-up gathers from the entries of the archive it reads.
+    private struct CatchUpFindings {
+        /// The corrections and retractions whose message was not stored yet.
+        var waitingAmendments: [(amendment: MessageAmendment, conversation: Conversation)] = []
+        /// Whether each room with a private chat among the entries advertises occupant ids, asked for once.
+        var occupantIDSupport: [BareJID: Bool?] = [:]
+        /// Whether it stored anything, so the account's conversations changed.
+        var hasStored = false
+        /// Whether the archive answered with a page.
+        var hasPage = false
+    }
+
+    /// What came of storing one archive page.
+    private struct PageOutcome {
+        /// Whether no entry failed to be stored. It says nothing of the entries left out once the session ended.
+        var isStored = true
+        /// Whether to read on after it.
+        var goesOn = true
     }
 
     /// How many entries one catch-up query asks an archive for.
     private static let catchUpPageSize = 50
+    /// How many rooms' archives one catch-up reads at once. A slow room then holds up none of the others, and the pages
+    /// of many rooms don't share a slow connection until they time out together.
+    private static let roomsCaughtUpAtOnce = 5
 
     /// Notes where the next catch-up starts, as `CatchUpStart` describes. Called on connect before the session can
     /// store anything, so messages it delivers before catch-up runs, such as ones held offline, cannot move the start
@@ -46,7 +109,8 @@ extension ChatService {
             }
             catchUpStarts[accountID] = catchUpStarts[accountID]?.keepingOlder(start) ?? start
         } catch {
-            log.warning("Could not note where catch-up starts: \(error.localizedDescription)")
+            log.warning("Could not note where catch-up starts")
+            log.debug("Could not note where catch-up starts: \(error.localizedDescription)")
         }
     }
 
@@ -62,94 +126,348 @@ extension ChatService {
         catchUpStarts[accountID] = catchUpStarts[accountID]?.keepingOlder(start) ?? start
     }
 
-    /// Catches up on what the archives hold since the start in `catchUpStarts`: the account's own archive, which holds
-    /// every chat, then each room's. Each archive is read page by page to its end, or only its newest page when nothing
-    /// is stored to start from.
-    ///
-    /// An archive's start is let go once it was read on the session that asked. It keeps its start when it answers with
-    /// a page it marks unstable, cannot be read, does not advertise `urn:xmpp:mam:2`, or has unknown features. A room
-    /// whose archive cannot be read does not hold up the rooms after it. A room that waits for its join to confirm the
-    /// user's own occupant id is read once it does, by `catchUpDeferredRoom`.
-    func syncRecentHistory(accountID: UUID) async {
-        let start = catchUpStarts[accountID]
-        guard let session = await catchUpSession(accountID: accountID) else { return }
-
-        do {
-            let conversations = try await store.fetchConversations(for: accountID)
-            if case .readable = await archiveReadiness(ofRoom: nil, accountID: accountID) {
-                let isRead = try await readArchive(of: nil, from: start?.chats, session: session) { page in
-                    try await ingestAccountArchivePage(page, among: conversations, session: session)
-                    return true
-                }
-                if isRead, isCurrent(session) {
-                    catchUpStarts[accountID]?.chats = nil
-                }
-            }
-            for room in conversations where room.type == .groupchat {
-                guard isCurrent(session) else { return }
-                guard deferredRoomCatchUps[accountID]?.contains(room.id) != true else { continue }
-                await catchUp(room, from: start?.rooms[room.id], session: session)
-            }
-            try await loadConversations(for: accountID)
-        } catch {
-            let desc = error.localizedDescription
-            log.warning("MAM sync failed: \(desc)")
+    /// Starts the account's catch-up progress anew when `event` tells that a new session began, and drops the positions
+    /// the server told in the one before. A resumed stream goes on where it was. When a room that waited for its join
+    /// was joined, its archive waits to be read from here on, so what the room replays next waits with it. Called in event
+    /// order, ahead of the event's own task.
+    func receiveCatchUpEvent(_ event: XMPPEvent, accountID: UUID) {
+        if case .connected = event {
+            catchUpProgress[accountID] = CatchUpProgress()
+            positionsReadElsewhere[accountID] = nil
+        } else if case let .roomJoined(room, _, _) = event, let id = publishedRoomID(room, accountID: accountID),
+                  deferredRoomCatchUps[accountID]?.contains(id) == true {
+            catchUpProgress[accountID]?.archives[.room(id)] = .waiting
         }
     }
 
-    /// Catches up on `room`'s archive, which waited for the room's join to confirm the user's own occupant id, from
-    /// where its catch-up starts. The room is taken off the waiting rooms before it is read, so another join of it
-    /// reads nothing more.
+    private func publishedRoomID(_ room: BareJID, accountID: UUID) -> UUID? {
+        openConversations.first { $0.jid == room && $0.type == .groupchat && $0.accountID == accountID }?.id
+    }
+
+    /// Waits until the catch-up on the archive that holds `conversation` ended on its account's present connection or
+    /// was put off until the room's join, or until the connection ended. Returns whether there was one to wait for.
+    /// Other archives, such as that of a room whose server answers slowly, are not waited for.
+    public func finishCatchUp(of conversation: Conversation) async -> Bool {
+        guard isCatchingUp(on: conversation) else { return false }
+        for await isCatchingUp in Observations({ [weak self] in self?.isCatchingUp(on: conversation) ?? false }) where !isCatchingUp {
+            break
+        }
+        return true
+    }
+
+    /// Whether the archive that holds `conversation` is still to be caught up on, or is right now, on its account's
+    /// present connection. False for a room put off until its join, which may never come.
+    public func isCatchingUp(on conversation: Conversation) -> Bool {
+        guard let accountID = conversation.accountID else { return false }
+        return isCatchingUp(on: Self.archive(of: conversation), accountID: accountID)
+    }
+
+    func isCatchingUp(on archive: ArchiveID, accountID: UUID) -> Bool {
+        guard case .connected = accountService?.connectionStates[accountID] else { return false }
+        return catchUpProgress[accountID]?.isCatchingUp(on: archive) == true
+    }
+
+    /// The messages the chat's window doesn't show yet. Told by how its archive's catch-up stands rather than only by what
+    /// was noted, so none stays hidden once that ended, however it did.
+    func messagesWaitingForCatchUp(in conversationID: UUID) -> Set<UUID> {
+        guard let waiting = caughtUpMessages[conversationID],
+              openConversations.first(where: { $0.id == conversationID }).map(isCatchingUp(on:)) ?? true else { return [] }
+        return waiting
+    }
+
+    /// Shows, chat by chat all at once, what waited in the account's chats for a catch-up that ended, or whose
+    /// connection did.
+    func showCaughtUpMessages(accountID: UUID) async {
+        for conversation in openConversations
+            where conversation.accountID == accountID && caughtUpMessages[conversation.id] != nil && !isCatchingUp(on: conversation) {
+            caughtUpMessages[conversation.id] = nil
+            await messagesChanged(in: conversation.id)
+        }
+    }
+
+    /// Whether the account's catch-up on its present connection read every archive as far as it can be.
+    func hasCatchUpEnded(accountID: UUID) -> Bool {
+        catchUpProgress[accountID]?.hasEnded == true
+    }
+
+    /// Whether the archive that holds `conversation` was read to its end on the account's present connection.
+    func isReadToEnd(archiveOf conversation: Conversation) -> Bool {
+        guard let accountID = conversation.accountID,
+              case .ended(isRead: true) = catchUpProgress[accountID]?.archives[Self.archive(of: conversation)] else { return false }
+        return true
+    }
+
+    private static func archive(of conversation: Conversation) -> ArchiveID {
+        switch conversation.type {
+        case .chat: .account
+        case .groupchat: .room(conversation.id)
+        }
+    }
+
+    /// Whether a message sent at `sentTime` that an archive or a room's join history returned was missed: it is not older
+    /// than `start`, and came after the account was added here. Without a start, none was. Times compare to the second.
+    func isMissed(sentAt sentTime: Date, since start: Date?, accountID: UUID) -> Bool {
+        guard let start, let account = accountService?.accounts.first(where: { $0.id == accountID }) else { return false }
+        return sentTime.wholeSeconds >= start.wholeSeconds && sentTime.wholeSeconds > account.createdAt.wholeSeconds
+    }
+
+    /// From when on the older messages read from `conversation`'s archive were missed: from where its catch-up starts,
+    /// while that is still to be read, since the older messages can then be stored first. Nil once the catch-up ended,
+    /// unless its start was kept for the next one.
+    func missedStartForOlderHistory(of conversation: Conversation, accountID: UUID) -> Date? {
+        let archive = Self.archive(of: conversation)
+        let start = switch archive {
+        case .account: catchUpStarts[accountID]?.chats
+        case let .room(id): catchUpStarts[accountID]?.rooms[id]
+        }
+        if start == nil, case .ended = catchUpProgress[accountID]?.archives[archive] { return nil }
+        return start ?? firstStart(ofRoom: conversation.type == .groupchat ? conversation : nil, accountID: accountID)
+    }
+
+    /// From when on the messages in the archive of `room`, or the account's own when nil, were missed when nothing was
+    /// stored to start from: since the room was stored, or since the account was added.
+    private func firstStart(ofRoom room: Conversation?, accountID: UUID) -> Date? {
+        guard let room else { return accountService?.accounts.first { $0.id == accountID }?.createdAt }
+        return room.createdAt
+    }
+
+    /// What a read of `conversation`'s archive tells about its entries.
+    func archiveRead(
+        of conversation: Conversation, roomSupportsOccupantIDs: Bool?, isCatchUp: Bool, countsSince: Date?, accountID: UUID
+    ) async -> ArchiveRead {
+        var read = ArchiveRead(roomSupportsOccupantIDs: roomSupportsOccupantIDs, isCatchUp: isCatchUp, countsSince: countsSince)
+        // A room whose features are unknown is never read, so it has no entries of the user's to tell apart.
+        if conversation.type == .groupchat, let roomSupportsOccupantIDs {
+            read.ownRoomIdentity = await ownRoomIdentity(in: conversation.jid, supportsOccupantIDs: roomSupportsOccupantIDs, accountID: accountID)
+        }
+        return read
+    }
+
+    /// Catches up on what the archives hold since the start in `catchUpStarts`: the account's own archive, which holds
+    /// every chat, then the rooms', a few at once. Each archive is read page by page to its end, or only its newest page
+    /// when nothing is stored to start from. Its messages count as unread, and draw no attention. They show once the
+    /// archive was read, without waiting for the other archives.
+    ///
+    /// An archive's start is let go once it was read on the session that asked. It keeps its start when it answers with
+    /// a page it marks unstable, holds an entry that could not be stored, cannot be read, does not advertise
+    /// `urn:xmpp:mam:2`, or has unknown features. An archive that cannot be read does not hold up the others. A room put
+    /// off until its join, as `catchUp(_:from:session:)` tells, is read once it is joined, by `catchUpDeferredRoom`.
+    func syncRecentHistory(accountID: UUID) async {
+        let start = catchUpStarts[accountID]
+        let progressID = catchUpProgressID(accountID: accountID)
+        if let session = await catchUpSession(accountID: accountID) {
+            do {
+                let conversations = try await store.fetchConversations(for: accountID)
+                // With what a command counted while the app was offline, since a catch-up that stores nothing publishes
+                // nothing.
+                setConversations(conversations, for: accountID)
+                let rooms = conversations.filter { $0.type == .groupchat && deferredRoomCatchUps[accountID]?.contains($0.id) != true }
+                noteArchives([.account] + rooms.map { .room($0.id) }, session: session)
+                await catchUpOnChats(from: start?.chats, among: conversations, session: session)
+                await catchUp(on: rooms, from: start?.rooms ?? [:], session: session)
+            } catch {
+                log.warning("Could not read which archives to catch up on")
+                log.debug("Could not read which archives to catch up on: \(error)")
+            }
+        }
+        guard catchUpProgress[accountID]?.id == progressID else { return }
+        // A session that ended left out the rest, which a resumed stream doesn't read either.
+        endWaiting(progressID: progressID, accountID: accountID) { archive in
+            guard case let .room(id) = archive else { return true }
+            return deferredRoomCatchUps[accountID]?.contains(id) != true
+        }
+        catchUpProgress[accountID]?.knowsArchives = true
+        catchUpProgress[accountID]?.hasEnded = true
+        await showCaughtUpMessages(accountID: accountID)
+        onCatchUpEnded?(accountID)
+    }
+
+    /// Ends the state of those archives that still wait and that `isIncluded` picks, unless a later connection took the
+    /// place of the one with `progressID`.
+    private func endWaiting(progressID: UUID?, accountID: UUID, in isIncluded: (ArchiveID) -> Bool) {
+        guard let progress = catchUpProgress[accountID], progress.id == progressID else { return }
+        for case let (archive, .waiting) in progress.archives where isIncluded(archive) {
+            catchUpProgress[accountID]?.archives[archive] = .ended(isRead: false)
+        }
+    }
+
+    /// Reads the archives of `rooms`, a few at once, while the session lasts.
+    private func catchUp(on rooms: [Conversation], from starts: [UUID: Date], session: CatchUpSession) async {
+        await withTaskGroup(of: Void.self) { group in
+            for (index, room) in rooms.enumerated() {
+                if index >= Self.roomsCaughtUpAtOnce {
+                    await group.next()
+                }
+                guard isCurrent(session) else { break }
+                group.addTask { await self.catchUp(room, from: starts[room.id], session: session) }
+            }
+        }
+    }
+
+    /// Catches up on `room`'s archive, which was put off until the room's join, from where its catch-up starts. The
+    /// room is taken off the rooms put off before it is read, so another join of it reads nothing more. When it cannot
+    /// be read now, what waited in it shows, and it stays put off until its next join.
+    ///
+    /// A room that was not put off is left to the account's own catch-up, which can still be running then, and ends by
+    /// itself.
     func catchUpDeferredRoom(_ room: BareJID, accountID: UUID) async {
-        guard deferredRoomCatchUps[accountID]?.isEmpty == false,
-              let conversation = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil),
-              let session = await catchUpSession(accountID: accountID),
-              deferredRoomCatchUps[accountID]?.remove(conversation.id) != nil
-        else { return }
+        guard deferredRoomCatchUps[accountID]?.isEmpty == false else { return }
+        let progressID = catchUpProgress[accountID]?.id
+        guard let conversation = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil),
+              let session = await catchUpSession(accountID: accountID)
+        else {
+            endWaiting(progressID: progressID, accountID: accountID) { archive in
+                guard let id = publishedRoomID(room, accountID: accountID), archive == .room(id) else { return false }
+                return deferredRoomCatchUps[accountID]?.contains(id) == true
+            }
+            await showCaughtUpMessages(accountID: accountID)
+            return
+        }
+        guard deferredRoomCatchUps[accountID]?.remove(conversation.id) != nil else { return }
         await catchUp(conversation, from: catchUpStarts[accountID]?.rooms[conversation.id], session: session)
-        try? await loadConversations(for: accountID)
+        if hasCatchUpEnded(accountID: accountID) {
+            onCatchUpEnded?(accountID)
+        }
+    }
+
+    /// Ends the catch-up on `archive`, however far it got, and lets its start go when it was read to its end, `isRead`: tries
+    /// once more what waited for its message to be stored, then publishes the account's conversations with what was counted,
+    /// and shows what was stored.
+    private func endCatchUp(on archive: ArchiveID, isRead: Bool, findings: CatchUpFindings, session: CatchUpSession) async {
+        let accountID = session.accountID
+        for waiting in findings.waitingAmendments.sorted(by: { $0.amendment.timestamp < $1.amendment.timestamp }) {
+            _ = await apply(waiting.amendment, in: waiting.conversation, accountID: accountID)
+        }
+        if findings.hasStored {
+            await applyPositionsReadElsewhere(accountID: accountID) { Self.archive(of: $0) == archive }
+            await republishConversations(for: accountID)
+        }
+        // In one step with the end, or older messages read in between would count as missed.
+        if isRead, isCurrent(session) {
+            switch archive {
+            case .account: catchUpStarts[accountID]?.chats = nil
+            case let .room(id): catchUpStarts[accountID]?.rooms[id] = nil
+            }
+        }
+        setState(.ended(isRead: isRead), of: archive, session: session)
+        // After the end is known, so a chat in view takes up its messages together with where the new ones start.
+        await showCaughtUpMessages(accountID: accountID)
+    }
+
+    /// Notes that `archives` are to be read on `session`, but for those it got to already.
+    private func noteArchives(_ archives: [ArchiveID], session: CatchUpSession) {
+        guard catchUpProgress[session.accountID]?.id == session.progressID else { return }
+        catchUpProgress[session.accountID]?.archives.merge(archives.map { ($0, .waiting) }) { known, _ in known }
+        catchUpProgress[session.accountID]?.knowsArchives = true
+    }
+
+    /// Notes how far the catch-up on `archive` got, unless a later connection took the session's place.
+    private func setState(_ state: CatchUpProgress.ArchiveState?, of archive: ArchiveID, session: CatchUpSession) {
+        guard catchUpProgress[session.accountID]?.id == session.progressID else { return }
+        catchUpProgress[session.accountID]?.archives[archive] = state
+    }
+
+    private func catchUpProgressID(accountID: UUID) -> UUID {
+        let progress = catchUpProgress[accountID] ?? CatchUpProgress()
+        catchUpProgress[accountID] = progress
+        return progress.id
     }
 
     /// The account's connection to read its archives over, if it is connected and archives can be read on it.
     private func catchUpSession(accountID: UUID) async -> CatchUpSession? {
         guard let client = accountService?.connectedClient(for: accountID), let mamModule = await client.module(ofType: MAMModule.self),
               let accountJID = resolvedAccountJID(for: accountID) else { return nil }
-        return CatchUpSession(client: client, mamModule: mamModule, accountID: accountID, accountJID: accountJID)
+        return CatchUpSession(
+            client: client, mamModule: mamModule, accountID: accountID, accountJID: accountJID, progressID: catchUpProgressID(accountID: accountID)
+        )
     }
 
-    /// Reads `room`'s archive from `start` when it can be read now and no other catch-up reads it. A room that waits
-    /// for the user's own occupant id joins the waiting rooms, unless the id came while its features were asked for.
+    /// Reads the account's own archive from `start` when it can be read now, storing its entries in their chats among the
+    /// account's `conversations`.
+    private func catchUpOnChats(from start: Date?, among conversations: [Conversation], session: CatchUpSession) async {
+        var findings = CatchUpFindings()
+        var isRead = false
+        if case .readable = await archiveReadiness(ofRoom: nil, accountID: session.accountID) {
+            let countsSince = start ?? firstStart(ofRoom: nil, accountID: session.accountID)
+            do {
+                isRead = try await readArchive(of: nil, from: start, session: session) { page in
+                    await ingestAccountArchivePage(page, countsSince: countsSince, among: conversations, findings: &findings, session: session)
+                } && isCurrent(session)
+            } catch {
+                log.warning("Could not catch up on the account's archive")
+                log.debug("Could not catch up on the account's archive: \(error.localizedDescription)")
+            }
+        }
+        await endCatchUp(on: .account, isRead: isRead, findings: findings, session: session)
+    }
+
+    /// Reads `room`'s archive from `start` when it can be read now, unless it is being read on this session or was. A
+    /// room is put off until its join when it needs the user's own occupant id, which the join tells, or when it was
+    /// not joined yet and refused access, since a room can let only its occupants read.
     private func catchUp(_ room: Conversation, from start: Date?, session: CatchUpSession) async {
         let accountID = session.accountID
+        let archive = ArchiveID.room(room.id)
+        switch catchUpProgress[accountID]?.archives[archive] {
+        case .reading, .ended: return
+        case .waiting, nil: break
+        }
+        setState(.reading, of: archive, session: session)
+        var findings = CatchUpFindings()
         let roomSupportsOccupantIDs: Bool?
         switch await archiveReadiness(ofRoom: room.jid, accountID: accountID) {
         case let .readable(supportsOccupantIDs):
             roomSupportsOccupantIDs = supportsOccupantIDs
         case .ownOccupantIDUnknown:
-            deferredRoomCatchUps[accountID, default: []].insert(room.id)
-            // The join may have confirmed the id while it was looked up, before the room was waiting.
-            guard accountService?.connectedRoomModule(for: accountID)?.ownOccupantID(in: room.jid) != nil,
-                  deferredRoomCatchUps[accountID]?.remove(room.id) != nil
-            else { return }
+            if await putOffUntilJoin(room, unless: { $0.ownOccupantID(in: room.jid) != nil }, session: session) { return }
             roomSupportsOccupantIDs = true
         case .notArchived, .featuresUnknown:
+            await endCatchUp(on: archive, isRead: false, findings: findings, session: session)
             return
         }
-        guard roomCatchUpsInProgress.insert(room.id).inserted else { return }
-        defer { roomCatchUpsInProgress.remove(room.id) }
+        let isJoined = { (module: MUCModule) in module.confirmedNickname(in: room.jid) != nil }
+        let wasJoined = accountService?.connectedRoomModule(for: accountID).map(isJoined) == true
+        var isRead = false
         do {
-            let isRead = try await readArchive(of: room.jid, from: start, session: session) { page in
-                var read = ArchiveRead(roomSupportsOccupantIDs: roomSupportsOccupantIDs, isCatchUp: true)
-                read.decrypted = await decryptedEntries(of: page, in: room, read: read, accountID: accountID) { isCurrent(session) }
-                return try await ingestArchivePage(page, in: room, read: read, session: session)
-            }
-            if isRead, isCurrent(session) {
-                catchUpStarts[accountID]?.rooms[room.id] = nil
+            do {
+                isRead = try await readRoom(room, from: start, roomSupportsOccupantIDs: roomSupportsOccupantIDs, findings: &findings, session: session)
+            } catch let error as XMPPStanzaError where error.errorType == .auth && !wasJoined && !findings.hasPage {
+                if await putOffUntilJoin(room, unless: isJoined, session: session) { return }
+                // Joined meanwhile, so it is asked once more.
+                isRead = try await readRoom(room, from: start, roomSupportsOccupantIDs: roomSupportsOccupantIDs, findings: &findings, session: session)
             }
         } catch {
-            log.warning("Could not catch up on a room: \(error.localizedDescription)")
-            log.debug("The room catch-up could not read is \(room.jid)")
+            log.warning("Could not catch up on a room")
+            log.debug("Could not catch up on \(room.jid): \(error.localizedDescription)")
         }
+        await endCatchUp(on: archive, isRead: isRead, findings: findings, session: session)
+    }
+
+    /// Reads `room`'s archive from `start`. Returns whether it was read to its end on this session.
+    private func readRoom(
+        _ room: Conversation, from start: Date?, roomSupportsOccupantIDs: Bool?, findings: inout CatchUpFindings, session: CatchUpSession
+    ) async throws -> Bool {
+        let accountID = session.accountID
+        let read = await archiveRead(
+            of: room, roomSupportsOccupantIDs: roomSupportsOccupantIDs, isCatchUp: true,
+            countsSince: start ?? firstStart(ofRoom: room, accountID: accountID), accountID: accountID
+        )
+        return try await readArchive(of: room.jid, from: start, session: session) { page in
+            findings.hasPage = true
+            return try await ingestRoomArchivePage(page, in: room, read: read, findings: &findings, session: session)
+        } && isCurrent(session)
+    }
+
+    /// Has the catch-up on `room` wait for its join, and shows what waited in the room. Returns false when `isJoined` tells
+    /// that the join came before the room was waiting, so its archive can be read now.
+    private func putOffUntilJoin(_ room: Conversation, unless isJoined: (MUCModule) -> Bool, session: CatchUpSession) async -> Bool {
+        let accountID = session.accountID
+        deferredRoomCatchUps[accountID, default: []].insert(room.id)
+        if accountService?.connectedRoomModule(for: accountID).map(isJoined) == true, deferredRoomCatchUps[accountID]?.remove(room.id) != nil {
+            return false
+        }
+        setState(nil, of: .room(room.id), session: session)
+        await showCaughtUpMessages(accountID: accountID)
+        return true
     }
 
     /// Whether an archive can be read now, and if not, why.
@@ -190,14 +508,16 @@ extension ChatService {
     }
 
     /// Reads the archive of `room`, or the account's own when nil, forward from `start` until it reports its end,
-    /// handing each page to `ingest` while that returns true. Without a start, only the newest page is read. Reading
-    /// stops when the task is cancelled or the session that asked has ended. A page the archive marks unstable is not
-    /// handed on, since its entries may still change. Reading stops there and returns false, so the archive is read
-    /// again from the same start.
+    /// handing each page to `ingest` while that goes on. Without a start, only the newest page is read. Reading stops
+    /// when the task is cancelled or the session that asked has ended. A page the archive marks unstable is not handed
+    /// on, since its entries may still change, and ends the reading. Returns false for such a page, and when an entry
+    /// could not be stored, so the archive is read again from the same start. Reading that was cut short otherwise
+    /// returns true, so the caller also checks that the session is still current.
     private func readArchive(
-        of room: BareJID?, from start: Date?, session: CatchUpSession, ingest: ([ArchivedMessage]) async throws -> Bool
+        of room: BareJID?, from start: Date?, session: CatchUpSession, ingest: ([ArchivedMessage]) async throws -> PageOutcome
     ) async throws -> Bool {
         var after: String?
+        var isStored = true
         while true {
             let query = if let start {
                 MAMModule.Query(to: room, start: start.formatted(.iso8601), after: after, max: Self.catchUpPageSize)
@@ -206,43 +526,114 @@ extension ChatService {
             }
             let (archived, fin) = try await session.mamModule.queryMessages(query)
             guard fin.isStable else { return false }
-            guard try await ingest(archived), start != nil, !fin.complete, let last = fin.last, last != after, isCurrent(session)
-            else { return true }
+            let page = try await ingest(archived)
+            isStored = isStored && page.isStored
+            guard page.goesOn, start != nil, !fin.complete, let last = fin.last, last != after, isCurrent(session) else { return isStored }
             after = last
         }
     }
 
-    /// Files each entry of a page of the account's own archive in its chat among the account's `conversations`, and
-    /// stores it there. Its encrypted entries are decrypted first, in archive order, including those that only carry
-    /// key material and so belong in no chat.
-    private func ingestAccountArchivePage(_ page: [ArchivedMessage], among conversations: [Conversation], session: CatchUpSession) async throws {
-        var filedIn: [Conversation] = []
-        var entries: [UUID: [ArchivedMessage]] = [:]
-        var decrypted: [String: EncryptedContent] = [:]
+    /// Takes a page's entries one after another, each to its end, so an encrypted one is stored before the next is
+    /// decrypted: read again, it would only be recognized. One that cannot be stored does not hold up the ones after it.
+    /// The entries left once the session ended stay for the next catch-up.
+    private func ingestPage(
+        _ page: [ArchivedMessage], session: CatchUpSession, _ ingest: (ArchivedMessage) async throws -> Void
+    ) async -> PageOutcome {
+        var outcome = PageOutcome()
         for entry in page {
-            if entry.forwarded.message.carriesOMEMOPayload, isCurrent(session) {
-                decrypted[entry.messageID] = await decryptedAccountArchiveEntry(
-                    entry, among: conversations, accountJID: session.accountJID, accountID: session.accountID
+            guard isCurrent(session) else {
+                outcome.goesOn = false
+                break
+            }
+            do {
+                try await ingest(entry)
+            } catch {
+                log.warning("Could not store an archived message")
+                log.debug("Could not store the archived message \(entry.messageID): \(error)")
+                outcome.isStored = false
+            }
+        }
+        return outcome
+    }
+
+    /// Files each entry of a page of the account's own archive in its chat among the account's `conversations`, and
+    /// stores it there. The encrypted ones are decrypted in archive order, including those that only carry key material
+    /// and so belong in no chat.
+    private func ingestAccountArchivePage(
+        _ page: [ArchivedMessage], countsSince: Date?, among conversations: [Conversation], findings: inout CatchUpFindings, session: CatchUpSession
+    ) async -> PageOutcome {
+        let accountID = session.accountID
+        var filedIn: Set<UUID> = []
+        let outcome = await ingestPage(page, session: session) { entry in
+            let message = entry.forwarded.message
+            var read = ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true, countsSince: countsSince)
+            if message.carriesOMEMOPayload {
+                read.decrypted[entry.messageID] = await decryptedAccountArchiveEntry(
+                    entry, among: conversations, accountJID: session.accountJID, accountID: accountID
                 )
             }
-            guard let conversation = try await catchUpConversation(for: entry.forwarded.message, among: conversations, session: session) else {
-                continue
+            guard let conversation = try await catchUpConversation(for: message, among: conversations, session: session) else { return }
+            if conversation.occupantNickname != nil {
+                read.roomSupportsOccupantIDs = await supportsOccupantIDs(conversation.jid, findings: &findings, accountID: accountID)
             }
-            if entries[conversation.id] == nil {
-                filedIn.append(conversation)
-            }
-            entries[conversation.id, default: []].append(entry)
+            filedIn.insert(conversation.id)
+            try await ingest(entry, in: conversation, read: read, findings: &findings, session: session)
         }
-        for conversation in filedIn {
-            // A room's private chat tells who sent its entries by the room's features, asked for once for the page.
-            let roomSupportsOccupantIDs: Bool? = if conversation.occupantNickname != nil {
-                await featureSource.roomInfo(conversation.jid, accountID: session.accountID)?.supportsOccupantIDs
-            } else {
-                nil
-            }
-            let read = ArchiveRead(roomSupportsOccupantIDs: roomSupportsOccupantIDs, isCatchUp: true, decrypted: decrypted)
-            try await ingestArchivePage(entries[conversation.id] ?? [], in: conversation, read: read, session: session)
+        _ = try? await removeTranscriptsOfDeleted(filedIn)
+        return outcome
+    }
+
+    /// Whether `room` advertises occupant ids, which tells who sent the entries of its private chats, asked for once for
+    /// the whole read.
+    private func supportsOccupantIDs(_ room: BareJID, findings: inout CatchUpFindings, accountID: UUID) async -> Bool? {
+        if let known = findings.occupantIDSupport[room] { return known }
+        let isSupported = await featureSource.roomInfo(room, accountID: accountID)?.supportsOccupantIDs
+        findings.occupantIDSupport[room] = .some(isSupported)
+        return isSupported
+    }
+
+    /// Stores a page of `room`'s archive. It goes on unless the room was deleted meanwhile, so nothing more is read into
+    /// it.
+    private func ingestRoomArchivePage(
+        _ page: [ArchivedMessage], in room: Conversation, read: ArchiveRead, findings: inout CatchUpFindings, session: CatchUpSession
+    ) async throws -> PageOutcome {
+        var outcome = await ingestPage(page, session: session) { entry in
+            var read = read
+            read.decrypted = await decryptedEntries(of: [entry], in: room, read: read, accountID: session.accountID) { true }
+            try await ingest(entry, in: room, read: read, findings: &findings, session: session)
         }
+        let isDeleted = try await !removeTranscriptsOfDeleted([room.id]).isEmpty
+        outcome.goesOn = outcome.goesOn && !isDeleted
+        return outcome
+    }
+
+    /// Stores `entry` in `conversation`, or applies the correction or retraction it carries. One whose message is not
+    /// stored yet waits for the end of the catch-up.
+    private func ingest(
+        _ entry: ArchivedMessage, in conversation: Conversation, read: ArchiveRead, findings: inout CatchUpFindings, session: CatchUpSession
+    ) async throws {
+        switch try await storeArchivedEntry(entry, in: conversation, read: read, accountJID: session.accountJID, accountID: session.accountID) {
+        case .stored, .filledIn:
+            findings.hasStored = true
+        case let .amendment(amendment):
+            if await apply(amendment, in: conversation, accountID: session.accountID) == nil {
+                findings.waitingAmendments.append((amendment, conversation))
+            }
+        case .nothing:
+            break
+        }
+    }
+
+    /// Deletes the transcripts of the conversations among `ids` that were deleted since, and returns those. An archived
+    /// row stored while its conversation was being deleted recreates the transcript, which the account-purge sweep can no
+    /// longer reach. Called after a page's rows are stored, so no transcript write can follow it. The chats of an account
+    /// removed with its history kept belong to no account, and are not deleted.
+    private func removeTranscriptsOfDeleted(_ ids: Set<UUID>) async throws -> Set<UUID> {
+        let deleted = try await ids.subtracting(store.fetchAllConversations().map(\.id))
+        for id in deleted {
+            try? await transcripts.deleteTranscripts(for: id)
+        }
+        return deleted
     }
 
     /// The chat an entry of the account's own archive belongs in, created for a message from or to someone the account
@@ -282,40 +673,5 @@ extension ChatService {
             return !message.carriesOnlyOMEMOKeys
         }
         return message.body != nil || !InboundMessageMetadata(message).attachments.isEmpty || message.isEncrypted
-    }
-
-    /// Stores an archive page's new messages in `conversation` and applies its corrections and retractions, as `read`
-    /// tells. Returns false when the conversation was deleted meanwhile, so nothing more is read into it.
-    @discardableResult
-    private func ingestArchivePage(
-        _ page: [ArchivedMessage], in conversation: Conversation, read: ArchiveRead, session: CatchUpSession
-    ) async throws -> Bool {
-        let (newMessages, amendments) = try await convertAndDedup(
-            archived: page, conversation: conversation, read: read, accountJID: session.accountJID, accountID: session.accountID
-        )
-        await applyArchivedAmendments(amendments, in: conversation, accountID: session.accountID)
-        // `convertAndDedup` appended the archived rows to the transcript across several awaits. If the conversation was
-        // deleted during the MAM round-trip or those appends, delete the transcript it recreated rather than leave an
-        // orphaned JSONL the account-purge sweep can no longer reach. Checked after the appends so no transcript write
-        // can follow it; the metadata write below is guarded separately by `updateConversation`.
-        guard try await store.fetchConversations(for: session.accountID).contains(where: { $0.id == conversation.id }) else {
-            try? await transcripts.deleteTranscripts(for: conversation.id)
-            return false
-        }
-        try await recordLastMessage(of: newMessages, in: conversation.id)
-        return true
-    }
-
-    /// Makes the newest of `newMessages`, read from an archive oldest first, the conversation's last message unless the
-    /// one it has is newer, so the next catch-up starts after it.
-    func recordLastMessage(of newMessages: [ChatMessage], in conversationID: UUID) async throws {
-        guard let lastMessage = newMessages.last else { return }
-        // Updates an existing row only, since the conversation may have been destroyed during this MAM round-trip. It
-        // writes only the last message's date and preview, because the conversation was read before the round-trip and
-        // the rest of it may have changed since. A live message as new as this one keeps its preview, which can be the
-        // decrypted text of the archive's undecryptable copy.
-        try await store.updateConversation(conversationID) { conversation in
-            conversation.recordLastMessage(lastMessage, winsTies: false)
-        }
     }
 }

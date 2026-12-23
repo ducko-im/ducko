@@ -29,11 +29,11 @@ extension OMEMOModule {
         guard let key = parsed.keys.first(where: { $0.rid == identity.deviceID.value }) else {
             throw OMEMOModuleError.notForThisDevice
         }
-        if key.isPreKey, keyExchanges == .refuse { throw KeyExchangeRefusal() }
         let sessionKey = SessionKey(jid: from.bareJID, deviceID: parsed.sid, version: .legacy)
         let delivery = ReadDelivery(sessionKey: sessionKey, digest: Self.deliveryDigest(
             deliveredAs: deliveredAs, isKex: key.isPreKey, key: key.data, payload: parsed.payload, iv: parsed.iv
         ))
+        if key.isPreKey, keyExchanges == .refuse { throw refusal(ofKeyExchange: delivery) }
         let transport = try readKey(of: delivery) {
             if key.isPreKey {
                 try decryptKexKey(key.data, sessionKey: sessionKey, isLive: keyExchanges == .accept)

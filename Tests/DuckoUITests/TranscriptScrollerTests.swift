@@ -87,6 +87,55 @@ struct TranscriptScrollerTests {
         #expect(scroller.takeRequest() == nil)
     }
 
+    @Test func `the newest message is not reached until the list has shown where the new messages start`() {
+        let scroller = TranscriptScroller()
+        let id = UUID()
+        scroller.showNewMessages(from: id)
+        #expect(!scroller.isAtNewest)
+
+        // The list settles before it draws the line.
+        #expect(scroller.takeRequest(drawsLine: { _ in false }) == nil)
+        scroller.report(.newest, isAtNewest: true)
+        #expect(!scroller.isAtNewest)
+
+        #expect(scroller.takeRequest(drawsLine: { $0 == id }) == .showNewMessages(id))
+        scroller.report(.newest, isAtNewest: true)
+        #expect(scroller.isAtNewest)
+    }
+
+    @Test func `the view follows the first new message until the reader scrolls`() {
+        let scroller = TranscriptScroller()
+        let list = StandInTranscriptList(attachedTo: scroller)
+        let (first, later) = (UUID(), UUID())
+        scroller.showNewMessages(from: first)
+        list.arrive(at: .newMessages(from: first))
+
+        scroller.showNewMessages(from: later)
+        #expect(list.takenRequests == [.showNewMessages(first), .showNewMessages(later)])
+        list.arrive(at: .newMessages(from: later))
+        scroller.skipNewMessages()
+        #expect(list.takenRequests.last == .newest)
+
+        list.arrive(at: reading)
+        scroller.skipNewMessages()
+        #expect(list.takenRequests.count == 3)
+    }
+
+    @Test func `new messages do not move a reader away from earlier ones, and a request the list never took can be dropped`() {
+        let scroller = TranscriptScroller()
+        let list = StandInTranscriptList(attachedTo: scroller)
+        list.arrive(at: reading)
+        scroller.showNewMessages(from: UUID())
+        #expect(list.takenRequests.isEmpty)
+        #expect(scroller.position == reading)
+
+        let unshown = TranscriptScroller()
+        unshown.showNewMessages(from: UUID())
+        unshown.cancelNewMessages()
+        #expect(unshown.isAtNewest)
+        #expect(unshown.takeRequest() == nil)
+    }
+
     @Test func `a reset drops a pending request and runs a waiting change`() {
         var runs = 0
         let scroller = TranscriptScroller()

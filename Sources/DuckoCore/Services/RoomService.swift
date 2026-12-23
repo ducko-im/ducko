@@ -49,6 +49,9 @@ final class RoomService {
     /// Rooms replaying their history after a join. XEP-0045 sends it after the user's own presence and before the
     /// subject.
     private var roomsReplayingHistory: Set<RoomJoinKey> = []
+    /// From when on the history each room replays after its present join is new: the room's last stored message when the
+    /// join went out, or when the room was stored if it had none. A room first stored by the join has no entry.
+    private var joinHistoryStarts: [RoomJoinKey: Date] = [:]
     /// Each room's membership on its account. A room without an entry is not joined.
     private var roomMemberships: [RoomJoinKey: MembershipEntry] = [:]
     /// How many times each room's rejoin on connect was withdrawn: by a Leave, by the room putting the user out, or by a
@@ -119,6 +122,8 @@ final class RoomService {
         // module still holds the room's old confirmation.
         if afresh || mucModule.confirmedNickname(in: jid) == nil {
             roomMemberships[key] = MembershipEntry(membership: .joining, attempt: attempt)
+            let stored = await storedRoom(jid, accountID: accountID)
+            joinHistoryStarts[key] = stored?.lastMessageDate ?? stored?.createdAt
         }
         do {
             // Before the join, so the history the room sends right after it finds the conversation. The nickname is
@@ -770,6 +775,10 @@ final class RoomService {
         roomsReplayingHistory.contains(RoomJoinKey(accountID: accountID, room: room))
     }
 
+    func joinHistoryStart(in room: BareJID, accountID: UUID) -> Date? {
+        joinHistoryStarts[RoomJoinKey(accountID: accountID, room: room)]
+    }
+
     func handleRoomInviteReceived(_ invite: RoomInvite, accountID: UUID) {
         let pending = PendingRoomInvite(
             accountID: accountID,
@@ -828,6 +837,7 @@ final class RoomService {
         roomFlags.removeValue(forKey: key)
         newlyCreatedRoomKeys.remove(key)
         roomsReplayingHistory.remove(key)
+        joinHistoryStarts.removeValue(forKey: key)
         roomMemberships.removeValue(forKey: key)
         roomJoinNotifiers.removeValue(forKey: key)?.continuation.finish()
     }
@@ -838,6 +848,7 @@ final class RoomService {
         roomParticipants = roomParticipants.filter { $0.key.accountID != accountID }
         roomFlags = roomFlags.filter { $0.key.accountID != accountID }
         roomsReplayingHistory = roomsReplayingHistory.filter { $0.accountID != accountID }
+        joinHistoryStarts = joinHistoryStarts.filter { $0.key.accountID != accountID }
         roomMemberships = roomMemberships.filter { key, entry in
             guard key.accountID == accountID else { return true }
             switch entry.membership {

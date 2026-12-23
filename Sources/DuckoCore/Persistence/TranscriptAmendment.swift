@@ -30,7 +30,8 @@ public struct TranscriptAmendment: Sendable {
     public var replyToJID: String?
     /// The files a `decrypted` message carries, which only its encryption names.
     public var attachments: [Attachment]?
-    /// Whether a `decrypted` message came from a device the user has not trusted for encryption.
+    /// Whether a `decrypted` message, or an encrypted `edit` or `retract`, came from a device the user has not trusted for
+    /// encryption.
     public var isFromUntrustedDevice: Bool?
     public var errorText: String?
     /// The server ID a `serverIDAssigned` amendment records.
@@ -91,11 +92,13 @@ package extension ChatMessage {
             replyFallbackRange = amendment.replyFallbackRange
             isEdited = true
             editedAt = amendment.timestamp
+            markDevice(of: amendment)
         case .retract:
             isRetracted = true
             retractedAt = amendment.timestamp
             body = ""
             htmlBody = nil
+            markDevice(of: amendment)
         case .acknowledged:
             isAcknowledged = true
         case .delivery:
@@ -113,12 +116,21 @@ package extension ChatMessage {
         }
     }
 
+    /// Marks the message once a device the user has not trusted sent or changed it. A change from a trusted one keeps the mark, since
+    /// the message or its files can still be the other device's.
+    private mutating func markDevice(of amendment: TranscriptAmendment) {
+        if amendment.isFromUntrustedDevice == true {
+            isFromUntrustedDevice = true
+        }
+    }
+
     /// Applies a `decrypted` amendment, so the message reads as its decrypted copy. A retraction keeps it gone, and a
     /// correction's text is the newer one.
     private mutating func applyDecrypted(_ amendment: TranscriptAmendment) {
         isUndecryptable = false
         undecryptableReason = nil
-        isFromUntrustedDevice = amendment.isFromUntrustedDevice ?? false
+        // A notice has no mark, so one that is set tells of the device that changed the message since.
+        markDevice(of: amendment)
         guard !isRetracted else { return }
         replyToID = amendment.replyToID
         replyToJID = amendment.replyToJID

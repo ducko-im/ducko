@@ -57,6 +57,10 @@ private struct EmptyPersistenceStore: PersistenceStore {
     }
 
     func upsertConversation(_: Conversation) async throws {}
+    func findOrInsertConversation(_ candidate: Conversation) async throws -> Conversation {
+        candidate
+    }
+
     @discardableResult
     func updateConversation(_: UUID, _: @Sendable (inout Conversation) -> Void) async throws -> Conversation? {
         nil
@@ -66,7 +70,6 @@ private struct EmptyPersistenceStore: PersistenceStore {
         []
     }
 
-    func markConversationRead(_: UUID) async throws {}
     func deleteConversation(_: UUID) async throws {}
     func unlinkConversations(for _: UUID, restoreImportSourceJID _: String) async throws {}
     func deleteConversations(for _: UUID) async throws {}

@@ -14,6 +14,12 @@ public final class ChatWindowState {
     /// The timeline notes from the oldest loaded message on. Assigned only by `publish`.
     private(set) var notes: [TimelineNote] = []
     var isLoading = false
+    /// The first message the user had not seen, which a line is drawn above until they send something, leave the chat,
+    /// or read the new messages on another device.
+    private(set) var newMessagesStart: UUID?
+
+    /// Whether this is the selected tab of an open window. Only then does a refresh draw the line above the new messages.
+    @ObservationIgnored var isShown = false
 
     /// Where the transcript is scrolled to. Kept here so the tab has its place back when it is selected again.
     let scroller = TranscriptScroller()
@@ -332,9 +338,7 @@ public final class ChatWindowState {
 
     // MARK: - Public API
 
-    /// `shouldActivate` is checked right before this tab becomes the active conversation, so a load that finishes
-    /// after the tab was deselected or closed doesn't re-point the active conversation.
-    func load(shouldActivate: @MainActor () -> Bool = { true }) async {
+    func load() async {
         guard let accountID = resolvedAccountID else { return }
 
         isLoading = true
@@ -357,36 +361,43 @@ public final class ChatWindowState {
             // From here on, whatever observes the conversation can ask for a refresh. The first fetch is therefore a
             // refresh itself, so one asked for meanwhile runs after it instead of being published over.
             await refreshMessages()
-            guard shouldActivate() else { return }
-            await environment.chatService.selectConversation(conv.id, accountID: accountID)
         } catch {
             // Conversation creation failed — leave state empty
         }
     }
 
-    /// Reads the newest messages again and merges them into the window. A call made while one is running does not
-    /// run beside it: the running one goes round once more when it is done.
+    /// Reads the newest messages again and merges them into the window. In the selected chat, it also draws the line
+    /// above the first unread one and has the transcript show them from there on. A call made while one is running does
+    /// not run beside it: the running one goes round once more when it is done.
     func refreshMessages() async {
         guard let conversationID = conversation?.id else { return }
-        guard !isRefreshing else {
+        guard runningRefresh == nil else {
             needsAnotherRefresh = true
             return
         }
-        isRefreshing = true
-        defer { isRefreshing = false }
-        repeat {
-            needsAnotherRefresh = false
-            await refreshOnce(conversationID)
-        } while needsAnotherRefresh
+        let refresh = Task {
+            repeat {
+                needsAnotherRefresh = false
+                await refreshOnce(conversationID)
+            } while needsAnotherRefresh
+            runningRefresh = nil
+        }
+        runningRefresh = refresh
+        await refresh.value
     }
 
-    @ObservationIgnored private var isRefreshing = false
+    @ObservationIgnored private var runningRefresh: Task<Void, Never>?
     @ObservationIgnored private var needsAnotherRefresh = false
 
     private func refreshOnce(_ conversationID: UUID) async {
         let chatService = environment.chatService
-        let limit = max(MessageWindow.initialCount, min(messages.count + MessageWindow.pageSize, MessageWindow.refreshDepth))
-        let reloaded = await (try? chatService.fetchMessageHistory(for: conversationID, before: nil, limit: limit)) ?? []
+        let dismissals = newMessagesDismissals
+        let unread = isShown ? await chatService.unreadStart(in: conversationID) : nil
+        let limit = max(
+            MessageWindow.initialCount, min(messages.count + MessageWindow.pageSize, MessageWindow.refreshDepth),
+            unread.map { $0.messageCount + MessageWindow.pageSize } ?? 0
+        )
+        let reloaded = await (try? chatService.fetchShownMessages(for: conversationID, before: nil, limit: limit)) ?? []
         let fetchedNotes = await chatService.fetchNotes(for: conversationID, since: reloaded.first?.timestamp)
         let loadedIDs = Set(messages.map(\.id))
         await loadStoredPreviews(for: reloaded.filter { !loadedIDs.contains($0.id) })
@@ -394,13 +405,69 @@ public final class ChatWindowState {
         // Older pages and scrolling interleave at every wait above. The window is therefore put together only now,
         // from the state as it is, with nothing waited for until it is published.
         let readingFrom = isAtNewest ? nil : messages.first
-        let window = MessageWindow.refreshed(loaded: messages, reloaded: reloaded, isAtNewest: isAtNewest)
+        var newStart: UUID?
+        // No line for a start that does not show yet, that the user answered, or that was read on another device or
+        // left behind meanwhile.
+        if isShown, let start = unread?.messageID, !answeredMessages.contains(start), dismissals == newMessagesDismissals,
+           reloaded.contains(where: { $0.id == start }) {
+            newStart = start
+        }
+        var window = MessageWindow.refreshed(loaded: messages, reloaded: reloaded, isAtNewest: isAtNewest && newStart == nil)
+        if let newStart, !window.contains(where: { $0.id == newStart }) {
+            window = reloaded
+        }
         publish(messages: window, fetchedNotes: fetchedNotes)
+        // In one step with the messages, so the view goes to the line at once.
+        if let newStart, newStart != newMessagesStart {
+            newMessagesStart = newStart
+            scroller.showNewMessages(from: newStart)
+        }
         // The reloaded messages no longer overlap the window, so it started over and what was being read is gone.
         if let readingFrom, !window.contains(where: { $0.id == readingFrom.id }) {
             scroller.scrollToNewest()
         }
     }
+
+    // MARK: - New Messages
+
+    /// Shows the new messages from the first one on. A line that is drawn stays when nothing is unread. Call when the chat
+    /// comes into view, and when messages went unread.
+    func showNewMessages() async {
+        await refreshMessages()
+        // The refresh that was already running, if there was one, draws the line.
+        await runningRefresh?.value
+    }
+
+    /// Takes the line away because the user leaves the chat.
+    func leaveNewMessages() {
+        newMessagesDismissals += 1
+        newMessagesStart = nil
+        answeredMessages = []
+        scroller.cancelNewMessages()
+    }
+
+    /// Takes the line away because the user sends something, and goes to the newest message.
+    private func answerNewMessages() {
+        answeredMessages = Set(messages.map(\.id))
+        newMessagesStart = nil
+        scroller.scrollToNewest()
+    }
+
+    /// The messages the window held when the user answered. No line comes back above one of them before the chat counts as
+    /// read.
+    @ObservationIgnored private var answeredMessages: Set<UUID> = []
+
+    /// Takes the line away once the user read the new messages on another device, and goes to the newest one unless the
+    /// user scrolled meanwhile.
+    func newMessagesWereReadElsewhere() {
+        newMessagesDismissals += 1
+        newMessagesStart = nil
+        scroller.skipNewMessages()
+    }
+
+    /// Counts the times the new messages were read on another device or the user left the chat, so a refresh that looked
+    /// them up before draws no line.
+    @ObservationIgnored private var newMessagesDismissals = 0
 
     /// The only place that assigns `messages` and `notes`, in one step, so the timeline is never seen with the
     /// messages of one fetch and the notes of another.
@@ -431,7 +498,7 @@ public final class ChatWindowState {
         guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation else { return }
         // Read before the send waits, so a reply started meanwhile is not taken for this send's.
         let replyTarget = replyingTo
-        scroller.scrollToNewest()
+        answerNewMessages()
 
         do {
             try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
@@ -477,7 +544,7 @@ public final class ChatWindowState {
         }
         // The room may have put the user out while encryption was switched off. The body waits in the composer.
         guard !blocksRoomSend else { return }
-        scroller.scrollToNewest()
+        answerNewMessages()
         do {
             try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
         } catch {
@@ -691,7 +758,7 @@ public final class ChatWindowState {
     private func fetchStoredOlderPage(_ conversationID: UUID) async throws -> OlderPage? {
         var limit = 2 * MessageWindow.pageSize
         while true {
-            let fetched = try await environment.chatService.fetchMessageHistory(for: conversationID, before: olderCutoff, limit: limit)
+            let fetched = try await environment.chatService.fetchShownMessages(for: conversationID, before: olderCutoff, limit: limit)
             let anchor = messages.first
             let page = MessageWindow.olderPage(before: messages, in: fetched)
             if let page, !page.isEmpty {
@@ -905,7 +972,7 @@ public final class ChatWindowState {
         }
 
         let attachmentsToSend = pendingAttachments
-        scroller.scrollToNewest()
+        answerNewMessages()
         clearAttachments()
         lastSendError = nil
 

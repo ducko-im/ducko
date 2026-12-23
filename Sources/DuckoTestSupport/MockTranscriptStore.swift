@@ -8,11 +8,15 @@ public actor MockTranscriptStore: TranscriptStore {
     public private(set) var deletedTranscriptConversationIDs: [UUID] = []
     /// The days `matchingMessages` was asked for, in the order asked.
     public private(set) var matchedDays: [TranscriptDay] = []
-    /// The stanza ids `findMessages(stanzaID:conversationID:)` was asked for, for which the file store reads the whole
-    /// transcript.
+    /// The stanza ids `findMessages(stanzaID:conversationID:)` was asked for, for which the file store can read the
+    /// whole transcript.
     public private(set) var searchedStanzaIDs: [String] = []
+    /// The limits `fetchMessages(for:before:limit:)` was asked with, in the order asked.
+    public private(set) var fetchedLimits: [Int] = []
     private var fetchMessagesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchNotesGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
+    private var fetchMessagesError: (any Error)?
+    private var unstorableStanzaIDs: Set<String> = []
     private var deleteTranscriptsError: (any Error)?
     private var findMessageByIDError: (any Error)?
     private var amendmentGate: (entered: AsyncSemaphore, release: AsyncSemaphore, error: (any Error)?)?
@@ -32,10 +36,24 @@ public actor MockTranscriptStore: TranscriptStore {
         fetchMessagesGate = (entered, release)
     }
 
+    /// Makes storing a message with one of `stanzaIDs` throw, until it is set back to an empty set.
+    public func setUnstorableStanzaIDs(_ stanzaIDs: Set<String>) {
+        unstorableStanzaIDs = stanzaIDs
+    }
+
+    private func failIfUnstorable(_ message: ChatMessage) throws {
+        if let stanzaID = message.stanzaID, unstorableStanzaIDs.contains(stanzaID) { throw CocoaError(.fileWriteOutOfSpace) }
+    }
+
     /// Holds the next `fetchNotes(for:since:before:)` until `release` is signaled, signaling `entered` once it is held.
     /// A caller that fetches its messages first is held with those already read.
     public func installFetchNotesGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
         fetchNotesGate = (entered, release)
+    }
+
+    /// Makes every `fetchMessages(for:before:limit:)` throw `error` until it is set back to nil.
+    public func setFetchMessagesError(_ error: (any Error)?) {
+        fetchMessagesError = error
     }
 
     /// Makes every `deleteTranscripts(for:)` throw `error`, deleting nothing, until it is set back to nil.
@@ -61,6 +79,7 @@ public actor MockTranscriptStore: TranscriptStore {
     // MARK: - Write
 
     public func appendMessage(_ message: ChatMessage) async throws {
+        try failIfUnstorable(message)
         messages.append(message)
     }
 
@@ -99,6 +118,7 @@ public actor MockTranscriptStore: TranscriptStore {
             }
             if isDuplicate { return .duplicate }
         }
+        try failIfUnstorable(message)
         messages.append(message)
         return .inserted
     }
@@ -106,11 +126,13 @@ public actor MockTranscriptStore: TranscriptStore {
     // MARK: - Read
 
     public func fetchMessages(for conversationID: UUID, before: Date?, limit: Int) async throws -> [ChatMessage] {
+        fetchedLimits.append(limit)
         if let gate = fetchMessagesGate {
             fetchMessagesGate = nil
             await gate.entered.signal()
             await gate.release.wait()
         }
+        if let fetchMessagesError { throw fetchMessagesError }
         var filtered = messages.filter { $0.conversationID == conversationID }
         if let before {
             filtered = filtered.filter { $0.timestamp < before }
@@ -177,10 +199,6 @@ public actor MockTranscriptStore: TranscriptStore {
 
     public func findMessage(serverID: String, conversationID: UUID) async throws -> ChatMessage? {
         applyAmendments(to: messages.filter { $0.conversationID == conversationID }).first { $0.serverID == serverID }
-    }
-
-    public func messageExists(stanzaID: String, conversationID: UUID) async throws -> Bool {
-        messages.contains { $0.stanzaID == stanzaID && $0.conversationID == conversationID }
     }
 
     public func messageExists(serverID: String, conversationID: UUID) async throws -> Bool {

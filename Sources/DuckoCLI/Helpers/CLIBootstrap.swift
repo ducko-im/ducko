@@ -33,12 +33,14 @@ enum CLIBootstrap {
             browserAuthorizer: browserAuthorizer,
             onExternalEvent: { event, accountID in
                 Task {
-                    await eventHandler.handleEvent(event, accountID: accountID)
+                    await eventHandler.handleEvent(event, isFromUntrustedDevice: false, accountID: accountID)
                 }
             }
         )
         // A short-lived command that joined the account's rooms would show everyone in them a join and a leave.
         environment.bookmarksService.autoJoinEnabled = false
+        // Nor does a command mark anything as read, on this Mac or on the user's other devices.
+        environment.readStateService.syncsReadState = false
         // Nor may it list a room in the app or change the nickname the app joins it again with.
         environment.chatService.roomJoinsAreVisits = true
         // A failed connect ends the command instead of retrying, so a script does not hang.
@@ -51,9 +53,9 @@ enum CLIBootstrap {
             }
         }
         // An encrypted correction or retraction prints as a plaintext one's event does, once applied.
-        environment.chatService.onDecryptedAmendment = { event, accountID in
+        environment.chatService.onDecryptedAmendment = { event, isFromUntrustedDevice, accountID in
             Task {
-                await eventHandler.handleEvent(event, accountID: accountID)
+                await eventHandler.handleEvent(event, isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID)
             }
         }
         // Awaited, so a one-shot command, whose message settles as it disconnects, prints the warning before it exits.

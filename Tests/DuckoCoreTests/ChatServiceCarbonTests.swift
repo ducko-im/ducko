@@ -5,8 +5,8 @@ import Testing
 @testable import DuckoXMPP
 
 // Service-level coverage for the carbon ingest path: extracts XEP-0359 `<stanza-id>` and dedups via
-// `isDuplicateIncoming(serverID:stanzaID:fromJID:)`. Store-level predicate coverage lives in
-// `FileTranscriptStoreTests`; these tests pin the ChatService wiring and the `by=` trust filter.
+// `isStoredIncoming(serverID:stanzaID:from:in:)`. Store-level predicate coverage lives in `FileTranscriptStoreTests`;
+// these tests pin the ChatService wiring and the `by=` trust filter.
 
 private let contactJID = BareJID(localPart: "bob", domainPart: "example.com")!
 private let accountBareJID = BareJID.parse(testJIDString)!
@@ -577,5 +577,60 @@ extension ChatServiceCarbonTests {
             #expect(try await fx.store.fetchConversations(for: fx.accountID).count == (unfiled.isFromRoom ? 1 : 0))
             #expect(await fx.transcripts.messages.isEmpty)
         }
+    }
+}
+
+/// A copy of a message another device exchanged is new here, so a received one counts and draws attention.
+@MainActor
+struct ChatServiceCarbonArrivalTests {
+    private static let received = makeInboundCarbon(
+        from: contactJID, to: accountBareJID, spec: InboundCarbonSpec(body: "hi", stanzaID: "client-1", serverStamp: (id: "S1", by: testJIDString))
+    )
+
+    /// Reads the archive's copy of the received message, as catch-up does.
+    private func readArchivedCopy(_ fx: CarbonFixture) async throws {
+        let conversation = try await fx.chatService.findOrCreateConversation(for: contactJID, accountID: fx.accountID)
+        // After the account was added, in a later second.
+        let sentAt = Date().addingTimeInterval(60)
+        let entry = ArchivedMessage(messageID: "S1", forwarded: ForwardedMessage(message: Self.received.message, timestamp: sentAt.formatted(.iso8601)))
+        _ = try await fx.chatService.storeArchivedEntry(
+            entry, in: conversation, read: ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true, countsSince: .distantPast),
+            accountJID: accountBareJID, accountID: fx.accountID
+        )
+    }
+
+    @Test(arguments: [false, true])
+    func `a received carbon counts and notifies once, and stays quiet after its archived copy`(archivedFirst: Bool) async throws {
+        let fx = try await makeFixture()
+        var notified = 0
+        fx.chatService.onIncomingMessage = { _, _ in notified += 1 }
+
+        if archivedFirst {
+            try await readArchivedCopy(fx)
+        }
+        await fx.chatService.handleEvent(.messageCarbonReceived(Self.received), accountID: fx.accountID)
+        if !archivedFirst {
+            try await readArchivedCopy(fx)
+        }
+
+        #expect(await fx.transcripts.messages.count == 1)
+        #expect(try await fx.store.fetchConversations(for: fx.accountID).first?.unreadCount == 1)
+        #expect(notified == (archivedFirst ? 0 : 1))
+    }
+
+    /// The user's own message from another device does not count as reading either.
+    @Test func `a sent carbon is stored without notifying, and leaves the unread count`() async throws {
+        let fx = try await makeFixture()
+        let chat = try await fx.chatService.openConversation(for: contactJID, accountID: fx.accountID)
+        try await fx.store.updateConversation(chat.id) { $0.unreadCount = 2 }
+        var notified = 0
+        fx.chatService.onIncomingMessage = { _, _ in notified += 1 }
+
+        let sent = makeOutgoingCarbon(from: accountBareJID, to: contactJID, body: "hi", stanzaID: "client-1")
+        await fx.chatService.handleEvent(.messageCarbonSent(sent), accountID: fx.accountID)
+
+        #expect(await fx.transcripts.messages.count == 1)
+        #expect(try await fx.store.fetchConversations(for: fx.accountID).first?.unreadCount == 2)
+        #expect(notified == 0)
     }
 }

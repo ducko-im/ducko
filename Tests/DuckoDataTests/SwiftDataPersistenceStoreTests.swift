@@ -174,6 +174,7 @@ struct SwiftDataPersistenceStoreTests {
             conversation.plaintextRequest = PlaintextRequest(requester: "Other", reason: "No OMEMO here", isConfirmed: true)
             conversation.occupantNickname = "Other"
             conversation.lastReadTimestamp = createdAt
+            conversation.lastReadMessageID = conversation.id
             try await store.upsertConversation(conversation)
 
             let inserted = try #require(try await store.fetchAllConversations().first)
@@ -212,7 +213,7 @@ struct SwiftDataPersistenceStoreTests {
             conversation.encryptionOptedOut = false
             conversation.plaintextRequest = nil
             conversation.occupantNickname = nil
-            conversation.lastReadTimestamp = nil
+            conversation.readPosition = nil
         }
 
         private func expectClearedConversation(_ cleared: Conversation) {
@@ -232,6 +233,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(cleared.plaintextRequest == nil)
             #expect(cleared.occupantNickname == nil)
             #expect(cleared.lastReadTimestamp == nil)
+            #expect(cleared.lastReadMessageID == nil)
         }
 
         private func expectInsertedConversation(_ inserted: Conversation, matches conversation: Conversation) {
@@ -256,7 +258,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(inserted.encryptionOptedOut == true)
             #expect(inserted.plaintextRequest == PlaintextRequest(requester: "Other", reason: "No OMEMO here", isConfirmed: true))
             #expect(inserted.occupantNickname == "Other")
-            #expect(inserted.lastReadTimestamp == conversation.createdAt)
+            #expect(inserted.readPosition == ReadPosition(messageID: conversation.id, timestamp: conversation.createdAt))
         }
 
         @Test
@@ -400,20 +402,62 @@ struct SwiftDataPersistenceStoreTests {
         }
 
         @Test
-        func `Mark conversation read resets unread count`() async throws {
+        func `Finding or inserting returns the stored conversation with the same address, type and occupant`() async throws {
             let store = try outer.makeStore()
             let account = outer.makeAccount()
             try await store.saveAccount(account)
+            let chat = outer.makeConversation(accountID: account.id)
+            let room = outer.makeConversation(accountID: account.id, type: .groupchat)
+            var privateChat = outer.makeConversation(accountID: account.id)
+            privateChat.occupantNickname = "bob"
 
-            var conversation = outer.makeConversation(accountID: account.id)
-            conversation.unreadCount = 5
-            try await store.upsertConversation(conversation)
+            for candidate in [chat, room, privateChat] {
+                #expect(try await store.findOrInsertConversation(candidate).id == candidate.id)
+            }
+            let again = outer.makeConversation(accountID: account.id)
 
-            try await store.markConversationRead(conversation.id)
+            #expect(try await store.findOrInsertConversation(again).id == chat.id)
+            #expect(try await store.fetchConversations(for: account.id).count == 3)
+        }
 
-            let fetched = try await store.fetchConversations(for: account.id)
-            #expect(fetched.first?.unreadCount == 0)
-            #expect(fetched.first?.lastReadTimestamp != nil)
+        /// A disconnect cancels the handler of a message that arrived, while a `ducko` command holds the lock.
+        @Test
+        func `A cancelled caller that cannot have the store's lock still inserts`() async throws {
+            try await withTemporaryDirectory { directory in
+                let container = try ModelContainerFactory.makeContainer(at: directory)
+                let store = SwiftDataPersistenceStore(modelContainer: container)
+                let account = outer.makeAccount()
+                try await store.saveAccount(account)
+                let held = try #require(try await StoreLock.acquire(for: container))
+                defer { held.release() }
+                let candidate = outer.makeConversation(accountID: account.id)
+
+                let insertion = Task { try await store.findOrInsertConversation(candidate) }
+                insertion.cancel()
+
+                #expect(try await insertion.value.id == candidate.id)
+                #expect(try await store.fetchConversations(for: account.id).map(\.id) == [candidate.id])
+            }
+        }
+
+        /// The app and the CLI share the store, and both receive a new contact's first message.
+        @Test
+        func `Two stores over one file that insert the same chat at once end with one`() async throws {
+            try await withTemporaryDirectory { directory in
+                let account = outer.makeAccount()
+                let app = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+                try await app.saveAccount(account)
+                let cli = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+
+                for index in 0 ..< 10 {
+                    let jid = "contact\(index)@example.com"
+                    async let first = app.findOrInsertConversation(outer.makeConversation(accountID: account.id, jid: jid))
+                    async let second = cli.findOrInsertConversation(outer.makeConversation(accountID: account.id, jid: jid))
+                    #expect(try await first.id == second.id)
+                }
+
+                #expect(try await app.fetchConversations(for: account.id).count == 10)
+            }
         }
 
         @Test

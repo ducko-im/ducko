@@ -40,14 +40,12 @@ public protocol TranscriptStore: Sendable {
     /// recur across senders.
     func findMessage(id: UUID, conversationID: UUID) async throws -> ChatMessage?
     func findMessage(stanzaID: String, conversationID: UUID) async throws -> ChatMessage?
-    /// All messages sharing `stanzaID` within the conversation. Unlike `findMessage(stanzaID:)`
-    /// (first match only), this returns every match across date files so callers can disambiguate
-    /// stanza ID collisions. Implementations must perform a full multi-file scan, not the
-    /// single-valued stanza-index fast path.
+    /// All messages sharing `stanzaID` within the conversation. Unlike `findMessage(stanzaID:)` (first match only),
+    /// this returns every match across date files so callers can disambiguate stanza ID collisions. Implementations
+    /// must look in every date file that can hold the ID, not only in the one the single-valued stanza index names.
     func findMessages(stanzaID: String, conversationID: UUID) async throws -> [ChatMessage]
     /// Locates a message by the server ID it was stored with or had recorded later by a `serverIDAssigned` amendment.
     func findMessage(serverID: String, conversationID: UUID) async throws -> ChatMessage?
-    func messageExists(stanzaID: String, conversationID: UUID) async throws -> Bool
     func messageExists(serverID: String, conversationID: UUID) async throws -> Bool
     /// XEP-0359 stanza-id values are unique only *per sender*, so callers that
     /// dedup inbound stanzas must scope the lookup by `fromJID`. Otherwise an

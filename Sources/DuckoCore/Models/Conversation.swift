@@ -29,7 +29,10 @@ public struct Conversation: Sendable, Identifiable {
     /// The contact's latest request for unencrypted messages, whether or not the user has answered it.
     public var plaintextRequest: PlaintextRequest?
     public var occupantNickname: String?
+    /// When the message at `readPosition` was sent. Without a `lastReadMessageID` it is a value from before read
+    /// positions were kept, and tells nothing.
     public var lastReadTimestamp: Date?
+    public var lastReadMessageID: UUID?
     public var createdAt: Date
 
     public enum ConversationType: String, Sendable {
@@ -58,6 +61,7 @@ public struct Conversation: Sendable, Identifiable {
         plaintextRequest: PlaintextRequest? = nil,
         occupantNickname: String? = nil,
         lastReadTimestamp: Date? = nil,
+        lastReadMessageID: UUID? = nil,
         createdAt: Date
     ) {
         self.id = id
@@ -81,6 +85,7 @@ public struct Conversation: Sendable, Identifiable {
         self.plaintextRequest = plaintextRequest
         self.occupantNickname = occupantNickname
         self.lastReadTimestamp = lastReadTimestamp
+        self.lastReadMessageID = lastReadMessageID
         self.createdAt = createdAt
     }
 
@@ -105,6 +110,34 @@ public struct Conversation: Sendable, Identifiable {
     /// The unread messages a badge counts: none while the chat is muted.
     public var badgedUnreadCount: Int {
         isMuted ? 0 : unreadCount
+    }
+
+    /// How far the user has read, or nil when that is not known.
+    public var readPosition: ReadPosition? {
+        get {
+            guard let lastReadMessageID, let lastReadTimestamp else { return nil }
+            return ReadPosition(messageID: lastReadMessageID, timestamp: lastReadTimestamp)
+        }
+        set {
+            lastReadMessageID = newValue?.messageID
+            lastReadTimestamp = newValue?.timestamp
+        }
+    }
+
+    /// Whether `message` is one the user has not read: received, and sent in a later second than the read position or
+    /// another message of the same one. Messages of one second cannot be ordered by their timestamps.
+    public func countsAsUnread(_ message: ChatMessage) -> Bool {
+        guard !message.isOutgoing else { return false }
+        guard let readPosition else { return true }
+        let (sent, read) = (message.timestamp.wholeSeconds, readPosition.timestamp.wholeSeconds)
+        return sent == read ? message.id != readPosition.messageID : sent > read
+    }
+
+    /// Counts `message` when the user has not read it.
+    mutating func countUnread(_ message: ChatMessage) {
+        if countsAsUnread(message) {
+            unreadCount += 1
+        }
     }
 
     /// The contact's request for unencrypted messages while it waits for the user's answer: encryption is on and the
@@ -149,13 +182,19 @@ public struct Conversation: Sendable, Identifiable {
     /// transcripts keep, so a message read back from a transcript ties with itself as it was received. `winsTies`
     /// settles such a tie.
     mutating func recordLastMessage(_ message: ChatMessage, winsTies: Bool) {
-        let seconds = { (date: Date) in date.timeIntervalSince1970.rounded(.down) }
-        if let stored = lastMessageDate.map(seconds) {
-            let date = seconds(message.timestamp)
+        if let stored = lastMessageDate?.wholeSeconds {
+            let date = message.timestamp.wholeSeconds
             guard winsTies ? date >= stored : date > stored else { return }
         }
         lastMessageDate = message.timestamp
         lastMessagePreview = String(message.previewText.prefix(100))
+    }
+}
+
+extension Date {
+    /// The date to the second, the precision transcripts keep.
+    var wholeSeconds: TimeInterval {
+        timeIntervalSince1970.rounded(.down)
     }
 }
 

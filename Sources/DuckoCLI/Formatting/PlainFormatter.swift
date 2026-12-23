@@ -3,6 +3,8 @@ import DuckoXMPP
 import Foundation
 
 struct PlainFormatter: CLIFormatter {
+    private static let untrustedDeviceMark = " [untrusted device]"
+
     func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil, liveSendState: ChatService.LiveSendState? = nil) -> String {
         let timestamp = iso8601(message.timestamp)
         let direction = message.isOutgoing ? "->" : "<-"
@@ -20,7 +22,7 @@ struct PlainFormatter: CLIFormatter {
             line += " [encrypted]"
         }
         if message.isFromUntrustedDevice {
-            line += " [untrusted device]"
+            line += Self.untrustedDeviceMark
         }
         if message.isEdited {
             line += " [edited]"
@@ -115,7 +117,7 @@ struct PlainFormatter: CLIFormatter {
         "error: \(error.localizedDescription)"
     }
 
-    func formatEvent(_ event: XMPPEvent, accountID: UUID) -> String? {
+    func formatEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) -> String? {
         switch event {
         case let .connected(jid): "connected as \(jid)"
         case let .streamResumed(jid): "stream resumed as \(jid)"
@@ -130,9 +132,9 @@ struct PlainFormatter: CLIFormatter {
         case let .presenceSubscriptionRevoked(from: jid): "Subscription revoked by \(jid)"
         case let .deliveryReceiptReceived(messageID, from): "delivery receipt: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)"
         case let .chatMarkerReceived(messageID, .displayed, from): "read marker: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)"
-        case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)"
+        case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
         case let .messageError(_, from, error): "message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")"
-        case let .messageRetracted(originalID, from, messageType, roomAuthor): "[retracted] message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))"
+        case let .messageRetracted(originalID, from, messageType, roomAuthor): "[retracted] message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(room): \(occupant.nickname) joined"

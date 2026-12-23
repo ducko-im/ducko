@@ -12,6 +12,7 @@ public final class AppEnvironment {
     public let rosterService: RosterService
     public let fileTransferService: FileTransferService
     public let bookmarksService: BookmarksService
+    public let readStateService: ReadStateService
     public let avatarService: AvatarService
     public let profileService: ProfileService
     public let linkPreviewService: LinkPreviewService
@@ -53,6 +54,8 @@ public final class AppEnvironment {
         accountService.retriesFailedConnects = true
         let bookmarksService = BookmarksService()
         bookmarksService.autoJoinEnabled = true
+        let readStateService = ReadStateService()
+        readStateService.syncsReadState = true
         let avatarService = AvatarService(store: store)
         let profileService = ProfileService()
         let fileTransferService = FileTransferService(downloadsDirectory: downloadsDirectory, encryptedFileDownload: encryptedFileDownload)
@@ -67,6 +70,7 @@ public final class AppEnvironment {
         self.presenceService = presenceService
         self.rosterService = rosterService
         self.bookmarksService = bookmarksService
+        self.readStateService = readStateService
         self.avatarService = avatarService
         self.profileService = profileService
         self.fileTransferService = fileTransferService
@@ -92,6 +96,8 @@ public final class AppEnvironment {
         }
         bookmarksService.setAccountService(accountService)
         bookmarksService.setChatService(chatService)
+        readStateService.setAccountService(accountService)
+        readStateService.setChatService(chatService)
         avatarService.setAccountService(accountService)
         avatarService.setRosterService(rosterService)
         avatarService.setPresenceService(presenceService)
@@ -125,6 +131,7 @@ public final class AppEnvironment {
             chatService.purgeAccount(accountID)
             bookmarksService.purgeAccount(accountID)
             bookmarksService.endSettlementWaits(accountID: accountID)
+            readStateService.purgeAccount(accountID)
             avatarService.purgeAccount(accountID)
             fileTransferService.purgeAccount(accountID)
             omemoService.clearSetupState(accountID: accountID)
@@ -157,6 +164,8 @@ public final class AppEnvironment {
             rosterService.receiveRosterEvent(event, accountID: accountID)
             omemoService.receiveSetupEvent(event, accountID: accountID)
             chatService.receiveSendOutcome(event, accountID: accountID)
+            chatService.receiveCatchUpEvent(event, accountID: accountID)
+            readStateService.receiveReadStateEvent(event, accountID: accountID)
             let taskID = UUID()
             dispatchTasksByAccount[accountID, default: [:]][taskID] = Task { @MainActor [weak self] in
                 defer { self?.dispatchTasksByAccount[accountID]?[taskID] = nil }
@@ -168,6 +177,8 @@ public final class AppEnvironment {
                 // `disconnect`/`deleteAccount` purge just cleared.
                 if Task.isCancelled { return }
                 await chatService.handleEvent(event, accountID: accountID)
+                if Task.isCancelled { return }
+                readStateService.handleEvent(event, accountID: accountID)
                 if Task.isCancelled { return }
                 await presenceService.handleEvent(event, accountID: accountID)
                 if Task.isCancelled { return }
@@ -189,7 +200,8 @@ public final class AppEnvironment {
 
     /// Cancels and bounded-awaits the fire-and-forget service tasks spawned outside the account-teardown
     /// path (per-event dispatch, filter registration, ChatService MAM/nick/typing-debounce tasks,
-    /// FileTransferService Jingle tasks). The tasks that record how sends ended are awaited too, but never cancelled.
+    /// FileTransferService Jingle tasks). The tasks that record how sends ended and the messages still to be stored are
+    /// awaited too, but never cancelled.
     /// Does not disconnect accounts — that stays with `AccountService.disconnectAll`.
     public func shutdown(within deadline: Duration) async {
         accountService.stopNetworkMonitoring()
@@ -197,6 +209,7 @@ public final class AppEnvironment {
             + chatService.takePendingTasks()
             + fileTransferService.takePendingTasks()
             + rosterService.takePendingTasks()
+            + readStateService.takePendingTasks()
         for task in tasks {
             task.cancel()
         }
@@ -205,6 +218,8 @@ public final class AppEnvironment {
             for task in tasks + settlements {
                 _ = await task.value
             }
+            // Last, since the tasks above can still queue what they received.
+            await self.chatService.finishQueuedOperations()
         }
     }
 

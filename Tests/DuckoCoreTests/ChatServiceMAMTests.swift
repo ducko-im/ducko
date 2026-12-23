@@ -873,10 +873,13 @@ enum ChatServiceMAMTests {
                 "<iq type='result' id='\(#require(extractIQID(from: query)))'><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>"
             )
             if liveFirst {
-                // Armed: the archived copy is stored, and the sync waits to write the conversation.
+                // Armed: the archived copy is stored, and the sync waits to write the conversation. The live copy waits for
+                // it in the chat's queue.
                 try #require(try await boundedOutcome { await entered.wait() } != nil)
-                await receiveLive(harness, id: "ducko-1", serverID: "S1", body: "hello")
+                let live = Task { @MainActor in await receiveLive(harness, id: "ducko-1", serverID: "S1", body: "hello") }
+                try await eventually { harness.chatService.conversationQueues[harness.conversation.id]?.pending == 2 }
                 await release.signal()
+                await live.value
             }
             for task in tasks {
                 await task.value

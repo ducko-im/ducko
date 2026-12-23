@@ -11,7 +11,7 @@ private let roomJID = BareJID(localPart: "room", domainPart: "conference.example
 private let otherRoomJID = BareJID(localPart: "other", domainPart: "conference.example.com")!
 
 /// One result of the account's own archive, which knows it as `archiveID`.
-private struct ArchiveEntry {
+struct ArchiveEntry {
     let archiveID: String
     /// The archived `<message>`.
     let message: String
@@ -58,9 +58,16 @@ private func seedMessage(
     try await store.updateConversation(conversation.id) { $0.recordLastMessage(message, winsTies: true) }
 }
 
+extension ChatService {
+    /// Tells the service that a connection starts, as `AppEnvironment` does. Each has one catch-up.
+    func startSession(accountID: UUID) {
+        receiveCatchUpEvent(.connected(FullJID(bareJID: accountJID, resourcePart: "ducko")!), accountID: accountID)
+    }
+}
+
 /// A connected account whose chat service notes where catch-up starts on connect, as `AppEnvironment` wires it.
 @MainActor
-private struct CatchUpHarness {
+struct CatchUpHarness {
     let store: MockPersistenceStore
     let transcripts: MockTranscriptStore
     let transport: MockTransport
@@ -68,20 +75,24 @@ private struct CatchUpHarness {
     let chatService: ChatService
     let accountID: UUID
     let connection: Task<Void, any Error>
-    /// Connects with `modules` once `seed` has stored what the account holds before it connects.
+    /// Connects with `modules` once `seed` has stored what the account, added at `accountCreatedAt`, holds before it connects.
     static func connect(
-        modules: [any XMPPModule] = [MAMModule()],
+        modules: [any XMPPModule] = [MAMModule()], accountCreatedAt: Date = Date(), filters: [any MessageFilter] = [],
         seed: (_ store: MockPersistenceStore, _ transcripts: MockTranscriptStore, _ accountID: UUID) async throws -> Void = { _, _, _ in }
     ) async throws -> CatchUpHarness {
         let store = MockPersistenceStore()
         let transcripts = MockTranscriptStore()
-        let account = Account(id: UUID(), jid: accountJID, isEnabled: true, connectOnLaunch: false, createdAt: Date())
+        let account = Account(id: UUID(), jid: accountJID, isEnabled: true, connectOnLaunch: false, createdAt: accountCreatedAt)
         await store.addAccount(account)
         try await seed(store, transcripts, account.id)
         let transport = MockTransport()
         let accountService = makeAccountService(store: store, clientFactory: MockXMPPClientFactory(transport: transport, modules: modules))
         try await accountService.loadAccounts()
-        let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
+        let pipeline = MessageFilterPipeline()
+        for filter in filters {
+            await pipeline.register(filter)
+        }
+        let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: pipeline)
         chatService.featureSource = FixedFeatureSource.archiving()
         chatService.setAccountService(accountService)
         accountService.onSessionStarting = { [chatService] in await chatService.captureCatchUpStart(accountID: $0) }
@@ -100,6 +111,7 @@ private struct CatchUpHarness {
         pages: [[ArchiveEntry]], complete: Bool = true, isStable: Bool = true, rooms: Int = 0, failingRooms: Set<BareJID> = [],
         unstableRooms: Set<BareJID> = []
     ) async throws -> [String] {
+        chatService.startSession(accountID: accountID)
         let tasks = await startCatchUp()
         var answered: Set<String> = []
         for (index, page) in pages.enumerated() {
@@ -129,35 +141,35 @@ private struct CatchUpHarness {
         return await sentArchiveQueries()
     }
 
-    /// Runs catch-up, answering the account archive's query with an error.
-    func failCatchUp() async throws {
+    /// Runs catch-up, answering the query of the account archive and those of `rooms` rooms with errors.
+    func failCatchUp(rooms: Int = 0) async throws {
+        chatService.startSession(accountID: accountID)
         let tasks = await startCatchUp()
         var answered: Set<String> = []
-        let query = try await nextArchiveQuery(on: transport, answered: &answered)
-        await transport.simulateReceive(
-            "<iq type='error' id='\(query.iqID)'><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-        )
+        for _ in 0 ... rooms {
+            let query = try await nextArchiveQuery(on: transport, answered: &answered)
+            let room = [roomJID, otherRoomJID].first { query.iq.contains("to=\"\($0)\"") }
+            await transport.simulateReceive(
+                "<iq type='error' id='\(query.iqID)'\(room.map { " from='\($0)'" } ?? "")>"
+                    + "<error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+            )
+        }
         try await Self.drain(tasks)
     }
 
-    /// Runs catch-up with nothing in the account archive, and ends the session while the first room's archive is read.
-    /// The account is disconnected, but the client's teardown is held at the unavailable presence, so the room's answer
-    /// still reaches it. Returns every archive query the service sent.
-    func catchUpEndingSessionInFirstRoom() async throws -> [String] {
+    /// Runs catch-up, and ends the session while the account archive is read. The account is disconnected, but the
+    /// client's teardown is held at the unavailable presence, so the archive's answer still reaches it. Returns every
+    /// archive query the service sent.
+    func catchUpEndingSessionInAccountArchive() async throws -> [String] {
         let tasks = await startCatchUp()
         var answered: Set<String> = []
-        let accountQuery = try await nextArchiveQuery(on: transport, answered: &answered)
-        await transport.simulateReceive("<iq type='result' id='\(accountQuery.iqID)'><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>")
-        let roomQuery = try await nextArchiveQuery(on: transport, answered: &answered)
-        let room = try #require([roomJID, otherRoomJID].first { roomQuery.iq.contains("to=\"\($0)\"") })
+        let query = try await nextArchiveQuery(on: transport, answered: &answered)
         await transport.blockSends { $0.hasPrefix("<presence") && $0.contains("unavailable") }
         let disconnection = Task { await accountService.disconnect(accountID: accountID) }
         let held = try await boundedOutcome { await transport.waitForBlockedSend() }
         try #require(held != nil)
 
-        await transport.simulateReceive(
-            "<iq type='result' id='\(roomQuery.iqID)' from='\(room)'><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>"
-        )
+        await transport.simulateReceive("<iq type='result' id='\(query.iqID)'><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>")
         let drained = try await boundedOutcome {
             for task in tasks {
                 await task.value
@@ -235,14 +247,14 @@ private struct CatchUpHarness {
     }
 
     /// Hands the chat service the room's confirmation of the user's join of `roomJID`, and returns the tasks it starts.
-    private func confirmJoin() async -> [Task<Void, Never>] {
+    func confirmJoin() async -> [Task<Void, Never>] {
         let occupancy = RoomOccupancy(nickname: "alice", occupants: [], subject: nil, ownOccupantID: "occupant-alice")
         await chatService.handleEvent(.roomJoined(room: roomJID, occupancy: occupancy, isNewlyCreated: false), accountID: accountID)
         return chatService.takePendingTasks()
     }
 
     /// Starts catch-up, as the roster's first delivery on a session does, and returns its tasks.
-    private func startCatchUp() async -> [Task<Void, Never>] {
+    func startCatchUp() async -> [Task<Void, Never>] {
         await transport.clearSentBytes()
         await chatService.handleEvent(
             .rosterUpdated(RosterUpdate(receipt: 1, origin: .initial, contents: .snapshot([]), version: nil)), accountID: accountID
@@ -250,8 +262,21 @@ private struct CatchUpHarness {
         return chatService.takePendingTasks()
     }
 
+    /// Answers the next archive query with `page`, whose `fin` reports the archive `complete`.
+    func answerNextQuery(with page: [ArchiveEntry], complete: Bool = true, answered: inout Set<String>) async throws {
+        let query = try await nextArchiveQuery(on: transport, answered: &answered)
+        for entry in page {
+            await transport.simulateReceive(entry.result(queryID: query.queryID))
+        }
+        let last = page.last.map { "<last>\($0.archiveID)</last>" } ?? ""
+        await transport.simulateReceive(
+            "<iq type='result' id='\(query.iqID)'><fin xmlns='urn:xmpp:mam:2'\(complete ? " complete='true'" : "")>"
+                + "<set xmlns='http://jabber.org/protocol/rsm'>\(last)</set></fin></iq>"
+        )
+    }
+
     /// Waits for `tasks` to finish, no longer than `boundedOutcome` does.
-    private static func drain(_ tasks: [Task<Void, Never>]) async throws {
+    static func drain(_ tasks: [Task<Void, Never>]) async throws {
         let drained = try await boundedOutcome {
             for task in tasks {
                 await task.value
@@ -260,7 +285,7 @@ private struct CatchUpHarness {
         try #require(drained != nil)
     }
 
-    private func sentArchiveQueries() async -> [String] {
+    func sentArchiveQueries() async -> [String] {
         await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter { $0.contains("urn:xmpp:mam:2") }
     }
 }
@@ -539,7 +564,8 @@ enum ChatServiceCatchUpTests {
         @Test
         func `A catch-up that fails leaves each room its start, ahead of a later message's`() async throws {
             let seeded = try await connect()
-            try await seeded.harness.failCatchUp()
+            // The rooms are asked although the account's archive failed.
+            try await seeded.harness.failCatchUp(rooms: 2)
             try await receiveAndReconnect(seeded)
 
             let queries = try await seeded.harness.catchUp(pages: [[]], rooms: 2)
@@ -549,13 +575,13 @@ enum ChatServiceCatchUpTests {
         }
 
         @Test
-        func `A room whose archive cannot be read does not stop the rooms after it`() async throws {
+        func `A room whose archive cannot be read does not stop the other rooms`() async throws {
             let seeded = try await connect()
 
             let queries = try await seeded.harness.catchUp(pages: [[]], rooms: 2, failingRooms: [roomJID])
 
             #expect(queries.count == 3)
-            #expect(queries.last?.contains("to=\"\(otherRoomJID)\"") == true)
+            #expect(queries.contains { $0.contains("to=\"\(otherRoomJID)\"") })
             await seeded.harness.disconnect()
         }
 
@@ -563,9 +589,9 @@ enum ChatServiceCatchUpTests {
         func `Catch-up reads no room's archive once its session has ended`() async throws {
             let seeded = try await connect()
 
-            let queries = try await seeded.harness.catchUpEndingSessionInFirstRoom()
+            let queries = try await seeded.harness.catchUpEndingSessionInAccountArchive()
 
-            #expect(queries.count == 2)
+            #expect(queries.count == 1)
             await seeded.harness.disconnect()
         }
 
@@ -582,8 +608,8 @@ enum ChatServiceCatchUpTests {
             let queries = try await seeded.harness.catchUp(pages: [[]], rooms: 2)
 
             #expect(queries.count == 3)
-            #expect(queries.map { $0.contains("2026-03-01T11:00:00Z") } == [false, true, false])
-            #expect(queries.map { $0.contains("2026-03-02T08:00:00Z") } == [true, false, true])
+            // The rooms are asked in no particular order.
+            #expect(queries.allSatisfy { $0.contains($0.contains("to=\"\(roomJID)\"") ? "2026-03-01T11:00:00Z" : "2026-03-02T08:00:00Z") })
             await seeded.harness.disconnect()
         }
     }

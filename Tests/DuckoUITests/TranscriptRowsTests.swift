@@ -38,6 +38,34 @@ struct TranscriptRowsTests {
         old.indices.filter { old[$0] != new[$0] }
     }
 
+    @Test func `the line above the new messages starts a group and leaves the other rows as they were`() {
+        let messages = (0 ..< 4).map { message(at: TimeInterval($0 * 10)) }
+        let before = rows(messages)
+
+        let after = rows(messages, chat: TranscriptRows.Details(newMessagesStart: messages[2].id))
+
+        #expect(after.map(\.startsNewMessages) == [false, false, true, false])
+        #expect(changed(before, after) == [1, 2])
+        guard case let .message(last) = after[1].kind, case let .message(first) = after[2].kind else {
+            Issue.record("both rows hold messages")
+            return
+        }
+        #expect(last.position.isLastInGroup)
+        #expect(first.position.isFirstInGroup)
+    }
+
+    @Test func `the line above the new messages parts a run of files`() {
+        let messages = (0 ..< 4).map { message(at: TimeInterval($0 * 10), body: "", localFile: true) }
+
+        let after = rows(messages, chat: TranscriptRows.Details(newMessagesStart: messages[2].id))
+
+        let starts = after.map { row in
+            guard case let .message(message) = row.kind else { return false }
+            return message.fileGroup?.isFirstInGroup == true
+        }
+        #expect(starts == [true, false, true, false])
+    }
+
     @Test func `equal inputs give equal rows`() {
         let messages = (0 ..< 5).map { message(at: TimeInterval($0 * 10)) }
 

@@ -17,13 +17,13 @@ extension JSONFormatter {
 
     /// A correction's or retraction's record: `fields`, and who sent it.
     func formatAmendedMessage(
-        _ fields: [String: String], from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?, account: String
+        _ fields: [String: String], from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?, isFromUntrustedDevice: Bool
     ) -> String {
         var dict = fields
         dict["from"] = from.bareJID.description
         dict["message_type"] = messageType.rawValue
-        dict["account"] = account
         if let nickname = roomSenderNickname(from, messageType: messageType, roomAuthor: roomAuthor) { dict["nickname"] = nickname }
+        if isFromUntrustedDevice { dict["untrusted_device"] = "true" }
         return encode(dict)
     }
 

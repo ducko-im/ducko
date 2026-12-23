@@ -67,7 +67,8 @@ extension OMEMOModule {
     /// `isRoomPrivateMessage`, is decrypted with the session of `sender`, the real JID the archive recorded for its
     /// author, never with the live occupant list, and shows as hidden without one. Any other message is decrypted with
     /// its stanza's sender, as live. A key exchange is taken up only when `allowsKeyExchange`, and even then never in
-    /// place of a session this connection built or took up live. Nil when there is nothing to show.
+    /// place of a session this connection built or took up live. A copy of a message its session read before is
+    /// `alreadyRead`. Nil when there is nothing to show.
     public func receiveArchivedMessage(
         _ message: XMPPMessage, sender: BareJID?, isRoomPrivateMessage: Bool, allowsKeyExchange: Bool
     ) -> OMEMOReceiveOutcome? {
@@ -81,6 +82,14 @@ extension OMEMOModule {
         /// Returned by an archive, which recorded `sender` as its author's real JID.
         case archived(sender: BareJID?, isRoomPrivateMessage: Bool, allowsKeyExchange: Bool)
 
+        /// What becomes of a copy of a message read before.
+        var outcomeOfReplay: OMEMOReceiveOutcome? {
+            switch self {
+            case .live: nil
+            case .archived: .alreadyRead
+            }
+        }
+
         var keyExchanges: KeyExchangePolicy {
             switch self {
             case .live: .accept
@@ -89,7 +98,7 @@ extension OMEMOModule {
         }
     }
 
-    /// Nil when there is nothing to show: an error bounce, which returns a message this device sent, a replay, a key
+    /// Nil when there is nothing to show: an error bounce, which returns a message this device sent, a live replay, a key
     /// exchange `arrival` does not take up, or a message that carries only key material. The outcome comes from the one
     /// `<encrypted>` element `receivedEncryptedElement` picks.
     private func receive(_ message: XMPPMessage, as arrival: Arrival = .live) -> OMEMOReceiveOutcome? {
@@ -111,9 +120,9 @@ extension OMEMOModule {
             log.warning("OMEMO key exchange ignored: it repeats one already taken up")
             return nil
         } catch OMEMOCryptoError.replayedMessage {
-            // A copy of a message already read, such as a room's history replayed on rejoin, is ignored the same way.
+            // A copy of a message already read, such as a room's history replayed on rejoin, shows nothing either.
             log.debug("OMEMO message ignored: it repeats one already read")
-            return nil
+            return arrival.outcomeOfReplay
         } catch is KeyExchangeRefusal {
             return nil
         } catch {
@@ -276,7 +285,6 @@ extension OMEMOModule {
         }
         // An XML Schema boolean.
         let isKex = ["true", "1"].contains(keyElement.attribute("kex"))
-        if isKex, keyExchanges == .refuse { throw KeyExchangeRefusal() }
         guard let keyText = keyElement.textContent,
               let keyData = Base64.decode(keyText)
         else {
@@ -286,6 +294,7 @@ extension OMEMOModule {
         let delivery = ReadDelivery(sessionKey: sessionKey, digest: Self.deliveryDigest(
             deliveredAs: deliveredAs, isKex: isKex, key: keyData, payload: encrypted.child(named: "payload")?.textContent.map { Array($0.utf8) }, iv: []
         ))
+        if isKex, keyExchanges == .refuse { throw refusal(ofKeyExchange: delivery) }
         let transport = try readKey(of: delivery) {
             if isKex {
                 try decryptKexKey(keyData, sessionKey: sessionKey, isLive: keyExchanges == .accept)
@@ -320,15 +329,27 @@ extension OMEMOModule {
     }
 
     /// Reads the key `delivery` carries with `read`. When its message key is gone, because the delivery was read
-    /// before, it throws `replayedMessage`. Any other failure, such as a message whose skipped key was evicted, stays a
-    /// failure, so a message that was never shown is not passed off as a copy.
+    /// before, it throws `replayedMessage`, also for one that repeats its session's key exchange. Any other failure, such
+    /// as a message whose skipped key was evicted, stays a failure, so a message that was never shown is not passed off
+    /// as a copy.
     func readKey(of delivery: ReadDelivery, with read: () throws -> KeyTransport) throws -> KeyTransport {
         do {
             return try read()
         } catch let error as OMEMOCryptoError {
-            let wasRead = state.withLock { $0.sessions[delivery.sessionKey]?.readDeliveries.contains(delivery.digest) == true }
-            throw wasRead ? OMEMOCryptoError.replayedMessage : error
+            throw wasRead(delivery) ? OMEMOCryptoError.replayedMessage : error
+        } catch OMEMOModuleError.replayedKeyExchange where wasRead(delivery) {
+            throw OMEMOCryptoError.replayedMessage
         }
+    }
+
+    /// Why a read that takes up no key exchange leaves the one `delivery` carries: it is a copy of a message read
+    /// before, or refused.
+    func refusal(ofKeyExchange delivery: ReadDelivery) -> any Error {
+        wasRead(delivery) ? OMEMOCryptoError.replayedMessage : KeyExchangeRefusal()
+    }
+
+    private func wasRead(_ delivery: ReadDelivery) -> Bool {
+        state.withLock { $0.sessions[delivery.sessionKey]?.readDeliveries.contains(delivery.digest) == true }
     }
 
     /// Remembers a delivery once its message is shown, or found to carry only key material.

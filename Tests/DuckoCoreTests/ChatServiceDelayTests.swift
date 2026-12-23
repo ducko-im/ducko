@@ -127,4 +127,84 @@ struct ChatServiceDelayTests {
         #expect(try await roomConversation().unreadCount == 1)
         #expect(notified.calls == 1)
     }
+
+    /// The device's trust is looked up before the message is filed, and the subject that ends the history can come first.
+    @Test func `encrypted join history keeps its sent time and stays quiet when the subject arrives while its device's trust is looked up`() async throws {
+        let omemoStore = MockOMEMOStore()
+        let omemoService = OMEMOService(omemoStore: omemoStore)
+        omemoService.setAccountService(accountService)
+        omemoService.setChatService(chatService)
+        let occupancy = RoomOccupancy(nickname: "me", occupants: [], subject: nil)
+        await chatService.handleEvent(.roomJoined(room: Self.room, occupancy: occupancy, isNewlyCreated: false), accountID: accountID)
+        var stanza = try Self.roomMessage("history", stampedBy: Self.room.description)
+        stanza.body = nil
+        let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+        await omemoStore.setBeforeDeviceLoad {
+            await entered.signal()
+            await release.wait()
+        }
+
+        let accountID = accountID
+        let receiving = Task { await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "history"), accountID: accountID) }
+        await entered.wait()
+        await chatService.handleEvent(.roomSubjectChanged(room: Self.room, subject: "topic", setter: nil), accountID: accountID)
+        await release.signal()
+        await receiving.value
+
+        let stored = try #require(await transcripts.messages.first)
+        #expect(stored.timestamp == Self.sentTime)
+        #expect(try await roomConversation().unreadCount == 0)
+        #expect(notified.calls == 0)
+    }
+
+    // MARK: - Missed Join History
+
+    enum Join: CaseIterable {
+        case onConnect, duringSession, first
+    }
+
+    /// The room is stored but not published when the account connects, as at launch. A room in view counts them too, until
+    /// its window has shown them.
+    @Test(arguments: Join.allCases, [false, true])
+    func `join history counts from the room's last stored message on, quietly, and none does on a first join`(join: Join, isInView: Bool) async throws {
+        let harness = await ActionHarness()
+        var notified = 0
+        harness.environment.chatService.onIncomingMessage = { _, _ in notified += 1 }
+        // Only what came after the account was added can be missed.
+        var account = try #require(try await harness.store.fetchAccounts().first)
+        account.createdAt = Date().addingTimeInterval(-86400)
+        try await harness.store.saveAccount(account)
+        try await harness.environment.accountService.loadAccounts()
+        let lastMessage = Date().addingTimeInterval(-3600)
+        if join != .first {
+            await harness.store.addConversation(Conversation(
+                id: UUID(), accountID: harness.accountID, jid: Self.room, type: .groupchat, isMuted: false, lastMessageDate: lastMessage,
+                unreadCount: 0, roomNickname: "alice", rejoinsOnConnect: join == .onConnect, createdAt: Date()
+            ))
+        }
+        try await harness.connect()
+        if join == .onConnect {
+            try await harness.completeJoin(of: Self.room)
+        } else {
+            try await harness.joinLeavingBookmark(Self.room)
+        }
+        if isInView {
+            let room = try #require(try await harness.storedRoom(Self.room))
+            await harness.environment.chatService.selectConversation(room.id, accountID: harness.accountID)
+        }
+
+        for (id, offset) in [("earlier", -60.0), ("missed", 60)] {
+            let stamp = lastMessage.addingTimeInterval(offset).formatted(.iso8601)
+            await harness.transport.simulateReceive("""
+            <message from='\(Self.room)/bob' to='\(testJIDString)/ducko' type='groupchat' id='\(id)'><body>\(id)</body>\
+            <delay xmlns='urn:xmpp:delay' from='\(Self.room)' stamp='\(stamp)'/></message>
+            """)
+        }
+        try await eventually { await harness.transcripts.messages.count == 2 }
+        await harness.environment.chatService.finishQueuedOperations()
+
+        #expect(try await harness.storedRoom(Self.room)?.unreadCount == (join == .first ? 0 : 1))
+        #expect(notified == 0)
+        await harness.close()
+    }
 }

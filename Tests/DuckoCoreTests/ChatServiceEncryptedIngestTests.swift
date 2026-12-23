@@ -154,6 +154,16 @@ struct ChatServiceEncryptedIngestTests {
         #expect(stored.lastMessagePreview == "hello")
     }
 
+    @Test func `The archive's undecryptable copy that decrypts live stays uncounted before the read position`() async throws {
+        await transcripts.addMessage(undecryptablePlaceholder(stanzaID: "ducko-2", serverID: "S1"))
+        try await store.updateConversation(conversation.id) { $0.readPosition = ReadPosition(messageID: UUID(), timestamp: Date()) }
+
+        await receive(makeEncryptedStanza(from: .bare(peer), id: "ducko-2", serverID: "S1"), body: "hello")
+
+        #expect(notified.calls == 1)
+        #expect(try await storedConversation().unreadCount == 0)
+    }
+
     @Test func `A correction that reached the undecryptable copy first is what the decrypted message announces`() async throws {
         let placeholder = undecryptablePlaceholder(stanzaID: "ducko-2", serverID: "S1")
         await transcripts.addMessage(placeholder)

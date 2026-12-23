@@ -200,4 +200,163 @@ struct ChatServiceRoomArchiveTests {
         #expect(try await harness.transcripts.findMessage(serverID: "arch-m1", conversationID: harness.room.id)?.id == ownID)
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
+
+    // MARK: - The User's Own Message under a New Occupant ID
+
+    enum OwnCopy: CaseIterable {
+        case catchUp, joinHistory
+    }
+
+    /// The message this device sent as `m1` and never saw confirmed.
+    private func addUnconfirmedMessage(to harness: ArchiveHarness, isEncrypted: Bool = false) async -> UUID {
+        let id = UUID()
+        await harness.transcripts.addMessage(ChatMessage(
+            id: id, conversationID: harness.room.id, stanzaID: "m1", fromJID: roomJID.description, body: "hello",
+            timestamp: Date(timeIntervalSince1970: 1_772_272_800), isOutgoing: true, awaitsAcknowledgement: true, isDelivered: false,
+            isEdited: false, type: "groupchat", isEncrypted: isEncrypted
+        ))
+        return id
+    }
+
+    /// `m1` as the room returns it from an occupant id it gave the user before.
+    private func copy(serverID: String = "R1", body: String = "hello", payload: String = "") -> RoomEntry {
+        RoomEntry(nick: "alice", occupantID: "occupant-earlier", id: "m1", serverID: serverID, stamp: "10:00:00", body: body, payload: payload)
+    }
+
+    private func catchUp(_ entries: [RoomEntry], in harness: ArchiveHarness) async throws {
+        await harness.transport.clearSentBytes()
+        var answered: Set<String> = []
+        let catchUp = try await harness.startCatchUp(answered: &answered)
+        try await harness.answerNextQuery(with: entries, complete: true, answered: &answered)
+        await catchUp.value
+    }
+
+    /// Has the room confirm the user's join, so what it stamps next is its history.
+    private func joinRoom(in harness: ArchiveHarness) async {
+        let occupancy = RoomOccupancy(nickname: "alice", occupants: [], subject: nil, ownOccupantID: "occupant-alice")
+        await harness.chatService.handleEvent(.roomJoined(room: roomJID, occupancy: occupancy, isNewlyCreated: false), accountID: harness.accountID)
+    }
+
+    private func replay(serverID: String? = "R1", in harness: ArchiveHarness) async {
+        var message = XMPPMessage(type: .groupchat, to: JID.parse(testJIDString), id: "m1")
+        message.from = JID.parse("\(roomJID)/alice")
+        message.body = "hello"
+        message.element.addChild(DuckoXMPP.XMLElement(
+            name: "delay", namespace: XMPPNamespaces.delay, attributes: ["from": roomJID.description, "stamp": "2026-02-28T10:00:00Z"]
+        ))
+        if let serverID {
+            message.element.addChild(DuckoXMPP.XMLElement(
+                name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": serverID, "by": roomJID.description]
+            ))
+        }
+        let author = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-earlier")
+        await harness.chatService.handleEvent(.roomMessageReceived(message, author: author), accountID: harness.accountID)
+    }
+
+    @Test(arguments: [[OwnCopy.catchUp], [.joinHistory], [.catchUp, .joinHistory], [.joinHistory, .catchUp]])
+    func `A copy of the user's unconfirmed message under an earlier occupant id confirms it and adds no row`(copies: [OwnCopy]) async throws {
+        let harness = try await ArchiveHarness.connect()
+        let ownID = await addUnconfirmedMessage(to: harness)
+        await joinRoom(in: harness)
+
+        for origin in copies {
+            switch origin {
+            case .catchUp: try await catchUp([copy()], in: harness)
+            case .joinHistory: await replay(in: harness)
+            }
+        }
+
+        let stored = try await harness.storedMessages()
+        #expect(stored.map(\.id) == [ownID])
+        #expect(stored.first?.serverID == "R1")
+        #expect(stored.first?.mayNotHaveBeenSent == false)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// Nothing else tells such a copy apart from another occupant's.
+    @Test func `A replayed copy without a trusted stanza-id confirms nothing and is stored as received`() async throws {
+        let harness = try await ArchiveHarness.connect()
+        let ownID = await addUnconfirmedMessage(to: harness)
+        await joinRoom(in: harness)
+
+        await replay(serverID: nil, in: harness)
+
+        let stored = try await harness.storedMessages()
+        #expect(stored.count == 2)
+        #expect(stored.first { $0.id == ownID }?.mayNotHaveBeenSent == true)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The message confirms once, so whoever reuses its id and text afterwards is someone else.
+    @Test(arguments: [false, true])
+    func `A second copy under the same id is stored as the other occupant's`(atOnce: Bool) async throws {
+        let harness = try await ArchiveHarness.connect()
+        let ownID = await addUnconfirmedMessage(to: harness)
+        await joinRoom(in: harness)
+
+        if atOnce {
+            async let first: Void = replay(in: harness)
+            async let second: Void = replay(serverID: "R2", in: harness)
+            _ = await (first, second)
+        } else {
+            try await catchUp([copy(), copy(serverID: "R2")], in: harness)
+        }
+
+        let stored = try await harness.storedMessages()
+        #expect(stored.count == 2)
+        #expect(stored.first { $0.id == ownID }?.serverID != nil)
+        #expect(stored.first { $0.id != ownID }?.isOutgoing == false)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test func `An entry with the unconfirmed message's id but another text is stored as received`() async throws {
+        let harness = try await ArchiveHarness.connect()
+        let ownID = await addUnconfirmedMessage(to: harness)
+
+        try await catchUp([copy(body: "something else")], in: harness)
+
+        let stored = try await harness.storedMessages()
+        #expect(stored.count == 2)
+        #expect(stored.first { $0.id == ownID }?.serverID == nil)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The sending device never encrypts for itself, so what this device could read came from someone else.
+    @Test(arguments: [false, true])
+    func `An encrypted copy confirms the user's message only when this device could not read it`(isReadable: Bool) async throws {
+        let harness = try await ArchiveHarness.connect()
+        let ownID = await addUnconfirmedMessage(to: harness, isEncrypted: true)
+        let accountJID = try #require(BareJID.parse(testJIDString))
+        var stanza = XMPPMessage(type: .groupchat, to: JID.parse(testJIDString), id: "m1")
+        stanza.from = JID.parse("\(roomJID)/alice")
+        var encrypted = DuckoXMPP.XMLElement(name: "encrypted", namespace: XMPPNamespaces.omemo)
+        encrypted.addChild(DuckoXMPP.XMLElement(name: "payload"))
+        stanza.element.addChild(encrypted)
+        let entry = ArchivedMessage(messageID: "R1", forwarded: ForwardedMessage(message: stanza, timestamp: "2026-02-28T10:00:00Z"))
+        var read = await harness.chatService.archiveRead(
+            of: harness.room, roomSupportsOccupantIDs: true, isCatchUp: true, countsSince: nil, accountID: harness.accountID
+        )
+        read.decrypted["R1"] = EncryptedContent(encryptedOutcome(of: stanza, body: isReadable ? "hello" : nil, reason: .notForThisDevice))
+
+        _ = try await harness.chatService.storeArchivedEntry(entry, in: harness.room, read: read, accountJID: accountJID, accountID: harness.accountID)
+
+        let stored = try await harness.storedMessages()
+        #expect(stored.count == (isReadable ? 2 : 1))
+        #expect(stored.first { $0.id == ownID }?.serverID == (isReadable ? nil : "R1"))
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// Confirming tells only that the room has the message.
+    @Test func `A correction under the earlier occupant id is refused after its message was confirmed`() async throws {
+        let harness = try await ArchiveHarness.connect()
+        _ = await addUnconfirmedMessage(to: harness)
+        var correction = RoomEntry.correction("m2", of: "m1", body: "changed", at: "10:01:00")
+        correction.nick = "alice"
+        correction.occupantID = "occupant-earlier"
+
+        try await catchUp([copy(), correction], in: harness)
+
+        #expect(try await harness.storedMessages().map(\.body) == ["hello"])
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
 }

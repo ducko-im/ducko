@@ -35,6 +35,7 @@ public struct DefaultXMPPClientFactory: XMPPClientFactory {
         builder.withModule(mucModule)
         let pepModule = PEPModule()
         pepModule.registerNotifyInterest(XMPPNamespaces.bookmarks2)
+        pepModule.registerNotifyInterest(XMPPNamespaces.displayedSynchronization)
         pepModule.registerNotifyInterest(XMPPNamespaces.avatarMetadata)
         pepModule.registerNotifyInterest(XMPPNamespaces.omemoDevices)
         pepModule.registerNotifyInterest(XMPPNamespaces.omemoLegacyDeviceList)

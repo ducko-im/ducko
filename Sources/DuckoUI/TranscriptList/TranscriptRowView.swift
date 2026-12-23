@@ -50,8 +50,8 @@ struct TranscriptRowView: View {
             switch context {
             case let .chat(windowState):
                 VStack(spacing: 0) {
-                    if let first = grid.firstMessage, first.startsDay {
-                        DaySeparator(date: first.message.timestamp)
+                    if let first = grid.firstMessage {
+                        RowSeparator(row: first)
                     }
                     ImageGridRow(grid: grid, windowState: windowState)
                         .padding(.top, rowSpacing(fileGroup: grid.fileGroup, startsGroup: grid.startsGroup))
@@ -82,13 +82,56 @@ private struct ChatMessageRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if row.startsDay {
-                DaySeparator(date: row.message.timestamp)
-            }
+            RowSeparator(row: row)
 
             MessageBubbleView(row: row, windowState: windowState)
                 .messageRowFrame(row)
         }
+    }
+}
+
+/// What is drawn above a message: the line that tells new messages from seen ones, or the date of the day it starts.
+private struct RowSeparator: View {
+    let row: TranscriptRow.Message
+
+    var body: some View {
+        if row.startsNewMessages {
+            NewMessagesLine(date: row.startsDay ? row.message.timestamp : nil)
+        } else if row.startsDay {
+            DaySeparator(date: row.message.timestamp)
+        }
+    }
+}
+
+/// The line above the first message the user had not seen. `date` is set when that message also starts a day.
+private struct NewMessagesLine: View {
+    let date: Date?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            rule
+            Text(label)
+                .font(.caption)
+                .fontWeight(.semibold)
+                .fixedSize()
+            rule
+        }
+        .foregroundStyle(.red)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("new-messages-line")
+    }
+
+    private var label: String {
+        guard let date else { return "New messages" }
+        return "\(date.formatted(date: .abbreviated, time: .omitted)) · New messages"
+    }
+
+    private var rule: some View {
+        Rectangle()
+            .frame(height: 1)
+            .opacity(0.55)
     }
 }
 

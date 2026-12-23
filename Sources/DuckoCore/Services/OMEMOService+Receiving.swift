@@ -6,8 +6,16 @@ extension OMEMOService {
     /// Files a live OMEMO message the module read, or could not read, and keeps the sessions it moved on. `roomAuthor`
     /// is who sent a room or room private message, as its outer stanza showed it.
     func handleEncryptedMessageReceived(_ message: XMPPMessage, outcome: OMEMOReceiveOutcome, roomAuthor: RoomAuthorIdentity?, accountID: UUID) async {
+        // Read before the first wait, since the subject that ends a room's join history can be handled meanwhile, and
+        // catch-up can end.
+        let isInRoom = message.messageType == .groupchat
+        let roomArrival = isInRoom ? message.from.flatMap { chatService?.roomArrival(of: message, in: $0.bareJID, accountID: accountID) } : nil
+        let directArrival = isInRoom ? nil : chatService?.directArrival(of: message, accountID: accountID)
         let content = await encryptedContent(of: outcome, accountID: accountID)
-        await chatService?.receiveEncryptedMessage(message, content: content, origin: .live, roomAuthor: roomAuthor, accountID: accountID)
+        await chatService?.receiveEncryptedMessage(
+            message, content: content, origin: .live, roomAuthor: roomAuthor, roomArrival: roomArrival, directArrival: directArrival,
+            accountID: accountID
+        )
         await saveSessions(accountID: accountID)
     }
 

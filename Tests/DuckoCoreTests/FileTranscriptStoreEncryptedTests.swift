@@ -215,7 +215,8 @@ extension FileTranscriptStoreTests {
                 let placeholder = encrypted(stanzaID: "ducko-3", serverID: "S1", isUndecryptable: true)
                 try await store.appendMessage(placeholder)
                 try await store.appendAmendment(
-                    TranscriptAmendment(action: earlier, targetMessageID: placeholder.id, body: "corrected"), conversationID: conversationID
+                    TranscriptAmendment(action: earlier, targetMessageID: placeholder.id, body: "corrected", isFromUntrustedDevice: true),
+                    conversationID: conversationID
                 )
 
                 try await store.appendAmendment(
@@ -226,6 +227,26 @@ extension FileTranscriptStoreTests {
                 #expect(message.body == (earlier == .retract ? "" : "corrected"))
                 #expect(message.isRetracted == (earlier == .retract))
                 #expect(!message.isUndecryptable)
+                // What shows is still the untrusted device's.
+                #expect(message.isFromUntrustedDevice)
+            }
+        }
+
+        /// The message or its files can still be the untrusted device's.
+        @Test func `A message from an untrusted device stays marked when a trusted one corrects it`() async throws {
+            try await withTemporaryDirectory { dir in
+                let store = FileTranscriptStore(baseDirectory: dir)
+                var message = encrypted(stanzaID: "ducko-4", serverID: "S2", isUndecryptable: false)
+                message.isFromUntrustedDevice = true
+                try await store.appendMessage(message)
+
+                try await store.appendAmendment(
+                    TranscriptAmendment(action: .edit, targetMessageID: message.id, body: "corrected"), conversationID: conversationID
+                )
+
+                let stored = try #require(try await store.fetchMessages(for: conversationID, before: nil, limit: 10).first)
+                #expect(stored.body == "corrected")
+                #expect(stored.isFromUntrustedDevice)
             }
         }
     }

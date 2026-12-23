@@ -472,6 +472,14 @@
         </implements>
         <implements>
             <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0490.html"/>
+                <xmpp:version>1.1.0</xmpp:version>
+                <xmpp:status>complete</xmpp:status>
+                <xmpp:note xml:lang="en">Server-assisted publishing is not used</xmpp:note>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0493.html"/>
                 <xmpp:version>0.1.1</xmpp:version>
                 <xmpp:status>complete</xmpp:status>

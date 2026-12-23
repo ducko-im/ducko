@@ -107,7 +107,7 @@ struct ChatServiceEncryptedRoutingTests {
     func `an applied encrypted correction or retraction is reported as the event a plaintext one comes in`(isRetraction: Bool) async throws {
         await transcripts.addMessage(ownEncryptedMessage(stanzaID: "m1"))
         let reported = EventLog()
-        chatService.onDecryptedAmendment = { event, _ in reported.events.append(event) }
+        chatService.onDecryptedAmendment = { event, _, _ in reported.events.append(event) }
         let stanza = encryptedStanza(from: "\(testJIDString)/phone", to: contact.description, id: "c5")
 
         await chatService.receiveEncryptedMessage(
@@ -133,7 +133,7 @@ struct ChatServiceEncryptedRoutingTests {
             isOutgoing: true, isDelivered: false, isEdited: false, type: "chat"
         ))
         let reported = EventLog()
-        chatService.onDecryptedAmendment = { event, _ in reported.events.append(event) }
+        chatService.onDecryptedAmendment = { event, _, _ in reported.events.append(event) }
         let correction = plaintextAmendment(of: "m1", body: "hello", from: "\(testJIDString)/phone", to: contact.description)
 
         await chatService.handleEvent(.messageCarbonSent(ForwardedMessage(message: correction, timestamp: nil)), accountID: accountID)
@@ -569,26 +569,33 @@ struct ChatServiceEncryptedRoutingTests {
 
     /// A room's correction names the message by its own id, and a retraction by the stanza-id the room assigned to it.
     @Test(arguments: [true, false])
-    func `a decrypted room correction or retraction applies to the occupant's encrypted message and is reported`(isRetraction: Bool) async throws {
+    func `a decrypted room correction or retraction applies to the occupant's encrypted message and is reported, marked when its device is not trusted`(
+        isRetraction: Bool
+    ) async throws {
         let carol = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-carol")
         await transcripts.addMessage(ChatMessage(
             id: UUID(), conversationID: roomChat.id, stanzaID: "m1", serverID: "R1", fromJID: "carol", roomSender: RoomSenderIdentity(carol), body: "helo",
             timestamp: Date(), isOutgoing: false, isDelivered: false, isEdited: false, type: "groupchat", isEncrypted: true
         ))
         let reported = EventLog()
-        chatService.onDecryptedAmendment = { event, _ in reported.events.append(event) }
+        chatService.onDecryptedAmendment = { event, isFromUntrustedDevice, _ in
+            reported.events.append(event)
+            reported.untrusted.append(isFromUntrustedDevice)
+        }
         let stanza = encryptedStanza(type: .groupchat, from: "\(room)/carol", to: testJIDString, id: "r7")
 
-        await chatService.receiveEncryptedMessage(
-            stanza,
-            content: EncryptedContent(encryptedOutcome(of: stanza, body: "hello", elements: [amendment(of: isRetraction ? "R1" : "m1", isRetraction: isRetraction)])),
-            origin: .live, roomAuthor: carol, accountID: accountID
+        let content = EncryptedContent(
+            encryptedOutcome(of: stanza, body: "hello", elements: [amendment(of: isRetraction ? "R1" : "m1", isRetraction: isRetraction)]),
+            isFromUntrustedDevice: true
         )
+
+        await chatService.receiveEncryptedMessage(stanza, content: content, origin: .live, roomAuthor: carol, accountID: accountID)
 
         let stored = try await messages(in: roomChat)
         #expect(stored.count == 1)
         #expect(isRetraction ? stored.first?.isRetracted == true : stored.first?.body == "hello")
-        #expect(reported.events.count == 1)
+        #expect(stored.first?.isFromUntrustedDevice == true)
+        #expect(reported.untrusted == [true])
     }
 
     /// A carbon shows no presence, so a received copy's author is told apart by the occupant id the room stamped on its
@@ -842,9 +849,10 @@ private func legacyStamp(_ minute: Int) -> Date {
     Date(timeIntervalSince1970: 1_772_359_200 + TimeInterval(minute * 60))
 }
 
-/// The events `onDecryptedAmendment` reported.
+/// The events `onDecryptedAmendment` reported, and whether each came from an untrusted device.
 private final class EventLog {
     var events: [XMPPEvent] = []
+    var untrusted: [Bool] = []
 }
 
 private func amendment(of originalID: String, isRetraction: Bool) -> DuckoXMPP.XMLElement {

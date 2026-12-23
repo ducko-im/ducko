@@ -2,6 +2,8 @@
 public enum OMEMOReceiveOutcome: Sendable {
     case decrypted(OMEMODecryptedMessage)
     case undecryptable(OMEMOUndecryptableReason)
+    /// An archive returned a message this device read before, live or from the archive, so there is nothing new to show.
+    case alreadyRead
 }
 
 /// An OMEMO message as its sender wrote it.

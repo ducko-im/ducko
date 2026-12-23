@@ -39,7 +39,7 @@ struct DockStatusIconTests {
         try await environment.accountService.applySetting(.isEnabled(true), to: accountID)
         try await eventually { NSApplication.shared.dockTile.badgeLabel == "3" }
 
-        try await store.markConversationRead(conversation.id)
+        try await store.updateConversation(conversation.id) { $0.unreadCount = 0 }
         try await environment.chatService.loadConversations(for: accountID)
         try await eventually { NSApplication.shared.dockTile.badgeLabel == nil }
         withExtendedLifetime(dockIcon) {}

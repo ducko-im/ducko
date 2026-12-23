@@ -14,7 +14,7 @@ actor CLIEventHandler {
         self.reportsRoomJoinRefusals = reportsRoomJoinRefusals
     }
 
-    func handleEvent(_ event: XMPPEvent, accountID: UUID) {
+    func handleEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) {
         switch event {
         case let .messageReceived(message):
             if message.hasClassifiedEvent { return }
@@ -62,7 +62,7 @@ actor CLIEventHandler {
              .omemoEncryptedMessageReceived, .omemoRecipientsPartial:
             break
         }
-        guard let output = formatter.formatEvent(event, accountID: accountID) else { return }
+        guard let output = formatter.formatEvent(event, isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID) else { return }
         print(output)
     }
 

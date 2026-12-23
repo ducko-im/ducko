@@ -61,6 +61,32 @@ enum ChatServiceMUCTests {
             #expect(conversations[0].roomOccupantID == "occupant-me")
         }
 
+        /// The history a room sends right after a join can store the room, unlisted, just before the join does.
+        @Test
+        @MainActor
+        func `A joined room is listed with its nickname when a message stored it first`() async throws {
+            let store = makeStore()
+            let service = makeChatService(store: store, transcripts: makeTranscripts())
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await store.installConversationWriteGate(entered: entered, release: release)
+            let occupancy = RoomOccupancy(nickname: "me", occupants: [], subject: nil, ownOccupantID: "occupant-me")
+
+            let joining = Task { @MainActor in
+                await service.handleEvent(.roomJoined(room: testRoomJID, occupancy: occupancy, isNewlyCreated: false), accountID: testAccountID)
+            }
+            await entered.wait()
+            await service.handleEvent(.roomMessageReceived(makeGroupMessage(from: testRoomJID, senderNickname: "other", body: "Hi")), accountID: testAccountID)
+            await release.signal()
+            await joining.value
+
+            let conversations = try await store.fetchConversations(for: testAccountID)
+            #expect(conversations.count == 1)
+            #expect(conversations.first?.isListed == true)
+            #expect(conversations.first?.roomNickname == "me")
+            #expect(conversations.first?.roomOccupantID == "occupant-me")
+            #expect(service.openConversations.first?.isListed == true)
+        }
+
         @Test
         @MainActor
         func `A join stores the user's new occupant id under an unchanged nickname`() async throws {

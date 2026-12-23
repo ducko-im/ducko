@@ -10,6 +10,8 @@ enum EncryptedContent {
     /// `time` affix. `isFromUntrustedDevice` marks a message from a device the user has not trusted for encryption.
     case decrypted(XMPPMessage, sentTime: String?, isFromUntrustedDevice: Bool)
     case undecryptable(UndecryptableReason)
+    /// An archived copy of a message this device read before, which shows nothing.
+    case alreadyRead
 
     init(_ outcome: OMEMOReceiveOutcome, isFromUntrustedDevice: Bool = false) {
         switch outcome {
@@ -24,6 +26,8 @@ enum EncryptedContent {
             case .changedIdentityKey: .undecryptable(.changedIdentityKey)
             case .senderHidden: .undecryptable(.senderHidden)
             }
+        case .alreadyRead:
+            self = .alreadyRead
         }
     }
 }
@@ -42,15 +46,20 @@ extension ChatService {
     /// Files an encrypted message: a decrypted one as its sender wrote it, an amendment on the message it names, and
     /// one that cannot be read as a notice. Elements next to the encrypted payload are outside the encryption, so only
     /// the stanza's ids, delay and addresses are read from it. `roomAuthor` is who sent a live room or room private
-    /// message, as the room's module saw its stanza.
+    /// message, as the room's module saw its stanza. `roomArrival` is how a room message arrived and `directArrival` how
+    /// any other live one did, read when it did. Without it, that is read now.
     func receiveEncryptedMessage(
-        _ stanza: XMPPMessage, content: EncryptedContent, origin: EncryptedMessageOrigin, roomAuthor: RoomAuthorIdentity? = nil, accountID: UUID
+        _ stanza: XMPPMessage, content: EncryptedContent, origin: EncryptedMessageOrigin, roomAuthor: RoomAuthorIdentity? = nil,
+        roomArrival: RoomArrival? = nil, directArrival: DirectArrival? = nil, accountID: UUID
     ) async {
         if stanza.messageType == .groupchat {
-            guard case .live = origin else { return }
-            await receiveEncryptedRoomMessage(stanza, content: content, roomAuthor: roomAuthor, accountID: accountID)
+            guard case .live = origin, let room = stanza.from?.bareJID else { return }
+            let roomArrival = roomArrival ?? self.roomArrival(of: stanza, in: room, accountID: accountID)
+            await receiveEncryptedRoomMessage(stanza, content: content, roomAuthor: roomAuthor, roomArrival: roomArrival, accountID: accountID)
         } else {
-            await receiveEncryptedChatMessage(stanza, content: content, origin: origin, roomAuthor: roomAuthor, accountID: accountID)
+            await receiveEncryptedChatMessage(
+                stanza, content: content, origin: origin, directArrival: directArrival, roomAuthor: roomAuthor, accountID: accountID
+            )
         }
     }
 
@@ -68,30 +77,41 @@ extension ChatService {
     /// Files a live encrypted room message. The room echoes the user's own messages, and the sending device never
     /// encrypts for itself. An undecryptable echo of a row this device stored therefore only records on that row that
     /// the room has the message.
-    private func receiveEncryptedRoomMessage(_ stanza: XMPPMessage, content: EncryptedContent, roomAuthor: RoomAuthorIdentity?, accountID: UUID) async {
-        guard let from = stanza.from, case let .full(occupant) = from else { return }
+    private func receiveEncryptedRoomMessage(
+        _ stanza: XMPPMessage, content received: EncryptedContent, roomAuthor: RoomAuthorIdentity?, roomArrival: RoomArrival, accountID: UUID
+    ) async {
+        guard case let .full(occupant) = stanza.from else { return }
         let room = occupant.bareJID
         let metadata = InboundMessageMetadata(stanza)
-        let (sentTime, isJoinHistory) = roomArrival(of: stanza, in: room, accountID: accountID)
+        let serverID = trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(room, accountID: accountID))
+        let sentTime = roomArrival.sentTime
         let isOwn = await isOwnRoomEcho(stanza, ofEncrypted: true, body: "", author: roomAuthor, accountID: accountID)
         // One from the user that matches no row this device sent came from another device of theirs, and shows its
         // notice.
-        if isOwn, case .undecryptable = content,
+        if isOwn, case .undecryptable = received,
            let ownRow = await ownRow(echoedBy: metadata, ofEncrypted: true, body: "", in: room, accountID: accountID) {
-            try? await recordEcho(of: ownRow, serverID: trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(room, accountID: accountID)))
+            try? await recordEcho(of: ownRow, serverID: serverID)
             return
         }
-        let content = checkingTime(of: content, sentAt: sentTime)
-        if case let .decrypted(message, _, _) = content,
-           await applyAmendment(carriedBy: message, chatWith: from, sentAt: sentTime, roomAuthor: roomAuthor, isDecrypted: true, accountID: accountID) {
+        let content = checkingTime(of: received, sentAt: sentTime)
+        if case let .decrypted(message, _, isFromUntrustedDevice) = content,
+           await applyAmendment(
+               carriedBy: message, chatWith: .full(occupant), sentAt: sentTime, roomAuthor: roomAuthor, isDecrypted: true,
+               isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID
+           ) {
             return
         }
         // A message claiming to come from a room the user has no conversation with creates none.
         guard let conversation = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
         else { return }
+        // Only a message this device could not read can be its own, since it never encrypts for itself.
+        if roomArrival.isJoinHistory, !isOwn, case .undecryptable = received, let serverID,
+           await confirmOwnMessage(echoedBy: metadata, ofEncrypted: true, body: "", serverID: serverID, in: conversation) {
+            return
+        }
         let arrival = EncryptedArrival(
             stanza: stanza, content: content, sender: occupant.resourcePart, roomSender: roomAuthor.map(RoomSenderIdentity.init), isOutgoing: isOwn,
-            sentTime: sentTime, isReplayed: isJoinHistory
+            sentTime: sentTime, isReplayed: roomArrival.isJoinHistory, counts: roomArrival.counts
         )
         let outcome = await ingestEncryptedMessage(arrival, in: conversation, accountID: accountID)
         await takeUpEncryptedMessage(arrival, storedAs: outcome, in: conversation, accountID: accountID)
@@ -101,23 +121,28 @@ extension ChatService {
     /// of a sent carbon, else the sender. A live private message's sender is `roomAuthor`, and a carbon's is read from
     /// the forwarded stanza.
     private func receiveEncryptedChatMessage(
-        _ stanza: XMPPMessage, content: EncryptedContent, origin: EncryptedMessageOrigin, roomAuthor liveRoomAuthor: RoomAuthorIdentity?, accountID: UUID
+        _ stanza: XMPPMessage, content: EncryptedContent, origin: EncryptedMessageOrigin, directArrival: DirectArrival? = nil,
+        roomAuthor liveRoomAuthor: RoomAuthorIdentity?, accountID: UUID
     ) async {
         // Captured before the first wait, so the resource lock learned below advances in arrival order.
         let lockSequence = nextLockSequence()
         let isSentCarbon = if case .carbon(isOutgoing: true, _) = origin { true } else { false }
         guard let peer = isSentCarbon ? stanza.to : stanza.from else { return }
-        let sentTime = switch origin {
-        case .live: sentTime(of: stanza, accountID: accountID)
-        case let .carbon(_, sentTime): sentTime
+        let arrived = switch origin {
+        case .live: directArrival ?? self.directArrival(of: stanza, accountID: accountID)
+        case let .carbon(_, sentTime): DirectArrival(sentTime: sentTime, isHeld: false)
         }
+        let sentTime = arrived.sentTime
         let roomAuthor = switch origin {
         case .live: liveRoomAuthor
         case .carbon: carbonRoomAuthor(of: stanza, chatWith: peer, accountID: accountID)
         }
         let content = checkingTime(of: content, sentAt: sentTime)
-        if case let .decrypted(message, _, _) = content,
-           await applyAmendment(carriedBy: message, chatWith: peer, sentAt: sentTime, roomAuthor: roomAuthor, isDecrypted: true, accountID: accountID) {
+        if case let .decrypted(message, _, isFromUntrustedDevice) = content,
+           await applyAmendment(
+               carriedBy: message, chatWith: peer, sentAt: sentTime, roomAuthor: roomAuthor, isDecrypted: true,
+               isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID
+           ) {
             return
         }
         guard let chat = await chat(with: peer, accountID: accountID) else { return }
@@ -127,7 +152,8 @@ extension ChatService {
         }
         let arrival = EncryptedArrival(
             stanza: stanza, content: content, sender: chat.occupant?.resourcePart ?? peer.bareJID.description,
-            roomSender: chat.occupant == nil ? nil : roomAuthor.map(RoomSenderIdentity.init), isOutgoing: isOutgoing, sentTime: sentTime
+            roomSender: chat.occupant == nil ? nil : roomAuthor.map(RoomSenderIdentity.init), isOutgoing: isOutgoing, sentTime: sentTime,
+            isHeld: arrived.isHeld
         )
         let outcome = await ingestEncryptedMessage(arrival, in: chat.conversation, accountID: accountID)
         await takeUpEncryptedMessage(arrival, storedAs: outcome, in: chat.conversation, accountID: accountID)
@@ -160,29 +186,38 @@ extension ChatService {
     /// message gets. Returns nil when there is nothing to store or the message could not be stored.
     @discardableResult
     func ingestEncryptedMessage(_ arrival: EncryptedArrival, in conversation: Conversation, accountID: UUID) async -> EncryptedMessageStoreOutcome? {
-        guard var message = await transcriptRow(for: arrival, in: conversation, accountID: accountID) else { return nil }
-        let outcome: EncryptedMessageStoreOutcome
+        guard let message = await transcriptRow(for: arrival, in: conversation, accountID: accountID) else { return nil }
         do {
-            outcome = try await transcripts.storeEncryptedMessage(message, fromArchive: false)
+            let handling = ArrivalHandling(source: .live, counts: arrival.counts, isReplayed: arrival.isReplayed, isHeld: arrival.isHeld)
+            let stored = try await runArrival(of: message, in: conversation, accountID: accountID, handling) { [self] in
+                try await storedArrival(of: message, as: transcripts.storeEncryptedMessage(message, fromArchive: false))
+            }
+            guard let stored else { return .duplicate }
+            await announce(stored, in: conversation, isQuiet: arrival.isReplayed)
+            return stored.outcome
         } catch {
             log.warning("Could not store an encrypted message")
             log.debug("Could not store an encrypted message: \(error)")
             return nil
         }
+    }
+
+    /// The row `message` reads as after it was stored with `outcome`, or nil when a copy was stored already.
+    func storedArrival(of message: ChatMessage, as outcome: EncryptedMessageStoreOutcome) async -> StoredArrival? {
         switch outcome {
         case .inserted:
-            await persistAndNotify(message, in: conversation, accountID: accountID, isStored: true, isReplayed: arrival.isReplayed)
+            return StoredArrival(message: message)
         case let .upgraded(placeholderID, timestamp):
-            // The archive's undecryptable copy now reads as this message, which is new to the user. The row is read
-            // back, because a correction that reached the copy first keeps its text.
-            message.id = placeholderID
-            message.timestamp = timestamp
-            let stored = try? await transcripts.findMessage(id: placeholderID, conversationID: conversation.id)
-            await persistAndNotify(stored ?? message, in: conversation, accountID: accountID, isStored: true, isReplayed: arrival.isReplayed)
+            // The undecryptable copy now reads as this message, which is new to the user. The row is read back, because
+            // a correction that reached the copy first keeps its text.
+            var filledIn = message
+            filledIn.id = placeholderID
+            filledIn.timestamp = timestamp
+            let stored = try? await transcripts.findMessage(id: placeholderID, conversationID: message.conversationID)
+            return StoredArrival(message: stored ?? filledIn, outcome: outcome)
         case .duplicate:
-            break
+            return nil
         }
-        return outcome
     }
 
     /// The row an encrypted message is stored as: its ids from the stanza, the rest from what was encrypted. Nil for a
@@ -216,6 +251,8 @@ extension ChatService {
             message.isUndecryptable = true
             message.undecryptableReason = reason
             return message
+        case .alreadyRead:
+            return nil
         }
     }
 
@@ -275,6 +312,10 @@ struct EncryptedArrival {
     var roomSender: RoomSenderIdentity?
     let isOutgoing: Bool
     let sentTime: Date
-    /// Room history replayed on join, which neither counts as unread nor draws attention.
+    /// Room history replayed on join, which draws no attention.
     var isReplayed = false
+    /// Whether the account's server kept it while the user was away, as `DirectArrival` tells.
+    var isHeld = false
+    /// Whether it can count as unread.
+    var counts = true
 }

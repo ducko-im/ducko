@@ -26,6 +26,7 @@ final class ConversationRecord {
     var plaintextRequestConfirmed: Bool = false
     var occupantNickname: String?
     var lastReadTimestamp: Date?
+    var lastReadMessageID: UUID?
     var createdAt: Date
 
     init(

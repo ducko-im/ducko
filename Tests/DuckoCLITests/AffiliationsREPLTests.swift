@@ -168,7 +168,7 @@ private struct ConnectedRoomSession {
         let accountService = environment.accountService
         let accountID = try await accountService.createAccount(jidString: "alice@example.com", host: "example.com", port: 5222)
         let connection = Task { @MainActor in try await accountService.connect(accountID: accountID, password: "secret") }
-        await simulateNoTLSConnect(transport)
+        await signInWithoutTLS(on: transport)
         for _ in 0 ..< 100 where accountService.connectedClient(for: accountID) == nil {
             try await Task.sleep(for: .milliseconds(20))
         }

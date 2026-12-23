@@ -21,6 +21,17 @@ public actor FileTranscriptStore: TranscriptStore {
     /// within a single per-day file.
     private var uuidIndex: [UUID: (UUID, String)] = [:]
 
+    /// What each date file read so far held, by conversationID and date string, so looking for an ID that is stored
+    /// nowhere, as an archive sync does for every new message, does not read the whole history each time.
+    private var readFiles: [UUID: [String: ReadFile]] = [:]
+
+    /// The stanza and server IDs a date file held when it was `size` bytes long. Files are only ever appended to, also by
+    /// another process, so one that still has that size holds the same.
+    private struct ReadFile {
+        let size: Int
+        let ids: Set<String>
+    }
+
     private static let newline = Data("\n".utf8)
 
     /// Creates a store using the default transcripts directory under `BuildEnvironment.appSupportDirectory`.
@@ -290,9 +301,9 @@ public actor FileTranscriptStore: TranscriptStore {
     }
 
     public func findMessages(stanzaID: String, conversationID: UUID) async throws -> [ChatMessage] {
-        // Full multi-file scan, not the `stanzaIndex` fast path: that index holds one day per stanzaID, so a colliding
-        // stanza ID would surface only that day's file. Callers need the duplicates in the other files too.
-        let dateFiles = try listDateFiles(for: conversationID)
+        // Looks in every file that can hold the ID, not only the day `stanzaIndex` names: that index holds one day per
+        // stanzaID, and callers need the messages with a colliding ID in the other files too.
+        let dateFiles = try listDateFiles(for: conversationID, thatCanHold: stanzaID)
         var matches: [ChatMessage] = []
         for (_, fileURL) in dateFiles {
             let messages = try readAndMaterialize(fileURL: fileURL, conversationID: conversationID)
@@ -310,12 +321,8 @@ public actor FileTranscriptStore: TranscriptStore {
                 return match
             }
         }
-        // Slow path: scan all date files
-        return try findMessage(in: conversationID) { $0.serverID == serverID }
-    }
-
-    public func messageExists(stanzaID: String, conversationID: UUID) async throws -> Bool {
-        try await findMessage(stanzaID: stanzaID, conversationID: conversationID) != nil
+        // Slow path: scan the date files that can hold it
+        return try findMessage(in: conversationID, withID: serverID) { $0.serverID == serverID }
     }
 
     public func messageExists(serverID: String, conversationID: UUID) async throws -> Bool {
@@ -342,7 +349,7 @@ public actor FileTranscriptStore: TranscriptStore {
                 return match
             }
         }
-        return try findMessage(in: conversationID, where: matches)
+        return try findMessage(in: conversationID, withID: stanzaID, where: matches)
     }
 
     // MARK: - Days
@@ -365,6 +372,7 @@ public actor FileTranscriptStore: TranscriptStore {
         }
         stanzaIndex[conversationID] = nil
         serverIndex[conversationID] = nil
+        readFiles[conversationID] = nil
         uuidIndex = uuidIndex.filter { $0.value.0 != conversationID }
     }
 
@@ -428,11 +436,12 @@ public actor FileTranscriptStore: TranscriptStore {
         try handle.write(contentsOf: data)
     }
 
-    /// Walks date files newest-first and returns the first message matching the predicate.
+    /// Walks date files newest-first and returns the first message matching the predicate. With `id`, the predicate
+    /// must match only messages with that stanza or server ID, since files known not to hold it are skipped.
     private func findMessage(
-        in conversationID: UUID, where predicate: (ChatMessage) -> Bool
+        in conversationID: UUID, withID id: String? = nil, where predicate: (ChatMessage) -> Bool
     ) throws -> ChatMessage? {
-        let dateFiles = try listDateFiles(for: conversationID)
+        let dateFiles = try listDateFiles(for: conversationID, thatCanHold: id)
         for (_, fileURL) in dateFiles {
             let messages = try readAndMaterialize(fileURL: fileURL, conversationID: conversationID)
             if let match = messages.first(where: predicate) {
@@ -442,14 +451,19 @@ public actor FileTranscriptStore: TranscriptStore {
         return nil
     }
 
-    /// Lists date files for a conversation, sorted newest first.
-    private func listDateFiles(for conversationID: UUID) throws -> [(dateString: String, url: URL)] {
+    /// Lists date files for a conversation, sorted newest first. With the stanza or server ID `id`, it leaves out the files
+    /// known not to hold it.
+    private func listDateFiles(for conversationID: UUID, thatCanHold id: String? = nil) throws -> [(dateString: String, url: URL)] {
         let dir = conversationDirectory(for: conversationID)
         guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
-        let contents = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        let contents = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: id == nil ? nil : [.fileSizeKey])
         return contents
             .filter { $0.pathExtension == "jsonl" }
             .map { (dateString: $0.deletingPathExtension().lastPathComponent, url: $0) }
+            .filter { dateString, url in
+                guard let id, let file = readFiles[conversationID]?[dateString], !file.ids.contains(id) else { return true }
+                return (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize != file.size
+            }
             .sorted { $0.dateString > $1.dateString } // newest first
     }
 
@@ -485,7 +499,11 @@ public actor FileTranscriptStore: TranscriptStore {
         }
 
         applyAmendments(amendments, to: &accumulator.messages, stanzaToID: accumulator.stanzaToID, serverToID: &accumulator.serverToID)
-        return accumulator.order.compactMap { accumulator.messages[$0] }
+        let messages = accumulator.order.compactMap { accumulator.messages[$0] }
+        readFiles[conversationID, default: [:]][dateString] = ReadFile(
+            size: data.count, ids: Set(messages.lazy.flatMap { [$0.stanzaID, $0.serverID] }.compactMap(\.self))
+        )
+        return messages
     }
 
     private func readNotes(fileURL: URL, conversationID: UUID) -> [TimelineNote] {

@@ -490,6 +490,28 @@ struct FormatterEventContractTests {
         )
     }
 
+    /// `isRetraction` picks a retraction over a correction.
+    @Test(arguments: [true, false])
+    func `a correction or retraction from an untrusted device is marked as a message from one is`(isRetraction: Bool) throws {
+        let from = JID.bare(peer)
+        let event: XMPPEvent = isRetraction
+            ? .messageRetracted(originalID: "m1", from: from, messageType: .chat)
+            : .messageCorrected(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: from, messageType: .chat)
+        func line(_ formatter: some CLIFormatter, marked: Bool) throws -> String {
+            let line = formatter.formatEvent(event, isFromUntrustedDevice: marked, accountID: accountID)
+            return try #require(line)
+        }
+        func record(marked: Bool) throws -> [String: String] {
+            try JSONDecoder().decode([String: String].self, from: Data(line(JSONFormatter(), marked: marked).utf8))
+        }
+
+        #expect(try line(PlainFormatter(), marked: true) == line(PlainFormatter(), marked: false) + " [untrusted device]")
+        #expect(try line(ANSIFormatter(), marked: true) == line(ANSIFormatter(), marked: false) + " \u{001B}[33m[untrusted device]\u{001B}[0m")
+        let unmarked = try record(marked: false)
+        #expect(unmarked["untrusted_device"] == nil)
+        #expect(try record(marked: true) == unmarked.merging(["untrusted_device": "true"]) { $1 })
+    }
+
     private func expectMessage(
         _ format: (any CLIFormatter) -> String?, json: [String: String], human: String, color: String,
         ansiHuman: String? = nil, ansiTail: String = "", sentAt: Date? = nil

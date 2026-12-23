@@ -112,4 +112,8 @@ extension OMEMOReceiveOutcome {
     var reason: OMEMOUndecryptableReason? {
         if case let .undecryptable(reason) = self { reason } else { nil }
     }
+
+    var isAlreadyRead: Bool {
+        if case .alreadyRead = self { true } else { false }
+    }
 }

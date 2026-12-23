@@ -1,14 +1,33 @@
 import DuckoXMPP
 import Foundation
 
+/// How a live message of a room arrived.
+struct RoomArrival {
+    let sentTime: Date
+    /// Whether it is history the room replays on join.
+    let isJoinHistory: Bool
+    /// Whether it can count as unread. History does when it is not older than the newest message the room had stored
+    /// when the join went out, as `isMissed` compares the two.
+    let counts: Bool
+}
+
+/// How a live 1:1 or private message arrived.
+struct DirectArrival {
+    let sentTime: Date
+    /// Whether the account's server kept it while the user was away, and delivered it before the account's archive was
+    /// caught up on.
+    let isHeld: Bool
+}
+
 extension ChatService {
-    /// When a live `message` was sent: the time a delay stamped by the account's server or the message's room names,
-    /// else now.
-    func sentTime(of message: XMPPMessage, accountID: UUID) -> Date {
-        delayStamp(of: message, accountID: accountID)?.sentTime ?? Date()
+    /// When a live 1:1 or private `message` was sent, and whether the account's server held it. Its server stamps a delay
+    /// on one it kept, which names when it was sent. Read before the first wait, because catch-up can end meanwhile.
+    func directArrival(of message: XMPPMessage, accountID: UUID) -> DirectArrival {
+        let delay = delayStamp(of: message, accountID: accountID)
+        return DirectArrival(sentTime: delay?.sentTime ?? Date(), isHeld: delay != nil && isCatchingUp(on: .account, accountID: accountID))
     }
 
-    func delayStamp(of message: XMPPMessage, accountID: UUID) -> DelayStamp? {
+    private func delayStamp(of message: XMPPMessage, accountID: UUID) -> DelayStamp? {
         DelayStamp(in: message, accountJID: resolvedAccountJID(for: accountID))
     }
 
@@ -16,10 +35,17 @@ extension ChatService {
     /// when the room stamped it and the room's subject, which ends the history, has not come yet. A room stamps only
     /// the history it replays, so only then does its delay name when the message was sent. Read before the first wait,
     /// because the subject can be handled meanwhile.
-    func roomArrival(of message: XMPPMessage, in room: BareJID, accountID: UUID) -> (sentTime: Date, isJoinHistory: Bool) {
+    func roomArrival(of message: XMPPMessage, in room: BareJID, accountID: UUID) -> RoomArrival {
         let delay = delayStamp(of: message, accountID: accountID)
-        let isJoinHistory = delay?.isFromRoom == true && roomService.isReplayingHistory(in: room, accountID: accountID)
-        guard let delay, !delay.isFromRoom || isJoinHistory else { return (Date(), isJoinHistory) }
-        return (delay.sentTime, isJoinHistory)
+        guard let delay, delay.isFromRoom else {
+            return RoomArrival(sentTime: delay?.sentTime ?? Date(), isJoinHistory: false, counts: true)
+        }
+        guard roomService.isReplayingHistory(in: room, accountID: accountID) else {
+            return RoomArrival(sentTime: Date(), isJoinHistory: false, counts: true)
+        }
+        let start = roomService.joinHistoryStart(in: room, accountID: accountID)
+        return RoomArrival(
+            sentTime: delay.sentTime, isJoinHistory: true, counts: isMissed(sentAt: delay.sentTime, since: start, accountID: accountID)
+        )
     }
 }

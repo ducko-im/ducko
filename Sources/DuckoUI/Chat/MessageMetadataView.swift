@@ -138,7 +138,7 @@ struct MessageMetadataView: View {
     private static let editedLabel = "Edited"
 
     private var untrustedDeviceLabel: String {
-        "Sent from a device you haven't trusted"
+        "Sent or changed from a device you haven't trusted"
     }
 
     private var editedTooltip: String {

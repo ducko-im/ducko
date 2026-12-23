@@ -202,6 +202,48 @@ struct OMEMOReceivingTests {
         #expect(body == (bobStartedSession ? nil : "hi"))
     }
 
+    /// Reading an archive again, or scrolling back past messages received live, meets the same copies. Older history takes
+    /// up no key exchange, and a sender's first messages all repeat the session's.
+    @Test(arguments: [true, false])
+    func `an archived copy of a message read before is told apart, and a live one shows nothing`(allowsKeyExchange: Bool) async throws {
+        let messages = try await [parties.aliceSends([bodyElement("one")], id: "m1"), parties.aliceSends([bodyElement("two")], id: "m2")]
+        for message in messages {
+            try parties.bob.handleMessage(message)
+        }
+
+        for message in messages {
+            #expect(try isKeyExchange(#require(message.element.child(named: "encrypted"))))
+            let outcome = parties.bob.receiveArchivedMessage(message, sender: nil, isRoomPrivateMessage: false, allowsKeyExchange: allowsKeyExchange)
+            #expect(outcome?.isAlreadyRead == true)
+            #expect(parties.bob.receiveForwardedMessage(message) == nil)
+        }
+    }
+
+    @Test func `older history refuses a key exchange not read before`() async throws {
+        let message = try await parties.aliceSends([bodyElement("one")], id: "m1")
+
+        #expect(parties.bob.receiveArchivedMessage(message, sender: nil, isRoomPrivateMessage: false, allowsKeyExchange: false) == nil)
+    }
+
+    /// Its key belongs to the message read before, and what it carries does not.
+    @Test func `a corrupt message that repeats the session's key exchange is not taken for a copy`() async throws {
+        let message = try await parties.aliceSends([bodyElement("one")], id: "m1")
+        try parties.bob.handleMessage(message)
+        var corrupt = message
+        var encrypted = try #require(message.element.child(named: "encrypted"))
+        encrypted.children = encrypted.children.map { child in
+            guard case let .element(element) = child, element.name == "payload" else { return child }
+            var payload = XMLElement(name: "payload")
+            payload.addText("AAAA")
+            return .element(payload)
+        }
+        corrupt.element.children = [.element(encrypted)]
+
+        let outcome = parties.bob.receiveArchivedMessage(corrupt, sender: nil, isRoomPrivateMessage: false, allowsKeyExchange: true)
+
+        #expect(outcome?.isAlreadyRead != true)
+    }
+
     /// Only what the encryption covers counts: a receipt, marker or chat state next to the payload could be anyone's.
     @Test func `a receipt request and chat state inside the envelope are acted on, and those next to the payload are not`() async throws {
         let receipts = ReceiptsModule()

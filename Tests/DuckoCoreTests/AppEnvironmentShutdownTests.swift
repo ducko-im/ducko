@@ -72,6 +72,76 @@ enum AppEnvironmentShutdownTests {
         }
     }
 
+    struct ArrivalDraining {
+        /// The message may come from nowhere else, so neither the disconnect nor the shutdown's cancellation drops it.
+        @Test
+        @MainActor
+        func `messages waiting to be stored when the account disconnects are stored and counted before the shutdown returns`() async throws {
+            let store = MockPersistenceStore()
+            let transcripts = MockTranscriptStore()
+            let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
+            let accountID = try await environment.accountService.createAccount(jidString: testJIDString)
+            let contact = try #require(BareJID(localPart: "contact", domainPart: "example.com"))
+            await store.addConversation(Conversation(
+                id: UUID(), accountID: accountID, jid: contact, type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
+            ))
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await store.installConversationWriteGate(entered: entered, release: release)
+            for id in ["m1", "m2"] {
+                var message = XMPPMessage(type: .chat, to: JID.parse(testJIDString), id: id)
+                message.from = .bare(contact)
+                message.body = id
+                environment.accountService.onEvent?(.messageReceived(message), accountID)
+            }
+            await entered.wait()
+            // Armed: the second message waits for the first in the chat's queue.
+            try await eventually { environment.chatService.conversationQueues.values.first?.pending == 2 }
+
+            await environment.accountService.disconnect(accountID: accountID)
+            let shutdown = Task { await environment.shutdown(within: .seconds(5)) }
+            await release.signal()
+            await shutdown.value
+
+            #expect(await Set(transcripts.messages.map(\.body)) == ["m1", "m2"])
+            #expect(try await store.fetchConversations(for: accountID).first?.unreadCount == 2)
+        }
+    }
+
+    struct ArrivalDropping {
+        /// Stored after the deletion, it would leave a transcript the user asked to delete.
+        @Test
+        @MainActor
+        func `a message still waiting to be stored when its account is deleted with its history is not stored`() async throws {
+            let store = MockPersistenceStore()
+            let transcripts = MockTranscriptStore()
+            let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
+            let accountID = try await environment.accountService.createAccount(jidString: testJIDString)
+            let contact = try #require(BareJID(localPart: "contact", domainPart: "example.com"))
+            await store.addConversation(Conversation(
+                id: UUID(), accountID: accountID, jid: contact, type: .chat, isMuted: false, unreadCount: 0, createdAt: Date()
+            ))
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await store.installConversationWriteGate(entered: entered, release: release)
+            for id in ["m1", "m2"] {
+                var message = XMPPMessage(type: .chat, to: JID.parse(testJIDString), id: id)
+                message.from = .bare(contact)
+                message.body = id
+                environment.accountService.onEvent?(.messageReceived(message), accountID)
+            }
+            await entered.wait()
+            try await eventually { environment.chatService.conversationQueues.values.first?.pending == 2 }
+
+            let waiting = environment.chatService.conversationQueues.values.first?.tail
+
+            await environment.removeAccount(accountID, includeHistory: true)
+            await release.signal()
+            await waiting?.value
+            await environment.shutdown(within: .seconds(5))
+
+            #expect(await !transcripts.messages.contains { $0.body == "m2" })
+        }
+    }
+
     struct ServiceTaskDraining {
         @Test
         @MainActor

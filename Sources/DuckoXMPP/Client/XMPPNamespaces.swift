@@ -53,6 +53,7 @@ public enum XMPPNamespaces {
     public static let pubsubPublish = "http://jabber.org/protocol/pubsub#publish"
     public static let pubsubPublishOptions = "http://jabber.org/protocol/pubsub#publish-options"
     public static let bookmarks2 = "urn:xmpp:bookmarks:1"
+    public static let displayedSynchronization = "urn:xmpp:mds:displayed:0"
     public static let avatarData = "urn:xmpp:avatar:data"
     public static let avatarMetadata = "urn:xmpp:avatar:metadata"
     public static let vcardAvatarUpdate = "vcard-temp:x:update"

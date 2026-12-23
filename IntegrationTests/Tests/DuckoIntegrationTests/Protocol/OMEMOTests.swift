@@ -252,8 +252,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let lockBody = "lock-\(UUID().uuidString.prefix(8))"
                 try await harness.environment.chatService.sendMessage(to: aliceJID, body: lockBody, accountID: ctx.bob.accountID)
 
-                // learnResourceLock runs in the same handler invocation immediately before persistAndNotify, so a
-                // persisted inbound from Bob implies the lock is set. Wait for that before Alice replies.
+                // The lock is learned right after the message is stored, with no wait in between, so a stored inbound from
+                // Bob implies that it is set. Wait for that before Alice replies.
                 let aliceBobConversation = try await harness.environment.chatService.openConversation(for: bobJID, accountID: ctx.alice.accountID)
                 try await ctx.alice.waitForCondition {
                     let messages = await harness.environment.chatService.loadMessages(for: aliceBobConversation.id)

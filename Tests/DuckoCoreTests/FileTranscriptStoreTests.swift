@@ -728,21 +728,6 @@ enum FileTranscriptStoreTests {
         }
 
         @Test
-        func `Message exists check`() async throws {
-            try await withTemporaryDirectory { dir in
-                let store = FileTranscriptStore(baseDirectory: dir)
-                let msg = makeMessage(stanzaID: "exists", body: "hi")
-                try await store.appendMessage(msg)
-
-                let exists = try await store.messageExists(stanzaID: "exists", conversationID: testConversationID)
-                #expect(exists == true)
-
-                let notExists = try await store.messageExists(stanzaID: "nope", conversationID: testConversationID)
-                #expect(notExists == false)
-            }
-        }
-
-        @Test
         func `(stanzaID, fromJID) dedup ignores outgoing rows whose fromJID is the recipient`() async throws {
             // Regression: outgoing 1:1 messages persist `fromJID = recipient`
             // (so server carbon copies dedup via stanzaID), so a fresh inbound

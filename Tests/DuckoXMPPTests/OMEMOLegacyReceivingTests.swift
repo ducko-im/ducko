@@ -87,6 +87,21 @@ struct OMEMOLegacyReceivingTests {
         #expect(reference.module.allSessionEntries().isEmpty == (arrival == .scrollback))
     }
 
+    @Test(arguments: [true, false])
+    func `an archived copy of a reference message read before is told apart, and a live one shows nothing`(allowsKeyExchange: Bool) throws {
+        let reference = try ReferenceBob()
+        for index in [0, 1] {
+            try reference.module.handleMessage(reference.message(index))
+        }
+
+        for index in [0, 1] {
+            let message = try reference.message(index)
+            let outcome = reference.module.receiveArchivedMessage(message, sender: nil, isRoomPrivateMessage: false, allowsKeyExchange: allowsKeyExchange)
+            #expect(outcome?.isAlreadyRead == true)
+            #expect(reference.module.receiveForwardedMessage(message) == nil)
+        }
+    }
+
     enum Tampering: CaseIterable {
         case mac, versionByte
     }

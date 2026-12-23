@@ -24,6 +24,7 @@ struct ChatWindowFixture {
         type: Conversation.ConversationType = .chat,
         linkPreviewFetcher: any LinkPreviewFetcher = NoOpLinkPreviewFetcher(),
         clientFactory: any XMPPClientFactory = DefaultXMPPClientFactory(),
+        requireTLS: Bool = true,
         loads: Bool = true
     ) async throws -> ChatWindowFixture {
         let store = MockPersistenceStore()
@@ -36,6 +37,7 @@ struct ChatWindowFixture {
             jid: aliceJID,
             isEnabled: true,
             connectOnLaunch: false,
+            requireTLS: requireTLS,
             createdAt: Date()
         )
         await store.addAccount(account)

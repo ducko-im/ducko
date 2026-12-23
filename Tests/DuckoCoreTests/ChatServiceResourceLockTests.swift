@@ -586,7 +586,7 @@ extension ChatServiceResourceLockTests {
 
             let entered = AsyncSemaphore()
             let release = AsyncSemaphore()
-            await harness.store.installMarkConversationReadGate(entered: entered, release: release)
+            await harness.store.installFetchConversationsGate(entered: entered, release: release)
             let overtaken = Task { @MainActor in
                 await harness.chatService.selectConversation(first, accountID: harness.accountID)
             }
@@ -596,6 +596,7 @@ extension ChatServiceResourceLockTests {
             try #require(await markers(harness.transport, naming: "b-1") == 1)
             await release.signal()
             await overtaken.value
+            await harness.chatService.finishQueuedOperations()
 
             #expect(await displayedMarkersSent(harness.transport) == 1)
             #expect(await markers(harness.transport, naming: "a-1") == 0)
@@ -616,12 +617,14 @@ extension ChatServiceResourceLockTests {
             let first = try conversationID(harness, with: contactJID)
             let second = try conversationID(harness, with: otherJID)
 
-            let (markEntered, markRelease) = (AsyncSemaphore(), AsyncSemaphore())
-            await harness.store.installMarkConversationReadGate(entered: markEntered, release: markRelease)
+            let (publishEntered, publishRelease) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installFetchConversationsGate(entered: publishEntered, release: publishRelease)
             let overtaken = Task { @MainActor in
                 await harness.chatService.selectConversation(first, accountID: harness.accountID)
             }
-            await markEntered.wait()
+            await publishEntered.wait()
+            // The move of the read position reads the transcript too.
+            await harness.chatService.finishQueuedOperations()
             let (loadEntered, loadRelease) = (AsyncSemaphore(), AsyncSemaphore())
             await harness.transcripts.installFetchMessagesGate(entered: loadEntered, release: loadRelease)
             let later = Task { @MainActor in
@@ -629,7 +632,7 @@ extension ChatServiceResourceLockTests {
             }
             await loadEntered.wait()
             // The loaded messages are still the first chat's, and the second chat is the active one.
-            await markRelease.signal()
+            await publishRelease.signal()
             await overtaken.value
 
             #expect(await markers(harness.transport, naming: "a-1") == 0)
@@ -652,14 +655,15 @@ extension ChatServiceResourceLockTests {
             let first = try conversationID(harness, with: contactJID)
             let second = try conversationID(harness, with: otherJID)
 
-            let (markEntered, markRelease) = (AsyncSemaphore(), AsyncSemaphore())
-            await harness.store.installMarkConversationReadGate(entered: markEntered, release: markRelease)
+            let (publishEntered, publishRelease) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installFetchConversationsGate(entered: publishEntered, release: publishRelease)
             let overtaken = Task { @MainActor in
                 await harness.chatService.selectConversation(first, accountID: harness.accountID)
             }
-            await markEntered.wait()
+            await publishEntered.wait()
             await harness.chatService.selectConversation(second, accountID: harness.accountID)
             try #require(await markers(harness.transport, naming: "b-1") == 1)
+            await harness.chatService.finishQueuedOperations()
             let (loadEntered, loadRelease) = (AsyncSemaphore(), AsyncSemaphore())
             await harness.transcripts.installFetchMessagesGate(entered: loadEntered, release: loadRelease)
             let again = Task { @MainActor in
@@ -667,7 +671,7 @@ extension ChatServiceResourceLockTests {
             }
             await loadEntered.wait()
             // The first chat is the active one again, and the loaded messages are still the second chat's.
-            await markRelease.signal()
+            await publishRelease.signal()
             await overtaken.value
 
             #expect(await markers(harness.transport, naming: "b-1") == 1)
@@ -686,6 +690,7 @@ extension ChatServiceResourceLockTests {
             )
             let id = try conversationID(harness, with: contactJID)
             await harness.chatService.selectConversation(id, accountID: harness.accountID)
+            await harness.chatService.finishQueuedOperations()
             try #require(publishedUnreadCount(harness, id) == 0)
 
             let entered = AsyncSemaphore()
@@ -728,6 +733,7 @@ extension ChatServiceResourceLockTests {
             await harness.chatService.selectConversation(id, accountID: harness.accountID)
             await release.signal()
             await delivery.value
+            await harness.chatService.finishQueuedOperations()
 
             #expect(await markers(harness.transport, naming: "in-2") == 1)
             #expect(publishedUnreadCount(harness, id) == 0)
@@ -743,18 +749,26 @@ extension ChatServiceResourceLockTests {
             )
             let id = try conversationID(harness, with: contactJID)
             await harness.chatService.selectConversation(id, accountID: harness.accountID)
+            await harness.chatService.finishQueuedOperations()
 
-            let entered = AsyncSemaphore()
-            let release = AsyncSemaphore()
-            await harness.store.installMarkConversationReadGate(entered: entered, release: release)
+            let (recording, record) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installConversationWriteGate(entered: recording, release: record)
             let delivery = Task { @MainActor in
                 await harness.chatService.handleEvent(
                     .messageReceived(makeInbound(from: full(contactJID, "phone"), body: "more", id: "in-2")), accountID: harness.accountID
                 )
             }
+            await recording.wait()
+            let (recorded, publish) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installFetchConversationsGate(entered: recorded, release: publish)
+            await record.signal()
+            await recorded.wait()
+            // The next write is that of the read position, since the message is recorded on the conversation.
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installConversationWriteGate(entered: entered, release: release)
+            await publish.signal()
             await entered.wait()
-            // The marker went out before the read count was written.
-            #expect(await markers(harness.transport, naming: "in-2") == 1)
+            try await eventually { await markers(harness.transport, naming: "in-2") == 1 }
             await harness.chatService.selectConversation(nil)
             await release.signal()
             await delivery.value
@@ -762,6 +776,57 @@ extension ChatServiceResourceLockTests {
             #expect(publishedUnreadCount(harness, id) == 0)
             let stored = try await harness.store.fetchConversations(for: harness.accountID).first { $0.id == id }
             #expect(stored?.unreadCount == 0)
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `A message that arrives after an overtaken selection while its read position is written keeps its badge`() async throws {
+            let harness = try await makeConnectedHarness(modules: [ReceiptsModule()])
+            await harness.chatService.handleEvent(
+                .messageReceived(makeInbound(from: full(contactJID, "phone"), body: "hi", id: "in-1")), accountID: harness.accountID
+            )
+            let id = try conversationID(harness, with: contactJID)
+
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installConversationWriteGate(entered: entered, release: release)
+            await harness.chatService.selectConversation(id, accountID: harness.accountID)
+            await entered.wait()
+            await harness.chatService.selectConversation(nil)
+            let delivery = Task { @MainActor in
+                await harness.chatService.handleEvent(
+                    .messageReceived(makeInbound(from: full(contactJID, "phone"), body: "more", id: "in-2")), accountID: harness.accountID
+                )
+            }
+            // Armed: the message waits in the chat's queue behind the write.
+            try await eventually { harness.chatService.conversationQueues[id]?.pending == 2 }
+            await release.signal()
+            await delivery.value
+
+            #expect(publishedUnreadCount(harness, id) == 1)
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
+        /// A failed load shows nothing, so nothing was read.
+        @Test
+        @MainActor
+        func `A selection whose load fails leaves the count, and one that finds no messages clears it`() async throws {
+            let harness = try await makeConnectedHarness(modules: [])
+            let chat = Conversation(
+                id: UUID(), accountID: harness.accountID, jid: contactJID, type: .chat, isMuted: false, unreadCount: 2, createdAt: Date()
+            )
+            await harness.store.addConversation(chat)
+            try await harness.chatService.loadConversations(for: harness.accountID)
+
+            await harness.transcripts.setFetchMessagesError(CancellationError())
+            await harness.chatService.selectConversation(chat.id, accountID: harness.accountID)
+            await harness.chatService.finishQueuedOperations()
+            #expect(publishedUnreadCount(harness, chat.id) == 2)
+
+            await harness.transcripts.setFetchMessagesError(nil)
+            await harness.chatService.selectConversation(chat.id, accountID: harness.accountID)
+            await harness.chatService.finishQueuedOperations()
+            #expect(publishedUnreadCount(harness, chat.id) == 0)
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
     }

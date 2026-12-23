@@ -176,7 +176,7 @@ struct ChatServicePinTests {
         let release = AsyncSemaphore()
         await store.installConversationWriteGate(entered: entered, release: release)
 
-        let storing = Task { await service.persistAndNotify(message, in: chat, accountID: accountA) }
+        let storing = Task { await service.receiveMessage(message, in: chat, accountID: accountA) }
         let held = try await boundedOutcome { await entered.wait() }
         try #require(held != nil)
         try await service.setMuted(true, conversationID: chat.id, accountID: accountA)

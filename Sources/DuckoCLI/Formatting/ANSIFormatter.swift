@@ -15,6 +15,8 @@ struct ANSIFormatter: CLIFormatter {
         static let bold = "\u{001B}[1m"
     }
 
+    private static let untrustedDeviceMark = " \(Color.yellow)[untrusted device]\(Color.reset)"
+
     // MARK: - CLIFormatter
 
     func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil, liveSendState: ChatService.LiveSendState? = nil) -> String {
@@ -35,7 +37,7 @@ struct ANSIFormatter: CLIFormatter {
             line += " \(Color.green)\(Color.dim)[encrypted]\(Color.reset)"
         }
         if message.isFromUntrustedDevice {
-            line += " \(Color.yellow)[untrusted device]\(Color.reset)"
+            line += Self.untrustedDeviceMark
         }
         if message.isEdited {
             line += " \(Color.dim)[edited]\(Color.reset)"
@@ -142,7 +144,7 @@ struct ANSIFormatter: CLIFormatter {
         "\(Color.red)error: \(error.localizedDescription)\(Color.reset)"
     }
 
-    func formatEvent(_ event: XMPPEvent, accountID: UUID) -> String? {
+    func formatEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) -> String? {
         switch event {
         case let .connected(jid): "\(Color.green)connected as \(jid)\(Color.reset)"
         case let .streamResumed(jid): "\(Color.green)stream resumed as \(jid)\(Color.reset)"
@@ -157,9 +159,9 @@ struct ANSIFormatter: CLIFormatter {
         case let .presenceSubscriptionRevoked(from: jid): "\(Color.yellow)✗ Subscription revoked by \(jid)\(Color.reset)"
         case let .deliveryReceiptReceived(messageID, from): "\(Color.dim)\u{2713} delivery receipt: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)\(Color.reset)"
         case let .chatMarkerReceived(messageID, .displayed, from): "\(Color.dim)\u{2713}\u{2713} read marker: \(messageID.collapsedToOneLine ?? "") from \(from.bareJID)\(Color.reset)"
-        case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "\(Color.yellow)message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)\(Color.reset)"
+        case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "\(Color.yellow)message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)\(Color.reset)\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
         case let .messageError(_, from, error): "\(Color.red)message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")\(Color.reset)"
-        case let .messageRetracted(originalID, from, messageType, roomAuthor): "\(Color.dim)\u{2298} message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))\(Color.reset)"
+        case let .messageRetracted(originalID, from, messageType, roomAuthor): "\(Color.dim)\u{2298} message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))\(Color.reset)\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(Color.yellow)\(room): \(occupant.nickname) joined\(Color.reset)"

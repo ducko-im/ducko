@@ -298,9 +298,7 @@ struct ChatContainerStateTests {
         // Back on A before its conversation exists: `select` can't activate it, so A's own load must.
         container.select(key("a@example.com", id))
         await release.signal()
-        try await eventually { stateA.conversation != nil && !stateA.isLoading }
-
-        #expect(chatService.activeConversationID == stateA.conversation?.id)
+        try await eventually { stateA.conversation != nil && chatService.activeConversationID == stateA.conversation?.id }
     }
 
     @Test func `a tab closed while loading never becomes the active conversation`() async throws {
@@ -355,9 +353,7 @@ struct ChatContainerStateTests {
         try await eventually { chatService.activeConversationID == nil }
 
         await release.signal()
-        try await eventually { stateB.conversation != nil && !stateB.isLoading }
-
-        #expect(chatService.activeConversationID == stateB.conversation?.id)
+        try await eventually { stateB.conversation != nil && chatService.activeConversationID == stateB.conversation?.id }
     }
 
     @Test func `the selected tab is the active conversation only while the chat window is focused`() async throws {
@@ -842,6 +838,7 @@ struct ChatContainerStateTests {
     @Test func `selecting a scrolled-up tab leaves no conversation active and still shows what arrived`() async throws {
         let fixture = try await Self.makeFixture()
         let container = fixture.container
+        container.isWindowOpen = true
         let chatService = fixture.environment.chatService
         let id = fixture.accountID
         await openAndAwaitLoad(container, "a@example.com", id)
@@ -868,6 +865,7 @@ struct ChatContainerStateTests {
     @Test func `closing the selected tab onto a scrolled-up neighbor still shows what arrived there`() async throws {
         let fixture = try await Self.makeFixture()
         let container = fixture.container
+        container.isWindowOpen = true
         let chatService = fixture.environment.chatService
         let id = fixture.accountID
         await openAndAwaitLoad(container, "a@example.com", id)

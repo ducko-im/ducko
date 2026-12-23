@@ -352,6 +352,32 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
         try modelContext.save()
     }
 
+    public func findOrInsertConversation(_ candidate: Conversation) async throws -> Conversation {
+        // Without the lock the insert still goes ahead, also for a cancelled caller, whose message would otherwise be
+        // lost. Within this process the actor alone keeps the look-up and the insert together.
+        let lock = try? await StoreLock.acquire(for: modelContainer)
+        defer { lock?.release() }
+        let accountID = candidate.accountID
+        let jid = candidate.jid.description
+        let type = candidate.type.rawValue
+        let occupantNickname = candidate.occupantNickname
+        var descriptor = FetchDescriptor<ConversationRecord>(
+            predicate: #Predicate {
+                $0.jid == jid && $0.type == type && $0.account?.id == accountID && $0.occupantNickname == occupantNickname
+            }
+        )
+        descriptor.fetchLimit = 1
+        if let stored = try modelContext.fetch(descriptor).first?.toDomain() { return stored }
+        do {
+            try upsertConversation(candidate)
+        } catch {
+            // Fetches include unsaved changes, so a failed insert left in the context would be found as stored.
+            modelContext.rollback()
+            throw error
+        }
+        return candidate
+    }
+
     @discardableResult
     public func updateConversation(_ conversationID: UUID, _ change: @Sendable (inout Conversation) -> Void) throws -> Conversation? {
         var descriptor = FetchDescriptor<ConversationRecord>(
@@ -384,18 +410,6 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
         )
         let records = try modelContext.fetch(descriptor)
         return records.compactMap { $0.toDomain() }
-    }
-
-    public func markConversationRead(_ conversationID: UUID) throws {
-        var descriptor = FetchDescriptor<ConversationRecord>(
-            predicate: #Predicate { $0.id == conversationID }
-        )
-        descriptor.fetchLimit = 1
-        if let record = try modelContext.fetch(descriptor).first {
-            record.unreadCount = 0
-            record.lastReadTimestamp = Date()
-            try modelContext.save()
-        }
     }
 
     public func deleteConversation(_ conversationID: UUID) throws {

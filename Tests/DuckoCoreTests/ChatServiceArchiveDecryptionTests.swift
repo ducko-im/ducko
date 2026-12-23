@@ -154,6 +154,11 @@ struct ChatServiceArchiveDecryptionTests {
         _ = try await harness.scrollBack([("A1", message)])
         let notice = try #require(try await harness.storedMessage(archiveID: "A1", in: contact))
         try #require(notice.isUndecryptable)
+        // Only what came after the account was added is missed.
+        var account = try #require(try await harness.chatService.store.fetchAccounts().first)
+        account.createdAt = notice.timestamp.addingTimeInterval(-86400)
+        try await harness.chatService.store.saveAccount(account)
+        try await harness.accountService.loadAccounts()
 
         try await harness.catchUp(account: [("A1", message)])
 
@@ -163,6 +168,43 @@ struct ChatServiceArchiveDecryptionTests {
         #expect(!upgraded.isUndecryptable)
         let chat = try #require(harness.chatService.openConversations.first { $0.jid == contact && $0.isDirectChat })
         #expect(try await harness.transcripts.fetchMessages(for: chat.id, before: nil, limit: 10).count(where: { $0.serverID == "A1" }) == 1)
+        // The message that can be read now counts, also in the contact list.
+        #expect(chat.unreadCount > 0)
+        #expect(try await harness.chatService.store.fetchConversations(for: harness.accountID).first { $0.id == chat.id }?.unreadCount == chat.unreadCount)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The notice shows already, so nothing is left for later messages to wait for.
+    @Test func `a notice catch-up fills in holds back no live message`() async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let message = try await bob.message([bodyElement("hi")], id: "m1")
+        _ = try await harness.scrollBack([("A1", message)])
+        let chat = try #require(harness.chatService.openConversations.first { $0.jid == contact && $0.isDirectChat })
+        // So that catch-up reads on from there.
+        await harness.chatService.captureCatchUpStart(accountID: harness.accountID)
+        await harness.transport.clearSentBytes()
+        await harness.chatService.handleEvent(
+            .rosterUpdated(RosterUpdate(receipt: 1, origin: .initial, contents: .snapshot([]), version: nil)), accountID: harness.accountID
+        )
+        let tasks = harness.chatService.takePendingTasks()
+        var answered: Set<String> = []
+        try await harness.answer(nextArchiveQuery(on: harness.transport, answered: &answered), with: [("A1", message)], from: nil, complete: false)
+        let second = try await nextArchiveQuery(on: harness.transport, answered: &answered)
+        try #require(try await harness.storedMessage(archiveID: "A1", in: contact)?.body == "hi")
+        try #require(harness.chatService.isCatchingUp(on: chat))
+
+        var live = XMPPMessage(type: .chat, to: .bare(account), id: "now")
+        live.from = JID.parse("\(contact)/desktop")
+        live.body = "now"
+        await harness.chatService.handleEvent(.messageReceived(live), accountID: harness.accountID)
+
+        #expect(try await harness.chatService.fetchShownMessages(for: chat.id, before: nil, limit: 10).map(\.body) == ["hi", "now"])
+        try await harness.answer(second, with: [], from: nil)
+        try await harness.answer(nextArchiveQuery(on: harness.transport, answered: &answered), with: [], from: room)
+        for task in tasks {
+            await task.value
+        }
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
@@ -381,7 +423,145 @@ struct ChatServiceArchiveDecryptionTests {
         try await harness.catchUp(account: [("A1", original), ("A2", correction)])
 
         let chat = try #require(harness.chatService.openConversations.first { $0.jid == contact && $0.isDirectChat })
-        #expect(try await harness.transcripts.fetchMessages(for: chat.id, before: nil, limit: 10).map(\.serverID) == ["A1"])
+        let stored = try await harness.transcripts.fetchMessages(for: chat.id, before: nil, limit: 10)
+        #expect(stored.map(\.serverID) == ["A1"])
+        #expect(stored.first?.body == "hello")
+        #expect(stored.first?.isEdited == true)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test func `an encrypted retraction catch-up decrypts retracts its message and stores no row`() async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let original = try await bob.message([bodyElement("oops")], id: "m1")
+        bob.confirmSession()
+        let retraction = try await bob.message([retractElement(of: "m1")], id: "m2")
+        var announced = 0
+        harness.chatService.onDecryptedAmendment = { _, _, _ in announced += 1 }
+
+        try await harness.catchUp(account: [("A1", original), ("A2", retraction)])
+
+        let stored = try await harness.storedMessages(in: contact)
+        #expect(stored.map(\.serverID) == ["A1"])
+        #expect(stored.first?.isRetracted == true)
+        // As a plaintext one from an archive does, it applies without a word.
+        #expect(announced == 0)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    enum EncryptedChange: CaseIterable {
+        case correction, retraction
+    }
+
+    /// A server can invent a device for a contact, and what it encrypts must not pass for the contact's.
+    @Test(arguments: EncryptedChange.allCases, [(OMEMOTrustLevel.untrusted, true), (.untrusted, false), (.trusted, false)])
+    func `a message changed from a device not trusted for encryption is marked, live and from the archive`(
+        change: EncryptedChange, device: (trust: OMEMOTrustLevel, isLive: Bool)
+    ) async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        for (deviceID, trust) in [(UInt32(200), OMEMOTrustLevel.trusted), (300, device.trust)] {
+            try await harness.omemoStore.saveTrust(OMEMOTrust(
+                accountJID: testJIDString, peerJID: contact.description, deviceID: deviceID, fingerprint: "", trustLevel: trust
+            ))
+        }
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let tablet = try TestDevice(keys: EncryptedSendHarness.device(300, preKeyID: 9).keys, jid: "\(contact)/tablet", peerBundle: harness.ownBundle)
+        let original = try await bob.message([bodyElement("helo")], id: "m1")
+        let amendment = try await tablet.message(
+            change == .correction ? [bodyElement("hello"), replaceElement(of: "m1")] : [retractElement(of: "m1")], id: "m2",
+            time: device.isLive ? Date().formatted(.iso8601) : archiveStamp
+        )
+
+        try await harness.catchUp(account: device.isLive ? [("A1", original)] : [("A1", original), ("A2", amendment)])
+        if device.isLive {
+            try #require(try await harness.storedMessage(archiveID: "A1", in: contact)?.isFromUntrustedDevice == false)
+            let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
+            let outcome = try #require(module.receiveForwardedMessage(amendment))
+            await harness.omemoService.handleEvent(
+                .omemoEncryptedMessageReceived(message: amendment, outcome: outcome, roomAuthor: nil), accountID: harness.accountID
+            )
+        }
+
+        let stored = try #require(try await harness.storedMessages(in: contact).first)
+        #expect(change == .correction ? stored.body == "hello" : stored.isRetracted)
+        #expect(stored.isFromUntrustedDevice == (device.trust == .untrusted))
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The user's own device can change only what the user sent.
+    @Test func `an archived encrypted correction by someone else than the message's sender is refused`() async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let original = try await bob.message([bodyElement("helo")], id: "m1")
+        let phone = try TestDevice(keys: EncryptedSendHarness.device(101, preKeyID: 3).keys, jid: "\(account)/phone", peerBundle: harness.ownBundle)
+        let correction = try await phone.ownMessage("changed", id: "o1", replacing: "m1")
+
+        try await harness.catchUp(account: [("A1", original), ("A2", correction)])
+
+        #expect(try await harness.storedMessages(in: contact).map(\.body) == ["helo"])
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// Older history is read newest page first.
+    @Test func `an encrypted correction read a page before its message applies once that is stored`() async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let bob = try await harness.liveSession()
+        let original = try await bob.message([bodyElement("helo")], id: "m1")
+        let correction = try await bob.message([bodyElement("hello"), replaceElement(of: "m1")], id: "m2")
+
+        let messages = try await harness.scrollBack(pages: [[("A2", correction)], [("A1", original)]])
+
+        #expect(messages.map(\.body) == ["hello"])
+        #expect(try await harness.storedMessage(archiveID: "A2", in: contact) == nil)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    enum Reader: CaseIterable {
+        case catchUp, olderHistory
+    }
+
+    /// A sender repeats its key exchange until it hears back, so the first messages of a session all carry one.
+    @Test(arguments: Reader.allCases, [false, true])
+    func `reading an encrypted correction and its message again stores no notice`(reader: Reader, isConfirmed: Bool) async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let original = try await bob.message([bodyElement("helo")], id: "m1")
+        if isConfirmed {
+            bob.confirmSession()
+        }
+        let correction = try await bob.message([bodyElement("hello"), replaceElement(of: "m1")], id: "m2")
+        try #require(correction.element.child(named: "encrypted").map(isKeyExchange) == !isConfirmed)
+        let entries = [("A1", original), ("A2", correction)]
+        try await harness.catchUp(account: entries)
+
+        switch reader {
+        case .catchUp: try await harness.catchUp(account: entries)
+        case .olderHistory: _ = try await harness.scrollBack(entries)
+        }
+
+        let stored = try await harness.storedMessages(in: contact)
+        #expect(stored.map(\.serverID) == ["A1"])
+        #expect(stored.first?.body == "hello")
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The live copy came while the server's stanza-ids were not trusted.
+    @Test func `the archive's copy of a message read live gives it the archive's id`() async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let message = try await bob.message([bodyElement("hi")], id: "m1", time: Date().formatted(.iso8601))
+        let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
+        let outcome = try #require(module.receiveForwardedMessage(message))
+        await harness.omemoService.handleEvent(
+            .omemoEncryptedMessageReceived(message: message, outcome: outcome, roomAuthor: nil), accountID: harness.accountID
+        )
+        try #require(try await harness.storedMessages(in: contact).map(\.serverID) == [nil])
+
+        try await harness.catchUp(account: [("A1", message)])
+
+        let stored = try await harness.storedMessages(in: contact)
+        #expect(stored.map(\.serverID) == ["A1"])
+        #expect(stored.first?.body == "hi")
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
@@ -511,9 +691,10 @@ private struct TestDevice {
     /// A chat message from the account to bob, as another of the account's devices sends it, encrypted for bob's device
     /// 200 and the account's device 100. The device is handed `peerBundle` for bob's device too, which encrypts its key
     /// to bob with keys bob's device lacks, but this device reads only its own.
-    func ownMessage(_ text: String, id: String) async throws -> XMPPMessage {
+    /// With `originalID`, it corrects that message.
+    func ownMessage(_ text: String, id: String, replacing originalID: String? = nil) async throws -> XMPPMessage {
         let encrypted = try await module.encryptMessage(
-            content: [bodyElement(text)], legacyBody: nil, time: archiveStamp, to: contact, recipientDeviceIDs: [200], ownDeviceIDs: [100]
+            content: [bodyElement(text)] + (originalID.map { [replaceElement(of: $0)] } ?? []), legacyBody: nil, time: archiveStamp, to: contact, recipientDeviceIDs: [200], ownDeviceIDs: [100]
         ).omemo2
         var message = XMPPMessage(type: .chat, to: JID.parse(contact.description), id: id)
         message.from = JID.parse(jid)
@@ -580,6 +761,14 @@ private func bodyElement(_ text: String) -> DuckoXMPP.XMLElement {
     return body
 }
 
+private func replaceElement(of id: String) -> DuckoXMPP.XMLElement {
+    DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": id])
+}
+
+private func retractElement(of id: String) -> DuckoXMPP.XMLElement {
+    DuckoXMPP.XMLElement(name: "retract", namespace: XMPPNamespaces.messageRetract, attributes: ["id": id])
+}
+
 private func isKeyExchange(_ encrypted: DuckoXMPP.XMLElement) -> Bool {
     encrypted.child(named: "header")?.child(named: "keys")?.children(named: "key").first?.attribute("kex") == "true"
 }
@@ -605,6 +794,7 @@ private extension EncryptedSendHarness {
     /// Runs catch-up, answering the account archive's query with `accountEntries` and the room archive's with
     /// `roomEntries`, each an archive id and the archived message.
     func catchUp(account accountEntries: [(String, XMPPMessage)], room roomEntries: [(String, XMPPMessage)] = []) async throws {
+        chatService.startSession(accountID: accountID)
         await transport.clearSentBytes()
         await chatService.handleEvent(
             .rosterUpdated(RosterUpdate(receipt: 1, origin: .initial, contents: .snapshot([]), version: nil)), accountID: accountID
@@ -624,11 +814,25 @@ private extension EncryptedSendHarness {
 
     /// Reads the chat with bob's archive back from before now, answering its query with `entries`.
     func scrollBack(_ entries: [(String, XMPPMessage)]) async throws -> [ChatMessage] {
+        try await scrollBack(pages: [entries])
+    }
+
+    /// Reads the chat with bob's archive back from before now, answering its queries with `pages` in turn, the last of
+    /// which completes the archive.
+    func scrollBack(pages: [[(String, XMPPMessage)]]) async throws -> [ChatMessage] {
         await transport.clearSentBytes()
         let fetch = Task { try await chatService.fetchServerHistory(jid: contact, accountID: accountID, before: nil, limit: 50) }
         var answered: Set<String> = []
-        try await answer(nextArchiveQuery(on: transport, answered: &answered), with: entries, from: nil)
+        for (index, page) in pages.enumerated() {
+            try await answer(nextArchiveQuery(on: transport, answered: &answered), with: page, from: nil, complete: index == pages.count - 1)
+        }
         return try await fetch.value.messages
+    }
+
+    /// What the chat with `jid` stores, newest first.
+    func storedMessages(in jid: BareJID) async throws -> [ChatMessage] {
+        let conversation = try #require(chatService.openConversations.first { $0.jid == jid && $0.isDirectChat })
+        return try await transcripts.fetchMessages(for: conversation.id, before: nil, limit: 10)
     }
 
     /// What the chat with `jid`, or the room `jid`, stores under the archive id `archiveID`.
@@ -637,7 +841,7 @@ private extension EncryptedSendHarness {
         return try await transcripts.findMessage(serverID: archiveID, conversationID: conversation.id)
     }
 
-    private func answer(_ query: ArchiveQuery, with entries: [(String, XMPPMessage)], from archive: BareJID?) async throws {
+    func answer(_ query: ArchiveQuery, with entries: [(String, XMPPMessage)], from archive: BareJID?, complete: Bool = true) async throws {
         let from = archive.map { " from='\($0)'" } ?? ""
         for (archiveID, message) in entries {
             await transport.simulateReceive(
@@ -646,7 +850,12 @@ private extension EncryptedSendHarness {
                     + "</result></message>"
             )
         }
-        await transport.simulateReceive("<iq type='result' id='\(query.iqID)'\(from)><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>")
+        let first = entries.first.map { "<first>\($0.0)</first>" } ?? ""
+        let last = entries.last.map { "<last>\($0.0)</last>" } ?? ""
+        await transport.simulateReceive(
+            "<iq type='result' id='\(query.iqID)'\(from)><fin xmlns='urn:xmpp:mam:2'\(complete ? " complete='true'" : "")>"
+                + "<set xmlns='http://jabber.org/protocol/rsm'>\(first)\(last)</set></fin></iq>"
+        )
     }
 
     private func parsedMessage(_ xml: String) throws -> XMPPMessage {

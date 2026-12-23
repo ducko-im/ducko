@@ -153,6 +153,87 @@ struct TranscriptListCoordinatorTests {
         }
     }
 
+    @Test(arguments: [(3, true), (40, false)])
+    func `new messages are shown from their line on, or to the newest one when they all fit`(count: Int, fits: Bool) {
+        let harness = ListHarness()
+        let scroller = TranscriptScroller()
+        let seen = (0 ..< 30).map { _ in makeTranscriptRow() }
+        let new = (0 ..< count).map { _ in makeTranscriptRow() }
+        harness.show(seen + new, scroller: scroller)
+
+        scroller.showNewMessages(from: new[0].id)
+        #expect(!scroller.isAtNewest)
+        harness.show(seen + [makeTranscriptRow(id: new[0].id, startsNewMessages: true)] + new.dropFirst(), scroller: scroller)
+
+        #expect(scroller.isAtNewest == fits)
+        #expect(harness.showsJumpButton == !fits)
+        if fits {
+            #expect(abs(harness.distanceFromNewest) < 1)
+        } else {
+            #expect(abs(harness.offset(ofRow: seen.count)) < 1)
+        }
+    }
+
+    @Test func `the view stays with the line as more new messages arrive, until they were read`() {
+        let harness = ListHarness()
+        let scroller = TranscriptScroller()
+        let seen = (0 ..< 30).map { _ in makeTranscriptRow() }
+        var rows = seen + [makeTranscriptRow(startsNewMessages: true)]
+        scroller.showNewMessages(from: rows[seen.count].id)
+        harness.show(rows, scroller: scroller)
+        #expect(scroller.isAtNewest)
+
+        for _ in 0 ..< 40 {
+            rows.append(makeTranscriptRow())
+            harness.show(rows, scroller: scroller)
+        }
+        #expect(!scroller.isAtNewest)
+        #expect(abs(harness.offset(ofRow: seen.count)) < 1)
+
+        scroller.scrollToNewest()
+        rows.append(makeTranscriptRow())
+        harness.show(rows, scroller: scroller)
+        #expect(scroller.isAtNewest)
+    }
+
+    @Test func `the view stays with the line when a narrower window leaves no room for all the new messages`() {
+        let harness = ListHarness()
+        let scroller = TranscriptScroller()
+        let seen = (0 ..< 30).map { _ in makeTranscriptRow() }
+        let new = (0 ..< 6).map { makeTranscriptRow(body: String(repeating: "with some more words ", count: 3), startsNewMessages: $0 == 0) }
+        scroller.showNewMessages(from: new[0].id)
+        harness.show(seen + new, scroller: scroller)
+        #expect(scroller.isAtNewest)
+
+        harness.resize(width: 160)
+
+        #expect(!scroller.isAtNewest)
+        #expect(abs(harness.offset(ofRow: seen.count)) < 1)
+    }
+
+    @Test func `new messages that were read no longer hold the view, and neither do ones the reader scrolled away from`() {
+        for reads in [true, false] {
+            let harness = ListHarness()
+            let scroller = TranscriptScroller()
+            var rows = (0 ..< 30).map { _ in makeTranscriptRow() } + [makeTranscriptRow(startsNewMessages: true)]
+            scroller.showNewMessages(from: rows[30].id)
+            harness.show(rows, scroller: scroller)
+
+            if reads {
+                scroller.releaseNewMessages()
+            } else {
+                harness.scroll(toY: harness.viewport.minY - 200)
+                harness.scroll(toY: harness.contentHeight - harness.viewport.height)
+            }
+            for _ in 0 ..< 40 {
+                rows.append(makeTranscriptRow())
+                harness.show(rows, scroller: scroller)
+            }
+
+            #expect(scroller.isAtNewest)
+        }
+    }
+
     @Test func `a cell on screen shows its row's new value`() throws {
         let harness = ListHarness()
         let scroller = TranscriptScroller()

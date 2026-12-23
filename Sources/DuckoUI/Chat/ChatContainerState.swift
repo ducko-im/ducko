@@ -16,10 +16,13 @@ public final class ChatContainerState {
     public var selectedKey: ConversationKey? {
         didSet {
             saveTabs()
+            selectedState?.isShown = isWindowOpen
             // The chat window's one file importer rebinds to the newly selected tab, so the outgoing tab's request
             // would otherwise reopen the picker when that tab comes back.
             guard let oldValue, oldValue != selectedKey else { return }
             states[oldValue]?.isShowingFileImporter = false
+            states[oldValue]?.isShown = false
+            states[oldValue]?.leaveNewMessages()
         }
     }
 
@@ -28,12 +31,19 @@ public final class ChatContainerState {
     private(set) var revealRequests = 0
 
     /// Whether the chat window is open. Saved with the tabs, so a relaunch knows whether to bring it back. Reading
-    /// positions last while it is open, so closing it puts every tab back at its newest message.
+    /// positions last while it is open, so closing it puts every tab back at its newest message. Opening it shows what
+    /// came while it was closed, also behind the window the user is in.
     public var isWindowOpen = false {
         didSet {
             saveTabs()
-            guard oldValue, !isWindowOpen else { return }
+            guard oldValue != isWindowOpen else { return }
+            selectedState?.isShown = isWindowOpen
+            guard !isWindowOpen else {
+                syncActiveConversation(showsNewMessages: true)
+                return
+            }
             for state in states.values {
+                state.leaveNewMessages()
                 state.scroller.reset(to: .newest)
             }
         }
@@ -59,7 +69,19 @@ public final class ChatContainerState {
 
     private func inViewChanged(from wasInView: Bool) {
         guard isInView != wasInView else { return }
-        syncActiveConversation()
+        syncActiveConversation(showsNewMessages: true)
+    }
+
+    /// Call when the selected chat's unread count changed. Messages that went unread, such as those catch-up found, are
+    /// shown from the first one on, and count as read only after that.
+    func unreadCountChanged() {
+        guard let selectedState else { return }
+        if selectedState.unreadCount > 0 {
+            syncActiveConversation(showsNewMessages: true)
+        } else if environment.chatService.activeConversationID != selectedState.conversation?.id {
+            // Only the active conversation is read here.
+            selectedState.newMessagesWereReadElsewhere()
+        }
     }
 
     /// Whether the user is looking at the selected chat's newest messages. Scrolled up into earlier messages, what
@@ -69,22 +91,17 @@ public final class ChatContainerState {
         isInView && (selectedState?.isAtNewest ?? false)
     }
 
-    /// Makes the selected tab the active conversation while it is seen, and no conversation otherwise.
-    private func syncActiveConversation() {
+    /// Makes the selected tab the active conversation while it is seen, and no conversation otherwise. With
+    /// `showsNewMessages`, it first shows the messages that arrived while the tab was not selected or not seen, and where
+    /// the new ones start, which can leave the newest one out of view.
+    private func syncActiveConversation(showsNewMessages: Bool) {
         if isSelectedChatSeen, let selectedState {
-            scheduleActivation(of: selectedState)
+            scheduleActivation(of: selectedState, showsNewMessages: showsNewMessages)
         } else {
             scheduleDeactivation()
-        }
-    }
-
-    /// Call once another tab is the selected one. Activation is what refreshes a tab, and a tab that is not seen is
-    /// not activated. Messages that arrived while it was not selected still have to show, so the tab is refreshed
-    /// here.
-    private func selectedTabChanged() {
-        syncActiveConversation()
-        if let selectedState {
-            Task { await selectedState.refreshMessages() }
+            if showsNewMessages, let selectedState {
+                Task { await selectedState.showNewMessages() }
+            }
         }
     }
 
@@ -156,15 +173,20 @@ public final class ChatContainerState {
         // Arriving at the newest message is what makes a chat seen, and leaving it what ends that.
         state.scroller.onIsAtNewestChange = { [weak self, weak state] in
             guard let self, let state, state === selectedState else { return }
-            syncActiveConversation()
+            syncActiveConversation(showsNewMessages: false)
         }
         states[key] = state
         orderedTabs.append(key)
         if selecting {
             selectedKey = key
-            syncActiveConversation()
+            syncActiveConversation(showsNewMessages: false)
         }
-        Task { await state.load { [weak self, weak state] in self?.canActivate(state) ?? false } }
+        Task { [weak self] in
+            await state.load()
+            // The tab may have been deselected, closed or opened anew meanwhile.
+            guard let self, state === selectedState else { return }
+            syncActiveConversation(showsNewMessages: true)
+        }
     }
 
     public func select(_ key: ConversationKey) {
@@ -172,7 +194,7 @@ public final class ChatContainerState {
         revealRequests += 1
         guard selectedKey != key else { return }
         selectedKey = key
-        selectedTabChanged()
+        syncActiveConversation(showsNewMessages: true)
     }
 
     public func selectNextTab() {
@@ -229,7 +251,7 @@ public final class ChatContainerState {
         guard selectedKey == key else { return }
         // Pick the tab that shifted into this slot, else the new last tab.
         selectedKey = orderedTabs.indices.contains(index) ? orderedTabs[index] : orderedTabs.last
-        selectedTabChanged()
+        syncActiveConversation(showsNewMessages: true)
     }
 
     public func closeAll() {
@@ -323,17 +345,10 @@ public final class ChatContainerState {
     /// now-visible tab.
     @ObservationIgnored private var activationGeneration = 0
 
-    /// True only while `state` is the selected tab's own instance and that tab is seen, so a load finishing in a
-    /// background, closed, or reopened tab, or in a window nobody is looking at, can't activate it.
-    private func canActivate(_ state: ChatWindowState?) -> Bool {
-        guard isSelectedChatSeen, let state, let selectedKey else { return false }
-        return states[selectedKey] === state
-    }
-
-    private func scheduleActivation(of state: ChatWindowState) {
+    private func scheduleActivation(of state: ChatWindowState, showsNewMessages: Bool) {
         activationGeneration += 1
         let generation = activationGeneration
-        Task { await activate(state, generation: generation) }
+        Task { await activate(state, generation: generation, showsNewMessages: showsNewMessages) }
     }
 
     /// Clears `ChatService.activeConversationID` while nobody is looking at a conversation. Otherwise
@@ -354,16 +369,36 @@ public final class ChatContainerState {
     /// directly rather than relying on the order/equality-fragile `.onChange` observers —
     /// otherwise a freshly-activated hidden tab could be marked read while showing stale
     /// messages received while it was hidden.
-    private func activate(_ state: ChatWindowState, generation: Int) async {
-        guard generation == activationGeneration, isSelectedChatSeen else { return }
-        guard let conversationID = state.conversation?.id else {
-            // A tab still loading is activated by its own `load()`. Until then the chat shown before must not stay
-            // active, or its incoming messages are marked read behind this tab, and for good if the load fails.
-            await environment.chatService.selectConversation(nil)
-            return
+    private func activate(_ state: ChatWindowState, generation: Int, showsNewMessages: Bool) async {
+        func isCurrent() -> Bool {
+            generation == activationGeneration && isSelectedChatSeen
         }
-        let accountID = state.conversation?.accountID ?? environment.accountService.accounts.first?.id
-        await environment.chatService.selectConversation(conversationID, accountID: accountID)
+        guard isCurrent() else { return }
+        let chatService = environment.chatService
+        let conversation = state.conversation
+        if chatService.activeConversationID != conversation?.id {
+            // Until this tab is activated, the chat shown before must not stay active, or its incoming messages are marked
+            // read behind this tab, and for good if this one fails to load.
+            await chatService.selectConversation(nil)
+        }
+        // A tab still loading is activated once it has loaded.
+        guard let conversation, isCurrent() else { return }
+        // Looked up first: a catch-up that ends while the new messages are shown leaves its own out of them.
+        let wasCatchingUp = chatService.isCatchingUp(on: conversation)
+        if showsNewMessages {
+            await state.showNewMessages()
+            // The transcript now puts the new messages in view, and the chat is activated once its newest one is seen.
+            guard isCurrent() else { return }
+        }
+        // Catch-up may still find messages, which show once it ends and must not be read before that.
+        let waitedForCatchUp = await chatService.finishCatchUp(of: conversation)
+        if waitedForCatchUp || wasCatchingUp {
+            guard isCurrent() else { return }
+            await state.showNewMessages()
+            guard isCurrent() else { return }
+        }
+        state.scroller.releaseNewMessages()
+        await chatService.selectConversation(conversation.id, accountID: state.resolvedAccountID)
         guard generation == activationGeneration else { return }
         await state.refreshMessages()
     }

@@ -73,9 +73,8 @@ extension ChatService {
         guard conversation.plaintextRequest?.isSame(requester: requester, reason: reason) != true else { return }
         do {
             let notes = try await transcripts.fetchNotes(for: conversation.id, since: nil, before: nil)
-            let seconds = { (date: Date) in date.timeIntervalSince1970.rounded(.down) }
-            let noted = notes.filter { $0.kind == .plaintextRequested && $0.subject == subject }.map { seconds($0.timestamp) }.max()
-            if let noted, seconds(sentTime) <= noted { return }
+            let noted = notes.filter { $0.kind == .plaintextRequested && $0.subject == subject }.map(\.timestamp.wholeSeconds).max()
+            if let noted, sentTime.wholeSeconds <= noted { return }
             let stored = try await store.updateConversation(conversation.id) {
                 guard $0.plaintextRequest?.isSame(requester: requester, reason: reason) != true else { return }
                 $0.plaintextRequest = PlaintextRequest(requester: requester, reason: reason, isConfirmed: !$0.encryptionEnabled)

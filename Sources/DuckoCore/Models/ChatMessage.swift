@@ -37,7 +37,7 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     public var isUndecryptable: Bool
     /// Why an undecryptable message could not be decrypted, when more is known than that it failed.
     public var undecryptableReason: UndecryptableReason?
-    /// A decrypted message from a device the user has not trusted for encryption.
+    /// A decrypted message from, or corrected or retracted from, a device the user has not trusted for encryption.
     public var isFromUntrustedDevice: Bool
     public var attachments: [Attachment]
 

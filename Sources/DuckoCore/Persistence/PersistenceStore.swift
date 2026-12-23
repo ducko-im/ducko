@@ -46,6 +46,9 @@ public protocol PersistenceStore: Sendable {
     func fetchConversation(jid: String, type: Conversation.ConversationType, accountID: UUID?, importSourceJID: String?) async throws -> Conversation?
     func fetchConversations(importSourceJID: String) async throws -> [Conversation]
     func upsertConversation(_ conversation: Conversation) async throws
+    /// Returns the stored conversation with `candidate`'s account, address, type and occupant nickname, or stores
+    /// `candidate` and returns it, looking and storing in one step.
+    func findOrInsertConversation(_ candidate: Conversation) async throws -> Conversation
     /// Changes an existing conversation's row and returns the conversation as stored afterwards, or `nil` when no
     /// row with that ID exists. `change` is applied to the row as it is stored, not to a copy the caller read
     /// earlier, so it writes only what it sets and cannot undo what another writer stored meanwhile. Unlike
@@ -54,7 +57,6 @@ public protocol PersistenceStore: Sendable {
     @discardableResult
     func updateConversation(_ conversationID: UUID, _ change: @Sendable (inout Conversation) -> Void) async throws -> Conversation?
     func fetchAllConversations() async throws -> [Conversation]
-    func markConversationRead(_ conversationID: UUID) async throws
     func deleteConversation(_ conversationID: UUID) async throws
 
     // MARK: - Account Cleanup

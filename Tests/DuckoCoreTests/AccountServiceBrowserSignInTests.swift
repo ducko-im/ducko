@@ -99,16 +99,16 @@ private struct RelinkFailingStore: PersistenceStore {
         try await base.upsertConversation(conversation)
     }
 
+    func findOrInsertConversation(_ candidate: Conversation) async throws -> Conversation {
+        try await base.findOrInsertConversation(candidate)
+    }
+
     func updateConversation(_ conversationID: UUID, _ change: @Sendable (inout Conversation) -> Void) async throws -> Conversation? {
         try await base.updateConversation(conversationID, change)
     }
 
     func fetchAllConversations() async throws -> [Conversation] {
         try await base.fetchAllConversations()
-    }
-
-    func markConversationRead(_ conversationID: UUID) async throws {
-        try await base.markConversationRead(conversationID)
     }
 
     func deleteConversation(_ conversationID: UUID) async throws {

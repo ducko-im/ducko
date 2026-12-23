@@ -366,8 +366,10 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
 
     private func settleOrPerformRequest() {
         guard let scroller = inputs?.scroller else { return }
-        guard isLaidOut, let request = scroller.takeRequest(holdsRow: { index(of: $0) != nil }) else {
-            settle(at: scroller.position)
+        guard isLaidOut, let request = scroller.takeRequest(
+            holdsRow: { index(of: $0) != nil }, drawsLine: { id in rows.contains { $0.id == id && $0.startsNewMessages } }
+        ) else {
+            settle(at: scroller.positionToKeep)
             return
         }
         switch request {
@@ -375,6 +377,8 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
             settle(at: .newest)
         case let .reveal(id), let .revealWhenShown(id):
             reveal(id)
+        case let .showNewMessages(id):
+            settle(at: .newMessages(from: id))
         }
     }
 
@@ -415,6 +419,7 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     private func didScroll() {
         guard !isChanging, inputs != nil else { return }
         lastScrollTime = CACurrentMediaTime()
+        inputs?.scroller.releaseNewMessages()
         settle(at: currentPosition(), afterUserScroll: true)
         noteNearOldest(afterRowChange: false)
         restCheck?.cancel()
@@ -437,11 +442,11 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     private func viewportChanged() {
         guard !isChanging, let inputs else { return }
         tableView.sizeLastColumnToFit()
-        if isLaidOut, inputs.scroller.heights.width != tableView.bounds.width {
+        if isLaidOut, inputs.scroller.heights.width != tableView.bounds.width, !inputs.scroller.isShowingNewMessagesPending {
             // At a new width every height is a guess again. While the width keeps changing, as it does on each step
             // of a window resize, only the rows on screen are measured, which is what keeps a step short. The rest of
             // the reach follows once the width has held for a moment.
-            settle(at: inputs.scroller.position, measuringOnlyVisible: true)
+            settle(at: inputs.scroller.positionToKeep, measuringOnlyVisible: true)
             widthChangeFollowUp?.cancel()
             widthChangeFollowUp = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Self.restInterval))

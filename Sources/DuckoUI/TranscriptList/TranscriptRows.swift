@@ -19,6 +19,8 @@ enum TranscriptRows {
         /// Whether there is history left to load, once the first load has finished.
         var showsTopSlot = false
         var isLoadingOlder = false
+        /// The message above which the line that tells new messages from seen ones is drawn.
+        var newMessagesStart: UUID?
         /// The message the user edits, and the text typed into its bubble.
         var editing: (id: UUID, text: String)?
     }
@@ -49,8 +51,8 @@ enum TranscriptRows {
             guard case let .message(message) = item else { return true }
             return !replacedIDs.contains(message.id)
         }
-        let positions = computeMessagePositions(items)
-        let fileGroups = fileGroupPositions(items, sending: sending)
+        let positions = computeMessagePositions(items, newMessagesStart: chat.newMessagesStart)
+        let fileGroups = fileGroupPositions(items, sending: sending, newMessagesStart: chat.newMessagesStart)
         let messagesByReference = messagesByReference(in: items)
         let transfersByID = Dictionary(transfers.all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // In a one-to-one chat with someone in your contact list, their photos load on sight. Anyone else's wait for a
@@ -72,6 +74,7 @@ enum TranscriptRows {
                     position: positions[message.id] ?? MessagePosition(isFirstInGroup: true, isLastInGroup: true),
                     isGroupchat: chat.isGroupchat,
                     startsDay: isFirstOfDay,
+                    startsNewMessages: message.id == chat.newMessagesStart,
                     replyQuote: replied.map {
                         TranscriptRow.ReplyQuote(
                             senderName: $0.isOutgoing ? "You" : $0.incomingSenderName(contactName: chat.contactName),
@@ -208,13 +211,15 @@ enum TranscriptRows {
     }
 
     /// Runs of files drawn as one bubble, the uploads after the timeline.
-    private static func fileGroupPositions(_ items: [TimelineItem], sending: [FileTransferService.ActiveTransfer]) -> [UUID: MessagePosition] {
+    private static func fileGroupPositions(
+        _ items: [TimelineItem], sending: [FileTransferService.ActiveTransfer], newMessagesStart: UUID?
+    ) -> [UUID: MessagePosition] {
         computeFileGroupPositions(items.map { item in
             switch item {
             case let .message(message): .message(message)
             case .note: .note
             }
-        } + sending.map { .sendingFile(id: $0.id, startedAt: $0.startedAt) })
+        } + sending.map { .sendingFile(id: $0.id, startedAt: $0.startedAt) }, newMessagesStart: newMessagesStart)
     }
 
     /// The loaded messages by the id a reply names them by.

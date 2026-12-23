@@ -35,7 +35,7 @@ struct ConnectedOperationSetupTests {
                 return await Self.hasSentPublish(to: XMPPNamespaces.omemoDevices, on: transport)
             }
         }
-        await simulateNoTLSConnect(transport)
+        await signInWithoutTLS(on: transport)
         await transport.waitForBlockedSend()
         try await Task.sleep(for: .milliseconds(200))
         #expect(!ran.withLock { $0 })
@@ -62,7 +62,7 @@ struct ConnectedOperationSetupTests {
                 return await Self.hasSentPublish(to: XMPPNamespaces.omemoLegacyDeviceList, on: transport)
             }
         }
-        await simulateNoTLSConnect(transport)
+        await signInWithoutTLS(on: transport)
         // A command that disconnected before the publish went out would leave nothing to hold.
         let held = try await boundedOutcome { await transport.waitForBlockedSend() }
         try #require(held != nil)

@@ -19,6 +19,11 @@ struct MessageAmendment {
     /// When it was made, which orders it among the corrections of one message: when the archive received it, or when
     /// a carried one was sent.
     let timestamp: Date
+    /// Whether it came inside an encrypted message.
+    let isDecrypted: Bool
+    /// Whether that message came from a device the user has not trusted for encryption, which marks the message it
+    /// changes.
+    let isFromUntrustedDevice: Bool
 
     var sender: AmendmentSender {
         AmendmentSender(from: from, roomAuthor: roomAuthor)
@@ -31,8 +36,12 @@ struct MessageAmendment {
     }
 
     /// The amendment `message`, made at `timestamp`, makes in `conversation`, where `roomAuthor` sent it in a room or a
-    /// room's private chat. Nil when it names no message, and for a moderation that does not come from the room itself.
-    init?(_ message: XMPPMessage, timestamp: Date, roomAuthor: RoomAuthorIdentity?, in conversation: Conversation) {
+    /// room's private chat. `isDecrypted` tells that `message` is what an encrypted one decrypted to. Nil when it names no
+    /// message, and for a moderation that does not come from the room itself.
+    init?(
+        _ message: XMPPMessage, timestamp: Date, roomAuthor: RoomAuthorIdentity?, in conversation: Conversation, isDecrypted: Bool,
+        isFromUntrustedDevice: Bool = false
+    ) {
         guard let from = message.from else { return nil }
         if let retract = message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) {
             guard let originalID = retract.attribute("id") else { return nil }
@@ -53,6 +62,8 @@ struct MessageAmendment {
         self.from = from
         self.roomAuthor = roomAuthor
         self.timestamp = timestamp
+        self.isDecrypted = isDecrypted
+        self.isFromUntrustedDevice = isFromUntrustedDevice
     }
 
     /// The event a live amendment of `messageType` comes in, for consumers that show those. A correction's text has the
@@ -83,7 +94,7 @@ extension ChatService {
         var unapplied: [MessageAmendment] = []
         var amendedIDs: Set<UUID> = []
         for amendment in amendments.sorted(by: { $0.timestamp < $1.timestamp }) {
-            if let amendedID = await apply(amendment, in: conversation, accountID: accountID, isDecrypted: false) {
+            if let amendedID = await apply(amendment, in: conversation, accountID: accountID) {
                 amendedIDs.insert(amendedID)
             } else {
                 unapplied.append(amendment)
@@ -92,19 +103,19 @@ extension ChatService {
         return (unapplied, amendedIDs)
     }
 
-    /// Applies `amendment` in `conversation`, and returns the id of the message it changed. `isDecrypted` tells that it
-    /// came inside an encrypted message.
-    func apply(_ amendment: MessageAmendment, in conversation: Conversation, accountID: UUID, isDecrypted: Bool) async -> UUID? {
+    /// Applies `amendment` in `conversation`, and returns the id of the message it changed.
+    func apply(_ amendment: MessageAmendment, in conversation: Conversation, accountID: UUID) async -> UUID? {
         switch amendment.change {
         case let .correction(newBody, replyFallbackRange):
             await applyCorrection(
                 originalID: amendment.originalID, newBody: newBody, replyFallbackRange: replyFallbackRange, by: amendment.sender,
-                in: conversation, accountID: accountID, timestamp: amendment.timestamp, isDecrypted: isDecrypted
+                in: conversation, accountID: accountID, timestamp: amendment.timestamp, isDecrypted: amendment.isDecrypted,
+                isFromUntrustedDevice: amendment.isFromUntrustedDevice
             )
         case .retraction:
             await applyRetraction(
                 originalID: amendment.originalID, by: amendment.sender, in: conversation, accountID: accountID,
-                timestamp: amendment.timestamp, isDecrypted: isDecrypted
+                timestamp: amendment.timestamp, isDecrypted: amendment.isDecrypted, isFromUntrustedDevice: amendment.isFromUntrustedDevice
             )
         case .moderation:
             await applyModeration(amendment, in: conversation)

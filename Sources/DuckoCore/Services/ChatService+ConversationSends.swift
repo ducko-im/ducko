@@ -100,7 +100,7 @@ extension ChatService {
     }
 
     /// The conversation `id` as stored now, when it is one of the account's.
-    private func storedConversation(id: UUID, accountID: UUID) async throws -> Conversation {
+    func storedConversation(id: UUID, accountID: UUID) async throws -> Conversation {
         guard let stored = try await store.fetchConversations(for: accountID).first(where: { $0.id == id }) else {
             throw ChatServiceError.conversationNotInAccount
         }

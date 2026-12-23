@@ -32,13 +32,13 @@ extension ChatService {
     /// Applies a correction from `sender`, made at `timestamp`, in `conversation`, and returns the id of the message it
     /// corrected. A correction names the message by its own id, in rooms too (XEP-0308). The corrected body is stored
     /// with its own reply quote, `replyFallbackRange`, which can differ from the original's or be gone. An encrypted
-    /// message takes only a correction that `isDecrypted`, so text the server could read never shows as encrypted. A
-    /// correction never becomes a shared file, so the key of an `aesgcm://` link it mentions is hidden before it is
-    /// stored.
+    /// message takes only a correction that `isDecrypted`, so text the server could read never shows as encrypted. One
+    /// that `isFromUntrustedDevice` marks the message as from such a device. A correction never becomes a shared file, so
+    /// the key of an `aesgcm://` link it mentions is hidden before it is stored.
     @discardableResult
     func applyCorrection(
         originalID: String, newBody: String, replyFallbackRange: Range<Int>? = nil, by sender: AmendmentSender, in conversation: Conversation,
-        accountID: UUID, timestamp: Date = Date(), isDecrypted: Bool = false
+        accountID: UUID, timestamp: Date = Date(), isDecrypted: Bool = false, isFromUntrustedDevice: Bool = false
     ) async -> UUID? {
         let (newBody, replyFallbackRange) = EncryptedFileLink.hidingKeys(in: newBody, replyFallbackRange: replyFallbackRange)
         let candidates = await (try? transcripts.findMessages(stanzaID: originalID, conversationID: conversation.id)) ?? []
@@ -59,7 +59,8 @@ extension ChatService {
         try? await transcripts.appendAmendment(
             TranscriptAmendment(
                 action: .edit, targetMessageID: original.id, targetStanzaID: originalID, timestamp: timestamp,
-                body: filtered.body, htmlBody: filtered.htmlBody, replyFallbackRange: replyFallbackRange
+                body: filtered.body, htmlBody: filtered.htmlBody, replyFallbackRange: replyFallbackRange,
+                isFromUntrustedDevice: isFromUntrustedDevice ? true : nil
             ),
             conversationID: conversation.id
         )
@@ -69,10 +70,12 @@ extension ChatService {
 
     /// Applies a retraction from `sender`, made at `timestamp`, in `conversation`, and returns the id of the message it
     /// retracted. A room's retraction names the message by the stanza-id the room assigned to it (XEP-0424 §5.1). An
-    /// encrypted message takes only a retraction that `isDecrypted`, so one sent in the clear never removes it.
+    /// encrypted message takes only a retraction that `isDecrypted`, so one sent in the clear never removes it. One that
+    /// `isFromUntrustedDevice` marks the message as from such a device.
     @discardableResult
     func applyRetraction(
-        originalID: String, by sender: AmendmentSender, in conversation: Conversation, accountID: UUID, timestamp: Date = Date(), isDecrypted: Bool = false
+        originalID: String, by sender: AmendmentSender, in conversation: Conversation, accountID: UUID, timestamp: Date = Date(),
+        isDecrypted: Bool = false, isFromUntrustedDevice: Bool = false
     ) async -> UUID? {
         let candidates: [ChatMessage] = if conversation.type == .groupchat {
             await [try? transcripts.findMessage(serverID: originalID, conversationID: conversation.id)].compactMap(\.self)
@@ -88,7 +91,10 @@ extension ChatService {
         }
 
         try? await transcripts.appendAmendment(
-            TranscriptAmendment(action: .retract, targetMessageID: original.id, targetStanzaID: original.stanzaID, timestamp: timestamp),
+            TranscriptAmendment(
+                action: .retract, targetMessageID: original.id, targetStanzaID: original.stanzaID, timestamp: timestamp,
+                isFromUntrustedDevice: isFromUntrustedDevice ? true : nil
+            ),
             conversationID: conversation.id
         )
         await messagesChanged(in: conversation.id)

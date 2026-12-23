@@ -90,6 +90,22 @@ extension ChatService {
         return try await ownOptimisticGroupRow(stanzaID: echoID, isEncryptedCopy: isEncrypted, body: body, conversationID: conversationID)
     }
 
+    /// Records `serverID` on the message this device sent that `metadata` is a copy of, when nothing proved yet that the
+    /// server has it, and returns whether it did. This is for a copy that is not told apart as the user's, since the room
+    /// can have given the user a new occupant id since. A message confirms once: a further copy under the same id is
+    /// another occupant's. Being confirmed gives the copy's sender no right to change the message.
+    func confirmOwnMessage(
+        echoedBy metadata: InboundMessageMetadata, ofEncrypted isEncrypted: Bool, body: String, serverID: String, in conversation: Conversation
+    ) async -> Bool {
+        let confirmation = enqueueOperation(in: conversation.id, accountID: conversation.accountID) { [self] in
+            guard let row = try await ownRow(echoedBy: metadata, ofEncrypted: isEncrypted, body: body, conversationID: conversation.id),
+                  row.deliveryState == nil else { return false }
+            try await recordServerID(serverID, on: row)
+            return true
+        }
+        return await (try? confirmation.value) == true
+    }
+
     /// Records the server id assigned to `row`, a message stored without one, such as the user's own room message,
     /// which was stored before it was sent.
     func recordServerID(_ serverID: String, on row: ChatMessage) async throws {
@@ -98,6 +114,7 @@ extension ChatService {
             conversationID: row.conversationID
         )
         await messagesChanged(in: row.conversationID)
+        queuePositionReadElsewhere(named: serverID, in: row.conversationID)
     }
 
     /// The un-reconciled optimistic own-MUC row (`serverID == nil`) that a copy of the user's own room message with
@@ -106,7 +123,7 @@ extension ChatService {
     /// and the copy carries none. An edited or retracted row matches either by its id alone, since it no longer has the
     /// body the copy carries.
     ///
-    /// Looks among the newest messages first, where a live echo finds its row, since `findMessages` reads the whole
+    /// Looks among the newest messages first, where a live echo finds its row, since `findMessages` can read the whole
     /// transcript. `findMessages` returns every candidate, so a stanza ID collision can't hide the row behind an older,
     /// wrong one.
     func ownOptimisticGroupRow(

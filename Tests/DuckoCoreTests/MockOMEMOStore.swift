@@ -50,6 +50,13 @@ actor MockOMEMOStore: OMEMOStore {
         await action?()
     }
 
+    /// Runs once, at the next `loadAllDevices`, before it reads.
+    private var beforeDeviceLoad: (@Sendable () async -> Void)?
+
+    func setBeforeDeviceLoad(_ action: @escaping @Sendable () async -> Void) {
+        beforeDeviceLoad = action
+    }
+
     /// Runs once, at the next `fillTrustFingerprint` that does not fail, before it writes.
     private var beforeTrustFill: (@Sendable () async -> Void)?
 
@@ -263,7 +270,10 @@ actor MockOMEMOStore: OMEMOStore {
     }
 
     func loadAllDevices(for peerJID: String, accountJID: String) async throws -> [OMEMOTrust] {
-        trusts[accountJID]?.filter { $0.peerJID == peerJID } ?? []
+        let action = beforeDeviceLoad
+        beforeDeviceLoad = nil
+        await action?()
+        return trusts[accountJID]?.filter { $0.peerJID == peerJID } ?? []
     }
 
     func loadAllTrust(for accountJID: String) async throws -> [OMEMOTrust] {

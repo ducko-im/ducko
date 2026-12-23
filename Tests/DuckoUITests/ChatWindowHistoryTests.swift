@@ -646,16 +646,28 @@ struct ChatWindowHistoryTests {
     }
 
     @Test func `a preview fetched while the reader is scrolled up shows once it arrives`() async throws {
-        let (fixture, _) = try await Self.loaded(5, linkPreviewFetcher: CountingLinkPreviewFetcher())
+        let fetcher = HeldLinkPreviewFetcher()
+        let (fixture, _) = try await Self.loaded(5, linkPreviewFetcher: fetcher)
         _ = Self.scrolledUpList(fixture)
         let linked = Self.message(fixture, at: 500, body: "https://example.com/fresh")
         await fixture.transcripts.addMessage(linked)
 
         await fixture.windowState.refreshMessages()
         #expect(fixture.windowState.linkPreview(for: linked) == nil)
+        await fetcher.release.signal()
 
         try await eventually { fixture.windowState.linkPreview(for: linked) != nil }
-        #expect(fixture.windowState.linkPreview(for: linked)?.title == "Counted Title")
+        #expect(fixture.windowState.linkPreview(for: linked)?.title == "Fresh")
+    }
+
+    /// Answers once `release` is signaled.
+    private struct HeldLinkPreviewFetcher: LinkPreviewFetcher {
+        let release = AsyncSemaphore()
+
+        func fetchPreview(for url: URL) async throws -> LinkPreview? {
+            await release.wait()
+            return LinkPreview(url: url.absoluteString, title: "Fresh", fetchedAt: Date())
+        }
     }
 }
 

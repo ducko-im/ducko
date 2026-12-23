@@ -11,6 +11,9 @@ struct TranscriptRow: Identifiable, Equatable {
         let isGroupchat: Bool
         /// Whether the day's date is drawn above the row.
         let startsDay: Bool
+        /// Whether the line that tells new messages from seen ones is drawn above the row, with the day's date in it when
+        /// the row starts one.
+        var startsNewMessages = false
         let replyQuote: ReplyQuote?
         let linkPreview: LinkPreview?
         let transferStatus: TransferStatus?
@@ -141,6 +144,15 @@ struct TranscriptRow: Identifiable, Equatable {
 
     let id: UUID
     let kind: Kind
+
+    /// Whether the line that tells new messages from seen ones is drawn above the row.
+    var startsNewMessages: Bool {
+        switch kind {
+        case let .message(message): message.startsNewMessages
+        case let .imageGrid(grid): grid.firstMessage?.startsNewMessages == true
+        case .note, .sendingFile, .receivingFile, .topSlot: false
+        }
+    }
 
     /// Whether the row is the one with `id`, or holds it as a tile.
     func holds(_ id: UUID) -> Bool {

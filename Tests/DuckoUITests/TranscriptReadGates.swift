@@ -124,10 +124,6 @@ struct GatedTranscriptStore: TranscriptStore {
         try await mock.findMessage(serverID: serverID, conversationID: conversationID)
     }
 
-    func messageExists(stanzaID: String, conversationID: UUID) async throws -> Bool {
-        try await mock.messageExists(stanzaID: stanzaID, conversationID: conversationID)
-    }
-
     func messageExists(serverID: String, conversationID: UUID) async throws -> Bool {
         try await mock.messageExists(serverID: serverID, conversationID: conversationID)
     }
@@ -243,6 +239,10 @@ struct GatedTranscriptPersistenceStore: PersistenceStore {
         try await mock.upsertConversation(conversation)
     }
 
+    func findOrInsertConversation(_ candidate: Conversation) async throws -> Conversation {
+        try await mock.findOrInsertConversation(candidate)
+    }
+
     func updateConversation(_ conversationID: UUID, _ change: @Sendable (inout Conversation) -> Void) async throws -> Conversation? {
         try await mock.updateConversation(conversationID, change)
     }
@@ -251,10 +251,6 @@ struct GatedTranscriptPersistenceStore: PersistenceStore {
         let result = try await mock.fetchAllConversations()
         try await gates.pause(.conversations)
         return result
-    }
-
-    func markConversationRead(_ conversationID: UUID) async throws {
-        try await mock.markConversationRead(conversationID)
     }
 
     func deleteConversation(_ conversationID: UUID) async throws {

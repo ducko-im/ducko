@@ -9,9 +9,11 @@ struct MessagePosition: Equatable {
 /// How far apart two messages may be and still stand in one group.
 let messageGroupingInterval: TimeInterval = 120
 
-/// A note between two messages ends the group before it and starts a new one after it.
+/// A note between two messages ends the group before it and starts a new one after it, and so does the line above the
+/// message `newMessagesStart`.
 func computeMessagePositions(
     _ items: [TimelineItem],
+    newMessagesStart: UUID? = nil,
     groupingInterval: TimeInterval = messageGroupingInterval
 ) -> [UUID: MessagePosition] {
     var positions: [UUID: MessagePosition] = [:]
@@ -21,8 +23,9 @@ func computeMessagePositions(
         let prevMessage = index > 0 ? items[index - 1].message : nil
         let nextMessage = index < items.count - 1 ? items[index + 1].message : nil
 
-        let isFirstInGroup = !isSameGroup(message, as: prevMessage, interval: groupingInterval)
-        let isLastInGroup = !isSameGroup(message, as: nextMessage, interval: groupingInterval)
+        let isFirstInGroup = message.id == newMessagesStart || !isSameGroup(message, as: prevMessage, interval: groupingInterval)
+        let isLastInGroup = (nextMessage != nil && nextMessage?.id == newMessagesStart)
+            || !isSameGroup(message, as: nextMessage, interval: groupingInterval)
 
         positions[message.id] = MessagePosition(isFirstInGroup: isFirstInGroup, isLastInGroup: isLastInGroup)
     }
@@ -73,10 +76,10 @@ enum FileGroupEntry {
 
 /// The positions of the entries in runs drawn as one bubble: consecutive file-only messages from one sender, each within
 /// `groupingInterval` of the one before it and on the same day. An entry outside a run of two or more has none. Text,
-/// a reply, an edited or retracted message, or a note ends a run, and so does a file whose encryption marks differ,
-/// since the run shows one set of them.
+/// a reply, an edited or retracted message, a note or the line above the message `newMessagesStart` ends a run, and so
+/// does a file whose encryption marks differ, since the run shows one set of them.
 func computeFileGroupPositions(
-    _ entries: [FileGroupEntry], groupingInterval: TimeInterval = messageGroupingInterval
+    _ entries: [FileGroupEntry], newMessagesStart: UUID? = nil, groupingInterval: TimeInterval = messageGroupingInterval
 ) -> [UUID: MessagePosition] {
     var runs: [[UUID]] = []
     var current: FileRun?
@@ -86,7 +89,7 @@ func computeFileGroupPositions(
             current = nil
             continue
         }
-        if var run = current, run.admits(member, interval: groupingInterval) {
+        if var run = current, member.id != newMessagesStart, run.admits(member, interval: groupingInterval) {
             run.add(member)
             current = run
         } else {

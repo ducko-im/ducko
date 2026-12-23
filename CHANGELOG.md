@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Count the messages you missed while offline as unread on contacts, chat tabs and the Dock icon
+- Show a "New messages" line in a chat above the first message you haven't seen
+- Keep what you have read in step with your other devices, when their apps and your server support it
+
 ### Changed
 
+- Mark edits and deletions that came from a device you haven't trusted, also in `ducko interactive`
 - Name the account on the tabs of a room or private chat that is open under two accounts
 - Add tooltips and VoiceOver names to the icon buttons in chats, on file cards and in Bookmarks
 
@@ -17,6 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show the server's own reason when it ends the connection
 - Stop a detailed avatar photo from ending the connection
 - Stop a contact from being listed twice when it is added while both the app and the CLI are running
+- Load everything you missed in your rooms, not only the last messages each room repeats when you join
+- Apply edits and deletions of encrypted messages that were made while you were offline
+- Stop a message from showing twice when it arrives directly and from the server's history
+- Stop a first message from opening two chats when the app and the CLI receive it together
+- Stop marking your own room messages as possibly unsent once the room's history shows them
 - Say why a kick, a ban, a voice change, a new topic or removing a bookmark failed
 - Say which of the files you picked could not be attached
 - Keep the number of blocked contacts in Preferences right after a short connection loss

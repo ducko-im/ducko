@@ -1,8 +1,9 @@
 import Foundation
 import SwiftData
 
-/// An exclusive lock on a file beside the store. The app and the CLI share one store, and the server announces a new
-/// contact to both, so each takes the lock before it looks whether the contact is stored.
+/// An exclusive lock on a file beside the store. The app and the CLI share one store, and the server tells each of them
+/// of a new contact and of the first message of a new chat. Each therefore takes the lock before it looks whether the
+/// contact or chat is stored.
 struct StoreLock {
     private let descriptor: Int32
 
