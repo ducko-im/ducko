@@ -209,26 +209,31 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
         }
     }
 
-    public func applyRosterMutation(_ mutation: RosterMutation) throws -> [Contact] {
+    public func applyRosterMutation(_ mutation: RosterMutation) async throws -> [Contact] {
         try Task.checkCancellation()
+        // Without the lock the change still goes ahead: a contact stored twice is merged by the next change, while failed
+        // changes can leave the contacts unsynchronized until a reconnect.
+        let lock = try await StoreLock.acquire(for: modelContainer)
+        defer { lock?.release() }
         let accountID = mutation.accountID
         guard let account = try accountRecord(id: accountID) else {
             throw PersistenceStoreError.parentNotFound("AccountRecord(\(accountID))")
         }
         do {
-            let records = try modelContext.fetch(FetchDescriptor<ContactRecord>(predicate: #Predicate { $0.account?.id == accountID }))
+            let stored = try modelContext.fetch(FetchDescriptor<ContactRecord>(predicate: #Predicate { $0.account?.id == accountID }))
+            let records = mergeDuplicates(in: stored)
             let items: [RosterMutation.Item]
             switch mutation.contents {
             case let .snapshot(snapshot):
                 items = snapshot
                 let retainedJIDs = Set(snapshot.filter { !$0.isRemoval }.map(\.jid.description))
-                for record in records where !retainedJIDs.contains(record.jid) {
+                for record in records.values where !retainedJIDs.contains(record.jid) {
                     modelContext.delete(record)
                 }
             case let .delta(item): items = [item]
             }
             for item in items {
-                let existing = records.first { $0.jid == item.jid.description }
+                let existing = records[item.jid.description]
                 if item.isRemoval {
                     if let existing, !existing.isDeleted { modelContext.delete(existing) }
                 } else if let existing {
@@ -248,6 +253,26 @@ public actor SwiftDataPersistenceStore: PersistenceStore {
         } catch {
             modelContext.rollback()
             throw error
+        }
+    }
+
+    /// Deletes all but the oldest record of each address, and returns the kept ones by address. A kept record takes over
+    /// what a roster change doesn't carry: the private alias, avatar, last-seen date and block state.
+    private func mergeDuplicates(in records: [ContactRecord]) -> [String: ContactRecord] {
+        Dictionary(grouping: records, by: \.jid).mapValues { duplicates in
+            let oldestFirst = duplicates.sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }
+            let kept = oldestFirst[0]
+            for duplicate in oldestFirst.dropFirst() {
+                kept.localAlias = kept.localAlias ?? duplicate.localAlias
+                if kept.avatarHash == nil {
+                    kept.avatarHash = duplicate.avatarHash
+                    kept.avatarData = duplicate.avatarData
+                }
+                kept.lastSeen = [kept.lastSeen, duplicate.lastSeen].compactMap(\.self).max()
+                kept.isBlocked = kept.isBlocked || duplicate.isBlocked
+                modelContext.delete(duplicate)
+            }
+            return kept
         }
     }
 

@@ -66,7 +66,7 @@ Quick analysis commands:
 Common problems → next best move:
 
 - **Insert fails or fetch is always empty** → confirm `.modelContainer(...)` is attached at app or window root and the model type is included.
-- **Duplicate rows after network refresh** → add `@Attribute(.unique)` or `#Unique` constraints and rely on insert-upsert behavior.
+- **Duplicate rows after network refresh** → remove the stored duplicates in a custom migration stage, then add `@Attribute(.unique)` or `#Unique` constraints and rely on insert-upsert behavior. When the first row must survive a collision, serialize the writes instead (see [references/modeling-and-schema.md](references/modeling-and-schema.md)).
 - **Unexpected data loss during delete** → audit delete rules (`.cascade` vs `.nullify`) and check for unbounded `delete(model:where:)`.
 - **Undo or redo does nothing** → ensure `isUndoEnabled: true` and that changes are saved via `mainContext` (not only background context).
 - **CloudKit sync not behaving** → check capabilities, remote notifications, and CloudKit schema compatibility; explicitly set `cloudKitDatabase` if multiple containers exist.

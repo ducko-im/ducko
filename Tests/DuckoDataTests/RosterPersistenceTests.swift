@@ -142,4 +142,69 @@ struct RosterPersistenceTests {
         #expect(returned.first { $0.jid == jid }?.isBlocked == true)
         #expect(try await store.fetchContacts(for: account.id).first { $0.jid == jid }?.isBlocked == true)
     }
+
+    /// The app and the CLI each open the store, and the server announces a new contact to both.
+    @Test
+    func `a contact two processes add at once is stored once`() async throws {
+        try await withTemporaryDirectory { directory in
+            let app = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+            let account = try Account(id: UUID(), jid: #require(BareJID.parse("alice@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+            try await app.saveAccount(account)
+            let cli = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(at: directory))
+            let item = try RosterItem(jid: #require(BareJID.parse("bob@example.com")), name: "Bob", subscription: .none)
+            let add = RosterMutation(accountID: account.id, contents: .delta(.init(item)), version: "one")
+            let (appIsSaving, signal) = AsyncStream<Void>.makeStream()
+            // Holds the app between its lookup and its save for long enough that the CLI, without the lock, would look the contact up meanwhile.
+            await app.setBeforeRosterSaveForTesting {
+                signal.finish()
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+
+            async let appContacts = app.applyRosterMutation(add)
+            for await _ in appIsSaving {}
+            let cliContacts = try await cli.applyRosterMutation(add)
+
+            #expect(cliContacts.count == 1)
+            #expect(try await appContacts.map(\.id) == cliContacts.map(\.id))
+        }
+    }
+
+    @Test
+    func `a contact stored twice is merged into the older record by the next change`() async throws {
+        let (store, contact) = try await storeWithDuplicateContact()
+
+        let contacts = try await store.applyRosterMutation(RosterMutation(accountID: contact.accountID, contents: .delta(.init(RosterItem(jid: contact.jid, name: "New", subscription: .both))), version: "one"))
+
+        let merged = try #require(contacts.first)
+        #expect(contacts.count == 1)
+        #expect(merged.id == contact.id)
+        #expect(merged.name == "New")
+        #expect(merged.localAlias == "Alias")
+        #expect(merged.avatarHash == "hash")
+        #expect(merged.avatarData == Data([1]))
+        #expect(merged.lastSeen == Date(timeIntervalSince1970: 20))
+        #expect(merged.isBlocked)
+    }
+
+    @Test
+    func `removing a contact stored twice removes both records`() async throws {
+        let (store, contact) = try await storeWithDuplicateContact()
+
+        let contacts = try await store.applyRosterMutation(RosterMutation(accountID: contact.accountID, contents: .delta(.init(RosterItem(jid: contact.jid, subscription: .remove))), version: "one"))
+
+        #expect(contacts.isEmpty)
+        #expect(try await store.fetchContacts(for: contact.accountID).isEmpty)
+    }
+
+    /// A store with two records for one address, and the older of them. The newer holds what a roster change doesn't carry.
+    private func storeWithDuplicateContact() async throws -> (SwiftDataPersistenceStore, Contact) {
+        let store = try SwiftDataPersistenceStore(modelContainer: ModelContainerFactory.makeContainer(inMemory: true))
+        let account = try Account(id: UUID(), jid: #require(BareJID.parse("alice@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+        try await store.saveAccount(account)
+        let jid = try #require(BareJID.parse("bob@example.com"))
+        try await store.upsertContact(Contact(id: UUID(), accountID: account.id, jid: jid, localAlias: "Alias", subscription: .none, groups: [], avatarHash: "hash", avatarData: Data([1]), isBlocked: true, lastSeen: Date(timeIntervalSince1970: 20), createdAt: Date(timeIntervalSince1970: 2)))
+        let older = Contact(id: UUID(), accountID: account.id, jid: jid, subscription: .none, groups: [], isBlocked: false, lastSeen: Date(timeIntervalSince1970: 10), createdAt: Date(timeIntervalSince1970: 1))
+        try await store.upsertContact(older)
+        return (store, older)
+    }
 }

@@ -31,6 +31,8 @@ For iOS 18+ targets, prefer freestanding macros at model scope:
 Notes:
 
 - `#Unique` supports to-one relationship attributes, not arrays of related models.
+- A collision on `#Unique` or `@Attribute(.unique)` is an upsert: the later insert replaces the stored row's values, including a declared `id` attribute, and clears those it leaves nil. When the first row must survive, such as when two processes can insert the same object, serialize the fetch, insert and save across them instead.
+- A store that already holds duplicates fails to open once a uniqueness constraint covers them. Remove the duplicates in the `willMigrate` closure of a custom migration stage.
 - Keep index definitions aligned with real query predicates and sort keys.
 
 ## Relationships as Schema

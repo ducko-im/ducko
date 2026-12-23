@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stay offline when another session takes over your connection, instead of reconnecting and pushing it out again
 - Show the server's own reason when it ends the connection
 - Stop a detailed avatar photo from ending the connection
+- Stop a contact from being listed twice when it is added while both the app and the CLI are running
 
 ## [0.22.0] - 2026-12-22
 
