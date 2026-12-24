@@ -24,7 +24,9 @@ struct ANSIFormatter: CLIFormatter {
         let direction = message.isOutgoing ? "->" : "<-"
         let color = message.isOutgoing ? Color.cyan : Color.green
         let displayJID = message.isOutgoing ? (accountJID?.description ?? message.fromJID) : message.fromJID
-        let body = if message.isUndecryptable {
+        let body = if message.isRetracted {
+            "\(message.fromJID): \(Color.dim)[retracted]"
+        } else if message.isUndecryptable {
             "\(message.fromJID): \(Color.red)error: \(message.undecryptableNotice)"
         } else if message.body.hasPrefix("/me ") {
             "* \(displayJID) \(message.body.dropFirst(4))"
@@ -39,7 +41,7 @@ struct ANSIFormatter: CLIFormatter {
         if message.isFromUntrustedDevice {
             line += Self.untrustedDeviceMark
         }
-        if message.isEdited {
+        if message.isEdited, !message.isRetracted {
             line += " \(Color.dim)[edited]\(Color.reset)"
         }
         switch message.sendState(live: liveSendState) {

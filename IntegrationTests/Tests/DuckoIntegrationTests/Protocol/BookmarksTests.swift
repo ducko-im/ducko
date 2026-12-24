@@ -57,11 +57,9 @@ extension DuckoIntegrationTests.ProtocolLayer {
                     nickname: "alice",
                     password: nil
                 )
-                // Bookmarks2 publishes with access_model=whitelist (XEP-0223 private
-                // storage). Prosody's mod_pep does not fan out +notify to the owner's
-                // own resources, so the publish IQ result is the authoritative signal —
-                // `addBookmark` returned successfully means the server accepted it.
-                // Local state is updated in lockstep with that success.
+                // No wait for the server's notification is needed: `addBookmark`
+                // returns only once the server accepted the bookmark, and it updates
+                // the local state itself.
                 try await harness.environment.bookmarksService.addBookmark(bookmark, accountID: alice.accountID)
                 try await alice.waitForCondition({ @MainActor in
                     harness.environment.bookmarksService.bookmarks.contains { $0.jidString == roomJID.description }

@@ -98,6 +98,7 @@ package extension ChatMessage {
             retractedAt = amendment.timestamp
             body = ""
             htmlBody = nil
+            attachments = []
             markDevice(of: amendment)
         case .acknowledged:
             isAcknowledged = true

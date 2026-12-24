@@ -9,7 +9,9 @@ struct PlainFormatter: CLIFormatter {
         let timestamp = iso8601(message.timestamp)
         let direction = message.isOutgoing ? "->" : "<-"
         let displayJID = message.isOutgoing ? (accountJID?.description ?? message.fromJID) : message.fromJID
-        let body = if message.isUndecryptable {
+        let body = if message.isRetracted {
+            "\(message.fromJID): [retracted]"
+        } else if message.isUndecryptable {
             "\(message.fromJID): error: \(message.undecryptableNotice)"
         } else if message.body.hasPrefix("/me ") {
             "* \(displayJID) \(message.body.dropFirst(4))"
@@ -24,7 +26,7 @@ struct PlainFormatter: CLIFormatter {
         if message.isFromUntrustedDevice {
             line += Self.untrustedDeviceMark
         }
-        if message.isEdited {
+        if message.isEdited, !message.isRetracted {
             line += " [edited]"
         }
         switch message.sendState(live: liveSendState) {

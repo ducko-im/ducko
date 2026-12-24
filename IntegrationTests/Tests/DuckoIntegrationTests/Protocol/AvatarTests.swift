@@ -40,11 +40,9 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 )
                 let expectedHash = published.hash
 
-                // Prosody's mod_pep doesn't fan `+notify` events back to the
-                // publisher's own resources, so alice's own-account publish is
-                // verified locally: `publishAvatar` sets `ownAvatarHash` only
-                // after the avatar-data and avatar-metadata PEP publish IQs
-                // both succeed.
+                // No wait for the server's notification is needed: `publishAvatar`
+                // sets `ownAvatarHash` only after the avatar-data and
+                // avatar-metadata PEP publish IQs both succeed.
                 #expect(harness.environment.avatarService.ownAvatarHash(for: alice.accountID) == expectedHash)
 
                 // Bob sees either the PEP+ metadata publish or the XEP-0153

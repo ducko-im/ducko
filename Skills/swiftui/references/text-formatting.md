@@ -305,7 +305,9 @@ A standalone script cannot reach a package's internal views. To render the app's
 
 Render SwiftUI leaf views, such as a row or a bubble, not a window. `ImageRenderer` draws AppKit-backed views (`NSViewRepresentable`, the transcript and contact tables, text fields) and layer-composited controls as placeholders.
 
-Compare two rendered pictures with a tolerance of a step or two out of 255 per channel, never byte by byte: the first drawings of a text at a size in a process differ by one step from later ones, so an exact comparison fails at random in a fresh process. `picture(of:)` in `Tests/DuckoUITests/RenderedView.swift` returns a `Picture` that compares this way. For a view that needs its tasks to run, `showInWindow(_:size:)` there hosts it in a window that is never on screen. Call `layoutSubtreeIfNeeded()` on the content view before each `cacheDisplay(in:to:)` while polling, or an update can stay undrawn.
+Check what a view shows in its first frame, such as a placeholder before its image, in a screen recording of the app in the Lume VM (see `screencapture -v` in the `/lume-vm` skill's Pitfalls). `ImageRenderer` and a hosted view both run the view's `.task` up to its first suspension before they draw. When the task sets the image without suspending, a unit test never sees the placeholder and passes even if the app flashes it.
+
+Compare two rendered pictures with a tolerance of a step or two out of 255 per channel, never byte by byte: the first drawings of a text at a size in a process differ by one step from later ones, so an exact comparison fails at random in a fresh process. `picture(of:)` in `Tests/DuckoUITests/RenderedView.swift` returns a `Picture` that compares this way. For a view that needs its tasks to finish, `showInWindow(_:size:)` there hosts it in a window that is never on screen. Call `layoutSubtreeIfNeeded()` on the content view before each `cacheDisplay(in:to:)` while polling, or an update can stay undrawn.
 
 ## Summary Checklist
 

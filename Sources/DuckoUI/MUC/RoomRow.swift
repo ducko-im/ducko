@@ -30,6 +30,11 @@ struct RoomRow: View {
         ConversationActivitySlot(unreadCount: conversation.unreadCount, isMuted: conversation.isMuted, isTyping: false, resting: .presence(display))
     }
 
+    /// The disambiguation label shown when another account lists this room too; nil otherwise.
+    private var accountLabel: String? {
+        AccountIndicator.roomLabel(for: conversation, chatService: environment.chatService, accountService: environment.accountService)
+    }
+
     var body: some View {
         let activity = activity
         let membership = membership
@@ -47,6 +52,11 @@ struct RoomRow: View {
                     Text(conversation.displayTitle)
                         .fontWeight(.medium)
                         .singleLine()
+
+                    if let accountLabel {
+                        AccountLabelText(label: accountLabel)
+                            .layoutPriority(-1)
+                    }
 
                     marks.fontWeight(.medium)
                 }

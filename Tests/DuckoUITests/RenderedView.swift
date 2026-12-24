@@ -36,12 +36,19 @@ struct Picture: Equatable {
     }
 }
 
-/// What `view` draws at two pixels per point. A view's tasks do not run for it.
+/// What `view` draws at two pixels per point. A view's task runs only up to its first suspension before the
+/// drawing.
 @MainActor
 func image(of view: some View) throws -> CGImage {
     let renderer = ImageRenderer(content: view)
     renderer.scale = 2
     return try #require(renderer.cgImage)
+}
+
+/// The PNG file of what `view` draws, two pixels per point.
+@MainActor
+func pngData(of view: some View) throws -> Data {
+    try #require(NSBitmapImageRep(cgImage: image(of: view)).representation(using: .png, properties: [:]))
 }
 
 @MainActor

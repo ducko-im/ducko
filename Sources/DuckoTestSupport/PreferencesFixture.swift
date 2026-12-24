@@ -11,9 +11,8 @@ public final class PreferencesFixture {
     public let defaults: UserDefaults
 
     public init() {
-        self.directory = FileManager.default.temporaryDirectory.appending(path: "ducko-preferences-\(UUID().uuidString)")
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            self.directory = try makeTemporaryDirectory()
         } catch {
             fatalError("Couldn't create a folder for test preferences: \(error)")
         }

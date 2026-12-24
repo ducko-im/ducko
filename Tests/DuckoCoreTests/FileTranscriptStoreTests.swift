@@ -218,10 +218,11 @@ enum FileTranscriptStoreTests {
         }
 
         @Test
-        func `Retraction clears body`() async throws {
+        func `Retraction clears body and attachments`() async throws {
             try await withTemporaryDirectory { dir in
                 let store = FileTranscriptStore(baseDirectory: dir)
-                let msg = makeMessage(stanzaID: "s1", body: "secret")
+                var msg = makeMessage(stanzaID: "s1", body: "secret")
+                msg.attachments = [Attachment(id: UUID(), url: "https://upload.example.com/secret.pdf", fileName: "secret.pdf")]
                 try await store.appendMessage(msg)
 
                 try await store.appendAmendment(TranscriptAmendment(
@@ -231,6 +232,7 @@ enum FileTranscriptStoreTests {
                 let fetched = try await store.fetchMessages(for: testConversationID, before: nil, limit: 50)
                 #expect(fetched[0].isRetracted == true)
                 #expect(fetched[0].body == "")
+                #expect(fetched[0].attachments.isEmpty)
             }
         }
 

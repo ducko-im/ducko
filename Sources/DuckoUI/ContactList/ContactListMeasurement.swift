@@ -89,8 +89,8 @@ final class ContactListMeasurement {
     }
 
     /// The capped contact and room names the fitted-width scan measures, in row
-    /// order, headers skipped. A contact's name includes its account-disambiguation
-    /// label when it has one, a room's is its title, and each carries its marks' width.
+    /// order, headers skipped. Each name includes the row's account-disambiguation
+    /// label when it has one, and carries its marks' width.
     /// Capped so a pathological roster can't drive unbounded measurement.
     /// Shared with the width memo key so the cache invalidates on exactly the
     /// renames, account-label and mark changes that move the fitted width.
@@ -104,7 +104,7 @@ final class ContactListMeasurement {
             case let .contact(_, contact, _):
                 (measuringName(for: contact, environment: environment), ConversationMarks(contact: contact, chatService: environment.chatService))
             case let .room(_, room):
-                (room.displayTitle, ConversationMarks(conversation: room))
+                (measuringName(for: room, environment: environment), ConversationMarks(conversation: room))
             }
             guard let measured else { continue }
             names.append(MeasuredName(text: String(measured.name.prefix(maxMeasuredNameLength)), marksWidth: measured.marks.width))
@@ -128,13 +128,20 @@ final class ContactListMeasurement {
     }
 
     private func measuringName(for contact: Contact, environment: AppEnvironment) -> String {
-        guard let label = AccountIndicator.label(
+        measuringName(contact.displayName, accountLabel: AccountIndicator.label(
             for: contact.accountID, bareJID: contact.jid.description,
             accountService: environment.accountService, rosterService: environment.rosterService
-        ) else {
-            return contact.displayName
-        }
-        return "\(contact.displayName)  \(label)"
+        ))
+    }
+
+    private func measuringName(for room: Conversation, environment: AppEnvironment) -> String {
+        measuringName(room.displayTitle, accountLabel: AccountIndicator.roomLabel(
+            for: room, chatService: environment.chatService, accountService: environment.accountService
+        ))
+    }
+
+    private func measuringName(_ name: String, accountLabel: String?) -> String {
+        accountLabel.map { "\(name)  \($0)" } ?? name
     }
 
     /// The per-row heights and the auto-sized list height, memoized: on a key

@@ -58,6 +58,14 @@ $(ducko_as_find_scene_window "chat" "chatWin")
                     if topicShown then return "ok"
                 end if
             end repeat
+            -- A topic that could not be sent stays in the field, which would keep the next run from finding the topic.
+            if chatWin is not missing value then
+                set cancelButton to my findByAttr(chatWin, "AXIdentifier", "room-topic-cancel-button", 0, 30)
+                if cancelButton is not missing value then
+                    click cancelButton
+                    return "ERROR: the topic could not be sent"
+                end if
+            end if
             return "ERROR: the topic did not change (needs moderator rights?)"
         end tell
     end tell

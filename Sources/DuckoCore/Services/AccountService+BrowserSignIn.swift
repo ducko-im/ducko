@@ -335,11 +335,6 @@ extension AccountService {
         }
     }
 
-    private func isConnected(_ accountID: UUID) -> Bool {
-        if case .connected = connectionStates[accountID] { return true }
-        return false
-    }
-
     /// Has the user authorize a new grant for an existing account, connects with it, and stores it, then runs
     /// `afterCommit`. A failure until that finishes keeps the account as it was, and reconnects it when it was connected
     /// before the browser opened or just before its session was replaced. Losing the account to a requested connect or

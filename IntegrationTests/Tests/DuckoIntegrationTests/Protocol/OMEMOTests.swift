@@ -43,9 +43,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 #expect(harness.environment.omemoService.setupState(accountID: accountID) == .complete)
                 let deviceID = try #require(aliceOMEMO.ownIdentityData).deviceID
 
-                // Prosody's mod_pep doesn't send +notify back to the publisher's
-                // own resources, so assert via a fresh PEP items IQ get instead
-                // of waiting for `.pepItemsPublished`. PEP device lists are
+                // A fresh PEP items IQ get shows what the server holds without
+                // waiting for `.pepItemsPublished`. PEP device lists are
                 // append-only — assert containment, not count.
                 let devices = try await aliceOMEMO.fetchDeviceList(for: aliceJID, forceRefresh: true, version: .omemo2)
                 #expect(devices.contains(deviceID))

@@ -53,6 +53,9 @@ struct JSONFormatter: CLIFormatter {
         if message.isEdited {
             dict["edited"] = "true"
         }
+        if message.isRetracted {
+            dict["retracted"] = "true"
+        }
         if let errorText = message.errorText {
             dict["error"] = errorText
         }

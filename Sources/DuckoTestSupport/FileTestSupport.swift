@@ -15,7 +15,7 @@ public nonisolated(nonsending) func withTemporaryDirectory<T>(_ body: (URL) asyn
     return try await body(dir)
 }
 
-private func makeTemporaryDirectory() throws -> URL {
+func makeTemporaryDirectory() throws -> URL {
     let dir = FileManager.default.temporaryDirectory
         .appendingPathComponent("ducko-test-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

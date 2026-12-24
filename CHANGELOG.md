@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Name the account on the rows of a room that two of your accounts list in Contacts
+
+### Fixed
+
+- Show a contact's photo right away on each new message, instead of their initials for a moment
+- Say that you're offline in Bookmarks and Blocked Contacts, instead of showing them as empty
+- Keep a room topic in its field when it could not be sent
+- Mark deleted messages as `[retracted]` in the CLI's history, instead of showing them as empty
+- Take a deleted file's name out of the replies that quote it and out of the CLI's history
+
 ## [0.23.0] - 2026-12-24
 
 ### Added

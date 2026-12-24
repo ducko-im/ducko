@@ -597,6 +597,11 @@ public final class AccountService {
         connectionResources[accountID]?.disco
     }
 
+    public func isConnected(_ accountID: UUID) -> Bool {
+        if case .connected = connectionStates[accountID] { return true }
+        return false
+    }
+
     /// True when at least one account is `.connected`. Drives `WelcomeView`'s contacts-window transition.
     public var hasAnyConnectedAccount: Bool {
         connectionStates.values.contains {

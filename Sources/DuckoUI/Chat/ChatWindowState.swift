@@ -596,13 +596,6 @@ public final class ChatWindowState {
         environment.omemoService.dismissSetupProblem(accountID: accountID, conversationJID: jidString)
     }
 
-    func setRoomSubject(_ subject: String) async {
-        guard let accountID = resolvedAccountID else { return }
-        await performRoomAction {
-            try await environment.chatService.setRoomSubject(jidString: jidString, subject: subject, accountID: accountID)
-        }
-    }
-
     /// Runs a room action. An earlier error leaves the send error banner first, and the action's own shows there when
     /// it fails.
     func performRoomAction(_ action: @MainActor () async throws -> Void) async {
@@ -621,6 +614,38 @@ public final class ChatWindowState {
             await environment.chatService.userIsTyping(inJIDString: conv.jid.description, occupantNickname: nick, accountID: accountID)
         } else {
             await environment.chatService.userIsTyping(inJIDString: jidString, accountID: accountID)
+        }
+    }
+
+    // MARK: - Topic Editing
+
+    /// The topic's editing state is kept here and not in the view, which all tabs share, so a topic that could not be
+    /// sent stays with its room when another tab is selected.
+    private(set) var isEditingTopic = false
+    var topicDraft = ""
+    private(set) var isSavingTopic = false
+
+    func startEditingTopic() {
+        topicDraft = roomSubject ?? ""
+        isEditingTopic = true
+    }
+
+    func cancelEditingTopic() {
+        isEditingTopic = false
+    }
+
+    /// Sends the typed topic and ends the editing. A topic that could not be sent stays in the field, as does text typed
+    /// meanwhile.
+    func saveTopic() async {
+        guard !isSavingTopic, let accountID = resolvedAccountID else { return }
+        isSavingTopic = true
+        defer { isSavingTopic = false }
+        let draft = topicDraft
+        await performRoomAction {
+            try await environment.chatService.setRoomSubject(
+                jidString: jidString, subject: draft.trimmingCharacters(in: .whitespacesAndNewlines), accountID: accountID
+            )
+            if topicDraft == draft { isEditingTopic = false }
         }
     }
 

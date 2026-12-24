@@ -28,7 +28,7 @@ let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-add-contact.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument, "", ""]),
     HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", scriptSpecialArgument, ""]),
     HandlerScriptCase(script: "ducko-add-contact.sh", arguments: ["--new-group", scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, "", "", scriptSpecialArgument]),
-    HandlerScriptCase(script: "ducko-attach.sh", arguments: ["/etc/hosts"], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
+    HandlerScriptCase(script: "ducko-attach.sh", arguments: ["/etc/hosts"], appleScriptArguments: ["-", "hosts", "0"], invocations: ["osascript", "swift", "osascript"], earlierCallArguments: [[]], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-avatar.sh", arguments: [scriptSpecialArgument, "/etc/hosts"], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-profile.sh", "osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-avatar-remove.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-profile.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-bookmarks.sh", arguments: [], appleScriptArguments: []),

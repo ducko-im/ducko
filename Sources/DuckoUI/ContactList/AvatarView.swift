@@ -8,7 +8,6 @@ struct AvatarView: View {
     private let imageData: Data?
     private let name: String
     private let size: CGFloat
-    @State private var nsImage: NSImage?
 
     init(contact: Contact, size: CGFloat = defaultSize) {
         self.imageData = contact.avatarData
@@ -22,21 +21,19 @@ struct AvatarView: View {
         self.size = size
     }
 
+    private var image: NSImage? {
+        imageData.flatMap { AvatarImageCache.shared.image(for: $0, maxPixelSize: Int((size * 3).rounded())) }
+    }
+
     var body: some View {
-        Group {
-            if let nsImage {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size, height: size)
-                    .clipShape(.circle)
-            } else {
-                initialsView
-            }
-        }
-        .task(id: imageData) {
-            let pixelSize = Int((size * 3).rounded())
-            nsImage = imageData.flatMap { AvatarImageDecoder.decode($0, maxPixelSize: pixelSize) }
+        if let image {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(.circle)
+        } else {
+            initialsView
         }
     }
 

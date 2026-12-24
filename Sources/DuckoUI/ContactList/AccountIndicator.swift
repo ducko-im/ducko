@@ -1,9 +1,9 @@
 import DuckoCore
 import Foundation
 
-/// Resolves the account-disambiguation label shown on a roster row or chat tab when the same address is rostered, or
-/// open in tabs, under more than one account. The single place this rule lives so the row, the tab chip, and the
-/// width/auto-size measurements all agree.
+/// Resolves the account-disambiguation label shown on a Contacts row or chat tab when the same address is rostered,
+/// listed as a room, or open in tabs, under more than one account. The single place this rule lives so the row, the tab
+/// chip, and the width/auto-size measurements all agree.
 enum AccountIndicator {
     /// The minimal label distinguishing `accountID` from the other accounts that also roster `bareJID`,
     /// or `nil` when the peer is on only one account (no indicator needed). The label is the user-set display
@@ -17,6 +17,14 @@ enum AccountIndicator {
         rosterService: RosterService
     ) -> String? {
         label(for: accountID, among: rosterService.accountIDs(forBareJID: bareJID), accountService: accountService)
+    }
+
+    /// The disambiguation label for a room's row in Contacts, or `nil` unless another account lists the room too.
+    @MainActor
+    static func roomLabel(for room: Conversation, chatService: ChatService, accountService: AccountService) -> String? {
+        guard accountService.accounts.count > 1, let accountID = room.accountID else { return nil }
+        let listing = chatService.shownConversations.filter { $0.isListedRoom && $0.jid == room.jid }
+        return label(for: accountID, among: Set(listing.compactMap(\.accountID)), accountService: accountService)
     }
 
     /// The minimal label distinguishing `accountID` from the others in `duplicatedAccountIDs`, or `nil` when it is alone.

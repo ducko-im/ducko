@@ -11,6 +11,10 @@ Usage: python3 stub.py <port> <workdir> [content.json]
   <workdir>/stub.log     every byte string sent and received
   <workdir>/inject.txt   append one stanza per line to push it to the client; a line is
                          held until a client has received its roster and the presences
+  <workdir>/archive.txt  optional; the messages in the account's archive, one per line, each as
+                         its sent time (such as 2026-12-24T08:00:00Z), a space and the stanza.
+                         Create it before the client signs in, since the account lists an
+                         archive only while the file exists. It is read again for each query.
   <workdir>/joined/<room address>   written once the client has joined that room
   <workdir>/avatars/<localpart>.png   optional avatars served via vcard-temp
 """
@@ -22,7 +26,9 @@ import socket
 import sys
 import threading
 import time
-from xml.etree.ElementTree import XMLPullParser
+from collections import namedtuple
+from datetime import datetime
+from xml.etree.ElementTree import XMLPullParser, fromstring
 from xml.sax.saxutils import escape, quoteattr
 
 PORT = int(sys.argv[1])
@@ -30,10 +36,15 @@ WORKDIR = sys.argv[2]
 CONTENT = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "content.json")
 LOG = open(os.path.join(WORKDIR, "stub.log"), "a", buffering=1)
 INJECT = os.path.join(WORKDIR, "inject.txt")
+ARCHIVE = os.path.join(WORKDIR, "archive.txt")
 AVATARS = os.path.join(WORKDIR, "avatars")
 JOINED = os.path.join(WORKDIR, "joined")
 
 MUC_NS = "http://jabber.org/protocol/muc"
+MAM_NS = "urn:xmpp:mam:2"
+RSM_NS = "http://jabber.org/protocol/rsm"
+
+Archived = namedtuple("Archived", "uid stamp stanza")
 
 current = None  # the live client socket
 current_lock = threading.Lock()
@@ -49,6 +60,16 @@ def avatar(localpart):
         return None
     with open(path, "rb") as f:
         return f.read()
+
+
+def moment(stamp):
+    # Python before 3.11 reads no "Z".
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def peers(stanza):
+    message = fromstring(stanza)
+    return [message.get(end, "").split("/", 1)[0] for end in ("from", "to")]
 
 
 def local(tag):
@@ -164,6 +185,65 @@ class Session:
             photo_xml = "<PHOTO><TYPE>image/png</TYPE><BINVAL>%s</BINVAL></PHOTO>" % base64.b64encode(photo).decode()
         return "<vCard xmlns='vcard-temp'><FN>%s</FN>%s</vCard>" % (escape(name), photo_xml)
 
+    def archived(self):
+        """The archive's messages, oldest first."""
+        if not os.path.exists(ARCHIVE):
+            return []
+        with open(ARCHIVE, encoding="utf-8") as f:
+            lines = [line.strip().replace("{ME}", self.full_jid) for line in f]
+        entries = [Archived("archive-%d" % number, *line.split(" ", 1)) for number, line in enumerate(lines, 1) if line]
+        return sorted(entries, key=lambda entry: moment(entry.stamp))
+
+    def matching(self, query):
+        """The archive's messages the query's form asks for, oldest first."""
+        fields = {
+            field.get("var"): field.findtext("{jabber:x:data}value") for field in query.iter("{jabber:x:data}field")
+        }
+        entries = self.archived()
+        if fields.get("start"):
+            entries = [e for e in entries if moment(e.stamp) >= moment(fields["start"])]
+        if fields.get("end"):
+            entries = [e for e in entries if moment(e.stamp) <= moment(fields["end"])]
+        if fields.get("with"):
+            entries = [e for e in entries if fields["with"].split("/", 1)[0] in peers(e.stanza)]
+        return entries
+
+    def query_archive(self, iq, query):
+        matches = self.matching(query)
+        uids = [e.uid for e in matches]
+        paging = query.find("{%s}set" % RSM_NS)
+        limit, before, after = 50, None, None
+        if paging is not None:
+            limit = int(paging.findtext("{%s}max" % RSM_NS) or limit)
+            before = paging.findtext("{%s}before" % RSM_NS)
+            after = paging.findtext("{%s}after" % RSM_NS)
+        if (before or after) and (before or after) not in uids:
+            return self.error(iq, "item-not-found")
+        if before is not None:  # empty asks for the last page
+            in_range = matches[: uids.index(before)] if before else matches
+            page = in_range[max(len(in_range) - limit, 0) :]
+        else:
+            in_range = matches[uids.index(after) + 1 :] if after else matches
+            page = in_range[:limit]
+        for entry in page:
+            self.send(
+                "<message from=%s to=%s><result xmlns='%s' queryid=%s id='%s'><forwarded xmlns='urn:xmpp:forward:0'>"
+                "<delay xmlns='urn:xmpp:delay' stamp=%s/>%s</forwarded></result></message>"
+                % (
+                    quoteattr(self.me), quoteattr(self.full_jid), MAM_NS, quoteattr(query.get("queryid", "")), entry.uid,
+                    quoteattr(entry.stamp), entry.stanza.replace("<message", "<message xmlns='jabber:client'", 1),
+                )
+            )
+        ends = ""
+        if page:
+            first, last = page[0].uid, page[-1].uid
+            ends = "<first index='%d'>%s</first><last>%s</last>" % (uids.index(first), first, last)
+        self.result(
+            iq,
+            "<fin xmlns='%s' complete='%s'><set xmlns='%s'>%s<count>%d</count></set></fin>"
+            % (MAM_NS, "true" if len(page) == len(in_range) else "false", RSM_NS, ends, len(matches)),
+        )
+
     def handle_iq(self, iq):
         kind = iq.get("type")
         if kind not in ("get", "set"):
@@ -203,10 +283,11 @@ class Session:
                     "<feature var='vcard-temp'/><feature var='urn:xmpp:ping'/></query>",
                 )
             if to_bare == self.me:
+                archive = "<feature var='%s'/>" % MAM_NS if os.path.exists(ARCHIVE) else ""
                 return self.result(
                     iq,
                     "<query xmlns='http://jabber.org/protocol/disco#info'>"
-                    "<identity category='account' type='registered'/></query>",
+                    "<identity category='account' type='registered'/>%s</query>" % archive,
                 )
             return self.error(iq)
         if space == "http://jabber.org/protocol/disco#items":
@@ -215,12 +296,8 @@ class Session:
             return self.result(iq)
         if space == "urn:xmpp:blocking" and kind == "get":
             return self.result(iq, "<blocklist xmlns='urn:xmpp:blocking'/>")
-        if space == "urn:xmpp:mam:2" and name == "query":
-            return self.result(
-                iq,
-                "<fin xmlns='urn:xmpp:mam:2' complete='true'>"
-                "<set xmlns='http://jabber.org/protocol/rsm'><count>0</count></set></fin>",
-            )
+        if space == MAM_NS and name == "query" and to_bare in (None, self.me):
+            return self.query_archive(iq, child)
         if space == "http://jabber.org/protocol/pubsub":
             return self.error(iq, "item-not-found") if kind == "get" else self.result(iq)
         return self.error(iq)

@@ -2,9 +2,7 @@ import DuckoCore
 import SwiftUI
 
 struct RoomSubjectView: View {
-    let windowState: ChatWindowState
-    @State private var isEditing = false
-    @State private var editText = ""
+    @Bindable var windowState: ChatWindowState
     @FocusState private var isTopicFieldFocused: Bool
 
     private var subject: String? {
@@ -13,26 +11,26 @@ struct RoomSubjectView: View {
 
     var body: some View {
         HStack {
-            if isEditing {
-                TextField("Room topic", text: $editText)
+            if windowState.isEditingTopic {
+                TextField("Room topic", text: $windowState.topicDraft)
                     .textFieldStyle(.roundedBorder)
                     .focused($isTopicFieldFocused)
                     .onAppear { isTopicFieldFocused = true }
                     .accessibilityIdentifier("room-topic-field")
 
                 Button("Save") {
-                    let text = editText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Task { await windowState.setRoomSubject(text) }
-                    isEditing = false
+                    Task { await windowState.saveTopic() }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .disabled(windowState.isSavingTopic)
                 .accessibilityIdentifier("room-topic-save-button")
 
                 Button("Cancel") {
-                    isEditing = false
+                    windowState.cancelEditingTopic()
                 }
                 .controlSize(.small)
+                .accessibilityIdentifier("room-topic-cancel-button")
             } else {
                 Text(joiningLines: subject ?? "No topic set")
                     .font(.callout)
@@ -43,8 +41,7 @@ struct RoomSubjectView: View {
                 Spacer()
 
                 Button {
-                    editText = subject ?? ""
-                    isEditing = true
+                    windowState.startEditingTopic()
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption)

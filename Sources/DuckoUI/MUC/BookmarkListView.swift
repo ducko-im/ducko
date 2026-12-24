@@ -22,10 +22,8 @@ struct BookmarkListView: View {
     }
 
     /// The enabled accounts without a connection, whose bookmarks are hidden.
-    private var offlineAccountIDs: [UUID] {
-        environment.accountService.enabledAccounts.map(\.id).filter {
-            if case .connected = environment.accountService.connectionStates[$0] { false } else { true }
-        }
+    private var offlineAccounts: [Account] {
+        environment.accountService.enabledAccounts.filter { !environment.accountService.isConnected($0.id) }
     }
 
     var body: some View {
@@ -33,12 +31,25 @@ struct BookmarkListView: View {
         let bookmarksService = environment.bookmarksService
         let rowIDs = rowIDs
         let isEmpty = rowIDs.isEmpty
+        let offlineAccounts = offlineAccounts
+        let isOffline = isEmpty && !accounts.isEmpty && offlineAccounts.count == accounts.count
+        // The offline note has nothing that takes the keyboard.
+        let focusTarget: Field? = if isOffline { nil } else if isEmpty { .addButton } else { .list }
         VStack(spacing: 0) {
-            if isEmpty {
+            if isOffline {
+                ContentUnavailableView(
+                    "You're Offline", systemImage: "wifi.slash", description: Text("Bookmarks can't be shown until you're connected.")
+                )
+                .containerAccessibilityIdentifier("bookmarks-offline")
+            } else if isEmpty {
                 ContentUnavailableView {
                     Label("No Bookmarks", systemImage: "bookmark")
                 } description: {
-                    Text("Add a room bookmark to auto-join on connect.")
+                    if offlineAccounts.isEmpty {
+                        Text("Add a room bookmark to auto-join on connect.")
+                    } else {
+                        Text("Bookmarks of \(offlineAccounts.map(\.displayTitle).formatted(.list(type: .and))) can't be shown while offline.")
+                    }
                 } actions: {
                     // A toolbar button takes no keyboard focus, so the empty window offers its own.
                     Button("Add Bookmark") {
@@ -52,9 +63,15 @@ struct BookmarkListView: View {
                 List(selection: $selection) {
                     ForEach(accounts) { account in
                         let bookmarks = bookmarksService.bookmarks(accountID: account.id)
-                        if accounts.count > 1, !bookmarks.isEmpty {
+                        if accounts.count > 1, !bookmarks.isEmpty || offlineAccounts.contains(where: { $0.id == account.id }) {
                             Section {
-                                bookmarkRows(bookmarks, accountID: account.id, sharedRooms: sharedRooms)
+                                if bookmarks.isEmpty {
+                                    Text("Offline")
+                                        .foregroundStyle(.secondary)
+                                        .selectionDisabled()
+                                } else {
+                                    bookmarkRows(bookmarks, accountID: account.id, sharedRooms: sharedRooms)
+                                }
                             } header: {
                                 Text(account.displayTitle)
                                     .singleLine()
@@ -90,17 +107,17 @@ struct BookmarkListView: View {
                 .accessibilityIdentifier("add-bookmark-button")
             }
         }
-        .defaultFocus($focusedField, isEmpty ? .addButton : .list)
-        .takesKeyboardOnOpen { focusedField = isEmpty ? .addButton : .list }
+        .defaultFocus($focusedField, focusTarget)
+        .takesKeyboardOnOpen { focusedField = focusTarget }
         // The button or the list that had the keyboard has just been replaced, which leaves the keyboard nowhere.
-        .onChange(of: isEmpty) { focusedField = isEmpty ? .addButton : .list }
+        .onChange(of: focusTarget) { focusedField = focusTarget }
         .onChange(of: focusedField) { selectFirstRowIfNeeded(rowIDs) }
         .onChange(of: rowIDs) {
             selectFirstRowIfNeeded(rowIDs)
             // A removal that timed out can still go through.
             if let row = failedRemoval?.row, isGone(row) { failedRemoval = nil }
         }
-        .onChange(of: offlineAccountIDs) { previous, current in
+        .onChange(of: offlineAccounts.map(\.id)) { previous, current in
             // Back online, the list itself shows whether the bookmark is still there.
             if let accountID = failedRemoval?.row.accountID, previous.contains(accountID), !current.contains(accountID) {
                 failedRemoval = nil
@@ -161,7 +178,7 @@ struct BookmarkListView: View {
 
     /// Whether the bookmark is no longer in the list, other than for being hidden while its account is offline.
     private func isGone(_ row: AccountBookmark) -> Bool {
-        !rowIDs.contains(row.id) && !offlineAccountIDs.contains(row.accountID)
+        !rowIDs.contains(row.id) && !offlineAccounts.contains { $0.id == row.accountID }
     }
 }
 

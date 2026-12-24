@@ -15,6 +15,10 @@ struct BlockedContactsSheet: View {
         environment.rosterService.blockList(for: accountID)
     }
 
+    private var isConnected: Bool {
+        environment.accountService.isConnected(accountID)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
@@ -80,7 +84,13 @@ struct BlockedContactsSheet: View {
             .taskButtonRowPadding()
         }
         .frame(width: 400, height: 300)
-        .task {
+        .task(id: isConnected) {
+            loadError = nil
+            guard isConnected else {
+                isLoading = false
+                return
+            }
+            changeError = nil
             await loadBlockList()
         }
         .containerAccessibilityIdentifier("blocked-contacts-view")
@@ -96,6 +106,9 @@ struct BlockedContactsSheet: View {
         if let loadError {
             Text(loadError)
                 .inlineErrorText()
+        } else if entries.isEmpty, !isConnected {
+            Text("You're offline. Blocked contacts can't be shown until you're connected.")
+                .foregroundStyle(.secondary)
         } else if entries.isEmpty {
             Text("No blocked contacts.")
                 .foregroundStyle(.secondary)
@@ -123,6 +136,8 @@ struct BlockedContactsSheet: View {
         do {
             try await environment.rosterService.loadBlockList(accountID: accountID)
         } catch {
+            // The connection ended meanwhile, which the sheet says by itself.
+            guard !Task.isCancelled else { return }
             loadError = error.localizedDescription
         }
         isLoading = false

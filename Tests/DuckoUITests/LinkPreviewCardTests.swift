@@ -39,8 +39,7 @@ struct LinkPreviewCardTests {
     }
 
     private static func redPNG() throws -> Data {
-        let image = try image(of: Color(red: 1, green: 0, blue: 0).frame(width: 40, height: 40))
-        return try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+        try pngData(of: Color(red: 1, green: 0, blue: 0).frame(width: 40, height: 40))
     }
 
     private static func isRed(in view: NSView, atX x: CGFloat) throws -> Bool {
