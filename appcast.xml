@@ -3,6 +3,15 @@
     <channel>
         <title>Ducko</title>
         <item>
+            <title>0.23.0</title>
+            <pubDate>Thu, 24 Dec 2026 06:48:43 +0000</pubDate>
+            <sparkle:version>578</sparkle:version>
+            <sparkle:shortVersionString>0.23.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/ducko-im/ducko/releases/download/0.23.0/Ducko-0.23.0.zip" length="38035293" type="application/octet-stream" sparkle:edSignature="cHCFt4AZPSe+qvxkNujkRnyIF0aM3D7rX6pSDRU/y3ijnqu0B4THeRrLpPFK6xi84AlrJXqUb8RMHX8g3E16DA=="/>
+        </item>
+        <item>
             <title>0.22.0</title>
             <pubDate>Tue, 22 Dec 2026 19:33:29 +0000</pubDate>
             <sparkle:version>566</sparkle:version>
