@@ -70,7 +70,7 @@ private func makeRejoinHarness() async throws -> RejoinHarness {
         )
     }
     await simulateNoTLSConnect(transport)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
     return RejoinHarness(
         store: store, transport: transport, accountService: accountService,

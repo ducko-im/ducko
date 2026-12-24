@@ -218,7 +218,7 @@ enum AppEnvironmentShutdownTests {
                 )
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connectTask.value
+            let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
             ChatPreferences.shared.enableChatStates = true
             let peer = try #require(BareJID(localPart: "contact", domainPart: "example.com"))

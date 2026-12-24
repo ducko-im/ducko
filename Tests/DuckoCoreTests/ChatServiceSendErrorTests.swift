@@ -45,7 +45,7 @@ enum ChatServiceSendErrorTests {
                 )
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connectTask.value
+            let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
             let conversation = try await chatService.openConversation(for: contactJID, accountID: accountID)
             await chatService.selectConversation(conversation.id, accountID: accountID)
@@ -100,7 +100,7 @@ enum ChatServiceSendErrorTests {
                 )
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connectTask.value
+            let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
             let link = "https://upload.example.com/photo.png"
             let attachment = Attachment(id: UUID(), url: link, mimeType: "image/png", fileName: "photo.png", fileSize: 12)
@@ -148,7 +148,7 @@ enum ChatServiceSendErrorTests {
                 )
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connectTask.value
+            let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
             let conversation = try await seedPlaintextRoom(store, accountID: accountID)
             await chatService.selectConversation(conversation.id, accountID: accountID)
@@ -194,7 +194,7 @@ enum ChatServiceSendErrorTests {
                 )
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connectTask.value
+            let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
             let conversation = try await seedPlaintextRoom(store, accountID: accountID)
             await chatService.selectConversation(conversation.id, accountID: accountID)
@@ -230,7 +230,7 @@ enum ChatServiceSendErrorTests {
                 )
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connectTask.value
+            let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
             // Encryption enabled but no OMEMO service → `prepareGroupMessage` throws before any persist.
             let conversation = Conversation(
@@ -273,7 +273,7 @@ enum ChatServiceSendErrorTests {
                 )
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connectTask.value
+            let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
             let conversation = try await chatService.openMUCPMConversation(
                 roomJIDString: roomJID.description, nickname: "bob", accountID: accountID
@@ -322,7 +322,7 @@ enum ChatServiceSendErrorTests {
             let accountID = try await accountService.createAccount(jidString: testJIDString, host: "example.com", port: 5222, requireTLS: false)
             let connection = Task { try await accountService.connect(accountID: accountID, password: "secret") }
             await simulateNoTLSConnect(transport)
-            try await eventually { accountService.connectedClient(for: accountID) != nil }
+            try await awaitConnected(accountID, on: accountService)
 
             let send = Task { try await chatService.sendMessage(to: contactJID, body: "held", accountID: accountID) }
             try await eventually { await transcripts.messages.contains { $0.body == "held" } }

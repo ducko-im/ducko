@@ -13,7 +13,6 @@ struct ChatWindowEditingTests {
         let transport = MockTransport()
         let fixture = try await ChatWindowFixture.make(clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatModule()]))
         try await MockServerSession(transport: transport).connect(fixture.environment, accountID: fixture.accountID)
-        try await eventually { fixture.environment.accountService.connectedClient(for: fixture.accountID) != nil }
         return (fixture, transport)
     }
 

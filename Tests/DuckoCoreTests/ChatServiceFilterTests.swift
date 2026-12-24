@@ -41,7 +41,7 @@ func makeFilterHarness(
         )
     }
     await simulateNoTLSConnect(transport)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
     return FilterHarness(
         store: store, transcripts: transcripts, transport: transport,

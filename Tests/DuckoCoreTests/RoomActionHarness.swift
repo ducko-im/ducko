@@ -79,6 +79,7 @@ final class ActionHarness {
         let connection = Task { try await self.environment.accountService.connect(accountID: self.accountID, password: "secret") }
         await simulateNoTLSConnect(transport)
         try await connection.value
+        try await awaitConnected(accountID, on: environment.accountService)
     }
 
     func awaitSettled() async throws {

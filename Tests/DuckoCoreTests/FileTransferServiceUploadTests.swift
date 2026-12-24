@@ -153,7 +153,7 @@ struct FileTransferServiceUploadTests {
             try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
         }
         await simulateNoTLSConnect(transport)
-        let accountID = try await connectTask.value
+        let accountID = try await connectedAccountID(from: connectTask, on: accountService)
         let privateChat = try await chatService.openMUCPMConversation(
             roomJIDString: "room@conference.example.com", nickname: "bob", accountID: accountID
         )

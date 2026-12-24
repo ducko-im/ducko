@@ -1,5 +1,6 @@
 import DuckoTestSupport
 import Foundation
+import Testing
 @testable import DuckoCore
 @testable import DuckoXMPP
 
@@ -70,7 +71,7 @@ struct ArchiveHarness {
             try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
         }
         await simulateNoTLSConnect(transport)
-        let accountID = try await connectTask.value
+        let accountID = try await connectedAccountID(from: connectTask, on: accountService)
         let room = Conversation(
             id: UUID(), accountID: accountID, jid: roomJID, type: .groupchat,
             isMuted: false, unreadCount: 0, roomNickname: "alice", roomOccupantID: ownOccupantID, createdAt: Date()

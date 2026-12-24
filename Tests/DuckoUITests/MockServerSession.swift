@@ -14,8 +14,9 @@ final class MockServerSession {
         self.transport = transport
     }
 
-    /// Connects the account and answers its handshake, offering `postAuthFeatures` once it has signed in. `afterBind`
-    /// answers what the account's modules ask for before the connection counts as up.
+    /// Connects the account and answers its handshake, offering `postAuthFeatures` once it has signed in. Returns once
+    /// the account counts as connected. `afterBind` answers what the account's modules ask for before the sign-in
+    /// finishes.
     func connect(
         _ environment: AppEnvironment, accountID: UUID, postAuthFeatures: String = testFeaturesBind,
         afterBind: (MockServerSession) async throws -> Void = { _ in }
@@ -28,6 +29,7 @@ final class MockServerSession {
         await reply(to: bind, contents: "<bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>alice@example.com/fixture</jid></bind>")
         try await afterBind(self)
         try await connection.value
+        try await awaitConnected(accountID, on: environment.accountService)
     }
 
     /// The earliest sent stanza containing `fragment` whose IQ id this session has not handed out yet.

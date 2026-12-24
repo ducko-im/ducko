@@ -237,7 +237,7 @@ struct RosterServiceBlockingTests {
         """)
         let listRequest = try await sentStanza(on: transport, containing: "<blocklist")
         try await transport.simulateReceive("<iq type='result' id='\(#require(extractIQID(from: listRequest)))'><blocklist xmlns='urn:xmpp:blocking'/></iq>")
-        let accountID = try await connectTask.value
+        let accountID = try await connectedAccountID(from: connectTask, on: accountService)
         let fixture = RosterServiceFixture(store: store, service: service)
         await fixture.deliver(.snapshot([RosterItem(jid: bobJID, subscription: .both)]), accountID: accountID)
         await service.handleEvent(.blockListLoaded([.bare(bobJID), .full(bobLaptop)]), accountID: accountID)
@@ -287,7 +287,7 @@ private struct BlockingSession {
         }
         await simulateNoTLSConnect(transport)
         self.environment = environment
-        self.accountID = try await connection.value
+        self.accountID = try await connectedAccountID(from: connection, on: environment.accountService)
     }
 
     func disconnect() async {

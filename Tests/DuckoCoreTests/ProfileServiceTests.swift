@@ -39,7 +39,7 @@ private func connectProfileService() async throws -> ConnectedProfileService {
         )
     }
     await simulateNoTLSConnect(transport)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
     return ConnectedProfileService(service: service, accountService: accountService, transport: transport, accountID: accountID)
 }
 

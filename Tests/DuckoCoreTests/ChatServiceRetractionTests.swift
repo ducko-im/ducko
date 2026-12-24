@@ -79,7 +79,7 @@ enum ChatServiceRetractionTests {
                     try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
                 }
                 await simulateNoTLSConnect(transport)
-                self.accountID = try await connectTask.value
+                self.accountID = try await connectedAccountID(from: connectTask, on: accountService)
             }
         }
 

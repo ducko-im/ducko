@@ -187,9 +187,6 @@ struct ChatWindowStateTests {
         let fixture = try await ChatWindowFixture.make(clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatStatesModule()]))
         let session = MockServerSession(transport: transport)
         try await session.connect(fixture.environment, accountID: fixture.accountID)
-        // The account counts as connected only once its event stream delivers the connection, which can come after
-        // `connect` returns.
-        try await eventually { fixture.environment.accountService.connectedClient(for: fixture.accountID) != nil }
         let windowState = ChatWindowState(jidString: "room@conference.example.com/nick", accountID: fixture.accountID, environment: fixture.environment)
         windowState.conversation = try Conversation(
             id: UUID(), accountID: fixture.accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: .chat,
@@ -212,7 +209,6 @@ struct ChatWindowStateTests {
         )
         let session = MockServerSession(transport: transport)
         try await session.connect(fixture.environment, accountID: fixture.accountID)
-        try await eventually { fixture.environment.accountService.connectedClient(for: fixture.accountID) != nil }
         return (fixture, session)
     }
 
@@ -370,7 +366,6 @@ struct ChatWindowStateTests {
         let fixture = try await ChatWindowFixture.make(clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatModule()]))
         let session = MockServerSession(transport: transport)
         try await session.connect(fixture.environment, accountID: fixture.accountID)
-        try await eventually { fixture.environment.accountService.connectedClient(for: fixture.accountID) != nil }
         #expect(fixture.windowState.canRetryOMEMOSetup)
         #expect(!fixture.windowState.isRetryingOMEMOSetup)
 
@@ -386,7 +381,6 @@ struct ChatWindowStateTests {
         let fixture = try await ChatWindowFixture.make(clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatModule()]))
         let session = MockServerSession(transport: transport)
         try await session.connect(fixture.environment, accountID: fixture.accountID)
-        try await eventually { fixture.environment.accountService.connectedClient(for: fixture.accountID) != nil }
         let requester = Self.jidString
         try await fixture.store.updateConversation(fixture.conversationID) {
             $0.encryptionEnabled = true

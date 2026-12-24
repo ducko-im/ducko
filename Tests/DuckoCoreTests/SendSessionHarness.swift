@@ -104,7 +104,7 @@ final class SendSessionHarness {
             await transport.simulateReceive("<enabled xmlns='urn:xmpp:sm:3' id='session-\(index)' max='300'/>")
         }
         try #require(try await boundedOutcome(timeout: arrivalTimeout) { try await connecting.value } != nil)
-        try await eventually { self.accounts.connectedClient(for: self.accountID) != nil }
+        try await awaitConnected(accountID, on: accounts)
     }
 
     /// Signs in on the transport `index`, whose server refuses the resume and then drops the connection.

@@ -37,7 +37,7 @@ private struct ConnectedChat {
             try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
         }
         await simulateNoTLSConnect(transport)
-        let accountID = try await connectTask.value
+        let accountID = try await connectedAccountID(from: connectTask, on: accountService)
         return ConnectedChat(
             store: store, transcripts: transcripts, chatService: chatService, accountService: accountService, transport: transport, accountID: accountID
         )

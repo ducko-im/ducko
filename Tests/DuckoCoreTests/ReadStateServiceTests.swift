@@ -113,6 +113,7 @@ private final class ReadStateHarness {
         let connection = Task { try await self.environment.accountService.connect(accountID: self.accountID, password: "secret") }
         await simulateNoTLSConnect(transport)
         try await connection.value
+        try await awaitConnected(accountID, on: environment.accountService)
     }
 
     /// The count the contact row and the tab show, once no work on the chat is left.

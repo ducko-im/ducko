@@ -691,8 +691,7 @@ private final class ContactInfoFixture {
             await server.reply(to: initial, contents: "<query xmlns='jabber:iq:roster'>\(item)</query>")
         }
         try await eventually {
-            self.environment.accountService.connectedClient(for: self.accountID) != nil
-                && self.environment.rosterService.contact(jidString: "bob@example.com", accountID: self.accountID) != nil
+            self.environment.rosterService.contact(jidString: "bob@example.com", accountID: self.accountID) != nil
         }
         await server.transport.clearSentBytes()
     }

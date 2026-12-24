@@ -65,7 +65,7 @@ private func makeMAMHarness(
         )
     }
     await simulateNoTLSConnect(transport)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
     let conversation = Conversation(
         id: UUID(), accountID: accountID, jid: type == .groupchat ? roomJID : contactJID, type: type,

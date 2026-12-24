@@ -927,6 +927,7 @@ private final class RoomResumptionFixture {
         await authenticate(on: transport, postAuthFeatures: testFeaturesBindWithSM)
         await bindSession(on: transport, sentBefore: 3)
         try await connection.value
+        try await awaitConnected(accountID, on: environment.accountService)
     }
 
     /// Reconnects on `transport`, where the server rejects the resume and binds a fresh session.
@@ -937,6 +938,7 @@ private final class RoomResumptionFixture {
         await transport.simulateReceive("<failed xmlns='urn:xmpp:sm:3'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></failed>")
         await bindSession(on: transport, sentBefore: 4)
         try await reconnect.value
+        try await awaitConnected(accountID, on: environment.accountService)
     }
 
     /// Reconnects on `transport`, where the server resumes the stream and acknowledges everything the dropped client
@@ -955,6 +957,7 @@ private final class RoomResumptionFixture {
         try await beforeAnnouncing()
         await resumeGate.release.signal()
         try await reconnect.value
+        try await awaitConnected(accountID, on: environment.accountService)
     }
 
     /// Cuts `transport`'s connection and waits until the dropped session's rooms are cleared.

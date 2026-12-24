@@ -57,7 +57,7 @@ private func makeConnectedHarness(modules: [any XMPPModule]) async throws -> Loc
         )
     }
     await simulateNoTLSConnect(transport)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
     return LockHarness(
         store: store, transcripts: transcripts, chatService: chatService,
         transport: transport, accountID: accountID, accountService: accountService

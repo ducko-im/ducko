@@ -466,7 +466,7 @@ struct EncryptedSendHarness {
             try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
         }
         await simulateNoTLSConnect(transport)
-        let accountID = try await connectTask.value
+        let accountID = try await connectedAccountID(from: connectTask, on: accountService)
         try await omemoStore.saveTrust(OMEMOTrust(accountJID: testJIDString, peerJID: contact.description, deviceID: 200, fingerprint: "", trustLevel: .trusted))
         for (jid, type) in [(contact, Conversation.ConversationType.chat), (room, .groupchat)] {
             await store.addConversation(Conversation(

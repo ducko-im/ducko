@@ -40,12 +40,7 @@ enum PresenceReadinessGateTests {
 
             // AccountService records `.connected` from the event yielded before presence;
             // `connectedClient(for:)` (the same gate the service uses) returns non-nil only then.
-            var connected = false
-            for _ in 0 ..< 100 {
-                if accountService.connectedClient(for: accountID) != nil { connected = true; break }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            #expect(connected)
+            try await awaitConnected(accountID, on: accountService)
 
             let boundJID = try #require(FullJID.parse("alice@example.com/ducko"))
             let driveTask = Task { @MainActor in

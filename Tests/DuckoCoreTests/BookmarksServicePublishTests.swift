@@ -66,7 +66,7 @@ private func makePublishHarness(
         )
     }
     await simulateNoTLSConnect(transport)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
     return PublishHarness(
         service: bookmarksService, accountService: accountService, chatService: chatService, store: store, transport: transport, accountID: accountID
     )

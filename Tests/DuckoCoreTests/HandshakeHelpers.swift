@@ -54,6 +54,17 @@ func bindAwaitingEnable(on transport: MockTransport, sentBefore count: Int) asyn
     await transport.waitForSent(count: count + 2) // SM <enable> sent
 }
 
+/// Waits until the sign-in in `connecting` has finished and `service` counts the account as connected, and returns the
+/// account's ID.
+@MainActor
+func connectedAccountID(
+    from connecting: Task<UUID, any Error>, on service: AccountService, sourceLocation: SourceLocation = #_sourceLocation
+) async throws -> UUID {
+    let accountID = try await connecting.value
+    try await awaitConnected(accountID, on: service, sourceLocation: sourceLocation)
+    return accountID
+}
+
 /// Drives a full mock handshake for an already-loaded account until its client reaches `.connected`, returning
 /// the connected client and the still-running connect task (cancel it and `disconnect` during teardown). Set
 /// `awaitInitialPresence` when the test inspects sent presence — it waits for the initial available presence and
@@ -78,10 +89,7 @@ func driveMockConnect(
         // (stanza 5), so a cumulative count of 5 means it has flushed.
         await transport.waitForSent(count: 5)
     }
-    for _ in 0 ..< 100 {
-        if service.connectedClient(for: accountID) != nil { break }
-        try await Task.sleep(for: .milliseconds(20))
-    }
+    try await awaitConnected(accountID, on: service)
     let client = try #require(service.connectedClient(for: accountID))
     return (client, task)
 }
@@ -100,6 +108,7 @@ func driveMockTLSConnect(_ service: AccountService, accountID: UUID, transport: 
     try await exchange(transport, matching: "<stream:stream", response: testServerStreamOpen + testFeaturesBind)
     try await exchange(transport, matching: "<bind", response: testBindResult)
     try await connecting.value
+    try await awaitConnected(accountID, on: service)
 }
 
 /// Waits, within `awaitSent`'s deadline, for a stanza containing `fragment` on `transport`, including one already sent.

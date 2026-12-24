@@ -106,7 +106,7 @@ enum ChatServiceMUCCorrectionTests {
                     try await connected.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
                 }
                 await simulateNoTLSConnect(transport)
-                accountID = try await connectTask.value
+                accountID = try await connectedAccountID(from: connectTask, on: connected)
                 let muc = try #require(await connected.client(for: accountID)?.module(ofType: MUCModule.self))
                 try await muc.joinRoom(roomJID, nickname: "me")
                 await transport.simulateReceive(

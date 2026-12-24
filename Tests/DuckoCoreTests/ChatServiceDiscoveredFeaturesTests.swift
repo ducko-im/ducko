@@ -138,7 +138,7 @@ struct ChatServiceDiscoveredFeaturesTests {
                 try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
             }
             await simulateNoTLSConnect(transport)
-            let accountID = try await connection.value
+            let accountID = try await connectedAccountID(from: connection, on: accountService)
             let accountJID = try #require(BareJID.parse(testJIDString))
             let contactJID = try #require(BareJID.parse("bob@example.com"))
             var message = XMPPMessage(type: .chat, to: .bare(accountJID), id: "m1")

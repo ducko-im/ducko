@@ -43,7 +43,7 @@ func connectAvatarService() async throws -> ConnectedAvatarService {
         )
     }
     await simulateNoTLSConnect(transport)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
 
     let peerJID = try #require(BareJID.parse("peer@example.com"))
     try await store.upsertContact(Contact(
@@ -255,7 +255,7 @@ func connectWithPresenceModule(accountInfo: AccountInfoAnswer = .pep) async thro
         )
     }
     await simulateNoTLSConnect(transport1)
-    let accountID = try await connectTask.value
+    let accountID = try await connectedAccountID(from: connectTask, on: accountService)
     await transport1.clearSentBytes()
     let client1 = try #require(accountService.connectedClient(for: accountID))
 
@@ -288,13 +288,11 @@ func reconnectOnto(
     }
     await simulateNoTLSConnect(transport2)
     try await reconnectTask.value
-    for _ in 0 ..< 100 {
-        if let current = accountService.connectedClient(for: accountID), current !== previousClient { break }
-        try await Task.sleep(for: .milliseconds(20))
+    try await eventually {
+        let current = accountService.connectedClient(for: accountID)
+        return current != nil && current !== previousClient
     }
-    let current = try #require(accountService.connectedClient(for: accountID))
-    #expect(current !== previousClient)
-    return current
+    return try #require(accountService.connectedClient(for: accountID))
 }
 
 func isVCardSet(_ stanza: String) -> Bool {

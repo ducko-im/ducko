@@ -225,7 +225,7 @@ struct AccountConnectionResourceTests {
         let connection = Task { try await service.connect(accountID: id, password: "secret") }
         try await playSCRAMSession(on: original)
         #expect(try await factory.nextRequest().allowsPLAIN == true)
-        try await eventually { service.connectedClient(for: id) != nil }
+        try await awaitConnected(id, on: service)
 
         await original.simulateReceive("<error><see-other-host xmlns='urn:ietf:params:xml:ns:xmpp-streams'>redirect.example.com:5223</see-other-host></error>")
         let request = try await factory.nextRequest()

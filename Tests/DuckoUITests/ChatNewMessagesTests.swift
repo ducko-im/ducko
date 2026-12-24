@@ -437,6 +437,7 @@ struct ChatCatchUpTests {
         let connection = Task { try await accountService.connect(accountID: chat.accountID, password: "secret") }
         await signInWithoutTLS(on: transport)
         try await connection.value
+        try await awaitConnected(chat.accountID, on: accountService)
         let container = ChatContainerState(environment: chat.environment, defaults: PreferencesFixture().defaults)
         container.isWindowOpen = true
         container.isWindowFocused = true

@@ -70,7 +70,8 @@ private struct ConnectedHarness {
             try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
         }
         await simulateNoTLSConnect(transport)
-        return try await ConnectedHarness(transport: transport, accountService: accountService, accountID: connectTask.value)
+        let accountID = try await connectedAccountID(from: connectTask, on: accountService)
+        return ConnectedHarness(transport: transport, accountService: accountService, accountID: accountID)
     }
 
     func sent(containing fragment: String) async -> String? {

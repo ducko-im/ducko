@@ -169,10 +169,7 @@ private struct ConnectedRoomSession {
         let accountID = try await accountService.createAccount(jidString: "alice@example.com", host: "example.com", port: 5222)
         let connection = Task { @MainActor in try await accountService.connect(accountID: accountID, password: "secret") }
         await signInWithoutTLS(on: transport)
-        for _ in 0 ..< 100 where accountService.connectedClient(for: accountID) == nil {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        try #require(accountService.connectedClient(for: accountID) != nil)
+        try await awaitConnected(accountID, on: accountService)
         let context = try REPLContext(
             formatter: formatter, environment: environment, accountID: accountID, accountJID: #require(BareJID.parse("alice@example.com"))
         )
