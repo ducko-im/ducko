@@ -6,11 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-24
+
 ### Added
 
 - Count the messages you missed while offline as unread on contacts, chat tabs and the Dock icon
 - Show a "New messages" line in a chat above the first message you haven't seen
-- Keep what you have read in step with your other devices, when their apps and your server support it
+- Keep what you have read in step with your other devices, when their apps and your server support it (XEP-0490)
 
 ### Changed
 
@@ -35,6 +37,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep blank lines in a room's settings when you save them
 - Open the menu beside the chat tabs with a click anywhere on its button
 - Let `/pin`, `/mute` and `/pins` work as the first command in `ducko interactive`
+
+### Security
+
+- Harden the installation of updates against malformed update files
 
 ## [0.22.0] - 2026-12-22
 
@@ -831,7 +837,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.22.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.23.0...HEAD
+[0.23.0]: https://github.com/ducko-im/ducko/compare/0.22.0...0.23.0
 [0.22.0]: https://github.com/ducko-im/ducko/compare/0.21.0...0.22.0
 [0.21.0]: https://github.com/ducko-im/ducko/compare/0.20.0...0.21.0
 [0.20.0]: https://github.com/ducko-im/ducko/compare/0.19.0...0.20.0
