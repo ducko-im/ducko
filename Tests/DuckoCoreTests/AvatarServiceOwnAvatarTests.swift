@@ -2,7 +2,6 @@ import CoreGraphics
 import DuckoTestSupport
 import Foundation
 import ImageIO
-import struct os.OSAllocatedUnfairLock
 import Testing
 import UniformTypeIdentifiers
 @testable import DuckoCore
@@ -49,69 +48,40 @@ private func noisePNG(side: Int) throws -> Data {
     return try encoded(image, as: .png)
 }
 
-/// How `autoAnswerOwnVCardAndDisco` answers an own-vCard get.
-private enum OwnVCardReply {
-    case vcard
-    /// A server error, which fails the read.
-    case failure
-    /// No answer, so the test answers it itself.
-    case none
-}
-
-/// Answers every own-vCard get on `transport` as `reply` says, by default with a vCard whose photo is `photo` (the
-/// valid PNG unless given). Answers every disco#info query with no features, so the account has no PEP.
-private func autoAnswerOwnVCardAndDisco(
-    on transport: MockTransport, photo: @escaping @Sendable () -> String? = { AvatarPayloads.validPNGBase64 },
-    reply: @escaping @Sendable () -> OwnVCardReply = { .vcard }
-) async {
-    await transport.autoReply { stanza in
-        guard let id = extractIQID(from: stanza) else { return nil }
-        if isOwnVCardGet(stanza) {
-            return switch reply() {
-            case .vcard: "<iq type='result' id='\(id)'>\(vcardBody(binval: photo()))</iq>"
-            case .failure: "<iq type='error' id='\(id)'><error type='wait'><internal-server-error xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-            case .none: nil
-            }
-        }
-        if stanza.contains(XMPPNamespaces.discoInfo) {
-            return "<iq type='result' id='\(id)'><query xmlns='\(XMPPNamespaces.discoInfo)'/></iq>"
-        }
-        return nil
-    }
+/// A server whose vCard holds the valid PNG, serving `transport`.
+@discardableResult
+private func serveOwnPicture(on transport: MockTransport) async -> ScriptedAvatarServer {
+    let server = ScriptedAvatarServer(.init(photo: AvatarPayloads.validPNGBase64))
+    await server.serve(on: transport)
+    return server
 }
 
 /// Answers the first own-vCard get sent on `transport` with `vcard`.
-private func answerOwnVCardGet(on transport: MockTransport, with vcard: String) async throws {
+func answerOwnVCardGet(on transport: MockTransport, with vcard: String) async throws {
     let get = try await sentStanza(on: transport, matching: isOwnVCardGet)
     let id = try #require(extractIQID(from: get))
     await transport.simulateReceive("<iq type='result' id='\(id)'>\(vcard)</iq>")
 }
 
-/// Answers every own-vCard get on `transport` with item-not-found, as a server holding no vCard may (XEP-0153 §4.1.3),
-/// every disco#info query with a PEP service, and every set with a result.
+/// Answers every own-vCard get on `transport` with item-not-found, as a server holding no vCard may (XEP-0054 §3.1),
+/// and every set with a result.
 private func autoAnswerWithoutOwnVCard(on transport: MockTransport) async {
     await transport.autoReply { stanza in
         guard let id = extractIQID(from: stanza) else { return nil }
         if isOwnVCardGet(stanza) {
-            return "<iq type='error' id='\(id)'><error type='cancel'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-        }
-        if stanza.contains(XMPPNamespaces.discoInfo) {
-            return """
-            <iq type='result' id='\(id)'><query xmlns='\(XMPPNamespaces.discoInfo)'>\
-            <identity category='pubsub' type='pep'/><feature var='\(XMPPNamespaces.pubsubPublish)'/></query></iq>
-            """
+            return iqError(id: id, condition: "item-not-found")
         }
         return stanza.contains("type=\"set\"") ? "<iq type='result' id='\(id)'/>" : nil
     }
 }
 
 /// The last presence broadcast to contacts (sent without a `to`).
-private func lastBroadcastPresence(on transport: MockTransport) async throws -> String {
+func lastBroadcastPresence(on transport: MockTransport) async throws -> String {
     let sent = await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
     return try #require(sent.last { $0.contains("<presence") && !$0.contains(" to=") })
 }
 
-private func ownResource(_ resource: String) throws -> FullJID {
+func ownResource(_ resource: String) throws -> FullJID {
     try #require(FullJID.parse("\(testJIDString)/\(resource)"))
 }
 
@@ -128,7 +98,6 @@ extension AvatarServiceTests {
             let publishTask = Task { @MainActor in
                 try await fixture.service.publishAvatar(imageData: jpeg, accountID: fixture.accountID)
             }
-            try await answerAccountDiscoInfo(on: fixture.transport1)
             let dataPublish = try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarData) }
             let metadataPublish = try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarMetadata) }
             try await answerOwnVCardGet(on: fixture.transport1, with: vcardBody(binval: nil))
@@ -212,12 +181,11 @@ extension AvatarServiceTests {
         @Test
         @MainActor
         func `without PEP on the account nothing is published and the error says why`() async throws {
-            let fixture = try await connectWithPresenceModule()
+            let fixture = try await connectWithPresenceModule(accountInfo: .withoutPEP)
 
             let publishTask = Task { @MainActor in
                 try await fixture.service.publishAvatar(imageData: validPNG, accountID: fixture.accountID)
             }
-            try await answerAccountDiscoInfo(on: fixture.transport1, pep: false)
             let error = await #expect(throws: AvatarService.AvatarServiceError.self) { try await publishTask.value }
 
             #expect(error?.localizedDescription == "The server cannot share avatars, so the picture was not published")
@@ -229,82 +197,65 @@ extension AvatarServiceTests {
 
         @Test
         @MainActor
-        func `a picture the vCard could not store is not advertised`() async throws {
+        func `a picture the vCard could not store is reported and not advertised`() async throws {
             let fixture = try await connectWithPresenceModule()
+            let server = await serveOwnPicture(on: fixture.transport1)
+            await fixture.signIn()
+            server.change { $0.vcardSet = .error }
 
-            let publishTask = Task { @MainActor in
+            let error = await #expect(throws: AvatarService.AvatarServiceError.self) {
+                try await fixture.service.publishAvatar(imageData: imageData(width: 2, height: 2, type: .png), accountID: fixture.accountID)
+            }
+
+            #expect(error?.localizedDescription == "The server did not save the picture in your profile, so some contacts can't see it. Try again.")
+            #expect(await fixture.stanzas().contains(where: isVCardSet))
+            #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == sha1Hex(Array(validPNG)))
+            #expect(fixture.profileService.ownProfile(for: fixture.accountID)?.photoData == validPNG)
+            #expect(await fixture.broadcasts().count == 1)
+            await fixture.presenceService.setPresence(.away, message: nil, accountID: fixture.accountID)
+            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(sha1Hex(Array(validPNG)))</photo>"))
+
+            await expectOtherDevicePicture(on: fixture, server)
+            server.change { $0.vcardSet = .result }
+            let avatar = try await fixture.service.publishAvatar(imageData: imageData(width: 2, height: 2, type: .png), accountID: fixture.accountID)
+            #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == avatar.hash)
+            await fixture.accountService.disconnect(accountID: fixture.accountID)
+        }
+
+        @Test(arguments: [XMPPNamespaces.avatarData, XMPPNamespaces.avatarMetadata])
+        @MainActor
+        func `a publish the server refuses is reported with its reason and advertises nothing`(node: String) async throws {
+            let fixture = try await connectWithPresenceModule(accountInfo: .pepWithConversion)
+            await ScriptedAvatarServer(.init(publishConditions: [node: "forbidden"])).serve(on: fixture.transport1)
+
+            let error = await #expect(throws: XMPPStanzaError.self) {
                 try await fixture.service.publishAvatar(imageData: validPNG, accountID: fixture.accountID)
             }
-            try await answerAccountDiscoInfo(on: fixture.transport1)
-            try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarData) }
-            try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarMetadata) }
-            try await answerOwnVCardGet(on: fixture.transport1, with: vcardBody(binval: nil))
-            let vcardSet = try #require(await fixture.transport1.waitForSent(matching: isVCardSet))
-            let setID = try #require(extractIQID(from: vcardSet))
-            await fixture.transport1.simulateReceive(
-                "<iq type='error' id='\(setID)'><error type='wait'><resource-constraint xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-            )
-            let avatar = try await publishTask.value
 
+            #expect(error?.condition == .forbidden)
             #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == nil)
-            let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
-            #expect(!sent.contains { $0.contains("<photo>\(avatar.hash)</photo>") })
-
             await fixture.accountService.disconnect(accountID: fixture.accountID)
         }
 
-        @Test
+        /// A client that signs out still takes the server's answers.
+        @Test(arguments: [XMPPNamespaces.avatarData, XMPPNamespaces.avatarMetadata])
         @MainActor
-        func `without PEP on the account a removal clears only the vCard photo`() async throws {
-            let fixture = try await connectWithPresenceModule()
-            await fixture.transport1.autoReply { stanza in
-                guard let id = extractIQID(from: stanza) else { return nil }
-                if isOwnVCardGet(stanza) {
-                    return "<iq type='result' id='\(id)'>\(vcardBody(binval: AvatarPayloads.validPNGBase64))</iq>"
-                }
-                if stanza.contains(XMPPNamespaces.discoInfo) {
-                    return "<iq type='result' id='\(id)'><query xmlns='\(XMPPNamespaces.discoInfo)'/></iq>"
-                }
-                return stanza.contains("type=\"set\"") ? "<iq type='result' id='\(id)'/>" : nil
-            }
+        func `a publish answered once the account is no longer connected stops there and is reported`(node: String) async throws {
+            let fixture = try await connectWithPresenceModule(accountInfo: .pepWithConversion)
+            await ScriptedAvatarServer(.init(unansweredPublishes: [node])).serve(on: fixture.transport1)
+            let publish = Task { try await fixture.service.publishAvatar(imageData: validPNG, accountID: fixture.accountID) }
+            let request = try await sentStanza(on: fixture.transport1) { $0.contains("<publish node=\"\(node)\"") }
+            let id = try #require(extractIQID(from: request))
+            let connected = try #require(fixture.accountService.connectionStates[fixture.accountID])
 
-            try await fixture.service.removeAvatar(accountID: fixture.accountID)
+            fixture.accountService.connectionStates[fixture.accountID] = .disconnected
+            await fixture.transport1.simulateReceive("<iq type='result' id='\(id)'/>")
+            let error = await #expect(throws: AvatarService.AvatarServiceError.self) { try await publish.value }
 
-            let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
-            #expect(!sent.contains { $0.contains("<publish") })
-            let vcardSet = try #require(sent.first(where: isVCardSet))
-            #expect(!vcardSet.contains("<PHOTO>"))
-            #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo/>"))
-
-            await fixture.accountService.disconnect(accountID: fixture.accountID)
-        }
-
-        @Test
-        @MainActor
-        func `a removal the vCard kept is reported and the avatar stays advertised`() async throws {
-            let fixture = try await connectWithPresenceModule()
-            let presenceModule = try #require(await fixture.client1.module(ofType: PresenceModule.self))
-            presenceModule.setOwnAvatarHash("old-hash")
-            fixture.service.setOwnAvatarHashForTesting("old-hash", accountID: fixture.accountID)
-
-            let removeTask = Task { @MainActor in
-                try await fixture.service.removeAvatar(accountID: fixture.accountID)
-            }
-            try await answerAccountDiscoInfo(on: fixture.transport1)
-            try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarMetadata) }
-            try await answerOwnVCardGet(on: fixture.transport1, with: vcardBody(binval: AvatarPayloads.validPNGBase64))
-            let vcardSet = try #require(await fixture.transport1.waitForSent(matching: isVCardSet))
-            let setID = try #require(extractIQID(from: vcardSet))
-            await fixture.transport1.simulateReceive(
-                "<iq type='error' id='\(setID)'><error type='wait'><resource-constraint xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-            )
-            let error = await #expect(throws: AvatarService.AvatarServiceError.self) { try await removeTask.value }
-
-            #expect(error?.localizedDescription == AvatarService.AvatarServiceError.pictureNotRemoved.localizedDescription)
-            #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == "old-hash")
-            let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
-            #expect(!sent.contains { $0.contains("<presence") && $0.contains("<photo/>") })
-
+            #expect(error?.localizedDescription == AvatarService.AvatarServiceError.notConnected(fixture.accountID).localizedDescription)
+            #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == nil)
+            #expect(await fixture.stanzas().last { $0.contains("<publish ") } == request)
+            fixture.accountService.connectionStates[fixture.accountID] = connected
             await fixture.accountService.disconnect(accountID: fixture.accountID)
         }
 
@@ -319,29 +270,22 @@ extension AvatarServiceTests {
             func metadata(_ id: String) -> XMPPEvent {
                 .pepItemsPublished(from: ownJID, node: XMPPNamespaces.avatarMetadata, items: [avatarMetadataItem(id: id)])
             }
-            func vcardReads() async -> Int {
-                await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter(isOwnVCardGet).count
-            }
+            let server = ScriptedAvatarServer()
+            await server.serve(on: fixture.transport1)
+            await fixture.signIn()
 
-            let publishTask = Task { @MainActor in
-                try await fixture.service.publishAvatar(imageData: validPNG, accountID: fixture.accountID)
-            }
-            try await answerAccountDiscoInfo(on: fixture.transport1)
-            try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarData) }
-            try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarMetadata) }
-            try await answerOwnVCardGet(on: fixture.transport1, with: vcardBody(binval: nil))
-            try await ackMatchedSet(fixture.transport1, where: isVCardSet)
-            _ = try await publishTask.value
-            await fixture.service.handleEvent(metadata(published), accountID: fixture.accountID)
-            #expect(await vcardReads() == 1)
+            try await fixture.service.publishAvatar(imageData: validPNG, accountID: fixture.accountID)
+            let readsBefore = await fixture.ownVCardReads()
+            await fixture.deliver(metadata(published))
+            #expect(await fixture.ownVCardReads() == readsBefore)
 
             // Another device sets a different avatar, which the vCard now holds, and then sets this one again.
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
-            await fixture.service.handleEvent(metadata("another-device-avatar"), accountID: fixture.accountID)
+            server.change { $0.photo = AvatarPayloads.validPNGBase64 }
+            await fixture.deliver(metadata("another-device-avatar"))
             try #require(fixture.service.ownAvatarHash(for: fixture.accountID) == vcardPhoto)
-            await fixture.service.handleEvent(metadata(published), accountID: fixture.accountID)
+            await fixture.deliver(metadata(published))
 
-            #expect(await vcardReads() == 3)
+            #expect(await fixture.ownVCardReads() == readsBefore + 2)
 
             await fixture.accountService.disconnect(accountID: fixture.accountID)
         }
@@ -353,22 +297,24 @@ extension AvatarServiceTests {
             let hash = try sha1Hex(Array(#require(PNGEncoder.encode(validPNG)).data))
             let ownJID = try #require(BareJID.parse(testJIDString))
 
+            let server = ScriptedAvatarServer(.init(vcardSet: .none))
+            await server.serve(on: fixture.transport1)
+            await fixture.signIn()
+            let readsBefore = await fixture.ownVCardReads()
+
             let publishTask = Task { @MainActor in
                 try await fixture.service.publishAvatar(imageData: validPNG, accountID: fixture.accountID)
             }
-            try await answerAccountDiscoInfo(on: fixture.transport1)
-            try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarData) }
-            try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarMetadata) }
             // The server's notification lands while the vCard is still being updated.
+            _ = try await sentStanza(on: fixture.transport1, matching: isVCardSet)
             let echo = XMPPEvent.pepItemsPublished(from: ownJID, node: XMPPNamespaces.avatarMetadata, items: [avatarMetadataItem(id: hash)])
-            let echoHandled = try await boundedOutcome { await fixture.service.handleEvent(echo, accountID: fixture.accountID) }
+            let echoHandled = try await boundedOutcome { await fixture.deliver(echo) }
             #expect(echoHandled != nil)
-            try await answerOwnVCardGet(on: fixture.transport1, with: vcardBody(binval: nil))
             try await ackMatchedSet(fixture.transport1, where: isVCardSet)
             _ = try await publishTask.value
+            await fixture.settle()
 
-            let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
-            #expect(sent.filter(isOwnVCardGet).count == 1)
+            #expect(await fixture.ownVCardReads() == readsBefore + 1)
 
             await fixture.accountService.disconnect(accountID: fixture.accountID)
         }
@@ -381,17 +327,17 @@ extension AvatarServiceTests {
         @MainActor
         func `a resume whose vCard is unchanged sends no presence to contacts or rooms`() async throws {
             let fixture = try await connectWithPresenceModule()
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            await serveOwnPicture(on: fixture.transport1)
             let mucModule = try #require(await fixture.client1.module(ofType: MUCModule.self))
             try await mucModule.rejoinRoom(#require(BareJID.parse("room@conference.example.com")), nickname: "alice")
             let session = try #require(FullJID.parse("\(testJIDString)/ducko"))
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.connected(session))
             let sentBefore = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
             #expect(sentBefore.contains { $0.contains("<presence") && $0.contains("room@conference.example.com/alice") && $0.contains("<photo>") })
             let presencesBefore = await presenceCount(on: fixture.transport1)
 
-            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            await fixture.deliver(.disconnected(.connectionLost("dropped")))
+            await fixture.deliver(.streamResumed(session))
 
             let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
             #expect(sent.filter(isOwnVCardGet).count == 2)
@@ -405,15 +351,15 @@ extension AvatarServiceTests {
         func `a resume after the photo changed advertises the new hash`() async throws {
             let fixture = try await connectWithPresenceModule()
             // The vCard holds no photo until another device sets one during the drop.
-            let photo = OSAllocatedUnfairLock<String?>(initialState: nil)
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { photo.withLock { $0 } }
+            let server = ScriptedAvatarServer()
+            await server.serve(on: fixture.transport1)
             let session = try #require(FullJID.parse("\(testJIDString)/ducko"))
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.connected(session))
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo/>"))
 
-            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
-            photo.withLock { $0 = AvatarPayloads.validPNGBase64 }
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            await fixture.deliver(.disconnected(.connectionLost("dropped")))
+            server.change { $0.photo = AvatarPayloads.validPNGBase64 }
+            await fixture.deliver(.streamResumed(session))
 
             let hash = sha1Hex(Array(validPNG))
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(hash)</photo>"))
@@ -442,14 +388,14 @@ extension AvatarServiceTests {
         @MainActor
         func `a resume sends a status change made while the stream was down`(change: StatusChange) async throws {
             let fixture = try await connectWithPresenceModule()
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            await serveOwnPicture(on: fixture.transport1)
             let session = try ownResource("ducko")
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.connected(session))
             let presencesBefore = await presenceCount(on: fixture.transport1)
 
             try await changeStatusWhileDown(fixture, change: change)
             #expect(await presenceCount(on: fixture.transport1) == presencesBefore)
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            await fixture.deliver(.streamResumed(session))
 
             #expect(await presenceCount(on: fixture.transport1) == presencesBefore + 1)
             let resent = try await lastBroadcastPresence(on: fixture.transport1)
@@ -464,15 +410,14 @@ extension AvatarServiceTests {
         @MainActor
         func `a resume sends a status change made while the stream was down even when the vCard read fails`() async throws {
             let fixture = try await connectWithPresenceModule()
-            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            let server = await serveOwnPicture(on: fixture.transport1)
             let session = try ownResource("ducko")
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.connected(session))
             let presencesBefore = await presenceCount(on: fixture.transport1)
 
             try await changeStatusWhileDown(fixture, change: .chosen)
-            reply.withLock { $0 = .failure }
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            server.change { $0.vcardGet = .error }
+            await fixture.deliver(.streamResumed(session))
 
             #expect(await presenceCount(on: fixture.transport1) == presencesBefore + 1)
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<show>away</show>"))
@@ -484,15 +429,14 @@ extension AvatarServiceTests {
         @MainActor
         func `a stream that drops again during the resume's vCard read keeps the status change for the next resume`() async throws {
             let fixture = try await connectWithPresenceModule()
-            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            let server = await serveOwnPicture(on: fixture.transport1)
             let session = try ownResource("ducko")
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.connected(session))
 
             let connected = try await changeStatusWhileDown(fixture, change: .chosen)
-            reply.withLock { $0 = .none }
+            server.change { $0.vcardGet = .none }
             await fixture.transport1.clearSentBytes()
-            let resume = Task { @MainActor in await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID) }
+            let resume = Task { @MainActor in await fixture.deliver(.streamResumed(session)) }
             _ = try await sentStanza(on: fixture.transport1, matching: isOwnVCardGet)
             fixture.accountService.connectionStates[fixture.accountID] = .error("dropped again")
             try await answerOwnVCardGet(on: fixture.transport1, with: vcardBody(binval: AvatarPayloads.validPNGBase64))
@@ -502,8 +446,8 @@ extension AvatarServiceTests {
             #expect(fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
 
             fixture.accountService.connectionStates[fixture.accountID] = connected
-            reply.withLock { $0 = .vcard }
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            server.change { $0.vcardGet = .result }
+            await fixture.deliver(.streamResumed(session))
 
             #expect(await presenceCount(on: fixture.transport1) == 1)
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<show>away</show>"))
@@ -515,8 +459,8 @@ extension AvatarServiceTests {
         @MainActor
         func `a change made while an older presence is still being written stays unsent when that write fails`() async throws {
             let fixture = try await connectWithPresenceModule()
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
-            try await fixture.service.handleEvent(.connected(ownResource("ducko")), accountID: fixture.accountID)
+            await serveOwnPicture(on: fixture.transport1)
+            try await fixture.deliver(.connected(ownResource("ducko")))
             let connected = try #require(fixture.accountService.connectionStates[fixture.accountID])
             await fixture.transport1.blockSends { $0.contains("<presence") && $0.contains("<show>away</show>") }
             let away = Task { @MainActor in await fixture.presenceService.setPresence(.away, message: nil, accountID: fixture.accountID) }
@@ -540,8 +484,8 @@ extension AvatarServiceTests {
         @MainActor
         func `a presence the tearing down client refuses stays unsent`() async throws {
             let fixture = try await connectWithPresenceModule()
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
-            try await fixture.service.handleEvent(.connected(ownResource("ducko")), accountID: fixture.accountID)
+            await serveOwnPicture(on: fixture.transport1)
+            try await fixture.deliver(.connected(ownResource("ducko")))
             let entered = AsyncSemaphore()
             let release = AsyncSemaphore()
             await fixture.transport1.installDisconnectGate(entered: entered, release: release)
@@ -561,16 +505,16 @@ extension AvatarServiceTests {
         @MainActor
         func `a resume does not repeat a presence the dropped stream took before its write failed`() async throws {
             let fixture = try await connectWithPresenceModule()
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            await serveOwnPicture(on: fixture.transport1)
             let session = try ownResource("ducko")
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.connected(session))
 
-            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            await fixture.deliver(.disconnected(.connectionLost("dropped")))
             await fixture.transport1.failNextSend(matching: "<presence", error: XMPPClientError.notConnected)
             await fixture.presenceService.setPresence(.away, message: "back soon", accountID: fixture.accountID)
             #expect(!fixture.presenceService.hasUnsentPresence(accountID: fixture.accountID))
             let presencesBefore = await presenceCount(on: fixture.transport1)
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            await fixture.deliver(.streamResumed(session))
 
             let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
             #expect(sent.filter(isOwnVCardGet).count == 2)
@@ -585,10 +529,10 @@ extension AvatarServiceTests {
         @MainActor
         func `a fresh session forgets a status change the dropped stream could not send`() async throws {
             let fixture = try await connectWithPresenceModule()
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            await serveOwnPicture(on: fixture.transport1)
             let session = try ownResource("ducko")
             await fixture.presenceService.setPresence(.away, message: nil, accountID: fixture.accountID)
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.connected(session))
 
             let connected = try #require(fixture.accountService.connectionStates[fixture.accountID])
             fixture.accountService.connectionStates[fixture.accountID] = .error("dropped")
@@ -609,20 +553,20 @@ extension AvatarServiceTests {
             let presenceModule = try #require(await fixture.client1.module(ofType: PresenceModule.self))
             let phone = try JID.full(ownResource("phone"))
             let session = try ownResource("ducko")
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            await serveOwnPicture(on: fixture.transport1)
             var available = XMPPPresence()
             available.from = phone
             try presenceModule.handlePresence(available)
-            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: available), accountID: fixture.accountID)
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.presenceUpdated(from: phone, presence: available))
+            await fixture.deliver(.connected(session))
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<x xmlns=\"\(XMPPNamespaces.vcardAvatarUpdate)\"/>"))
 
-            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            await fixture.deliver(.disconnected(.connectionLost("dropped")))
             var unavailable = XMPPPresence(type: .unavailable)
             unavailable.from = phone
             try presenceModule.handlePresence(unavailable)
             let presencesBefore = await presenceCount(on: fixture.transport1)
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            await fixture.deliver(.streamResumed(session))
 
             #expect(await presenceCount(on: fixture.transport1) == presencesBefore + 1)
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(sha1Hex(Array(validPNG)))</photo>"))
@@ -637,26 +581,25 @@ extension AvatarServiceTests {
             let presenceModule = try #require(await fixture.client1.module(ofType: PresenceModule.self))
             let phone = try JID.full(ownResource("phone"))
             let session = try ownResource("ducko")
-            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            let server = await serveOwnPicture(on: fixture.transport1)
             var available = XMPPPresence()
             available.from = phone
             try presenceModule.handlePresence(available)
-            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: available), accountID: fixture.accountID)
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
+            await fixture.deliver(.presenceUpdated(from: phone, presence: available))
+            await fixture.deliver(.connected(session))
 
             // The fixture resumes on the same client, so its module still holds the withholding, as the module a resume
             // builds does from what the dropped one carried over.
-            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
-            reply.withLock { $0 = readFails ? .failure : .vcard }
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
+            await fixture.deliver(.disconnected(.connectionLost("dropped")))
+            server.change { $0.vcardGet = readFails ? .error : .result }
+            await fixture.deliver(.streamResumed(session))
             #expect(try await !lastBroadcastPresence(on: fixture.transport1).contains("<photo>"))
-            reply.withLock { $0 = .vcard }
+            server.change { $0.vcardGet = .result }
 
             var unavailable = XMPPPresence(type: .unavailable)
             unavailable.from = phone
             try presenceModule.handlePresence(unavailable)
-            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: unavailable), accountID: fixture.accountID)
+            await fixture.deliver(.presenceUpdated(from: phone, presence: unavailable))
 
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(sha1Hex(Array(validPNG)))</photo>"))
 
@@ -667,17 +610,16 @@ extension AvatarServiceTests {
         @MainActor
         func `another device's avatar removal after a resume whose vCard read failed reads the vCard again`() async throws {
             let fixture = try await connectWithPresenceModule()
-            let reply = OSAllocatedUnfairLock(initialState: OwnVCardReply.vcard)
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1) { AvatarPayloads.validPNGBase64 } reply: { reply.withLock { $0 } }
+            let server = await serveOwnPicture(on: fixture.transport1)
             let session = try ownResource("ducko")
-            await fixture.service.handleEvent(.connected(session), accountID: fixture.accountID)
-            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
-            reply.withLock { $0 = .failure }
-            await fixture.service.handleEvent(.streamResumed(session), accountID: fixture.accountID)
-            reply.withLock { $0 = .vcard }
+            await fixture.deliver(.connected(session))
+            await fixture.deliver(.disconnected(.connectionLost("dropped")))
+            server.change { $0.vcardGet = .error }
+            await fixture.deliver(.streamResumed(session))
+            server.change { $0.vcardGet = .result }
             let readsBefore = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter(isOwnVCardGet).count
 
-            try await fixture.service.handleEvent(.vcardAvatarHashReceived(from: .full(ownResource("phone")), hash: nil), accountID: fixture.accountID)
+            try await fixture.deliver(.vcardAvatarHashReceived(from: .full(ownResource("phone")), hash: nil))
 
             let reads = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter(isOwnVCardGet).count
             #expect(reads == readsBefore + 1)
@@ -691,7 +633,7 @@ extension AvatarServiceTests {
         @MainActor
         private func changeStatusWhileDown(_ fixture: PresenceModuleFixture, change: StatusChange) async throws -> AccountService.ConnectionState {
             let connected = try #require(fixture.accountService.connectionStates[fixture.accountID])
-            await fixture.service.handleEvent(.disconnected(.connectionLost("dropped")), accountID: fixture.accountID)
+            await fixture.deliver(.disconnected(.connectionLost("dropped")))
             fixture.accountService.connectionStates[fixture.accountID] = .error("dropped")
             await change.apply(to: fixture.presenceService, accountID: fixture.accountID)
             fixture.accountService.connectionStates[fixture.accountID] = connected
@@ -711,7 +653,7 @@ extension AvatarServiceTests {
             let fixture = try await connectWithPresenceModule()
             await autoAnswerWithoutOwnVCard(on: fixture.transport1)
 
-            try await fixture.service.handleEvent(.connected(#require(FullJID.parse("\(testJIDString)/ducko"))), accountID: fixture.accountID)
+            try await fixture.deliver(.connected(#require(FullJID.parse("\(testJIDString)/ducko"))))
 
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo/>"))
 
@@ -753,9 +695,12 @@ extension AvatarServiceTests {
             case .pepMetadata:
                 .pepItemsPublished(from: phone.bareJID, node: XMPPNamespaces.avatarMetadata, items: [avatarMetadataItem(id: hash)])
             }
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            let server = ScriptedAvatarServer()
+            await server.serve(on: fixture.transport1)
+            await fixture.signIn()
+            server.change { $0.photo = AvatarPayloads.validPNGBase64 }
 
-            await fixture.service.handleEvent(event, accountID: fixture.accountID)
+            await fixture.deliver(event)
 
             #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == hash)
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(hash)</photo>"))
@@ -767,14 +712,14 @@ extension AvatarServiceTests {
         @MainActor
         func `another device's different hash stops the old one being advertised before the vCard is read`() async throws {
             let fixture = try await connectWithPresenceModule()
-            let presenceModule = try #require(await fixture.client1.module(ofType: PresenceModule.self))
-            presenceModule.setOwnAvatarHash("old-hash")
-            fixture.service.setOwnAvatarHashForTesting("old-hash", accountID: fixture.accountID)
+            let server = ScriptedAvatarServer(.init(photo: Data("old photo".utf8).base64EncodedString()))
+            await server.serve(on: fixture.transport1)
+            await fixture.signIn()
             let hash = sha1Hex(Array(validPNG))
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            server.change { $0.photo = AvatarPayloads.validPNGBase64 }
             let sentBefore = await fixture.transport1.sentBytes.count
 
-            try await fixture.service.handleEvent(.vcardAvatarHashReceived(from: .full(ownResource("phone")), hash: hash), accountID: fixture.accountID)
+            try await fixture.deliver(.vcardAvatarHashReceived(from: .full(ownResource("phone")), hash: hash))
 
             let sent = await fixture.transport1.sentBytes[sentBefore...].map { String(decoding: $0, as: UTF8.self) }
             let reset = try #require(sent.firstIndex { $0.contains("<presence") && $0.contains("<x xmlns=\"\(XMPPNamespaces.vcardAvatarUpdate)\"/>") })
@@ -789,10 +734,12 @@ extension AvatarServiceTests {
         @MainActor
         func `this resource's own presence echo fetches nothing`() async throws {
             let fixture = try await connectWithPresenceModule()
+            await serveOwnPicture(on: fixture.transport1)
+            await fixture.signIn()
             let echo = try XMPPEvent.vcardAvatarHashReceived(from: .full(ownResource("ducko")), hash: "other-hash")
             let sentBefore = await fixture.transport1.sentBytes.count
 
-            let handled = try await boundedOutcome { await fixture.service.handleEvent(echo, accountID: fixture.accountID) }
+            let handled = try await boundedOutcome { await fixture.deliver(echo) }
 
             #expect(handled != nil)
             #expect(await fixture.transport1.sentBytes.count == sentBefore)
@@ -808,13 +755,13 @@ extension AvatarServiceTests {
             let phone = try JID.full(ownResource("phone"))
             let ducko = try ownResource("ducko")
             let hash = sha1Hex(Array(validPNG))
-            await autoAnswerOwnVCardAndDisco(on: fixture.transport1)
+            await serveOwnPicture(on: fixture.transport1)
 
             var available = XMPPPresence()
             available.from = phone
             try presenceModule.handlePresence(available)
-            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: available), accountID: fixture.accountID)
-            await fixture.service.handleEvent(.connected(ducko), accountID: fixture.accountID)
+            await fixture.deliver(.presenceUpdated(from: phone, presence: available))
+            await fixture.deliver(.connected(ducko))
 
             #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == hash)
             let withheld = try await lastBroadcastPresence(on: fixture.transport1)
@@ -823,7 +770,7 @@ extension AvatarServiceTests {
             var unavailable = XMPPPresence(type: .unavailable)
             unavailable.from = phone
             try presenceModule.handlePresence(unavailable)
-            await fixture.service.handleEvent(.presenceUpdated(from: phone, presence: unavailable), accountID: fixture.accountID)
+            await fixture.deliver(.presenceUpdated(from: phone, presence: unavailable))
 
             #expect(try await lastBroadcastPresence(on: fixture.transport1).contains("<photo>\(hash)</photo>"))
             let sent = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }

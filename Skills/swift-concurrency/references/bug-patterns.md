@@ -36,10 +36,10 @@ actor Cache {
             try await download(key)
         }
         inFlight[key] = task
+        defer { inFlight.removeValue(forKey: key) }
 
         let result = try await task.value
         data[key] = result
-        inFlight.removeValue(forKey: key)
         return result
     }
 }
@@ -48,6 +48,10 @@ actor Cache {
 Multiple callers safely `await task.value` on the same `Task` handle — tasks are `Sendable` and thread-safe. See `actors.md` for more on reentrancy.
 
 A merge after the await has the same hazard. If a load fills the gaps in the cache from its snapshot (`where current[k] == nil`), it brings back entries that another method deliberately removed during the suspension, because a missing entry looks the same as a deleted one. Keep a per-key generation counter: read it before the await, bump it in every destructive mutator (clear, replace, purge), and skip the merge when it changed.
+
+Skipping is enough for a stale load, but not for a stale write to the source behind the cache, such as a server. The write may have reached the source only after a load with the newer generation read the old value and cached it. When a write finishes with a stale generation, mark the cached value as unknown, not as absent. Bump the generation so that loads already under way are skipped too, then start a new load, unless the key was purged.
+
+Before fixing the first such race, list every path that writes the state or starts a load, including the refused, failed and cancelled ones. Check the generation in each one that resumes from an await, and bump it in each one that makes loads already under way outdated.
 
 
 ## Continuation resumed zero times

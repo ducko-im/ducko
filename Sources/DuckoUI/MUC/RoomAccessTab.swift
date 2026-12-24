@@ -36,7 +36,8 @@ struct RoomAccessTab: View {
                         DataFormFieldRow(form: $state.form, fieldID: fieldID)
                     }
                 } header: {
-                    Text("More Options")
+                    DisclosureLabel("More Options", isExpanded: $isMoreOptionsExpanded)
+                        .sectionHeading()
                         .accessibilityIdentifier("room-settings-more-options")
                 }
             }

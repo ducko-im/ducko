@@ -621,10 +621,8 @@ public final class PresenceService {
     }
 
     /// Re-broadcasts an account's effective presence. `AvatarService` routes its re-broadcasts through this so
-    /// an avatar/vCard/MUC update never clobbers an overridden account back to the global status. Returns whether the
-    /// client took it, as `sendPresence` counts it.
-    @discardableResult
-    func resendEffectivePresence(accountID: UUID) async -> Bool {
+    /// an avatar/vCard/MUC update never clobbers an overridden account back to the global status.
+    func resendEffectivePresence(accountID: UUID) async {
         await sendPresence(accountID: accountID)
     }
 
@@ -635,13 +633,12 @@ public final class PresenceService {
         accountsWithUnsentPresence.contains(accountID)
     }
 
-    /// Sends the account's effective presence and returns whether the client took it. A presence the client took counts
-    /// as sent even when its write then fails: stream management sends it again when the stream is resumed, and a fresh
-    /// stream starts with a new initial presence.
-    @discardableResult
-    private func sendPresence(accountID: UUID) async -> Bool {
+    /// Sends the account's effective presence, and notes it as unsent when no connected client took it. A presence the
+    /// client took counts as sent even when its write then fails: stream management sends it again when the stream is
+    /// resumed, and a fresh stream starts with a new initial presence.
+    private func sendPresence(accountID: UUID) async {
         let effective = effectivePresence(for: accountID)
-        guard effective.status != .offline else { return false }
+        guard effective.status != .offline else { return }
         // This send replaces any change still unsent, and only its refusal records one again, so an older send that
         // finishes late never clears a change made while it was in flight.
         accountsWithUnsentPresence.remove(accountID)
@@ -651,11 +648,9 @@ public final class PresenceService {
                 accepted.withLock { $0 = true }
             }
         }
-        guard accepted.withLock({ $0 }) else {
+        if !accepted.withLock({ $0 }) {
             accountsWithUnsentPresence.insert(accountID)
-            return false
         }
-        return true
     }
 }
 

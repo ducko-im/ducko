@@ -1,11 +1,8 @@
-import AppKit
 import ApplicationServices
 
-// Works the More Details disclosure group of the account's My Profile window, which System Events cannot drive.
-// `expand` opens it: its disclosure triangle advertises no accessibility action, and neither AXPress nor a click on its
-// label opens it, so this posts a mouse click on the chevron at the triangle's left end. The click goes to the HID event
-// tap and moves the real pointer, so run it in the VM. `add-email` presses Add Email under it,
-// whose label System Events cannot read, and waits for the new entry.
+// Works the More Details disclosure group of the account's My Profile window through Swift AX. `expand` presses its
+// disclosure triangle and waits for its fields. `add-email` presses Add Email under it, whose label System Events cannot
+// read, and waits for the new entry.
 // Usage: swift ducko-profile-details.swift <pid> <account-jid> expand|add-email
 
 func fail(_ message: String) -> Never {
@@ -37,21 +34,6 @@ func count(in element: AXUIElement, depth: Int = 0, matching predicate: (AXUIEle
     return (predicate(element) ? 1 : 0) + children(element).reduce(0) { $0 + count(in: $1, depth: depth + 1, matching: predicate) }
 }
 
-func axValue(_ element: AXUIElement, _ name: String) -> AXValue? {
-    guard let value = attribute(element, name), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
-    return unsafeBitCast(value, to: AXValue.self)
-}
-
-func frame(_ element: AXUIElement) -> CGRect? {
-    guard let positionValue = axValue(element, kAXPositionAttribute), let sizeValue = axValue(element, kAXSizeAttribute) else {
-        return nil
-    }
-    var position = CGPoint.zero
-    var size = CGSize.zero
-    guard AXValueGetValue(positionValue, .cgPoint, &position), AXValueGetValue(sizeValue, .cgSize, &size) else { return nil }
-    return CGRect(origin: position, size: size)
-}
-
 func waitUntil(seconds: Double, _ condition: () -> Bool) -> Bool {
     let deadline = Date().addingTimeInterval(seconds)
     repeat {
@@ -68,21 +50,20 @@ guard arguments.count == 4, let pid = Int32(arguments[1]), pid > 0, ["expand", "
 guard AXIsProcessTrusted() else { fail("Accessibility permission is required") }
 // Set on the system-wide element, the timeout covers every element; set on one element, it covers that one alone.
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 2)
-_ = NSApplication.shared
 let application = AXUIElementCreateApplication(pid)
 let windowContentID = "profile-window|\(arguments[2])"
 
-func profileWindow() -> (window: AXUIElement, content: AXUIElement)? {
+func profileContent() -> AXUIElement? {
     for window in (attribute(application, kAXWindowsAttribute) as? [AXUIElement]) ?? [] {
         if let content = find(in: window, matching: { attribute($0, kAXIdentifierAttribute) as? String == windowContentID }) {
-            return (window, content)
+            return content
         }
     }
     return nil
 }
 
 func moreDetails() -> AXUIElement? {
-    guard let content = profileWindow()?.content else { return nil }
+    guard let content = profileContent() else { return nil }
     return find(in: content) { attribute($0, kAXIdentifierAttribute) as? String == "profile-more-details" }
 }
 
@@ -96,28 +77,7 @@ func isExpanded() -> Bool {
     return (attribute(triangle, kAXValueAttribute) as? NSNumber)?.intValue == 1
 }
 
-func isTriangle(at point: CGPoint) -> Bool {
-    var element: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &element) == .success,
-          let element else { return false }
-    var owner: pid_t = 0
-    AXUIElementGetPid(element, &owner)
-    return owner == pid && attribute(element, kAXRoleAttribute) as? String == kAXDisclosureTriangleRole
-}
-
-func click(at point: CGPoint) {
-    let source = CGEventSource(stateID: .hidSystemState)
-    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
-    usleep(100_000)
-    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-        let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
-        event?.setIntegerValueField(.mouseEventClickState, value: 1)
-        event?.post(tap: .cghidEventTap)
-        usleep(60000)
-    }
-}
-
-guard let window = profileWindow()?.window else { fail("The My Profile window for \(arguments[2]) not found") }
+guard profileContent() != nil else { fail("The My Profile window for \(arguments[2]) not found") }
 
 switch arguments[3] {
 case "expand":
@@ -125,30 +85,12 @@ case "expand":
         print("More Details is expanded")
         exit(0)
     }
-    guard let triangle = triangle(), let triangleFrame = frame(triangle) else { fail("The More Details disclosure triangle not found") }
-    NSRunningApplication(processIdentifier: pid)?.activate()
-    _ = AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-    _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-    guard waitUntil(seconds: 2, { attribute(application, kAXFrontmostAttribute) as? Bool == true }) else {
-        fail("DuckoUITest did not come to the front")
-    }
-    usleep(300_000)
-    // The chevron sits somewhere in the triangle's leading part, and a click on its label does nothing, so try points
-    // from the leading edge inward, each only where the triangle itself is under the pointer.
-    let y = triangleFrame.midY
-    for offset in stride(from: 4.0, through: min(48.0, triangleFrame.width), by: 6.0) {
-        let point = CGPoint(x: triangleFrame.minX + offset, y: y)
-        guard isTriangle(at: point) else { continue }
-        click(at: point)
-        if waitUntil(seconds: 0.6, isExpanded) {
-            guard waitUntil(seconds: 3, {
-                moreDetails().map { find(in: $0) { attribute($0, kAXIdentifierAttribute) as? String == "profile-given-name-field" } != nil } ?? false
-            }) else { fail("More Details opened without its fields") }
-            print("More Details is expanded")
-            exit(0)
-        }
-    }
-    fail("More Details did not expand")
+    guard let triangle = triangle() else { fail("The More Details disclosure triangle not found") }
+    guard AXUIElementPerformAction(triangle, kAXPressAction as CFString) == .success else { fail("More Details could not be pressed") }
+    guard waitUntil(seconds: 3, {
+        isExpanded() && moreDetails().map { find(in: $0) { attribute($0, kAXIdentifierAttribute) as? String == "profile-given-name-field" } != nil } ?? false
+    }) else { fail("More Details did not expand") }
+    print("More Details is expanded")
 case "add-email":
     guard isExpanded(), let group = moreDetails() else { fail("More Details is not expanded") }
     let isRemoveEmail = { (element: AXUIElement) in attribute(element, kAXDescriptionAttribute) as? String == "Remove Email" }

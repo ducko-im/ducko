@@ -114,14 +114,15 @@ public final class ServiceDiscoveryModule: XMPPModule, Sendable {
         state.withLock { $0.accountInfo }
     }
 
-    /// The account's disco#info, awaiting the query when it has not answered yet and starting it when none has started.
-    /// Nil when the query failed or the module is not connected, which means the account's features are unknown.
+    /// The account's disco#info, awaiting the query when it has not answered yet and starting one when none runs. Nil
+    /// when the query failed or the module is not connected, which means the account's features are unknown. The next
+    /// call after a failed query asks again.
     public func accountInfo() async -> InfoResult? {
         if let known = knownAccountInfo { return known }
         return await accountInfoQuery()?.value
     }
 
-    /// The session's one account query, started on first use.
+    /// The session's account query, started on first use and again after it failed.
     private func accountInfoQuery() -> Task<InfoResult?, Never>? {
         state.withLock { state in
             if let query = state.accountInfoQuery { return query }
@@ -134,6 +135,7 @@ public final class ServiceDiscoveryModule: XMPPModule, Sendable {
                     return info
                 } catch {
                     log.warning("The account's service discovery failed: \(error)")
+                    self.state.withLock { $0.accountInfoQuery = nil }
                     return nil
                 }
             }

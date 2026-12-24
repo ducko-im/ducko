@@ -6,6 +6,7 @@ enum BookmarksError: Error, LocalizedError {
     case invalidJID(String)
     case notConnected(UUID)
     case privateStorageUnsupported
+    case featuresUnknown
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +16,8 @@ enum BookmarksError: Error, LocalizedError {
             return notConnectedDescription
         case .privateStorageUnsupported:
             return "The server cannot keep bookmarks private, so the bookmark was not saved"
+        case .featuresUnknown:
+            return featuresUnknownDescription
         }
     }
 }
@@ -255,7 +258,7 @@ public final class BookmarksService {
     /// caller, it first takes the extensions other clients gave the account's current copy; without, `bookmark` is that
     /// copy and carries them already.
     private func publishBookmark(_ bookmark: RoomBookmark, accountID: UUID, mergingCurrentExtensions: Bool) async throws -> RoomBookmark {
-        guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self), let discoModule = await client.module(ofType: ServiceDiscoveryModule.self), let account = accountService?.accounts.first(where: { $0.id == accountID }) else {
+        guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self), let discoModule = await client.module(ofType: ServiceDiscoveryModule.self) else {
             throw BookmarksError.notConnected(accountID)
         }
 
@@ -263,9 +266,10 @@ public final class BookmarksService {
             throw BookmarksError.invalidJID(bookmark.jidString)
         }
         // Bookmarks carry room passwords, so they are stored only where the server keeps them private.
-        guard try await discoModule.queryInfo(for: .bare(account.jid)).supportsPrivatePEPStorage else {
-            throw BookmarksError.privateStorageUnsupported
-        }
+        let accountInfo = await discoModule.accountInfo()
+        guard await accountService?.isConnected(through: client, accountID: accountID) == true else { throw BookmarksError.notConnected(accountID) }
+        guard let accountInfo else { throw BookmarksError.featuresUnknown }
+        guard accountInfo.supportsPrivatePEPStorage else { throw BookmarksError.privateStorageUnsupported }
         var bookmark = bookmark
         if mergingCurrentExtensions {
             bookmark.extensions = try await currentBookmark(of: jid, accountID: accountID, pepModule: pepModule)?.extensions
@@ -394,8 +398,8 @@ public final class BookmarksService {
     }
 
     /// Fetches the bookmarks, then joins the auto-join rooms and the remembered ones. The pass counts as complete
-    /// only while `client`, the one it started with, is still connected at its end. The client itself is asked too:
-    /// the account's state lags a client that is tearing down, and that client has refused what the pass sent.
+    /// only while `client`, the one it started with, is still connected at its end, since a client that is tearing down
+    /// has refused what the pass sent.
     private func runSignInPass(accountID: UUID, client: XMPPClient?) async {
         if await !loadBookmarks(accountID: accountID) {
             // Without a fetched list, the one kept through a drop still names the auto-join rooms. A fresh session
@@ -406,7 +410,7 @@ public final class BookmarksService {
             settleBookmarkList(accountID: accountID)
         }
         await rejoinRooms(accountID: accountID)
-        guard let client, await client.acceptsStanzas, accountService?.connectedClient(for: accountID) === client else { return }
+        guard let client, await accountService?.isConnected(through: client, accountID: accountID) == true else { return }
         completedSignInPass.insert(accountID)
     }
 

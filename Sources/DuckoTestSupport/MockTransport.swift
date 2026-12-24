@@ -43,7 +43,7 @@ public actor MockTransport: XMPPTransport {
     private var nextPredicateSentWaiterID = 0
     private var predicateSentWaiters: [Int: PredicateSentWaiter] = [:]
     private var blockPredicate: (@Sendable (String) -> Bool)?
-    private var blockedSends: [CheckedContinuation<Void, any Error>] = []
+    private var blockedSends: [(stanza: String, continuation: CheckedContinuation<Void, any Error>)] = []
     private var blockedSendWaiters: [CheckedContinuation<Void, Never>] = []
     private var blockedReleased = false
     /// Whether the sending task was cancelled by the time `releaseBlockedSends()` let its held send through, for the
@@ -143,7 +143,7 @@ public actor MockTransport: XMPPTransport {
         if let blockPredicate, !blockedReleased, blockPredicate(stanza) {
             lastBlockedStanza = stanza
             try await withCheckedThrowingContinuation { continuation in
-                blockedSends.append(continuation)
+                blockedSends.append((stanza, continuation))
                 let waiters = blockedSendWaiters
                 blockedSendWaiters.removeAll()
                 for waiter in waiters {
@@ -331,6 +331,16 @@ public actor MockTransport: XMPPTransport {
         resumeBlockedSends(with: .success(()))
     }
 
+    /// Lets only the held sends out whose stanza matches `predicate`. The others stay held, and so does any later match
+    /// of `blockSends(where:)`.
+    public func releaseBlockedSends(where predicate: @Sendable (String) -> Bool) {
+        let released = blockedSends.filter { predicate($0.stanza) }
+        blockedSends.removeAll { predicate($0.stanza) }
+        for send in released {
+            send.continuation.resume()
+        }
+    }
+
     /// Like `releaseBlockedSends()`, but each held send throws `error` instead of going out.
     public func failBlockedSends(with error: any Error) {
         resumeBlockedSends(with: .failure(error))
@@ -346,8 +356,8 @@ public actor MockTransport: XMPPTransport {
         blockedReleased = true
         let pending = blockedSends
         blockedSends.removeAll()
-        for continuation in pending {
-            continuation.resume(with: result)
+        for send in pending {
+            send.continuation.resume(with: result)
         }
     }
 

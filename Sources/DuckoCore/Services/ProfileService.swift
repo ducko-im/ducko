@@ -55,6 +55,14 @@ public final class ProfileService {
         ownProfilesByAccount[accountID] = vcard.map { mapVCardToProfileInfo($0) }
     }
 
+    /// Takes the photo this device published to the own vCard, or nil once it removed it. The profile's other fields stay.
+    func receiveOwnPhoto(_ data: Data?, type: String?, accountID: UUID) {
+        guard var profile = ownProfilesByAccount[accountID] ?? (data == nil ? nil : ProfileInfo()) else { return }
+        profile.photoData = data
+        profile.photoType = type
+        ownProfilesByAccount[accountID] = profile
+    }
+
     // MARK: - Public API
 
     /// Refreshes the account's own profile from the server. Having no vCard keeps the stored profile. Throws
@@ -107,8 +115,8 @@ public final class ProfileService {
 
         var vcard = mapProfileInfoToVCard(profile)
         // Re-fetch the current raw vCard before each publish so unmodeled XML (custom X-* fields) and the current photo
-        // survive across successive publishes. Nil, when there's no connected context, means there is nothing to
-        // preserve; a fetch error fails the publish rather than silently dropping unmodeled XML.
+        // survive across successive publishes. An answer without a vCard leaves nothing to preserve; a fetch error fails
+        // the publish rather than silently dropping unmodeled XML.
         if let fetched = try await vcardModule.fetchOwnVCard(forceRefresh: true) {
             vcard.rawElement = fetched.rawElement
             vcard.photoData = fetched.photoData

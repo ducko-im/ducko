@@ -5,16 +5,15 @@ import Testing
 @testable import DuckoXMPP
 
 @MainActor
-private struct ConnectedAvatarService {
+struct ConnectedAvatarService {
     let service: AvatarService
     let accountService: AccountService
     let transport: MockTransport
     let store: MockPersistenceStore
     let accountID: UUID
     let peerJID: BareJID
-    // periphery:ignore - Held to keep AvatarService's weak rosterService/presenceService refs alive
     let rosterService: RosterService
-    // periphery:ignore - Held to keep AvatarService's weak rosterService/presenceService refs alive
+    // periphery:ignore - Held to keep AvatarService's weak presenceService ref alive
     let presenceService: PresenceService
 }
 
@@ -22,7 +21,7 @@ private struct ConnectedAvatarService {
 /// `RosterService`/`PresenceService` over the same store, and seeds a peer contact for the ingestion paths.
 /// The connect handshake sends 4 stanzas, so the first service-driven IQ lands at sent index 4.
 @MainActor
-private func connectAvatarService() async throws -> ConnectedAvatarService {
+func connectAvatarService() async throws -> ConnectedAvatarService {
     let store = MockPersistenceStore()
     let transport = MockTransport()
     let factory = MockXMPPClientFactory(transport: transport, modules: [VCardModule(), PEPModule()])
@@ -119,7 +118,7 @@ func avatarMetadataItem(id: String?, type: String = "image/png") -> PEPItem {
 }
 
 @MainActor
-private func fetchPeerContact(_ connected: ConnectedAvatarService) async throws -> Contact {
+func fetchPeerContact(_ connected: ConnectedAvatarService) async throws -> Contact {
     let contacts = try await connected.store.fetchContacts(for: connected.accountID)
     return try #require(contacts.first(where: { $0.jid == connected.peerJID }))
 }
@@ -161,18 +160,71 @@ struct PresenceModuleFixture {
     // periphery:ignore - Held to keep AvatarService's weak rosterService ref alive
     let rosterService: RosterService
     let presenceService: PresenceService
+    let profileService: ProfileService
+
+    /// Delivers `event` as `AppEnvironment` does, and waits until no read of the own vCard runs. The fixture plays
+    /// every session on one client. A fresh session therefore resets the presence module's own avatar, which a new
+    /// module does not know yet.
+    func deliver(_ event: XMPPEvent) async {
+        if case .connected = event {
+            accountService.presenceModule(for: accountID)?.resetOwnAvatarHash()
+        }
+        service.receiveAvatarEvent(event, accountID: accountID)
+        await service.handleEvent(event, accountID: accountID)
+        await settle()
+    }
+
+    /// Waits until the reads that run in the service's own tasks have ended. A first read is not among them. Reads that
+    /// follow each other without end are recorded as an issue.
+    func settle() async {
+        for _ in 0 ..< 20 {
+            let tasks = service.takePendingTasks()
+            guard !tasks.isEmpty else { return }
+            for task in tasks {
+                await task.value
+            }
+        }
+        Issue.record("The reads of the own vCard never settled")
+    }
 }
 
-/// Connects an `AvatarService` whose client also carries a `PresenceModule` and a `ServiceDiscoveryModule`, without
-/// which `publishAvatar`, `removeAvatar` and the own-vCard reload on sign-in or resume return early. It also carries a
-/// `MUCModule` for room presence. Returns the first transport and client, plus a second transport for the reconnect.
+/// How the server answers the account's own disco#info query.
+enum AccountInfoAnswer {
+    case withoutPEP
+    case pep
+    /// PEP whose avatars the server converts into the vCard (XEP-0398).
+    case pepWithConversion
+    case refused
+
+    func reply(id: String) -> String {
+        let pep = "<identity category='pubsub' type='pep'/><feature var='\(XMPPNamespaces.pubsubPublish)'/>"
+        let info = switch self {
+        case .withoutPEP: ""
+        case .pep: pep
+        case .pepWithConversion: pep + "<feature var='\(XMPPNamespaces.pepVCardConversion)'/>"
+        case .refused: String?.none
+        }
+        guard let info else { return iqError(id: id, condition: "internal-server-error", type: "wait") }
+        return "<iq type='result' id='\(id)'><query xmlns='\(XMPPNamespaces.discoInfo)'>\(info)</query></iq>"
+    }
+}
+
+func isAccountInfoGet(_ stanza: String) -> Bool {
+    stanza.contains(XMPPNamespaces.discoInfo) && stanza.contains("to=\"\(testJIDString)\"") && stanza.contains("type=\"get\"")
+}
+
+/// Connects an `AvatarService` whose client also carries a `PresenceModule` and a `ServiceDiscoveryModule`, which
+/// publishing and removing need, and a `MUCModule` for room presence. Returns the first transport and client, plus a
+/// second transport for the reconnect. Both transports answer the account's disco#info query with `accountInfo`.
 @MainActor
-func connectWithPresenceModule() async throws -> PresenceModuleFixture {
+func connectWithPresenceModule(accountInfo: AccountInfoAnswer = .pep) async throws -> PresenceModuleFixture {
     let store = MockPersistenceStore()
     let transport1 = MockTransport()
     await transport1.answerDiscoInfo(of: "room@conference.example.com")
     let transport2 = MockTransport()
-    await transport2.answerDiscoInfo(of: testJIDString)
+    for transport in [transport1, transport2] {
+        await transport.autoReply { isAccountInfoGet($0) ? extractIQID(from: $0).map(accountInfo.reply) : nil }
+    }
     let vendor = TransportVendor([transport1, transport2])
     let factory = MockXMPPClientFactory(
         transportForAccount: { _ in vendor.next() },
@@ -188,10 +240,14 @@ func connectWithPresenceModule() async throws -> PresenceModuleFixture {
     let presenceService = PresenceService()
     presenceService.setAccountService(accountService)
 
+    let profileService = ProfileService()
+    profileService.setAccountService(accountService)
+
     let service = AvatarService(store: store)
     service.setAccountService(accountService)
     service.setRosterService(rosterService)
     service.setPresenceService(presenceService)
+    service.setProfileService(profileService)
 
     let connectTask = Task { @MainActor in
         try await accountService.createAndConnect(
@@ -199,9 +255,7 @@ func connectWithPresenceModule() async throws -> PresenceModuleFixture {
         )
     }
     await simulateNoTLSConnect(transport1)
-    try await answerAccountDiscoInfo(on: transport1)
     let accountID = try await connectTask.value
-    // The disco module's sign-in query is answered, so the next one `answerAccountDiscoInfo` finds is the service's.
     await transport1.clearSentBytes()
     let client1 = try #require(accountService.connectedClient(for: accountID))
 
@@ -209,7 +263,7 @@ func connectWithPresenceModule() async throws -> PresenceModuleFixture {
         service: service, accountService: accountService,
         transport1: transport1, transport2: transport2,
         accountID: accountID, client1: client1,
-        rosterService: rosterService, presenceService: presenceService
+        rosterService: rosterService, presenceService: presenceService, profileService: profileService
     )
 }
 
@@ -226,7 +280,7 @@ func ackMatchedSet(_ transport: MockTransport, where predicate: @escaping @Senda
 /// Drives a second connect of the same account onto `transport2` and waits until the account's connected client
 /// is no longer `previousClient` (the reconnect has swapped it). Returns the new client.
 @MainActor
-private func reconnectOnto(
+func reconnectOnto(
     _ accountService: AccountService, accountID: UUID, transport2: MockTransport, previousClient: XMPPClient
 ) async throws -> XMPPClient {
     let reconnectTask = Task { @MainActor in
@@ -243,17 +297,12 @@ private func reconnectOnto(
     return current
 }
 
-/// Answers the account's own disco#info query on `transport`, listing PEP publishing when `pep` is true.
-@MainActor
-func answerAccountDiscoInfo(on transport: MockTransport, pep: Bool = true) async throws {
-    let query = try await sentStanza(on: transport) { $0.contains(XMPPNamespaces.discoInfo) && $0.contains("to=\"\(testJIDString)\"") }
-    let id = try #require(extractIQID(from: query))
-    let pepInfo = pep ? "<identity category='pubsub' type='pep'/><feature var='\(XMPPNamespaces.pubsubPublish)'/>" : ""
-    await transport.simulateReceive("<iq type='result' id='\(id)'><query xmlns='\(XMPPNamespaces.discoInfo)'>\(pepInfo)</query></iq>")
-}
-
 func isVCardSet(_ stanza: String) -> Bool {
     stanza.contains("vcard-temp") && stanza.contains("type=\"set\"")
+}
+
+func isDelete(of node: String) -> @Sendable (String) -> Bool {
+    { $0.contains("<pubsub xmlns=\"\(XMPPNamespaces.pubsubOwner)\"><delete node=\"\(node)\"/>") }
 }
 
 func isOwnVCardGet(_ stanza: String) -> Bool {
@@ -273,10 +322,7 @@ enum AvatarServiceTests {
             let mucModule = try #require(await fixture.client1.module(ofType: MUCModule.self))
             try await mucModule.rejoinRoom(#require(BareJID.parse("room@conference.example.com")), nickname: "alice")
 
-            let task = Task { @MainActor in
-                await fixture.service.handleEvent(event, accountID: fixture.accountID)
-            }
-            try await answerAccountDiscoInfo(on: fixture.transport1)
+            let task = Task { @MainActor in await fixture.deliver(event) }
             let getStanza = try await sentStanza(on: fixture.transport1, matching: isOwnVCardGet)
             let getID = try #require(extractIQID(from: getStanza))
             await fixture.transport1.simulateReceive(
@@ -904,9 +950,6 @@ enum AvatarServiceTests {
         }
     }
 
-    /// A disconnect/client-swap while `fetchOwnVCard` is in flight must skip the follow-up `publishVCard` — the
-    /// `connectedClient(for:) === client` guard in `updateVCardPhoto`/`clearVCardPhoto` protects against
-    /// publishing a stale vCard onto a torn-down/replaced connection.
     struct PublishValidation {
         @Test
         @MainActor
@@ -961,6 +1004,7 @@ enum AvatarServiceTests {
         }
     }
 
+    /// A client swapped while the own vCard is fetched must not get the stale vCard published.
     struct PublishTeardownRace {
         private static let pngData = Data(base64Encoded: AvatarPayloads.validPNGBase64) ?? Data()
 
@@ -973,8 +1017,7 @@ enum AvatarServiceTests {
             let publishTask = Task { @MainActor in
                 try await fixture.service.publishAvatar(imageData: Self.pngData, accountID: fixture.accountID)
             }
-            try await answerAccountDiscoInfo(on: fixture.transport1)
-            // Ack the two PEP publishes so the flow advances into updateVCardPhoto's fetchOwnVCard.
+            // Ack the two PEP publishes so the flow advances into storeVCardPhoto's fetchOwnVCard.
             try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarData) }
             try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarMetadata) }
 
@@ -989,11 +1032,11 @@ enum AvatarServiceTests {
 
             // Now answer the stale fetch: the captured client is no longer current, so the guard fires.
             await fixture.transport1.simulateReceive("<iq type='result' id='\(getID)'><vCard xmlns='vcard-temp'/></iq>")
-            _ = try await publishTask.value
+            let error = await #expect(throws: AvatarService.AvatarServiceError.self) { try await publishTask.value }
+            #expect(error?.localizedDescription == AvatarService.AvatarServiceError.notConnected(fixture.accountID).localizedDescription)
 
             let sent1 = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
             #expect(!sent1.contains(where: isVCardSet))
-            // The later public guard in publishAvatar leaves the swapped-away account's own-avatar hash alone.
             #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == "preexisting-hash")
 
             await fixture.accountService.disconnect(accountID: fixture.accountID)
@@ -1008,9 +1051,10 @@ enum AvatarServiceTests {
             let removeTask = Task { @MainActor in
                 try await fixture.service.removeAvatar(accountID: fixture.accountID)
             }
-            // removeAvatar publishes a single empty metadata item before reaching clearVCardPhoto's fetchOwnVCard.
-            try await answerAccountDiscoInfo(on: fixture.transport1)
+            // removeAvatar publishes an empty metadata item and deletes both nodes before storeVCardPhoto's fetchOwnVCard.
             try await ackMatchedSet(fixture.transport1) { $0.contains("publish") && $0.contains(XMPPNamespaces.avatarMetadata) }
+            try await ackMatchedSet(fixture.transport1, where: isDelete(of: XMPPNamespaces.avatarData))
+            try await ackMatchedSet(fixture.transport1, where: isDelete(of: XMPPNamespaces.avatarMetadata))
 
             let getStanza = try #require(await fixture.transport1.waitForSent(matching: isOwnVCardGet))
             let getID = try #require(extractIQID(from: getStanza))
@@ -1020,12 +1064,12 @@ enum AvatarServiceTests {
                 transport2: fixture.transport2, previousClient: fixture.client1
             )
 
-            await fixture.transport1.simulateReceive("<iq type='result' id='\(getID)'><vCard xmlns='vcard-temp'/></iq>")
-            try await removeTask.value
+            await fixture.transport1.simulateReceive("<iq type='result' id='\(getID)'>\(vcardBody(binval: AvatarPayloads.validPNGBase64))</iq>")
+            let error = await #expect(throws: AvatarService.AvatarServiceError.self) { try await removeTask.value }
+            #expect(error?.localizedDescription == AvatarService.AvatarServiceError.notConnected(fixture.accountID).localizedDescription)
 
             let sent1 = await fixture.transport1.sentBytes.map { String(decoding: $0, as: UTF8.self) }
             #expect(!sent1.contains(where: isVCardSet))
-            // The later public guard in removeAvatar leaves the swapped-away account's own-avatar hash in place.
             #expect(fixture.service.ownAvatarHash(for: fixture.accountID) == "preexisting-hash")
 
             await fixture.accountService.disconnect(accountID: fixture.accountID)

@@ -13,6 +13,11 @@ enum ScriptedAnswer: Sendable {
     case none
 }
 
+func iqError(id: String, condition: String, type: String = "cancel", from: String? = nil) -> String {
+    let sender = from.map { " from='\($0)'" } ?? ""
+    return "<iq type='error' id='\(id)'\(sender)><error type='\(type)'><\(condition) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+}
+
 /// The account's server as far as bookmarks go, kept across the transports it serves. It answers the account's own
 /// disco#info with `ownInfo`, and keeps the bookmarks node's items. An items request gets every item it holds, or an
 /// error of `fetchCondition` while it holds none. A request for the whole list gets an error of `listFetchCondition`
@@ -21,7 +26,8 @@ enum ScriptedAnswer: Sendable {
 /// is answered as that says.
 final class ScriptedBookmarkServer: Sendable {
     struct Script: Sendable {
-        var ownInfo: String
+        /// The content of the account's disco#info, or nil to refuse that query.
+        var ownInfo: String?
         var fetchCondition = "item-not-found"
         var listFetchCondition: String?
         var answersListFetch = true
@@ -61,7 +67,8 @@ final class ScriptedBookmarkServer: Sendable {
     private func answer(_ stanza: String) -> String? {
         guard let id = extractIQID(from: stanza) else { return nil }
         if stanza.contains("disco#info"), stanza.contains("to=\"\(testJIDString)\"") {
-            return "<iq type='result' id='\(id)'><query xmlns='http://jabber.org/protocol/disco#info'>\(script.ownInfo)</query></iq>"
+            guard let ownInfo = script.ownInfo else { return iqError(id: id, condition: "internal-server-error", type: "wait") }
+            return "<iq type='result' id='\(id)'><query xmlns='http://jabber.org/protocol/disco#info'>\(ownInfo)</query></iq>"
         }
         if stanza.contains("<publish ") {
             return publish(stanza, id: id)
@@ -73,10 +80,10 @@ final class ScriptedBookmarkServer: Sendable {
         let isListFetch = !stanza.contains("<item ")
         if isListFetch {
             guard script.answersListFetch else { return nil }
-            if let condition = script.listFetchCondition { return Self.error(condition, id: id) }
+            if let condition = script.listFetchCondition { return iqError(id: id, condition: condition) }
         }
         let stored = items.withLock { $0.values.joined() }
-        guard !stored.isEmpty else { return Self.error(script.fetchCondition, id: id) }
+        guard !stored.isEmpty else { return iqError(id: id, condition: script.fetchCondition) }
         return """
         <iq type='result' id='\(id)'>\
         <pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:bookmarks:1'>\(stored)</items></pubsub>\
@@ -102,14 +109,10 @@ final class ScriptedBookmarkServer: Sendable {
     private func reply(_ answer: ScriptedAnswer, id: String) -> String? {
         switch answer {
         case .result: "<iq type='result' id='\(id)'/>"
-        case .error: Self.error("item-not-found", id: id)
-        case .errorAfterApplying: Self.error("internal-server-error", id: id)
+        case .error: iqError(id: id, condition: "item-not-found")
+        case .errorAfterApplying: iqError(id: id, condition: "internal-server-error")
         case .none: nil
         }
-    }
-
-    private static func error(_ condition: String, id: String) -> String {
-        "<iq type='error' id='\(id)'><error type='cancel'><\(condition) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
     }
 
     /// The first `<name …>…</name>` element in `xml`.

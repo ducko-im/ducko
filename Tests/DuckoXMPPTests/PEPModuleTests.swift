@@ -407,6 +407,25 @@ enum PEPModuleTests {
         }
     }
 
+    struct NodeDeletion {
+        @Test
+        func `deleteNode asks the owner namespace to delete the node`() async throws {
+            let requests = OSAllocatedUnfairLock(initialState: [String]())
+            let pepModule = PEPModule()
+            pepModule.setUp(makeStubModuleContext(sendIQ: { iq, _ in
+                requests.withLock { $0.append(iq.element.xmlString) }
+                return nil
+            }))
+
+            try await pepModule.deleteNode(testNode)
+
+            let sent = requests.withLock { $0 }
+            #expect(sent.count == 1)
+            #expect(sent.first?.contains("type=\"set\"") == true)
+            #expect(sent.first?.contains("<pubsub xmlns=\"\(XMPPNamespaces.pubsubOwner)\"><delete node=\"\(testNode)\"/></pubsub>") == true)
+        }
+    }
+
     struct NodeReconfiguration {
         @Test
         func `A publish refused for its options reconfigures the node and publishes again`() async throws {

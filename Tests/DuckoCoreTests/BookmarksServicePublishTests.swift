@@ -39,7 +39,7 @@ private struct PublishHarness {
 
 @MainActor
 private func makePublishHarness(
-    ownInfo: String, serverCopy: String? = nil, fetchCondition: String = "item-not-found", answersListFetch: Bool = true,
+    ownInfo: String?, serverCopy: String? = nil, fetchCondition: String = "item-not-found", answersListFetch: Bool = true,
     retractAnswer: ScriptedAnswer = .result
 ) async throws -> PublishHarness {
     let transport = MockTransport()
@@ -92,14 +92,54 @@ struct BookmarksServicePublishTests {
         #expect(harness.service.bookmarks.isEmpty)
     }
 
+    /// Without an answer the server may well keep the bookmark private, so the error does not claim otherwise.
+    @Test
+    @MainActor
+    func `a bookmark is not stored while the account's features are unknown, which each attempt asks for once more`() async throws {
+        let harness = try await makePublishHarness(ownInfo: nil)
+        await harness.transport.clearSentBytes()
+
+        let error = await #expect(throws: BookmarksError.self) {
+            try await harness.service.addBookmark(RoomBookmark(jidString: roomJIDString), accountID: harness.accountID)
+        }
+
+        #expect(error?.localizedDescription == "The server did not say what it supports. Try again.")
+        #expect(await harness.transport.sentBytes.count { isAccountInfoGet(String(decoding: $0, as: UTF8.self)) } == 1)
+        #expect(await !harness.published())
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The client fails the query before the account stops counting as connected.
+    @Test
+    @MainActor
+    func `a connection lost while the features are asked for is reported as one`() async throws {
+        let harness = try await makePublishHarness(ownInfo: nil)
+        // The account then never hears that its client disconnected.
+        harness.accountService.connectionResources[harness.accountID]?.eventTask?.cancel()
+        await harness.transport.blockSends(where: isAccountInfoGet)
+        let attempt = Task { try await harness.service.addBookmark(RoomBookmark(jidString: roomJIDString), accountID: harness.accountID) }
+        await harness.transport.waitForBlockedSend()
+
+        await harness.transport.simulateDisconnect()
+        let error = await #expect(throws: BookmarksError.self) { try await attempt.value }
+
+        #expect(error?.localizedDescription == "Not connected to the server")
+        #expect(harness.accountService.connectedClient(for: harness.accountID) != nil)
+        await harness.transport.releaseBlockedSends()
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
     @Test
     @MainActor
     func `a bookmark is stored where the server supports PEP publish options`() async throws {
         let harness = try await makePublishHarness(ownInfo: pepIdentity + publishOptionsFeature)
+        await harness.transport.clearSentBytes()
 
         try await harness.service.addBookmark(RoomBookmark(jidString: "room@conference.example.com"), accountID: harness.accountID)
 
         #expect(await harness.published())
+        // Sign-in already asked for the account's features.
+        #expect(await !harness.transport.sentBytes.contains { isAccountInfoGet(String(decoding: $0, as: UTF8.self)) })
         #expect(harness.service.bookmarks.map(\.jidString) == ["room@conference.example.com"])
     }
 
@@ -131,9 +171,7 @@ struct BookmarksServicePublishTests {
             accountID: accountID
         )
         let id = try #require(extractIQID(from: fetch))
-        await harness.transport.simulateReceive(
-            "<iq type='error' id='\(id)'><error type='cancel'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-        )
+        await harness.transport.simulateReceive(iqError(id: id, condition: "item-not-found"))
 
         #expect(await load.value)
         #expect(service.bookmarks.map(\.jidString) == [roomJIDString])

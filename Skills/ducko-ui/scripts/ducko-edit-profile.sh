@@ -9,10 +9,9 @@
 #
 # With --save, succeeds once the window has closed, and fails with the window's error when it shows one.
 #
-# More Details' disclosure triangle takes no accessibility action, and System Events reads no label on Add Email, so
-# ducko-profile-details.swift opens the group with a click posted on its chevron and presses Add Email through Swift AX.
-# The rest walks the window via findByAttr rather than `entire contents`, which collapses on the nested profile form on
-# macOS 26.
+# ducko-profile-details.swift opens More Details and presses Add Email through Swift AX, since System Events reads no
+# label on Add Email. The rest walks the window via findByAttr rather than `entire contents`, which collapses on the
+# nested profile form on macOS 26.
 # Usage: ducko-edit-profile.sh ACCOUNT_JID [--fullname NAME] [--nickname NICK] [--email EMAIL] [--phone PHONE]
 #                              [--given NAME] [--family NAME] [--org ORG] [--title TITLE] [--add-email] [--save]
 set -euo pipefail

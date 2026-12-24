@@ -91,7 +91,7 @@
             <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0060.html"/>
                 <xmpp:status>partial</xmpp:status>
-                <xmpp:note xml:lang="en">Only the subset PEP needs: publishing with publish-options and reconfiguring a node when they do not match, retrieving and retracting items, and notifications</xmpp:note>
+                <xmpp:note xml:lang="en">Only the subset PEP needs: publishing with publish-options and reconfiguring a node when they do not match, deleting nodes, retrieving and retracting items, and notifications</xmpp:note>
             </xmpp:SupportedXep>
         </implements>
         <implements>
@@ -141,7 +141,8 @@
         <implements>
             <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0153.html"/>
-                <xmpp:status>complete</xmpp:status>
+                <xmpp:status>partial</xmpp:status>
+                <xmpp:note xml:lang="en">When another of the user's own clients keeps announcing a hash that differs from the vCard's picture, Ducko resets its own hash only the first time on a connection. After that it only reads the vCard again, because a server that puts an outdated hash into presence would otherwise have two clients reset each other without end</xmpp:note>
             </xmpp:SupportedXep>
         </implements>
         <implements>

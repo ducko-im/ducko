@@ -111,7 +111,10 @@ enum PresenceDecorationTests {
             stopped.element.addChild(XMLElement(name: "x", namespace: XMPPNamespaces.vcardAvatarUpdate))
         }
 
+        let isKnownWhileWithheld = presenceModule.knowsOwnAvatar
         try presenceModule.handlePresence(stopped)
+        #expect(isKnownWhileWithheld)
+        #expect(!presenceModule.knowsOwnAvatar)
         var beforeReread = XMPPPresence()
         presenceModule.decorate(&beforeReread)
         presenceModule.setOwnAvatarHash("reread-hash")
@@ -167,5 +170,59 @@ enum PresenceDecorationTests {
         next.decorate(&presence)
 
         #expect(presence.element.xmlString.contains("<photo>avatar-hash</photo>") == resumed)
+        #expect(next.knowsOwnAvatar == resumed)
+    }
+
+    @Test
+    static func `the own avatar is known only between being set and reset`() {
+        let module = PresenceModule()
+        let onFreshSession = module.knowsOwnAvatar
+        module.setOwnAvatarHash(nil)
+        let onceSet = module.knowsOwnAvatar
+        module.resetOwnAvatarHash()
+
+        #expect(!onFreshSession)
+        #expect(onceSet)
+        #expect(!module.knowsOwnAvatar)
+    }
+
+    @Test(arguments: [true, false])
+    static func `a read counts only when no withholding resource left since it began`(leavesDuringRead: Bool) throws {
+        let module = PresenceModule()
+        module.setUp(makeStubModuleContext())
+        var available = XMPPPresence()
+        available.from = JID.parse("user@example.com/phone")
+        var unavailable = XMPPPresence(type: .unavailable)
+        unavailable.from = available.from
+        try module.handlePresence(available)
+
+        let markBefore = module.ownAvatarMark
+        try module.handlePresence(unavailable)
+        let mark = leavesDuringRead ? markBefore : module.ownAvatarMark
+        let counts = module.setOwnAvatarHash("hash", since: mark)
+
+        #expect((module.ownAvatarMark == mark) == !leavesDuringRead)
+        #expect(counts == !leavesDuringRead)
+        #expect(module.knowsOwnAvatar == !leavesDuringRead)
+    }
+
+    /// The hash read since says nothing about the change the older mark belongs to.
+    @Test
+    static func `a hash that comes too late also drops the one a later read found`() throws {
+        let module = PresenceModule()
+        module.setUp(makeStubModuleContext())
+        var available = XMPPPresence()
+        available.from = JID.parse("user@example.com/phone")
+        var unavailable = XMPPPresence(type: .unavailable)
+        unavailable.from = available.from
+        try module.handlePresence(available)
+        let mark = module.ownAvatarMark
+        try module.handlePresence(unavailable)
+        module.setOwnAvatarHash("read since")
+
+        let counts = module.setOwnAvatarHash("published", since: mark)
+
+        #expect(!counts)
+        #expect(!module.knowsOwnAvatar)
     }
 }

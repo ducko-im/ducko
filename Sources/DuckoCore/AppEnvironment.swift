@@ -166,6 +166,7 @@ public final class AppEnvironment {
             chatService.receiveSendOutcome(event, accountID: accountID)
             chatService.receiveCatchUpEvent(event, accountID: accountID)
             readStateService.receiveReadStateEvent(event, accountID: accountID)
+            avatarService.receiveAvatarEvent(event, accountID: accountID)
             let taskID = UUID()
             dispatchTasksByAccount[accountID, default: [:]][taskID] = Task { @MainActor [weak self] in
                 defer { self?.dispatchTasksByAccount[accountID]?[taskID] = nil }
@@ -198,10 +199,9 @@ public final class AppEnvironment {
 
     // MARK: - Shutdown
 
-    /// Cancels and bounded-awaits the fire-and-forget service tasks spawned outside the account-teardown
-    /// path (per-event dispatch, filter registration, ChatService MAM/nick/typing-debounce tasks,
-    /// FileTransferService Jingle tasks). The tasks that record how sends ended and the messages still to be stored are
-    /// awaited too, but never cancelled.
+    /// Cancels and bounded-awaits the fire-and-forget tasks spawned outside the account-teardown path: per-event
+    /// dispatch, filter registration, and what each service hands over in `takePendingTasks()`. The tasks that record
+    /// how sends ended and the messages still to be stored are awaited too, but never cancelled.
     /// Does not disconnect accounts — that stays with `AccountService.disconnectAll`.
     public func shutdown(within deadline: Duration) async {
         accountService.stopNetworkMonitoring()
@@ -210,6 +210,7 @@ public final class AppEnvironment {
             + fileTransferService.takePendingTasks()
             + rosterService.takePendingTasks()
             + readStateService.takePendingTasks()
+            + avatarService.takePendingTasks()
         for task in tasks {
             task.cancel()
         }

@@ -39,7 +39,8 @@ struct AccountAdvancedSection: View {
                     .foregroundStyle(.secondary)
             }
         } header: {
-            Text("Advanced")
+            DisclosureLabel("Advanced", isExpanded: $isExpanded)
+                .sectionHeading()
                 .accessibilityIdentifier("account-advanced-section")
         }
         .onChange(of: focusedField) { old, new in

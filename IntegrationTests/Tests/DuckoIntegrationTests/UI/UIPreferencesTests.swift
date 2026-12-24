@@ -194,7 +194,11 @@ extension DuckoIntegrationTests.UILayer {
             try await UISeededApp.withSeededApp { app in
                 try await app.waitForContactRow(TestCredentials.bob)
                 try await Self.openAccountDetail(TestCredentials.alice.jid, in: app)
-                try await app.expandSection(headerIdentifier: "account-advanced-section", revealing: "requireTLSToggle")
+                // Presses the header itself, where `expandSection` prefers its disclosure triangle.
+                try await app.waitForElement(identifier: "account-advanced-section")
+                #expect(try await app.role(identifier: "account-advanced-section") == kAXHeadingRole as String)
+                try await app.click(identifier: "account-advanced-section")
+                try await app.waitForElement(identifier: "requireTLSToggle")
 
                 try await app.waitForDescendant(role: kAXStaticTextRole as String, withSubstring: note, underIdentifier: "preferences-window")
 

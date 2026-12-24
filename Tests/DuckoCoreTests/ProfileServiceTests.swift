@@ -60,10 +60,7 @@ private func respondToVCardFetchWithError(_ transport: MockTransport, sentIndex:
     let sent = await transport.sentBytes
     let getIQ = String(decoding: sent[sentIndex], as: UTF8.self)
     let id = try #require(extractIQID(from: getIQ))
-    await transport.simulateReceive(
-        "<iq type='error' id='\(id)'><error type='cancel'>"
-            + "<\(condition) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-    )
+    await transport.simulateReceive(iqError(id: id, condition: condition))
 }
 
 /// Captures the outgoing vCard `set` at `sentIndex`, acks it, and returns its raw XML.
@@ -166,6 +163,22 @@ enum ProfileServiceTests {
         }
     }
 
+    struct OwnPhoto {
+        @Test
+        @MainActor
+        func `a removal without a stored profile creates none, and a photo does`() {
+            let service = ProfileService()
+            let accountID = UUID()
+
+            service.receiveOwnPhoto(nil, type: nil, accountID: accountID)
+            #expect(service.ownProfile(for: accountID) == nil)
+
+            let photo = Data("photo".utf8)
+            service.receiveOwnPhoto(photo, type: "image/png", accountID: accountID)
+            #expect(service.ownProfile(for: accountID) == ProfileInfo(photoData: photo, photoType: "image/png"))
+        }
+    }
+
     struct PeerProfileFetch {
         private static let peerJID = "peer@example.com"
 
@@ -225,10 +238,7 @@ enum ProfileServiceTests {
             await transport.waitForSent(count: 5)
             let sent = await transport.sentBytes
             let id = try #require(extractIQID(from: String(decoding: sent[4], as: UTF8.self)))
-            await transport.simulateReceive(
-                "<iq type='error' from='\(Self.peerJID)' id='\(id)'><error type='cancel'>"
-                    + "<item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
-            )
+            await transport.simulateReceive(iqError(id: id, condition: "item-not-found", from: "\(Self.peerJID)"))
 
             let profile = try await fetchTask.value
             #expect(profile.fullName == nil)

@@ -444,6 +444,29 @@ Text("1.1 Getting Started")
 // Available levels: .h1, .h2, .h3, .h4, .h5, .h6, .unspecified
 ```
 
+On macOS, a `Button` used as a `Section` header is a button and not a heading, and adding `.isHeader` alone does not change that (observed on macOS 26 and 27). Remove the button trait too. The element then reports the heading role, keeps its value, and an accessibility press still runs the action. Do this only on macOS, since the element no longer reports itself as a button:
+
+```swift
+// macOS 14+
+Section(isExpanded: $isExpanded) {
+    rows
+} header: {
+    Button {
+        isExpanded.toggle()
+    } label: {
+        Text("Advanced")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect) // the whole row takes clicks, not only the text
+    }
+    .buttonStyle(.plain)
+    .accessibilityRemoveTraits(.isButton)
+    .accessibilityAddTraits(.isHeader)
+    .accessibilityValue(isExpanded ? Text("Expanded") : Text("Collapsed"))
+}
+```
+
+In a grouped `Form` on macOS, a `DisclosureGroup` with a `Text` label opens only from its chevron, and an accessibility press on the triangle does nothing. Make the label a `Button` that toggles the binding, with the same full-width label as above. A click on the label and an accessibility press on the triangle then both work. Leave the traits alone there, since the triangle already reports its role and whether it is open. Keep a `Text` label in a sidebar `List` where the label carries a `.tag`, because a click there selects the row.
+
 ### UIKit
 
 ```swift

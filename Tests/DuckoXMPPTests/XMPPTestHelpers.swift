@@ -500,6 +500,13 @@ actor InMemoryJingleFileSource: JingleFileSource {
     }
 }
 
+extension PresenceModule {
+    /// Makes the own avatar known, as a read of the own vCard that ends at once does.
+    func setOwnAvatarHash(_ hash: String?) {
+        _ = setOwnAvatarHash(hash, since: ownAvatarMark)
+    }
+}
+
 extension JingleModule {
     /// Sends file data held in memory. See `sendFileData(sid:offerID:source:totalBytes:)`.
     func sendFileData(sid: String, data: [UInt8]) async throws {

@@ -20,6 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep rows in Contacts from covering each other after a relaunch or while a section opens
 - Keep a new room's settings in front of its chat, so that what you type goes into the settings
 - Show the lock in a chat's header in green while encryption is on
+- Delete your photo from the server completely when you remove it in My Profile
+- Show your new photo in Contacts and Settings right away
+- Say when the server did not save your new photo in your profile, also in `ducko avatar set`
+- Keep your devices from announcing your photo to each other over and over, which could end the connection
+- Keep a contact's photo when their app only briefly says that they have none
+- Open sections such as Advanced and More Details with a click on their name, not only on the arrow
 
 ## [0.23.0] - 2026-12-24
 

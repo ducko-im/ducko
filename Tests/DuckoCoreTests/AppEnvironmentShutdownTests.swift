@@ -142,6 +142,47 @@ enum AppEnvironmentShutdownTests {
         }
     }
 
+    struct OwnAvatarReadDraining {
+        @Test
+        @MainActor
+        func `shutdown ends a read of the own vCard that another device's presence started`() async throws {
+            let transport = MockTransport()
+            let server = ScriptedAvatarServer()
+            await server.serve(on: transport)
+            await transport.answerDiscoInfo(of: testJIDString)
+            let factory = MockXMPPClientFactory(
+                transport: transport, modules: [ServiceDiscoveryModule(), PEPModule(), VCardModule(), PresenceModule(), MUCModule()]
+            )
+            let environment = AppEnvironment(
+                store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: MockCredentialStore(), clientFactory: factory
+            )
+            let accountID = try await environment.accountService.createAccount(
+                jidString: testJIDString, host: "example.com", port: 5222, requireTLS: false
+            )
+            let connection = Task { try await environment.accountService.connect(accountID: accountID, password: "secret") }
+            await simulateNoTLSConnect(transport)
+            try await connection.value
+            // The first read ended, which advertised that there is no picture.
+            _ = try await sentStanza(on: transport) { $0.contains("<presence") && $0.contains("<photo/>") }
+            server.change { $0.vcardGet = .none }
+            await transport.clearSentBytes()
+            await transport.simulateReceive("""
+            <presence from='\(testJIDString)/phone'><x xmlns='\(XMPPNamespaces.vcardAvatarUpdate)'>\
+            <photo>\(String(repeating: "a", count: 40))</photo></x></presence>
+            """)
+            let read = try await sentStanza(on: transport, matching: isOwnVCardGet)
+
+            await environment.shutdown(within: .seconds(5))
+
+            #expect(environment.avatarService.takePendingTasks().isEmpty)
+            let id = try #require(extractIQID(from: read))
+            await transport.simulateReceive("<iq type='result' id='\(id)'>\(vcardBody(binval: AvatarPayloads.validPNGBase64))</iq>")
+            await leaveTimeForUnwantedWork()
+            #expect(environment.avatarService.ownAvatarHash(for: accountID) == nil)
+            await environment.accountService.disconnect(accountID: accountID)
+        }
+    }
+
     struct ServiceTaskDraining {
         @Test
         @MainActor

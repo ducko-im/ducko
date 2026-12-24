@@ -102,6 +102,41 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
+        /// Servers differ in what empty metadata alone leaves behind, such as the item in the metadata node or the photo
+        /// in the vCard.
+        @Test(.timeLimit(.minutes(1))) @MainActor func `Removing Bob's avatar leaves nothing of it on the server`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: [
+                    "alice": TestCredentials.alice,
+                    "bob": TestCredentials.bob
+                ])
+
+                let alice = try #require(harness.accounts["alice"])
+                let bob = try #require(harness.accounts["bob"])
+                let bobJID = try harness.jid(for: TestCredentials.bob)
+                let avatarService = harness.environment.avatarService
+                let client = try #require(harness.environment.accountService.client(for: bob.accountID))
+                let pepModule = try #require(await client.module(ofType: PEPModule.self))
+                let vcardModule = try #require(await client.module(ofType: VCardModule.self))
+
+                harness.addCleanup {
+                    try? await avatarService.removeAvatar(accountID: bob.accountID)
+                }
+                let published = try await avatarService.publishAvatar(imageData: AvatarFixtures.minimalPNG(), accountID: bob.accountID)
+                try #require(await avatarService.fetchAvatar(for: bobJID, accountID: alice.accountID)?.hash == published.hash)
+
+                try await avatarService.removeAvatar(accountID: bob.accountID)
+
+                for node in [XMPPNamespaces.avatarData, XMPPNamespaces.avatarMetadata] {
+                    let error = await #expect(throws: XMPPStanzaError.self) { try await pepModule.retrieveItems(node: node) }
+                    #expect(error?.condition == .itemNotFound)
+                }
+                #expect(try await vcardModule.fetchOwnVCard(forceRefresh: true)?.photoData == nil)
+                #expect(await avatarService.fetchAvatar(for: bobJID, accountID: alice.accountID) == nil)
+                #expect(avatarService.ownAvatarHash(for: bob.accountID) == nil)
+            }
+        }
+
         // MARK: - Fixture
 
         /// Pinned literal guards the cross-account hashing path against regressions:

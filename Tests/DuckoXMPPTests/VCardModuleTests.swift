@@ -503,6 +503,19 @@ enum VCardModuleTests {
         }
 
         @Test
+        func `fetchOwnVCard throws without a connected address`() async {
+            let module = VCardModule()
+            module.setUp(makeStubModuleContext(connectedJID: nil))
+
+            let error = await #expect(throws: XMPPClientError.self) { try await module.fetchOwnVCard(forceRefresh: true) }
+
+            guard case .notConnected? = error else {
+                Issue.record("Expected notConnected, got \(String(describing: error))")
+                return
+            }
+        }
+
+        @Test
         func `publishVCard updates cache`() async throws {
             let mock = MockTransport()
             let client = try await makeConnectedClient(mock: mock)

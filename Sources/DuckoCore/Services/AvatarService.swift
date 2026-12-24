@@ -21,26 +21,19 @@ public struct AvatarData: Sendable {
 
 @MainActor @Observable
 public final class AvatarService {
-    /// Per-account: whether each account's server supports XEP-0398 PEP-to-vCard conversion. Keyed by account
-    /// so capabilities stay isolated across a multi-account session.
-    private var serverSupportsConversionByAccount: [UUID: Bool] = [:]
-    /// Per-account own avatar hash, used for presence broadcasts.
-    private var ownAvatarHashByAccount: [UUID: String] = [:]
-    /// Per-account own avatar hash the last presence broadcast advertised. An entry of nil means the presence
-    /// advertised no avatar; no entry means unknown. It outlives a dropped connection, because the contacts and rooms
-    /// of a resumed stream still hold that presence.
-    private var advertisedAvatarHashByAccount: [UUID: String?] = [:]
-    /// Per-account `<info>` id of the avatar metadata this device last published (nil for a removal), until the
-    /// notification of that publish arrives, so it is not taken for a change made on another device.
-    private var publishedAvatarIDByAccount: [UUID: String?] = [:]
-    /// Accounts whose presence module withholds the own avatar hash, as last seen, so the moment the last resource
-    /// without vCard avatar support goes offline is noticed.
-    private var accountsWithheldAvatar: Set<UUID> = []
+    /// The hash of the photo each account's own vCard held when last read or published. Claims are compared with it.
+    var ownAvatarHashByAccount: [UUID: String] = [:]
+    /// What each connected account's present connection heard about its own avatar.
+    var ownAvatarSessions: [UUID: OwnAvatarSession] = [:]
+    /// Accounts whose latest own presence the client did not take for every joined room, as when the stream dropped
+    /// meanwhile. Nothing else tells the rooms, so a resume sends it again.
+    var accountsWithUnsentRoomPresence: Set<UUID> = []
+    private var pendingTasks: [UUID: Task<Void, Never>] = [:]
 
-    private weak var accountService: AccountService?
+    private(set) weak var accountService: AccountService?
     private weak var rosterService: RosterService?
-    private weak var presenceService: PresenceService?
-    private weak var profileService: ProfileService?
+    private(set) weak var presenceService: PresenceService?
+    private(set) weak var profileService: ProfileService?
     private let store: any PersistenceStore
 
     public init(store: any PersistenceStore) {
@@ -72,24 +65,33 @@ public final class AvatarService {
         ownAvatarHashByAccount[accountID]
     }
 
-    /// Drops all of one account's avatar state on a requested disconnect, including the own hashes a lost connection
+    /// Drops all of one account's avatar state on a requested disconnect, including the own hash a lost connection
     /// keeps.
     func purgeAccount(_ accountID: UUID) {
         clearAvatarState(for: accountID)
         ownAvatarHashByAccount.removeValue(forKey: accountID)
-        advertisedAvatarHashByAccount.removeValue(forKey: accountID)
+        accountsWithUnsentRoomPresence.remove(accountID)
     }
 
     /// Clears what a lost connection invalidates. The own vCard's photo hash stays, as a resumed stream's presence
     /// module keeps it, so another device's change is still told apart from it when the resume's vCard read fails.
-    private func clearAvatarState(for accountID: UUID) {
-        serverSupportsConversionByAccount.removeValue(forKey: accountID)
-        publishedAvatarIDByAccount.removeValue(forKey: accountID)
-        accountsWithheldAvatar.remove(accountID)
+    func clearAvatarState(for accountID: UUID) {
+        ownAvatarSessions.removeValue(forKey: accountID)
     }
 
-    private func serverSupportsConversion(for accountID: UUID) -> Bool {
-        serverSupportsConversionByAccount[accountID] ?? false
+    func takePendingTasks() -> [Task<Void, Never>] {
+        let tasks = Array(pendingTasks.values)
+        pendingTasks.removeAll()
+        return tasks
+    }
+
+    func startTask(_ work: @escaping @MainActor (AvatarService) async -> Void) {
+        let taskID = UUID()
+        pendingTasks[taskID] = Task { [weak self] in
+            defer { self?.pendingTasks[taskID] = nil }
+            guard let self else { return }
+            await work(self)
+        }
     }
 
     /// True when the roster content generation for `accountID` is unchanged since `captured` (nil → no roster
@@ -112,28 +114,21 @@ public final class AvatarService {
 
     // MARK: - Event Handling
 
+    /// Handles the contacts' avatars and the read each connection begins with. `receiveAvatarEvent` takes in what other
+    /// resources say about the own avatar.
     func handleEvent(_ event: XMPPEvent, accountID: UUID) async {
         switch event {
-        case .connected:
-            // A fresh stream's initial presence carried no hash yet.
-            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
-            await handleConnected(accountID: accountID, resumed: false)
-        // A resumed stream runs on a new client, whose presence module takes over the own avatar the old one knew.
-        case .streamResumed:
-            await handleConnected(accountID: accountID, resumed: true)
+        case .connected, .streamResumed:
+            await readOwnVCardOnConnect(accountID: accountID)
         case let .pepItemsPublished(from, node, items)
             where node == XMPPNamespaces.avatarMetadata:
             await handleAvatarMetadataPublished(from: from, items: items, accountID: accountID)
         case let .vcardAvatarHashReceived(from, hash):
             await handleVCardAvatarHash(from: from, hash: hash, accountID: accountID)
-        case let .presenceUpdated(from, _):
-            await handleOwnResourcePresence(from: from, accountID: accountID)
-        case let .disconnected(reason):
-            if case .requested = reason { purgeAccount(accountID) } else { clearAvatarState(for: accountID) }
-        case .authenticationFailed, .plainSignInRefused,
+        case .disconnected, .authenticationFailed, .plainSignInRefused,
              .messageReceived, .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceSubscriptionRequest,
+             .presenceUpdated, .presenceSubscriptionRequest,
              .presenceSubscriptionApproved, .presenceSubscriptionRevoked,
              .messageCarbonReceived, .messageCarbonSent,
              .archivedMessagesLoaded,
@@ -159,7 +154,10 @@ public final class AvatarService {
         case pictureTooLarge
         case notAPicture
         case avatarsUnsupported
+        case pictureNotInProfile
         case pictureNotRemoved
+        case pictureDataKept
+        case featuresUnknown
 
         public var errorDescription: String? {
             switch self {
@@ -168,7 +166,10 @@ public final class AvatarService {
                 "The picture is larger than \(ByteCountFormatter.string(fromByteCount: Int64(AvatarLimits.maxPictureFileBytes), countStyle: .memory))"
             case .notAPicture: "The file is not a picture that can be read"
             case .avatarsUnsupported: "The server cannot share avatars, so the picture was not published"
+            case .pictureNotInProfile: "The server did not save the picture in your profile, so some contacts can't see it. Try again."
             case .pictureNotRemoved: "The server kept the picture in your profile, so contacts can still see it"
+            case .pictureDataKept: "Your picture was removed, but the server kept a copy of it"
+            case .featuresUnknown: featuresUnknownDescription
             }
         }
     }
@@ -188,88 +189,6 @@ public final class AvatarService {
         return try Data(contentsOf: url)
     }
 
-    /// Publishes the user's avatar as PNG via XEP-0084 PEP and optionally XEP-0153 vCard, and returns the published
-    /// picture.
-    @discardableResult
-    public func publishAvatar(imageData: Data, accountID: UUID) async throws -> AvatarData {
-        guard imageData.count <= AvatarLimits.maxPictureFileBytes else { throw AvatarServiceError.pictureTooLarge }
-        // Contacts show an avatar only once it decodes.
-        guard let png = await PNGEncoder.encodeAvatar(imageData) else { throw AvatarServiceError.notAPicture }
-        guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self), let presenceModule = await client.module(ofType: PresenceModule.self), let discoModule = await client.module(ofType: ServiceDiscoveryModule.self), let account = accountService?.accounts.first(where: { $0.id == accountID }) else {
-            throw AvatarServiceError.notConnected(accountID)
-        }
-        guard try await discoModule.queryInfo(for: .bare(account.jid)).supportsPEPPublishing else {
-            throw AvatarServiceError.avatarsUnsupported
-        }
-
-        let avatar = AvatarData(data: png.data, hash: sha1Hex(Array(png.data)), mimeType: "image/png")
-        let hash = avatar.hash
-        let base64String = avatar.data.base64EncodedString()
-
-        var dataPayload = DuckoXMPP.XMLElement(name: "data", namespace: XMPPNamespaces.avatarData)
-        dataPayload.addText(base64String)
-        try await pepModule.publishItem(
-            node: XMPPNamespaces.avatarData,
-            itemID: hash,
-            payload: dataPayload
-        )
-
-        let metadata = buildMetadataElement(for: png, hash: hash)
-        publishedAvatarIDByAccount[accountID] = hash
-        try await pepModule.publishItem(
-            node: XMPPNamespaces.avatarMetadata,
-            itemID: hash,
-            payload: metadata
-        )
-
-        // Contacts read the advertised picture from the vCard, so the hash is advertised only once the vCard holds it
-        // (XEP-0153 §4.2). Either the server converts the PEP avatar, or the vCard is updated here.
-        var vcardHoldsAvatar = serverSupportsConversion(for: accountID)
-        if !vcardHoldsAvatar {
-            vcardHoldsAvatar = await updateVCardPhoto(client: client, avatar: avatar, accountID: accountID)
-        }
-
-        // A disconnect/purge during the publish tore the account down; don't restore its cleared hash.
-        guard vcardHoldsAvatar, accountService?.connectedClient(for: accountID) === client else { return avatar }
-        ownAvatarHashByAccount[accountID] = hash
-        presenceModule.setOwnAvatarHash(hash)
-        await broadcastOwnAvatar(hash, client: client, presenceModule: presenceModule, accountID: accountID)
-        return avatar
-    }
-
-    /// Removes the user's avatar from PEP where the server supports it (XEP-0084 §3.5), and from the vCard unless the
-    /// server converts PEP avatars into it.
-    public func removeAvatar(accountID: UUID) async throws {
-        guard let client = accountService?.connectedClient(for: accountID), let account = accountService?.accounts.first(where: { $0.id == accountID }),
-              let pepModule = await client.module(ofType: PEPModule.self), let presenceModule = await client.module(ofType: PresenceModule.self),
-              let discoModule = await client.module(ofType: ServiceDiscoveryModule.self) else {
-            throw AvatarServiceError.notConnected(accountID)
-        }
-
-        if try await discoModule.queryInfo(for: .bare(account.jid)).supportsPEPPublishing {
-            let metadata = DuckoXMPP.XMLElement(name: "metadata", namespace: XMPPNamespaces.avatarMetadata)
-            publishedAvatarIDByAccount[accountID] = .some(nil)
-            try await pepModule.publishItem(
-                node: XMPPNamespaces.avatarMetadata,
-                itemID: "current",
-                payload: metadata
-            )
-        }
-
-        // Contacts read the advertised picture from the vCard, so no avatar is advertised until the vCard drops it.
-        var vcardDropsAvatar = serverSupportsConversion(for: accountID)
-        if !vcardDropsAvatar {
-            vcardDropsAvatar = await clearVCardPhoto(client: client, accountID: accountID)
-        }
-
-        // A disconnect/purge during the removal tore the account down; leave the purged state alone.
-        guard accountService?.connectedClient(for: accountID) === client else { return }
-        guard vcardDropsAvatar else { throw AvatarServiceError.pictureNotRemoved }
-        ownAvatarHashByAccount.removeValue(forKey: accountID)
-        presenceModule.setOwnAvatarHash(nil)
-        await broadcastOwnAvatar(nil, client: client, presenceModule: presenceModule, accountID: accountID)
-    }
-
     public func fetchAvatar(for jid: BareJID, accountID: UUID) async -> AvatarData? {
         if let result = await fetchPEPAvatar(for: jid, accountID: accountID) {
             return result
@@ -277,163 +196,13 @@ public final class AvatarService {
         return await fetchVCardAvatar(for: jid, accountID: accountID)
     }
 
-    // MARK: - Private: MUC Presence
-
-    /// XEP-0398 §4: Re-send directed presence to joined MUC rooms
-    /// so room occupants receive the updated vcard-temp:x:update hash.
-    private func resendPresenceToMUCRooms(client: XMPPClient, presenceModule: PresenceModule, accountID: UUID) async {
-        guard let mucModule = await client.module(ofType: MUCModule.self) else { return }
-        let show = presenceService?.effectiveShow(for: accountID)
-        let status = presenceService?.effectivePresence(for: accountID).message
-        for roomJID in mucModule.joinedRoomFullJIDs {
-            try? await presenceModule.sendDirectedPresence(to: roomJID, show: show, status: status)
-        }
-    }
-
-    /// Resends presence to the account's contacts and rooms, carrying the hash the caller set on `presenceModule`. It
-    /// records `hash` as advertised only when the client took the contacts' presence and nothing withheld the hash, so
-    /// a resumed stream can tell what its contacts still hold.
-    private func broadcastOwnAvatar(_ hash: String?, client: XMPPClient, presenceModule: PresenceModule, accountID: UUID) async {
-        let sent = await presenceService?.resendEffectivePresence(accountID: accountID) ?? false
-        await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
-        // A disconnect/purge during the sends tore the account down; don't restore its cleared state.
-        guard accountService?.connectedClient(for: accountID) === client else { return }
-        if sent, !presenceModule.withholdsOwnAvatar {
-            advertisedAvatarHashByAccount[accountID] = .some(hash)
-        } else {
-            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
-        }
-    }
-
-    // MARK: - Private: Connect
-
-    private func handleConnected(accountID: UUID, resumed: Bool) async {
-        // Wait until initial presence + caps are on the wire before any PEP/vCard fetch so the server has
-        // seen this resource's caps first (XEP-0163 §3.3.2); the vCard hash fetch re-broadcasts presence.
-        guard let client = accountService?.connectedClient(for: accountID) else { return }
-        await client.awaitInitialPresenceSent()
-
-        async let conversionResult: Void = detectConversionSupport(accountID: accountID)
-        async let vcardResult: Void = loadOwnVCard(accountID: accountID, resumed: resumed)
-        _ = await (conversionResult, vcardResult)
-    }
-
-    private func detectConversionSupport(accountID: UUID) async {
-        guard let client = accountService?.connectedClient(for: accountID), let discoModule = await client.module(ofType: ServiceDiscoveryModule.self), let account = accountService?.accounts.first(where: { $0.id == accountID }) else { return }
-
-        do {
-            let info = try await discoModule.queryInfo(for: .bare(account.jid))
-            let supportsConversion = info.features.contains(XMPPNamespaces.pepVCardConversion)
-            // A disconnect/purge during the await tore the account down; don't restore its cleared state.
-            guard accountService?.connectedClient(for: accountID) === client else { return }
-            serverSupportsConversionByAccount[accountID] = supportsConversion
-            if supportsConversion {
-                log.info("Server supports XEP-0398 PEP-vCard conversion")
-            }
-        } catch {
-            log.warning("Failed to query server features: \(error.localizedDescription)")
-        }
-    }
-
-    /// Reads the own vCard and advertises its photo's hash. When `resumed`, the server still holds the stream's presence
-    /// (XEP-0198 §5). Presence then goes out again only for a change refused while the stream was down, or for a hash
-    /// other than the advertised one. A needless resend reaches every room's occupants, since a room relays each
-    /// presence.
-    private func loadOwnVCard(accountID: UUID, resumed: Bool = false) async {
-        guard let client = accountService?.connectedClient(for: accountID), let vcardModule = await client.module(ofType: VCardModule.self), let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
-        // A resume carries the withholding over, so the hash goes out again once that resource stops, also when the
-        // read below fails.
-        if presenceModule.withholdsOwnAvatar {
-            accountsWithheldAvatar.insert(accountID)
-        }
-        do {
-            let vcard = try await vcardModule.fetchOwnVCard(forceRefresh: true)
-            // A disconnect/purge during the await tore the account down; don't restore its cleared state.
-            guard accountService?.connectedClient(for: accountID) === client else { return }
-            ownAvatarHashByAccount[accountID] = vcard?.photoHash
-            profileService?.receiveOwnVCard(vcard, accountID: accountID)
-            presenceModule.setOwnAvatarHash(vcard?.photoHash)
-            // Read after the vCard read, so a change refused during it still counts.
-            if resumed, !hasUnsentPresence(accountID: accountID), advertisedAvatarHashByAccount[accountID] == .some(vcard?.photoHash) { return }
-            // Re-broadcast presence so contacts and rooms receive the XEP-0153 hash. A fresh stream's initial presence
-            // and room joins went out before this fetch completed.
-            await broadcastOwnAvatar(vcard?.photoHash, client: client, presenceModule: presenceModule, accountID: accountID)
-        } catch {
-            log.warning("Failed to fetch own vCard: \(error.localizedDescription)")
-            guard resumed, hasUnsentPresence(accountID: accountID), accountService?.connectedClient(for: accountID) === client else { return }
-            await presenceService?.resendEffectivePresence(accountID: accountID)
-            await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
-            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
-        }
-    }
-
-    private func hasUnsentPresence(accountID: UUID) -> Bool {
-        presenceService?.hasUnsentPresence(accountID: accountID) == true
-    }
-
-    // MARK: - Private: The Account's Other Devices
-
-    /// Whether `jid` is another resource of the account, not the one this session is bound to.
-    private func isOtherOwnResource(_ jid: JID, accountID: UUID) -> Bool {
-        guard case let .full(fullJID) = jid, case let .connected(boundJID)? = accountService?.connectionStates[accountID] else { return false }
-        return fullJID.bareJID == boundJID.bareJID && fullJID != boundJID
-    }
-
-    /// Follows another resource's vCard avatar hash (XEP-0153 §4.3): an empty photo or a different hash means it changed
-    /// the vCard, so the advertised hash is reset to the vCard's photo. This resource's own presence echo is ignored.
-    private func followOwnResourceAvatarHash(_ hash: String?, from: JID, accountID: UUID) async {
-        guard isOtherOwnResource(from, accountID: accountID), hash != ownAvatarHashByAccount[accountID] else { return }
-        await resetOwnAvatarHash(accountID: accountID)
-    }
-
-    /// Resets the advertised hash (XEP-0153 §4.4): presence goes out without one at once, and the vCard read next
-    /// supplies the hash advertised from then on.
-    private func resetOwnAvatarHash(accountID: UUID) async {
-        guard let client = accountService?.connectedClient(for: accountID), let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
-        presenceModule.resetOwnAvatarHash()
-        advertisedAvatarHashByAccount.removeValue(forKey: accountID)
-        await presenceService?.resendEffectivePresence(accountID: accountID)
-        await resendPresenceToMUCRooms(client: client, presenceModule: presenceModule, accountID: accountID)
-        await loadOwnVCard(accountID: accountID)
-    }
-
-    /// Follows an avatar published or removed on another device. What this device advertises comes from the vCard
-    /// (XEP-0153 §4.2), so a change re-reads it. The first notification naming what this device published is its own,
-    /// and later ones are another device's.
-    private func followOwnAvatarMetadata(id: String?, accountID: UUID) async {
-        if publishedAvatarIDByAccount[accountID] == .some(id) {
-            publishedAvatarIDByAccount.removeValue(forKey: accountID)
-            return
-        }
-        guard id != ownAvatarHashByAccount[accountID] else { return }
-        await loadOwnVCard(accountID: accountID)
-    }
-
-    /// Notices when the last resource without vCard avatar support goes offline or starts sending the update element.
-    /// That resource could have changed the vCard unseen, so the hash is reset from the vCard before it is advertised
-    /// again (XEP-0153 §4.3).
-    private func handleOwnResourcePresence(from: JID, accountID: UUID) async {
-        guard isOtherOwnResource(from, accountID: accountID), let client = accountService?.connectedClient(for: accountID), let presenceModule = await client.module(ofType: PresenceModule.self) else { return }
-        if presenceModule.withholdsOwnAvatar {
-            accountsWithheldAvatar.insert(accountID)
-            advertisedAvatarHashByAccount.removeValue(forKey: accountID)
-        } else if accountsWithheldAvatar.remove(accountID) != nil {
-            await loadOwnVCard(accountID: accountID)
-        }
-    }
-
     // MARK: - Private: PEP Avatar Metadata
 
     private func handleAvatarMetadataPublished(from: BareJID, items: [PEPItem], accountID: UUID) async {
         let rosterGeneration = rosterService?.contentGeneration(for: accountID)
-        guard let account = accountService?.accounts.first(where: { $0.id == accountID }), let item = items.first else { return }
-        let info = Self.pngInfo(in: item.payload)
-        guard from != account.jid else {
-            await followOwnAvatarMetadata(id: info?.attribute("id"), accountID: accountID)
-            return
-        }
+        guard let account = accountService?.accounts.first(where: { $0.id == accountID }), from != account.jid, let item = items.first else { return }
 
-        guard let info else {
+        guard let info = Self.pngInfo(in: item.payload) else {
             guard let contact = await findContact(jid: from, accountID: accountID) else { return }
             await clearContactAvatar(contact, accountID: accountID, rosterGeneration: rosterGeneration)
             return
@@ -448,7 +217,7 @@ public final class AvatarService {
         }
         guard let contact = await findContact(jid: from, accountID: accountID) else { return }
 
-        if contact.avatarHash == hash { return }
+        if contact.avatarHash?.lowercased() == hash.lowercased() { return }
 
         await fetchAndStoreAvatar(for: contact, hash: hash, accountID: accountID, rosterGeneration: rosterGeneration)
     }
@@ -456,22 +225,18 @@ public final class AvatarService {
     // MARK: - Private: vCard Avatar Hash
 
     private func handleVCardAvatarHash(from: JID, hash: String?, accountID: UUID) async {
-        guard let account = accountService?.accounts.first(where: { $0.id == accountID }) else { return }
-        guard from.bareJID != account.jid else {
-            await followOwnResourceAvatarHash(hash, from: from, accountID: accountID)
-            return
-        }
+        guard let account = accountService?.accounts.first(where: { $0.id == accountID }), from.bareJID != account.jid else { return }
         let rosterGeneration = rosterService?.contentGeneration(for: accountID)
         guard let contact = await findContact(jid: from.bareJID, accountID: accountID) else { return }
 
         guard let hash else {
             if contact.avatarHash != nil {
-                await clearContactAvatar(contact, accountID: accountID, rosterGeneration: rosterGeneration)
+                await clearContactAvatarIfRemoved(contact, accountID: accountID, rosterGeneration: rosterGeneration)
             }
             return
         }
 
-        if contact.avatarHash == hash { return }
+        if contact.avatarHash?.lowercased() == hash { return }
 
         guard let client = accountService?.connectedClient(for: accountID), let vcardModule = await client.module(ofType: VCardModule.self) else { return }
 
@@ -486,6 +251,40 @@ public final class AvatarService {
         } catch {
             log.warning("Failed to fetch vCard avatar: \(error.localizedDescription)")
             log.debug("The failed vCard avatar fetch was for \(from)")
+        }
+    }
+
+    /// Clears the contact's picture when neither their avatar metadata nor their vCard has one. A client can announce
+    /// that they have none while it starts, and a server can do so when only PEP holds the picture. The picture stays
+    /// when the check fails or when it was replaced meanwhile.
+    private func clearContactAvatarIfRemoved(_ contact: Contact, accountID: UUID, rosterGeneration: UInt64?) async {
+        guard let client = accountService?.connectedClient(for: accountID), let pepModule = await client.module(ofType: PEPModule.self), let vcardModule = await client.module(ofType: VCardModule.self) else { return }
+
+        do {
+            guard try await !Self.hasPEPAvatar(contact.jid, pepModule: pepModule), try await !Self.hasVCardAvatar(contact.jid, vcardModule: vcardModule) else { return }
+        } catch {
+            log.warning("Could not check whether a contact removed their avatar")
+            log.debug("The failed avatar check was for \(contact.jid): \(error.localizedDescription)")
+            return
+        }
+        guard let current = await findContact(jid: contact.jid, accountID: accountID), current.id == contact.id, current.avatarHash == contact.avatarHash else { return }
+        await clearContactAvatar(current, accountID: accountID, rosterGeneration: rosterGeneration)
+    }
+
+    private static func hasPEPAvatar(_ jid: BareJID, pepModule: PEPModule) async throws -> Bool {
+        do {
+            let items = try await pepModule.retrieveItems(node: XMPPNamespaces.avatarMetadata, from: jid, maxItems: 1)
+            return items.contains { pngInfo(in: $0.payload) != nil }
+        } catch let error as XMPPStanzaError where [.itemNotFound, .serviceUnavailable, .featureNotImplemented].contains(error.condition) {
+            return false
+        }
+    }
+
+    private static func hasVCardAvatar(_ jid: BareJID, vcardModule: VCardModule) async throws -> Bool {
+        do {
+            return try await vcardModule.fetchVCard(for: jid, forceRefresh: true)?.photoData != nil
+        } catch let error as XMPPStanzaError where [.itemNotFound, .serviceUnavailable].contains(error.condition) {
+            return false
         }
     }
 
@@ -594,62 +393,11 @@ public final class AvatarService {
         try? await rosterService?.loadContacts(for: accountID, ifGenerationUnchangedSince: rosterGeneration ?? 0)
     }
 
-    /// Stores the picture in the own vCard, and returns whether it was stored.
-    private func updateVCardPhoto(client: XMPPClient, avatar: AvatarData, accountID: UUID) async -> Bool {
-        guard let vcardModule = await client.module(ofType: VCardModule.self) else { return false }
-
-        do {
-            var vcard = try await vcardModule.fetchOwnVCard(forceRefresh: true) ?? VCardModule.VCard()
-            // A disconnect/purge during the fetch tore the account down; don't publish a stale vCard.
-            guard accountService?.connectedClient(for: accountID) === client else { return false }
-            vcard.photoData = Array(avatar.data)
-            vcard.photoType = avatar.mimeType
-            vcard.photoHash = avatar.hash
-            try await vcardModule.publishVCard(vcard)
-            return true
-        } catch {
-            log.warning("Failed to update vCard photo: \(error.localizedDescription)")
-            return false
-        }
-    }
-
-    /// Removes the picture from the own vCard, and returns whether it was removed.
-    private func clearVCardPhoto(client: XMPPClient, accountID: UUID) async -> Bool {
-        guard let vcardModule = await client.module(ofType: VCardModule.self) else { return false }
-
-        do {
-            var vcard = try await vcardModule.fetchOwnVCard(forceRefresh: true) ?? VCardModule.VCard()
-            // A disconnect/purge during the fetch tore the account down; don't publish a stale vCard.
-            guard accountService?.connectedClient(for: accountID) === client else { return false }
-            vcard.photoData = nil
-            vcard.photoType = nil
-            vcard.photoHash = nil
-            try await vcardModule.publishVCard(vcard)
-            return true
-        } catch {
-            log.warning("Failed to clear vCard photo: \(error.localizedDescription)")
-            return false
-        }
-    }
-
     // MARK: - Private: Metadata XML
-
-    private func buildMetadataElement(for png: PNGEncoder.Image, hash: String) -> DuckoXMPP.XMLElement {
-        var metadata = DuckoXMPP.XMLElement(name: "metadata", namespace: XMPPNamespaces.avatarMetadata)
-        let info = DuckoXMPP.XMLElement(name: "info", attributes: [
-            "id": hash,
-            "type": "image/png",
-            "bytes": "\(png.data.count)",
-            "width": "\(png.width)",
-            "height": "\(png.height)"
-        ])
-        metadata.addChild(info)
-        return metadata
-    }
 
     /// The `<info>` of the PNG form, whose id names the item in the data node (XEP-0084 §3.1), or the first
     /// `<info>` when a publisher lists no PNG.
-    private static func pngInfo(in metadata: DuckoXMPP.XMLElement) -> DuckoXMPP.XMLElement? {
+    static func pngInfo(in metadata: DuckoXMPP.XMLElement) -> DuckoXMPP.XMLElement? {
         metadata.children(named: "info").first { $0.attribute("type") == "image/png" } ?? metadata.child(named: "info")
     }
 

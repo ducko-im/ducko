@@ -161,10 +161,11 @@ public final class VCardModule: XMPPModule, Sendable {
         try await fetchVCardImpl(cacheKey: jid, to: .bare(jid), forceRefresh: forceRefresh)
     }
 
-    /// Fetches the user's own vCard (no `to` attribute per XEP-0054). A server that holds none may answer item-not-found
-    /// (XEP-0153 §4.1.3), which reads as an empty vCard.
+    /// Fetches the user's own vCard (no `to` attribute per XEP-0054). A server that holds none may answer
+    /// item-not-found (XEP-0054 §3.1), which reads as an empty vCard. Throws `notConnected` while the client has no
+    /// connected address.
     public func fetchOwnVCard(forceRefresh: Bool = false) async throws -> VCard? {
-        guard let context = state.withLock({ $0.context }), let bareJID = context.connectedJID()?.bareJID else { return nil }
+        guard let context = state.withLock({ $0.context }), let bareJID = context.connectedJID()?.bareJID else { throw XMPPClientError.notConnected }
         do {
             return try await fetchVCardImpl(cacheKey: bareJID, to: nil, forceRefresh: forceRefresh)
         } catch let stanzaError as XMPPStanzaError where stanzaError.condition == .itemNotFound {

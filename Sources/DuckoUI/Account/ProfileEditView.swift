@@ -49,11 +49,13 @@ struct ProfileEditView: View {
             Form {
                 photoSection
                 mainSection
-                DisclosureGroup("More Details", isExpanded: $showsMoreDetails) {
+                DisclosureGroup(isExpanded: $showsMoreDetails) {
                     ProfileMoreDetails(profile: $profile)
                         // The fields here and in the main card stay editable while Save publishes. Disabling them takes
                         // the focus from a More Details field, and the window then refuses to close.
                         .disabled(!isLoaded)
+                } label: {
+                    DisclosureLabel("More Details", isExpanded: $showsMoreDetails)
                 }
                 .containerAccessibilityIdentifier("profile-more-details")
             }
@@ -301,11 +303,18 @@ struct ProfileEditView: View {
 
         do {
             try await environment.avatarService.removeAvatar(accountID: account.id)
-            profile.photoData = nil
-            profile.photoType = nil
+            clearDraftPhoto()
         } catch {
+            if case AvatarService.AvatarServiceError.pictureDataKept = error {
+                clearDraftPhoto()
+            }
             photoErrorMessage = error.localizedDescription
         }
+    }
+
+    private func clearDraftPhoto() {
+        profile.photoData = nil
+        profile.photoType = nil
     }
 
     /// Starts a publication, and stops any close an earlier Save still repeats, so the window stays open even if this

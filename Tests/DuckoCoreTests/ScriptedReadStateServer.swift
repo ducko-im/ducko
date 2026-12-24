@@ -95,7 +95,7 @@ final class ScriptedReadStateServer: Sendable {
             }
             // The roster's answer starts catch-up.
             if stanza.contains("jabber:iq:roster") {
-                guard !state.script.rosterFails else { return Self.error("internal-server-error", id: id) }
+                guard !state.script.rosterFails else { return iqError(id: id, condition: "internal-server-error") }
                 return "<iq type='result' id='\(id)'><query xmlns='jabber:iq:roster' ver='empty'/></iq>"
             }
             if stanza.contains("urn:xmpp:mam:2") {
@@ -106,13 +106,13 @@ final class ScriptedReadStateServer: Sendable {
                 }
                 return results
             }
-            guard stanza.contains(XMPPNamespaces.displayedSynchronization) else { return Self.error("item-not-found", id: id) }
+            guard stanza.contains(XMPPNamespaces.displayedSynchronization) else { return iqError(id: id, condition: "item-not-found") }
             return stanza.contains("<publish ") ? publishAnswer(to: stanza, id: id, in: &state) : nodeAnswer(id: id, in: &state)
         }
     }
 
     private func publishAnswer(to publish: String, id: String, in state: inout State) -> String? {
-        guard Self.isPrivate(publish) else { return Self.error("not-acceptable", id: id) }
+        guard Self.isPrivate(publish) else { return iqError(id: id, condition: "not-acceptable") }
         store(publish, in: &state)
         let result = "<iq type='result' id='\(id)'/>"
         guard state.script.answersPublish else {
@@ -124,9 +124,9 @@ final class ScriptedReadStateServer: Sendable {
 
     private func nodeAnswer(id: String, in state: inout State) -> String? {
         state.nodeRequests += 1
-        guard !state.script.nodeFails else { return Self.error("internal-server-error", id: id) }
+        guard !state.script.nodeFails else { return iqError(id: id, condition: "internal-server-error") }
         let items = state.items.values.map { "<item id='\($0.chat)'>\($0.toXMLElement().xmlString)</item>" }.joined()
-        let result = items.isEmpty ? Self.error("item-not-found", id: id) : """
+        let result = items.isEmpty ? iqError(id: id, condition: "item-not-found") : """
         <iq type='result' id='\(id)'><pubsub xmlns='http://jabber.org/protocol/pubsub'>\
         <items node='\(XMPPNamespaces.displayedSynchronization)'>\(items)</items></pubsub></iq>
         """
@@ -138,7 +138,7 @@ final class ScriptedReadStateServer: Sendable {
     }
 
     private func archiveAnswer(to query: String, id: String, script: Script) -> String {
-        guard !script.archiveFails, let queryID = extractQueryID(from: query) else { return Self.error("service-unavailable", id: id) }
+        guard !script.archiveFails, let queryID = extractQueryID(from: query) else { return iqError(id: id, condition: "service-unavailable") }
         return script.archive.map { $0.result(queryID: queryID) }.joined() + "<iq type='result' id='\(id)'><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>"
     }
 
@@ -163,9 +163,5 @@ final class ScriptedReadStateServer: Sendable {
             return value(of: "pubsub#access_model") == "whitelist" && value(of: "pubsub#persist_items") == "true"
         }
         return false
-    }
-
-    private static func error(_ condition: String, id: String) -> String {
-        "<iq type='error' id='\(id)'><error type='cancel'><\(condition) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
     }
 }

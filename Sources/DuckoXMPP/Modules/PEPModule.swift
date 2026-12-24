@@ -119,6 +119,18 @@ public final class PEPModule: XMPPModule, Sendable {
         _ = try await context.sendIQ(iq)
     }
 
+    /// Deletes a PEP node with everything published to it (XEP-0060 §8.4).
+    public func deleteNode(_ node: String) async throws {
+        guard let context = state.withLock({ $0.context }) else { return }
+
+        var iq = XMPPIQ(type: .set, id: context.generateID())
+        var pubsub = XMLElement(name: "pubsub", namespace: XMPPNamespaces.pubsubOwner)
+        pubsub.addChild(XMLElement(name: "delete", attributes: ["node": node]))
+        iq.element.addChild(pubsub)
+
+        _ = try await context.sendIQ(iq)
+    }
+
     // MARK: - Publishing
 
     private func makePublishIQ(

@@ -597,6 +597,11 @@ public final class AccountService {
         connectionResources[accountID]?.disco
     }
 
+    /// The presence module of the client `client(for:)` returns, connected or not yet, as `roomModule(for:)` explains.
+    func presenceModule(for accountID: UUID) -> PresenceModule? {
+        connectionResources[accountID]?.presence
+    }
+
     public func isConnected(_ accountID: UUID) -> Bool {
         if case .connected = connectionStates[accountID] { return true }
         return false
@@ -1027,5 +1032,13 @@ public final class AccountService {
              .unsupportedEncoding, .unsupportedFeature, .unsupportedStanzaType, .unsupportedVersion:
             return false
         }
+    }
+}
+
+extension AccountService {
+    /// Whether `client` is still the account's connected client and takes stanzas. The client is asked too, since the
+    /// account's state lags one that is tearing down.
+    func isConnected(through client: XMPPClient, accountID: UUID) async -> Bool {
+        await client.acceptsStanzas && connectedClient(for: accountID) === client
     }
 }

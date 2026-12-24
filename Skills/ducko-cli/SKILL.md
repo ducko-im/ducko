@@ -397,7 +397,7 @@ ducko avatar get alice@example.com --save alice.jpg
 
 ### `avatar set <path>`
 
-Publish own avatar from an image file, converted to PNG and scaled down to at most 512 pixels on its longer side. A PNG still larger than 128 KiB is scaled down further, because servers close the connection over a stanza that is too large. Checks the account's server for PEP first, and without it exits 1 with `Error: The server cannot share avatars, so the picture was not published`. It publishes via PEP and updates vCard if server lacks XEP-0398 conversion. Prints the PNG's hash and size.
+Publish own avatar from an image file, converted to PNG and scaled down to at most 512 pixels on its longer side. A PNG still larger than 128 KiB is scaled down further, because servers close the connection over a stanza that is too large. Checks the account's server for PEP first, and without it exits 1 with `Error: The server cannot share avatars, so the picture was not published`. It publishes via PEP and updates vCard if server lacks XEP-0398 conversion, then prints the PNG's hash and size. When the server does not store the picture in the vCard, the picture stays published over PEP, and the command exits 1 with `Error: The server did not save the picture in your profile, so some contacts can't see it. Try again.`
 
 ```
 ducko avatar set photo.png

@@ -1,4 +1,5 @@
 import DuckoTestSupport
+import struct os.OSAllocatedUnfairLock
 import Testing
 @testable import DuckoXMPP
 
@@ -39,7 +40,7 @@ enum AvatarTests {
             await mock.simulateReceive("""
             <presence from='alice@example.com/resource'>
             <x xmlns='vcard-temp:x:update'>
-            <photo>abc123def456</photo>
+            <photo>ABC123def456789012345678901234567890abcd</photo>
             </x>
             </presence>
             """)
@@ -49,7 +50,7 @@ enum AvatarTests {
                 throw XMPPClientError.unexpectedStreamState("Expected vcardAvatarHashReceived")
             }
             #expect(from.description == "alice@example.com/resource")
-            #expect(hash == "abc123def456")
+            #expect(hash == "abc123def456789012345678901234567890abcd")
 
             await disconnectFast(client)
         }
@@ -81,6 +82,31 @@ enum AvatarTests {
             #expect(hash == nil)
 
             await disconnectFast(client)
+        }
+
+        /// The resource still counts as one that supports vCard avatars.
+        @Test(arguments: ["current", String(repeating: "a", count: 39), String(repeating: "g", count: 40), String(repeating: "\u{FF11}", count: 40)])
+        func `A photo that is no SHA-1 hash raises only the presence`(photo: String) throws {
+            let events = OSAllocatedUnfairLock(initialState: [XMPPEvent]())
+            let module = PresenceModule()
+            module.setUp(makeStubModuleContext(emitEvent: { event in events.withLock { $0.append(event) } }))
+            var update = XMLElement(name: "x", namespace: XMPPNamespaces.vcardAvatarUpdate)
+            var photoElement = XMLElement(name: "photo")
+            photoElement.addText(photo)
+            update.addChild(photoElement)
+            var presence = XMPPPresence()
+            presence.from = JID.parse("user@example.com/phone")
+            presence.element.addChild(update)
+
+            try module.handlePresence(presence)
+
+            let raised = events.withLock { $0 }
+            #expect(raised.count == 1)
+            guard case .presenceUpdated? = raised.first else {
+                Issue.record("Expected only presenceUpdated, got \(raised)")
+                return
+            }
+            #expect(!module.withholdsOwnAvatar)
         }
 
         @Test
@@ -121,7 +147,7 @@ enum AvatarTests {
             await mock.simulateReceive("""
             <presence from='alice@example.com/resource' type='unavailable'>
             <x xmlns='vcard-temp:x:update'>
-            <photo>abc123</photo>
+            <photo>abc123def456789012345678901234567890abcd</photo>
             </x>
             </presence>
             """)

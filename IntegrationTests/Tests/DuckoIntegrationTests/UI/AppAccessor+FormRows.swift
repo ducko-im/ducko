@@ -50,6 +50,17 @@ extension AppAccessor {
         try await waitForElement(identifier: probe)
     }
 
+    /// The accessibility role of the element with `identifier`. Retries and throws like `isEnabled(identifier:)`.
+    func role(identifier: String) async throws -> String {
+        try await retryOnStaleElement(identifier: identifier) {
+            let element = try self.axDriver.resolveElement(identifier: identifier)
+            guard let role = self.axDriver.elementRole(of: element) else {
+                throw TestHarnessError.elementNotFound(identifier: identifier)
+            }
+            return role
+        }
+    }
+
     /// The disclosure triangle beside a section header, found within a few levels above it, or nil when the section
     /// draws none.
     private func sectionDisclosure(of header: AXUIElement) -> AXUIElement? {

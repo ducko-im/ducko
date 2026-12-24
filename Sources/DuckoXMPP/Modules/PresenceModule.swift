@@ -20,6 +20,8 @@ public final class PresenceModule: XMPPModule, Sendable {
         var presences: [BareJID: [String: XMPPPresence]] = [:]
         /// Own avatar for vCard-based avatar presence broadcasts (XEP-0153).
         var ownAvatar = OwnAvatar.notReady
+        /// How often the last resource that withheld the hash stopped. That resource may have changed the vCard unseen.
+        var withholdingEnds = 0
         /// The account's other resources whose presence carries no avatar update element. They could change the vCard
         /// unseen, so while any is online the own avatar hash is not advertised (XEP-0153 §4.3).
         var resourcesWithoutAvatarUpdate: Set<String> = []
@@ -31,6 +33,11 @@ public final class PresenceModule: XMPPModule, Sendable {
         /// The own avatar is not known yet, so presence must not claim there is none.
         case notReady
         case known(hash: String?)
+    }
+
+    /// How many withholdings had ended when it was taken, see ``ownAvatarMark``.
+    public struct OwnAvatarMark: Equatable, Sendable {
+        let withholdingEnds: Int
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -107,6 +114,7 @@ public final class PresenceModule: XMPPModule, Sendable {
                     // The last of them may have changed the vCard, so the hash is advertised again only once the vCard
                     // is re-read (XEP-0153 §4.3).
                     state.ownAvatar = .notReady
+                    state.withholdingEnds += 1
                 }
             }
             if presence.presenceType == .unavailable {
@@ -120,15 +128,8 @@ public final class PresenceModule: XMPPModule, Sendable {
             }
         }
 
-        // XEP-0153: Check for vcard-temp:x:update element
-        if let vcardUpdate,
-           presence.presenceType == nil,
-           // Only process if <photo> child is present
-           // Missing <photo> means "not ready to advertise" — skip
-           vcardUpdate.child(named: "photo") != nil {
-            let hash = vcardUpdate.childText(named: "photo")
-            let photoHash = (hash?.isEmpty == true) ? nil : hash
-            context?.emitEvent(.vcardAvatarHashReceived(from: from, hash: photoHash))
+        if presence.presenceType == nil, let vcardUpdate {
+            emitAvatarHash(in: vcardUpdate, from: from, context: context)
         }
 
         context?.emitEvent(.presenceUpdated(from: from, presence: presence))
@@ -136,16 +137,43 @@ public final class PresenceModule: XMPPModule, Sendable {
 
     // MARK: - Public API
 
-    /// Sets the own avatar hash for inclusion in outgoing presence broadcasts (XEP-0153). `nil` advertises
-    /// that there is no avatar; until the first call, presence advertises neither.
-    public func setOwnAvatarHash(_ hash: String?) {
-        state.withLock { $0.ownAvatar = .known(hash: hash) }
+    /// Take it before the vCard is read or changed, so ``setOwnAvatarHash(_:since:)`` can tell whether the result still
+    /// counts. Two marks are equal unless a withholding ended between them, after which the vCard may hold another
+    /// picture.
+    public var ownAvatarMark: OwnAvatarMark {
+        state.withLock { OwnAvatarMark(withholdingEnds: $0.withholdingEnds) }
     }
 
-    /// Stops advertising the own avatar until ``setOwnAvatarHash(_:)`` gives the hash of a freshly read vCard. XEP-0153
-    /// §4.4 asks for this reset before that read.
+    /// Sets the own avatar hash for inclusion in outgoing presence broadcasts (XEP-0153), and returns true. `nil`
+    /// advertises that there is no avatar. While the own avatar is unknown, presence advertises neither.
+    ///
+    /// When `mark` is no longer current, it returns false and makes the own avatar unknown, so the vCard has to be read
+    /// again. A hash set with a later mark is dropped too, since the change `hash` belongs to may have reached the
+    /// vCard only after that later read.
+    public func setOwnAvatarHash(_ hash: String?, since mark: OwnAvatarMark) -> Bool {
+        state.withLock {
+            guard $0.withholdingEnds == mark.withholdingEnds else {
+                $0.ownAvatar = .notReady
+                return false
+            }
+            $0.ownAvatar = .known(hash: hash)
+            return true
+        }
+    }
+
+    /// Stops advertising the own avatar until ``setOwnAvatarHash(_:since:)`` takes a hash. XEP-0153 §4.4 asks for this
+    /// reset before the vCard is read.
     public func resetOwnAvatarHash() {
         state.withLock { $0.ownAvatar = .notReady }
+    }
+
+    /// Whether the own avatar, or that there is none, is known, from ``setOwnAvatarHash(_:since:)`` or a resume. A
+    /// reset, a hash that came too late and the end of a withholding each make it unknown again.
+    public var knowsOwnAvatar: Bool {
+        state.withLock {
+            if case .known = $0.ownAvatar { return true }
+            return false
+        }
     }
 
     /// Seeds the module of the client that resumes this stream. It passes on an own avatar this module was handed but
@@ -156,7 +184,7 @@ public final class PresenceModule: XMPPModule, Sendable {
 
     /// Whether another resource of the account without vCard avatar support is online, so presence advertises no
     /// avatar hash.
-    public var withholdsOwnAvatar: Bool {
+    var withholdsOwnAvatar: Bool {
         state.withLock { !$0.resourcesWithoutAvatarUpdate.isEmpty }
     }
 
@@ -203,15 +231,36 @@ public final class PresenceModule: XMPPModule, Sendable {
         try await context.sendStanza(presence, onAccepted: onAccepted)
     }
 
-    /// Sends a directed presence to a specific JID.
-    public func sendDirectedPresence(to jid: JID, show: XMPPPresence.Show? = nil, status: String? = nil, priority: Int? = nil) async throws {
+    /// Sends a directed presence to a specific JID. `onAccepted` runs as for `ModuleContext.sendStanza`.
+    public func sendDirectedPresence(
+        to jid: JID, show: XMPPPresence.Show? = nil, status: String? = nil, priority: Int? = nil, onAccepted: ModuleContext.StanzaAcceptanceHandler? = nil
+    ) async throws {
         guard let context = state.withLock({ $0.context }) else { return }
         var presence = XMPPPresence(to: jid)
         presence.show = show
         presence.status = status
         if let priority { presence.priority = priority }
         decorate(&presence)
-        try await context.sendStanza(presence)
+        try await context.sendStanza(presence, onAccepted: onAccepted)
+    }
+
+    /// Emits the hash in the XEP-0153 update element `vcardUpdate`, or nil for an empty `<photo/>`. Text that is no
+    /// hash emits nothing, and neither does an element without `<photo/>`, which means "not ready to advertise".
+    private func emitAvatarHash(in vcardUpdate: XMLElement, from: JID, context: ModuleContext?) {
+        guard vcardUpdate.child(named: "photo") != nil else { return }
+        let photo = vcardUpdate.childText(named: "photo") ?? ""
+        if photo.isEmpty {
+            context?.emitEvent(.vcardAvatarHashReceived(from: from, hash: nil))
+        } else if let hash = Self.sha1Hash(photo) {
+            context?.emitEvent(.vcardAvatarHashReceived(from: from, hash: hash))
+        }
+    }
+
+    /// `text` in lower case when it is a SHA-1 in hexadecimal digits, of either case (XEP-0153 §3.1), and nil otherwise.
+    /// Servers put other text there, such as the item id a client published its avatar metadata under.
+    private static func sha1Hash(_ text: String) -> String? {
+        guard text.count == 40, text.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return text.lowercased()
     }
 
     /// The resource of `jid` when it is another resource of the account, not the one this session is bound to.

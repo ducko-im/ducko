@@ -334,5 +334,22 @@ enum ServiceDiscoveryModuleTests {
             #expect(await early.value?.features == [XMPPNamespaces.mam])
             #expect(requests.withLock { $0 } == ["user@example.com"])
         }
+
+        /// A stored answer is not asked for again.
+        @Test
+        func `A failed account query is asked again on the next call`() async {
+            let requests = OSAllocatedUnfairLock(initialState: 0)
+            let module = ServiceDiscoveryModule()
+            module.setUp(makeStubModuleContext(sendIQ: { _, _ in
+                let request = requests.withLock { $0 += 1; return $0 }
+                guard request == 1 else { return discoInfoQuery(features: [XMPPNamespaces.mam]) }
+                throw XMPPClientError.timeout
+            }))
+
+            #expect(await module.accountInfo() == nil)
+            #expect(await module.accountInfo()?.features == [XMPPNamespaces.mam])
+            #expect(await module.accountInfo()?.features == [XMPPNamespaces.mam])
+            #expect(requests.withLock { $0 } == 2)
+        }
     }
 }
