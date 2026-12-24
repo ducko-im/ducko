@@ -276,7 +276,7 @@ The ducko.im website recreates the Contacts window, the chat window and the Dock
 
 ### R1: Tell the User
 
-Tell the user that the run needs the VM to itself for about three and a half minutes, measured with 35 states in two appearances.
+Tell the user that R3 needs the VM to itself for up to about six and a half minutes, measured with 35 states in two appearances, plus the setup in R2.
 
 ### R2: Set Up the Work Folder
 
