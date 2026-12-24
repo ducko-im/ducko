@@ -471,6 +471,31 @@ someNSView.addSubview(hostingView)
 - `NSTableView` implements the entered, updated, exited and conclude callbacks of `NSDraggingDestination` (`draggingEntered(_:)`, `draggingUpdated(_:)`, `draggingExited(_:)`, `concludeDragOperation(_:)`), but not `draggingEnded(_:)`. An override that calls `super.draggingEnded(_:)` crashes with "unrecognized selector" when a drag ends. Before calling `super` from an override of an optional `NSDraggingDestination` method, confirm the superclass implements it with `NSTableView.instancesRespond(to:)`.
 - To clean up after a drag the table started, reset the drag state and any drop highlight in the data source's `tableView(_:draggingSession:endedAt:operation:)`, which runs however the session ends. Remove the highlight in a `draggingExited(_:)` override too, since the drag can leave the table without ending.
 
+### Animated row changes in an NSTableView that grows with its window
+
+Observed with the macOS 27 SDK, in a view-based table that gets its row heights from `tableView(_:heightOfRow:)` and whose window frame animates in the same `NSAnimationContext` group. `Sources/DuckoUI/ContactList/ContactListTableView.swift` applies all of this.
+
+- The table places the rows of an animated insert, removal or move by its `visibleRect`, which the window clips. A row pushed out of view is sent only as far as the visible bottom edge. In a list about to grow, that is the old edge, where the row covers others until a later layout pass corrects it. When the insert runs before the window's first display, that pass never comes and the rows stay there, while `rect(ofRow:)` is right.
+- Override `visibleRect` in an `NSTableView` subclass to report the final height where that is larger than the current one. Set it before the row changes and clear it after the `noteHeightOfRows(withIndexesChanged:)` call below, before the frame animation starts. Left on for the whole animation, it makes `accessibilityVisibleRows()` count rows that are still clipped.
+- Call `noteHeightOfRows(withIndexesChanged:)` for all rows after the row changes, in the same group. The table asks only for the heights of rows that arrive, so a row that stays keeps its old one. Asking only for the rows whose height changed sometimes left rows of long lists misplaced when a second change arrived mid-animation.
+- `tile()` in the completion handler does not repair misplaced row views. `reloadData()` does, without animation.
+- Don't give the scroll view its final height through a constraint instead. SwiftUI's container then grows upward before the window does, and the table takes its top rows for scrolled away.
+- Starting an animated resize during another one runs the first one's completion handler early. Number the resizes, and let only the latest one's completion clean up.
+
+### Testing and probing animated AppKit layout
+
+- Pass Reduce Motion into the view as an input from `@Environment(\.accessibilityReduceMotion)`, and set it to false in the test. GitHub's macOS runner images turn Reduce Motion on, so a view that reads the setting itself, from `NSWorkspace` or from the read-only environment value, takes its unanimated path there: a test of the animation fails, or passes without testing anything.
+- Window animations never complete while the display is asleep, although `NSScreen.main` still exists, nor in a command sandbox that blocks the window server, where it is `nil`. Enable a test that waits for one only with `NSScreen.main != nil && CGDisplayIsAsleep(CGMainDisplayID()) == 0`.
+- A size derived from `NSScreen` differs per machine. Keep the fixture well below the smallest one.
+- SwiftUI skips `updateNSView` when no input changed. To force a second pass, change an input.
+- Check where the row views are sent right after the change. Their positions after the animation can be right without the fix in a window that is never on screen.
+- To reproduce a bug that shows only on screen without disturbing the user, order a window front with `alphaValue = 0` and `ignoresMouseEvents = true`, and sample `layer?.presentation()`.
+
+### Color of a borderless Menu
+
+- A borderless `Menu` draws its label and arrow in the tint, or in the text color when none is set, and ignores the label's `foregroundStyle`. Color it with `.tint(_:)` on the menu, inside any `.sheet` or tooltip modifier so those don't inherit it.
+- Write `.menuStyle(.button).buttonStyle(.borderless)`, since `.menuStyle(.borderlessButton)` is soft-deprecated (the compiler does not warn). With `.buttonStyle(.plain)` the label keeps its own color, but the arrow is gone.
+
 ---
 
 ## Best Practices

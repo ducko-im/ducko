@@ -115,7 +115,7 @@ private struct RoomInviteRow: View {
         Task {
             do {
                 try await environment.chatService.acceptInvite(invite, nickname: nick, accountID: accountID)
-                openChat(invite.roomJIDString, accountID: accountID)
+                openChat.afterJoining(invite.roomJIDString, accountID: accountID)
                 errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription

@@ -9,6 +9,7 @@ import SwiftUI
 struct ContactListView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let windowState: ContactListWindowState
     let chromeHeight: CGFloat
     @AppStorage(ContactListSizingDefaults.autoSizeVerticalKey, store: PreferencesDefaults.store)
@@ -50,6 +51,7 @@ struct ContactListView: View {
             autoSizeHorizontal: autoSizeHorizontal,
             maxWidthPreference: maxWidthPreference,
             isCompact: isCompact,
+            reducesMotion: reduceMotion,
             connectivity: ContactListConnectivity(states: environment.accountService.connectionStates),
             presentRowAction: presentRowAction,
             requestRemoval: { windowState.requestRemoval(of: $0) },

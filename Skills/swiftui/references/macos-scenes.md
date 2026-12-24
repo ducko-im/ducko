@@ -150,6 +150,8 @@ struct NewMessageButton: View {
 }
 ```
 
+In AppKit, the `identifier` of a `Window`'s `NSWindow` is the scene's id. A window of a `WindowGroup` with an id is identified as `<id>-AppWindow-<n>`, so match the prefix `<id>-AppWindow-` (observed on macOS 27).
+
 > **Key difference from `Window`:** `WindowGroup` keeps the app running even after all windows are closed. `Window` (as sole scene) quits the app when closed.
 
 ---

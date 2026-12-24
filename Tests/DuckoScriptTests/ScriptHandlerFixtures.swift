@@ -166,6 +166,7 @@ let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-status.sh", arguments: ["offline", "gone"], appleScriptArguments: ["-", "Offline", "gone", "Offline"]),
     HandlerScriptCase(script: "ducko-sort.sh", arguments: ["byStatus"], appleScriptArguments: ["-", "byStatus"]),
     HandlerScriptCase(script: "ducko-toggle-preference.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
+    HandlerScriptCase(script: "ducko-toggle-sidebar.sh", arguments: [], appleScriptArguments: []),
     HandlerScriptCase(script: "ducko-reply.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-connection-info.sh", arguments: [], appleScriptArguments: ["-", ""], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-connection-info.sh", arguments: ["open", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"])

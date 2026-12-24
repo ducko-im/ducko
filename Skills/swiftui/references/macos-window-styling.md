@@ -185,7 +185,7 @@ Sets the placement a window takes when it **zooms**; for where a window first op
 ### Animating a window's frame (AppKit)
 
 - `.windowResizability(.contentSize)` applies size changes to the `NSWindow` outside any transaction, so no SwiftUI animation eases the outer frame. Switch the scene off `.contentSize` and set the frame in AppKit with `NSAnimationContext.runAnimationGroup { context in context.duration = window.animationResizeTime(newFrame); window.animator().setFrame(newFrame, display: true) }`. Keep the top edge fixed by preserving `frame.maxY` in `newFrame`.
-- Ease the height and snap the width: text truncation and trailing-aligned content are discrete layout decisions that don't tween. Animate a table's row inserts and removals in the same animation context.
+- Ease the height and snap the width: text truncation and trailing-aligned content are discrete layout decisions that don't tween. Animate a table's row inserts and removals in the same animation context. See [Animated row changes in an NSTableView that grows with its window](macos-views.md#animated-row-changes-in-an-nstableview-that-grows-with-its-window) for the rows this misplaces.
 - A SwiftUI `Window` re-adds `.resizable` and resets `contentMaxSize` on later layout passes. Only `windowWillResize(_:to:)` in a proxy delegate holds as a veto; forward every other message to SwiftUI's delegate.
 - A SwiftUI `Window`'s content view spans the full frame, so add the title-bar inset (`contentView.frame.height − contentLayoutRect.height`) when sizing a frame to content.
 - `NSHostingView` centers a root taller than the window's content area, so the overflow spills above the title bar. Keep the root's minimum height at or below the measured chrome, and give it `alignment: .top`.

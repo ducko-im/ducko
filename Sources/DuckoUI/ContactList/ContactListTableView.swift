@@ -31,6 +31,7 @@ struct ContactListTableInputs {
     var autoSizeHorizontal = true
     var maxWidthPreference = ContactListSizingDefaults.defaultMaxWidth
     var isCompact = false
+    var reducesMotion = false
     var connectivity = ContactListConnectivity.offline
 }
 
@@ -51,6 +52,7 @@ struct ContactListTableView: NSViewRepresentable {
     let autoSizeHorizontal: Bool
     let maxWidthPreference: Double
     let isCompact: Bool
+    let reducesMotion: Bool
     let connectivity: ContactListConnectivity
     let presentRowAction: (ContactListRowAction) -> Void
     let requestRemoval: (Contact) -> Void
@@ -96,6 +98,7 @@ struct ContactListTableView: NSViewRepresentable {
             autoSizeHorizontal: autoSizeHorizontal,
             maxWidthPreference: maxWidthPreference,
             isCompact: isCompact,
+            reducesMotion: reducesMotion,
             connectivity: connectivity
         )
         coordinator.reconcile()
@@ -117,7 +120,7 @@ struct ContactListTableView: NSViewRepresentable {
         /// flight and zero otherwise, so at rest the rows take the cell's width, and a later change to that width, such
         /// as a scroller appearing, needs no update here.
         private var layoutWidth: CGFloat = 0
-        /// Counts animated resizes, so only the latest one's completion lets the rows take the cell's width again.
+        /// Counts the layout passes, so the completion of an animated resize that a later pass replaced ends nothing.
         private var resizeGeneration = 0
         private let measurement = ContactListMeasurement()
         private let resizeGate = ContactListResizeGate()
@@ -276,7 +279,7 @@ struct ContactListTableView: NSViewRepresentable {
             }
 
             applyLayout(
-                newHeights: newHeights, targetContentSize: targetContentSize, resizeLayoutWidth: resizeLayoutWidth, key: key,
+                geometry: geometry, targetContentSize: targetContentSize, resizeLayoutWidth: resizeLayoutWidth, key: key,
                 tableView: tableView
             )
         }
@@ -309,22 +312,19 @@ struct ContactListTableView: NSViewRepresentable {
         /// Motion) applies non-animated; every later pass co-animates the row
         /// diff and the top-left-anchored frame in one `NSAnimationContext`.
         private func applyLayout(
-            newHeights: [CGFloat],
+            geometry: MeasuredGeometry,
             targetContentSize: CGSize,
             resizeLayoutWidth: CGFloat,
             key: ContactListResize.LayoutKey,
             tableView: ContactListTableControl
         ) {
             let oldRows = rows
-            let oldIDs = rows.map(\.id)
-            let newIDs = inputs.incomingRows.map(\.id)
-            let heightsChanged = newHeights != rowHeights
+            let idsChanged = rows.map(\.id) != inputs.incomingRows.map(\.id)
+            let heightsChanged = geometry.newHeights != rowHeights
+            resizeGeneration &+= 1
 
             guard let window = tableView.window else {
-                layoutWidth = 0
-                rows = inputs.incomingRows
-                rowHeights = newHeights
-                tableView.reloadData()
+                reload(geometry, in: tableView)
                 return
             }
             lastAppliedKey = key
@@ -332,14 +332,11 @@ struct ContactListTableView: NSViewRepresentable {
 
             let drivesFrame = inputs.autoSizeVertical || inputs.autoSizeHorizontal
             let targetFrame: CGRect? = drivesFrame ? frame(for: targetContentSize, window: window) : nil
-            let animate = !pendingInitialApply && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let animate = !pendingInitialApply && !inputs.reducesMotion
             pendingInitialApply = false
 
             guard animate else {
-                layoutWidth = 0
-                rows = inputs.incomingRows
-                rowHeights = newHeights
-                tableView.reloadData()
+                reload(geometry, in: tableView)
                 if let targetFrame { setFrameAllowingResize(window, targetFrame) }
                 return
             }
@@ -350,20 +347,24 @@ struct ContactListTableView: NSViewRepresentable {
             // with the window edge. `allowProgrammaticResize` lets the gate's
             // `windowWillResize` pass this through while still vetoing user drags.
             layoutWidth = resizeLayoutWidth
-            resizeGeneration &+= 1
             let generation = resizeGeneration
             refreshPersistingCells(newRows: inputs.incomingRows)
             rows = inputs.incomingRows
-            rowHeights = newHeights
+            rowHeights = geometry.newHeights
             resizeGate.allowProgrammaticResize = true
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = targetFrame.map { window.animationResizeTime($0) } ?? 0.2
                 context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                if oldIDs != newIDs {
+                tableView.resizedVisibleHeight = inputs.autoSizeVertical ? geometry.listHeight : nil
+                if idsChanged {
                     applyRowChanges(ContactListRowChanges(old: oldRows, new: rows))
-                } else if heightsChanged {
+                }
+                // The row changes ask only for the heights of rows that arrive, so a row that stays would keep its old one.
+                // Asking for all rows also places those still moving from an earlier resize.
+                if idsChanged || heightsChanged {
                     tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0 ..< rows.count))
                 }
+                tableView.resizedVisibleHeight = nil
                 if let targetFrame {
                     window.animator().setFrame(targetFrame, display: true)
                 }
@@ -372,11 +373,24 @@ struct ContactListTableView: NSViewRepresentable {
             }
         }
 
+        private func reload(_ geometry: MeasuredGeometry, in tableView: ContactListTableControl) {
+            endResize()
+            rows = inputs.incomingRows
+            rowHeights = geometry.newHeights
+            tableView.reloadData()
+        }
+
         private func finishResize(_ generation: Int) {
+            guard generation == resizeGeneration else { return }
+            let heldLayoutWidth = layoutWidth != 0
+            endResize()
+            if heldLayoutWidth { refreshPersistingCells(newRows: rows) }
+        }
+
+        /// Lets the rows take the cell's width again, and the gate veto user drags.
+        private func endResize() {
             resizeGate.allowProgrammaticResize = false
-            guard generation == resizeGeneration, layoutWidth != 0 else { return }
             layoutWidth = 0
-            refreshPersistingCells(newRows: rows)
         }
 
         /// `setFrame` with the resize gate temporarily allowing it (the gate
@@ -714,7 +728,18 @@ struct ContactListTableView: NSViewRepresentable {
 final class ContactListTableControl: NSTableView {
     var onOpenRow: ((Int) -> Void)?
     var onReturn: (() -> Void)?
+    /// The height that shows once the animated resize ends, set only while the rows change for it.
+    var resizedVisibleHeight: CGFloat?
     private let dropOutline = ContactListDropOutline()
+
+    /// The table sends a row pushed out of view only as far as the visible bottom edge. When the list is about to grow
+    /// with the window, that edge would be the old one, where the row can end up over other rows.
+    override var visibleRect: NSRect {
+        guard let resizedVisibleHeight, let superview else { return super.visibleRect }
+        return NSRect(
+            x: bounds.minX, y: superview.bounds.minY, width: bounds.width, height: max(super.visibleRect.height, resizedVisibleHeight)
+        )
+    }
 
     /// Outlines the contacts of the group a dragged contact would be dropped in, below the group's highlighted header, or
     /// removes the outline for nil.

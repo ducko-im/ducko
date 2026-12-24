@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep a room topic in its field when it could not be sent
 - Mark deleted messages as `[retracted]` in the CLI's history, instead of showing them as empty
 - Take a deleted file's name out of the replies that quote it and out of the CLI's history
+- Keep rows in Contacts from covering each other after a relaunch or while a section opens
+- Keep a new room's settings in front of its chat, so that what you type goes into the settings
+- Show the lock in a chat's header in green while encryption is on
 
 ## [0.23.0] - 2026-12-24
 

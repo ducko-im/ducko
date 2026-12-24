@@ -57,18 +57,35 @@ struct DuckoApp: App {
 
     /// Built from the app-owned container + `openWindow` so every scene shares one
     /// open-chat behavior: create/select the tab, then surface the single chat window.
+    /// The chat of a room the join created comes up behind that room's Room Settings.
     private var openChatAction: OpenChatAction {
         OpenChatAction { jidString, accountID in
             chatContainer.open(jidString, accountID: accountID)
             openChatWindow()
+        } joinedRoomHandler: { roomJIDString, accountID in
+            chatContainer.open(roomJIDString, accountID: accountID)
+            if environment.chatService.isRoomNewlyCreated(jidString: roomJIDString, accountID: accountID) {
+                showChatWindowQuietly(behind: "room-settings")
+            } else {
+                openChatWindow()
+            }
         }
     }
 
-    /// Brings the chat window up because the user asked for it. One that is just opening on its own stays in front
-    /// from here on.
+    /// Brings the chat window up because the user asked for it. One that is just opening behind another window stays in
+    /// front from here on.
     private func openChatWindow() {
         QuietWindow.stopWatching()
         openWindow(id: "chat")
+    }
+
+    /// Shows the chat window behind the window the user is in, or right behind `group`, as `QuietWindow.show` does.
+    private func showChatWindowQuietly(behind group: String? = nil) {
+        QuietWindow.show(identifier: "chat", behind: group) {
+            openWindow(id: "chat")
+        } settling: {
+            chatContainer.isOpeningQuietly = $0
+        }
     }
 
     private func editProfile(of account: Account) {
@@ -554,7 +571,7 @@ struct DuckoApp: App {
     /// window does not take the keyboard.
     private func openChatQuietly(withJIDString jidString: String, accountID: UUID) {
         chatContainer.openInBackground(jidString, accountID: accountID)
-        QuietWindow.show(identifier: "chat") { openWindow(id: "chat") } settling: { chatContainer.isOpeningQuietly = $0 }
+        showChatWindowQuietly()
     }
 
     private func exportLogs() {

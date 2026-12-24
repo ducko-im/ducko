@@ -54,15 +54,15 @@ public final class ChatContainerState {
         didSet { inViewChanged(from: oldValue && !isOpeningQuietly) }
     }
 
-    /// Set while the window, opened on its own for a contact's message or file offer, is still being put behind the
-    /// window the user is in. It can be the focused window for a moment then, without the user having gone to it.
+    /// Set while the window, just opened or open already, is being put behind the window the user is in. It can be the
+    /// focused window for a moment then, without the user having gone to it.
     public var isOpeningQuietly = false {
         didSet { inViewChanged(from: isWindowFocused && !oldValue) }
     }
 
     /// Whether the user is looking at the chat window. The selected tab is the active conversation only while they
-    /// are: messages arriving in a chat window that is closed, behind another window, in a backgrounded app, or only
-    /// just opening on its own are unread, not seen.
+    /// are: messages arriving in a chat window that is closed, behind another window or still being put there, or in a
+    /// backgrounded app are unread, not seen.
     private var isInView: Bool {
         isWindowFocused && !isOpeningQuietly
     }

@@ -199,6 +199,26 @@ extension DuckoIntegrationTests.UILayer {
         @Test(.enabled(
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ), .enabled(if: TestCredentials.isPublicRoomAvailable, TestCredentials.skipReason("DUCKO_TEST_PUBLIC_ROOM and DUCKO_TEST_PUBLIC_ROOM_NAME")))
+        @MainActor func `a new room's settings keep the keyboard, and joining an existing room gives it to the chat`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await app.waitForContactRow(TestCredentials.bob)
+
+                // The chat window is closed at first, then in the Dock, then behind Contacts.
+                let chat = try await Self.createRoomAndCheckWindowOrder(app)
+                try await app.setWindowMinimized(named: chat, true)
+                try await Self.createRoomAndCheckWindowOrder(app)
+                try await app.activateWindow(named: "Contacts")
+                try await Self.createRoomAndCheckWindowOrder(app)
+
+                try await Self.submitJoin(of: TestCredentials.publicRoom.jid, app: app)
+                try await app.waitForKeyboardFocus(identifier: "message-field", timeout: TestTimeout.connect)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
         @MainActor func `cancelling a new room's settings unlocks it`() async throws {
             try await UISeededApp.withSeededApp { app in
@@ -267,6 +287,29 @@ extension DuckoIntegrationTests.UILayer {
             return roomJID
         }
 
+        /// Creates a room through Join Room and checks that its Settings window has the keyboard, with the chat window right
+        /// behind it. Then cancels the Settings window. Returns the chat window's title.
+        @discardableResult
+        @MainActor private static func createRoomAndCheckWindowOrder(_ app: AppAccessor) async throws -> String {
+            let roomJID = newRoomJID()
+            let chat = windowTitle(of: roomJID)
+            try await submitJoin(of: roomJID, app: app)
+            // Until the order has been checked, only window titles are read: resolving an element could raise its window.
+            try await app.pollUntil(timeout: TestTimeout.connect) { @Sendable in
+                let titles = await app.windowTitles()
+                return titles.contains(chat) && titles.contains("\(chat) Settings") && !titles.contains("Join Room")
+            }
+            // The app keeps putting the chat window back for a second after the join.
+            try await Task.sleep(for: .milliseconds(1500))
+            #expect(await app.focusedWindowTitle() == "\(chat) Settings")
+            #expect(await app.windowTitles().prefix(2) == ["\(chat) Settings", chat])
+
+            let window = try await app.waitForRoomSettings(roomJID)
+            try await app.clickDescendantButton(label: "Cancel", underIdentifier: window)
+            try await app.waitForAbsence(identifier: window)
+            return chat
+        }
+
         /// A fresh room has no display name, so its chat window is titled with the local part of the room JID.
         private static func windowTitle(of roomJID: String) -> String {
             String(roomJID.prefix { $0 != "@" })
@@ -275,26 +318,33 @@ extension DuckoIntegrationTests.UILayer {
         /// Creates a fresh room through Join Room, which leaves it locked until its configuration is submitted.
         /// Returns the room JID once its chat window is up.
         @MainActor private static func joinNewRoom(_ app: AppAccessor) async throws -> String {
+            let roomJID = newRoomJID()
+            try await app.waitForContactRow(TestCredentials.bob)
+            try await submitJoin(of: roomJID, app: app)
+
+            // The join opens the room's Room Settings with the chat window behind it, and closes the
+            // Join Room window. message-field marks the chat window as open (the participant sidebar
+            // is hidden by default).
+            try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.connect)
+            try await app.waitForAbsence(identifier: "join-room-window")
+            return roomJID
+        }
+
+        private static func newRoomJID() -> String {
             // Lowercase the localpart: JID normalization lowercases it, so the
             // `room-row-{jid}` identifier (built from the normalized conversation
             // JID) would otherwise mismatch a mixed-case generated suffix.
-            let roomJID = "inttest-ui-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.mucService)"
+            "inttest-ui-\(UUID().uuidString.prefix(8).lowercased())@\(TestCredentials.mucService)"
+        }
 
-            try await app.waitForContactRow(TestCredentials.bob)
-
+        /// Fills in the Join Room window for `roomJID` and presses Join, without waiting for the join.
+        @MainActor private static func submitJoin(of roomJID: String, app: AppAccessor) async throws {
             // Join Room… (File menu, ⌘⇧N) opens the Join Room window from any window.
             try await app.pressKey(CGKeyCode(kVK_ANSI_N), modifiers: [.maskCommand, .maskShift])
             try await app.waitForElement(identifier: "join-room-window", timeout: TestTimeout.uiElement)
             try await app.type(roomJID, intoIdentifier: "room-jid-field")
             try await app.type("alice", intoIdentifier: "room-nickname-field")
             try await app.click(identifier: "join-room-button")
-
-            // The join opens the chat window and closes the Join Room window;
-            // message-field is the most reliable frontmost-chat marker (the
-            // participant sidebar is hidden by default).
-            try await app.waitForElement(identifier: "message-field", timeout: TestTimeout.connect)
-            try await app.waitForAbsence(identifier: "join-room-window")
-            return roomJID
         }
 
         /// Switches `window` to Members and picks `role` in `jid`'s role pop-up.

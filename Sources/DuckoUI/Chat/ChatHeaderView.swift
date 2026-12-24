@@ -225,11 +225,13 @@ struct ChatHeaderView: View {
             } label: {
                 // On the menu itself, the label would leave the symbol's own "lock" or "unlock" in its place.
                 Image(systemName: conversation.encryptionEnabled ? "lock.fill" : "lock.open")
-                    .foregroundStyle(conversation.encryptionEnabled ? Color.green : .secondary)
                     .accessibilityLabel("Encryption")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
             .fixedSize()
+            // A borderless menu draws its label in the tint and ignores a foreground style.
+            .tint(conversation.encryptionEnabled ? Color.green : .secondary)
             .tooltip("Encryption")
             .accessibilityValue(conversation.encryptionEnabled ? "On" : "Off")
             .accessibilityIdentifier("encryption-menu")

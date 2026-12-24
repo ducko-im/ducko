@@ -14,10 +14,10 @@ The scripts can be allowlisted in `settings.local.json` (see Permission Allowlis
 DuckoApp ships separate windows:
 
 - **Contact List** (`id: "contacts"`) — singleton, main window after login (roster, status picker, search).
-- **Chat** (`id: "chat"`) — singleton tabbed window holding every open conversation as a bottom tab (`chat-tab-bar`). Double-click or New Chat opens or raises it. A roster contact's message or file offer also opens it behind the window the user is in, without taking focus, and adds a tab for that chat without selecting it. A muted chat is left alone. Switching tabs preserves each conversation's draft, search, and sidebar state.
+- **Chat** (`id: "chat"`) — singleton tabbed window holding every open conversation as a bottom tab (`chat-tab-bar`). Double-click or New Chat opens or raises it. A roster contact's message or file offer also opens it behind the window the user is in, without taking focus, and adds a tab for that chat without selecting it. A muted chat is left alone. When Join Room or an accepted invitation creates a room, the chat window comes up behind that room's Room Settings window, with the room's tab selected. Switching tabs preserves each conversation's draft, search, and sidebar state.
 - **Contact Info** (`id: "contact-info"`, keyed by `ContactInfoRef`) — Get Info window: identity, In Your Contacts (Name, Group, who sees whose status, Notifications, with Edit…), Profile, and Block/Remove. Its In Your Contacts section follows roster pushes, requests and reconnects while open. Opened from the chat header (i) button, a contact's "Get Info" or "Rename…" context item, or Contact ▸ Get Info (⌘⇧I).
 - **Add Contact** (`id: "add-contact"`) — singleton window opened by Contact ▸ Add Contact… (⌘D) from any window. A second ⌘D brings the open one forward. Its content carries `add-contact-window`.
-- **Join Room** (`id: "join-room"`) — singleton window opened by File ▸ Join Room… (⌘⇧N) from any window. A search field (`channel-search-field`) sits over a list of the account's rooms (`room-directory-list`), loaded when the window opens. Picking a row fills Address. A join opens the room's chat and closes the window, and a join that created the room opens that room's Room Settings window. Its content carries `join-room-window`.
+- **Join Room** (`id: "join-room"`) — singleton window opened by File ▸ Join Room… (⌘⇧N) from any window. A search field (`channel-search-field`) sits over a list of the account's rooms (`room-directory-list`), loaded when the window opens. Picking a row fills Address. A join opens the room's chat and closes the window. When the join created the room, that room's Room Settings window opens too, in front of the chat, and has the keyboard. Its content carries `join-room-window`.
 - **Bookmarks** (`id: "bookmarks"`) — singleton window opened by File ▸ Bookmarks… (⌘⇧B) from any window. It lists every enabled account's room bookmarks, and its toolbar's Add Bookmark, or the one under "No Bookmarks", opens the Add Bookmark sheet on it. Its content carries `bookmarks-window`.
 - **Custom Status** (`id: "custom-status"`) — singleton window opened by the header pull-down's Custom…, and from any window by the Status menu's Custom… or Custom Away…, without opening Contacts. It starts from the status the item asked for. Set applies the status to every enabled account and closes the window. Its content carries `custom-status-window`.
 - **Invite** (`id: "invite"`, keyed by `RoomInviteRef`) — one window per room, opened by a room row's Invite User… item. Choosing Invite User… again for the same room brings its window forward. Its window name is "Invite to" followed by the room's name. Its content carries `invite-window-{room-jid}|{account-jid}`, so find it by that identifier.
@@ -496,8 +496,8 @@ Right-click an account row in Preferences ▸ Accounts:
 | `ducko-paste.sh` | Put files, or an image's data alone, on the VM's clipboard through `ducko-pasteboard.swift`, then press Cmd+V in the composer. Succeeds once `pending-attachments` shows. Refuses while files are queued already | `file PATH...` or `image PATH` |
 | `ducko-reply.sh` | Right-click a message and select Reply. A room message offers Reply only once the room has echoed it, and only in a room whose disco#info lists `urn:xmpp:sid:0` | `[TEXT]` (optional, matches message containing TEXT; default: last message) |
 | `ducko-sort.sh` | Raise Contacts and open the View menu (Sort Contacts / Hide Offline), optionally select sort/filter (`hideOffline` is also ⌘⇧H with Contacts focused) | `[alphabetical\|byStatus\|recentConversation\|hideOffline]` (optional) |
-| `ducko-join-room.sh` | Raise Contacts, whose rows it reads, open the Join Room window with ⌘⇧N, paste the room JID, fill the nickname, join. The paste replaces the clipboard. Stops before joining when the address field does not hold the room. Succeeds once the window has closed and the room's row (`room-row-{jid}`, matched exactly) has appeared, and fails with the window's error. A room new to the server then has its Room Settings window open. A name without `@` joins a room at the server's room service, lowercased with spaces turned into hyphens, and the script looks for the row of that lowercased name. For a name the script prints the JID of the row that appeared, or of the one listed row of that name when the room was joined already. With several such rows and none new, it asks for the full JID. ACCOUNT picks the joining account in the window's account picker | `ROOM_JID [NICKNAME] [ACCOUNT]` |
-| `ducko-toggle-sidebar.sh` | Toggle participant sidebar in active groupchat window | none |
+| `ducko-join-room.sh` | Raise Contacts, whose rows it reads, open the Join Room window with ⌘⇧N, paste the room JID, fill the nickname, join. The paste replaces the clipboard. Stops before joining when the address field does not hold the room. Succeeds once the window has closed and the room's row (`room-row-{jid}`, matched exactly) has appeared, and fails with the window's error. A room new to the server then has its Room Settings window open, in front of the chat. A name without `@` joins a room at the server's room service, lowercased with spaces turned into hyphens, and the script looks for the row of that lowercased name. For a name the script prints the JID of the row that appeared, or of the one listed row of that name when the room was joined already. With several such rows and none new, it asks for the full JID. ACCOUNT picks the joining account in the window's account picker | `ROOM_JID [NICKNAME] [ACCOUNT]` |
+| `ducko-toggle-sidebar.sh` | Raise the chat window and toggle the participant sidebar of the room in its selected tab | none |
 | `ducko-focus-contacts.sh` | Raise the Contacts window to the front, and fail unless it ends up there | none |
 | `ducko-room-settings.sh` | Open the room's Room Settings window through its row's Room Settings…, or bring forward the one open, with its pending edits. Succeeds once the window (`room-settings-window-{room-jid}\|{account-jid}`) shows `room-settings-content`. A window it opens fails with `room-settings-error`, such as a configuration the server would not send. A window already open is brought forward whatever error it shows, since that comes from an earlier action, so Save can be retried or the window cancelled after a failed Save. Stops before opening the menu when the room is listed for more than one account, and when the room has a Room Settings window open on several accounts | `ROOM_JID` |
 | `ducko-connect.sh` | Reconnect by restarting the app | none |
@@ -724,6 +724,8 @@ vm ui ducko-launch.sh
 # found". For a room that outlasts a relaunch, use the seeded
 # lobby@conference.ducko.test, unless the test needs to own the room.
 vm ui ducko-join-room.sh "room@conference.ducko.test" "mynick"
+# A new room's settings are in front of its chat, so save them first. Leave this out for a room that existed.
+vm ui ducko-room-config-save.sh "room@conference.ducko.test"
 
 # 3. Screenshot the room chat
 # Shows: room subject banner, sender nicknames (color-coded),
@@ -755,8 +757,8 @@ Tests the Room Settings window — tabs, More Options, a setting, a role change,
 vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 ROOM="room@conference.ducko.test"
 
-# 1. Launch and join a room you own. A join that creates the room opens its Room Settings
-#    window on its own; ducko-room-settings.sh then brings that same window forward
+# 1. Launch and join a room you own. A join that creates the room leaves its Room Settings window in front.
+#    ducko-room-settings.sh waits until that window has loaded, or opens it for a room that existed
 vm ui ducko-launch.sh
 vm ui ducko-join-room.sh "$ROOM" "mynick"
 vm ui ducko-room-settings.sh "$ROOM"
@@ -1056,6 +1058,8 @@ vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
 # 1. GUI joins the room as account A and stays on the tab. The launch also builds the VM's DuckoCLI.
 vm ui ducko-launch.sh
 vm ui ducko-join-room.sh "room@conference.ducko.test" "observer"
+# Save a new room's settings, since account B can't join while the room is locked. Leave this out for a room that existed.
+vm ui ducko-room-config-save.sh "room@conference.ducko.test"
 vm ui ducko-screenshot.sh "live-before.png"   # header shows e.g. "1 participant"
 
 # 2. One-time: configure account B (bob) in its OWN profile in the VM (a fresh DUCKO_PROFILE has no account,

@@ -15,7 +15,7 @@ public struct JoinRoomWindow: View {
 
     public var body: some View {
         JoinRoomForm(directory: directory) { jidString, accountID, bookmarkError in
-            openChat(jidString, accountID: accountID)
+            openChat.afterJoining(jidString, accountID: accountID)
             if let bookmarkError {
                 contactList.presentFailureInContacts(
                     bookmarkError, subject: jidString, accountID: accountID, environment: environment, openWindow: openWindow
