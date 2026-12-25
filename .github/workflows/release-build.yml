@@ -1,11 +1,10 @@
 name: Release Build
 
 # The release configuration compiles the `#else` arms of `#if DEBUG`, which ci.yml's debug build never reaches.
-# Packaging rarely breaks, so this runs nightly and on pushes that change its packaging inputs. release.yml builds
-# release again before it publishes.
+# Packaging rarely breaks, so a push runs this only when it changes a packaging input. A push that breaks only an
+# `#else` arm doesn't, so the release skill builds release locally before it tags. release.yml builds it again before
+# it publishes.
 on:
-  schedule:
-    - cron: "0 3 * * *"
   workflow_dispatch:
   push:
     branches: [main]

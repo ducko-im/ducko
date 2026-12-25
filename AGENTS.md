@@ -208,7 +208,7 @@ Skills are public. Write accounts as the placeholders `USER_JID`, `CHAT_PARTNER_
 
 Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, directly on `main` and check CI on the pushed commit. Don't open a branch or draft PR just to pre-check CI; when CI fails, fix forward with another commit on `main`. A push that changes only files `ci.yml` lists under `paths-ignore`, such as a skill's `SKILL.md`, gets no CI run, so there is none to check.
 
-`ci.yml` builds only the debug configuration. `release-build.yml` packages the release build nightly and on pushes that change its packaging inputs, so a break in release-only code shows up there; run it on demand with `gh workflow run release-build.yml`.
+`ci.yml` builds only the debug configuration. `release-build.yml` packages the release build on pushes that change its packaging inputs, and on demand with `gh workflow run release-build.yml`. Other pushes never build release, so a break in release-only code can go unnoticed until the release skill builds it locally before tagging.
 
 ## Code Conventions
 

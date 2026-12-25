@@ -5,7 +5,7 @@ description: "Cut a Ducko release: update CHANGELOG.md on main, then push the X.
 
 # Release
 
-Cut a release straight from `main`: update the changelog, then push an `X.Y.Z` tag. CI does the build — the tag triggers `.github/workflows/release.yml`, which builds, signs, notarizes, packages a DMG, regenerates the Sparkle appcast, publishes a GitHub Release whose body comes from `CHANGELOG.md`, asks ducko.im to rebuild, and updates the Homebrew cask in `ducko-im/homebrew-tap`. The signing, Sparkle, site rebuild and Homebrew tap secrets are already configured in CI. Releases are built exclusively via GitHub Actions — never locally.
+Cut a release straight from `main`: update the changelog, then push an `X.Y.Z` tag. CI does the build — the tag triggers `.github/workflows/release.yml`, which builds, signs, notarizes, packages a DMG, regenerates the Sparkle appcast, publishes a GitHub Release whose body comes from `CHANGELOG.md`, asks ducko.im to rebuild, and updates the Homebrew cask in `ducko-im/homebrew-tap`. The signing, Sparkle, site rebuild and Homebrew tap secrets are already configured in CI. Published builds come from GitHub Actions, except in the manual fallback under Notes. The local release build in Step 5 only checks that the release configuration compiles.
 
 There is no version file to bump — the marketing version comes from the tag, and `CHANGELOG.md` is the only prep artifact (`version.env` holds names, not the version; the build number is the commit count).
 
@@ -51,15 +51,25 @@ git push origin main
 
 The tag must land on a `main` commit: `release.yml` signs only commits reachable from `origin/main`, and it reads `CHANGELOG.md` at the tagged commit.
 
-## Step 5: Run the integration suites against every test server
+## Step 5: Build release and run the integration suites on the candidate
 
-Run the live suites against every Lume VM test server, Openfire included, on the commit that will be tagged, so an interop regression is caught before it ships. `vm.sh itest` copies uncommitted files too, so first check that `git status --porcelain` prints nothing. Record `git rev-parse HEAD` as the release candidate, then run, outside the sandbox as the lume-vm skill says:
+Both checks must test the commit that will be tagged, but they build the working tree, uncommitted files included. So first check that `git status --porcelain` prints nothing, then record `git rev-parse HEAD` as the release candidate. Run both checks outside the sandbox.
+
+Build the release configuration, since `ci.yml` only builds debug and a release-only break could otherwise first show up after the tag is pushed:
+
+```bash
+swift build -c release
+```
+
+When it fails, fix the cause on `main`, push, and run this step again on the new commit. `release.yml` would fail on the same break, so don't tag past it.
+
+Once it passes, run the live suites against every Lume VM test server, Openfire included, so an interop regression is caught before it ships:
 
 ```bash
 zsh Skills/lume-vm/scripts/vm.sh itest --server all
 ```
 
-When it fails, name the failing tests and use `AskUserQuestion` to offer:
+When they fail, name the failing tests and use `AskUserQuestion` to offer:
 
 - **Fix forward first** — fix the failure on `main`, push, and run this step again on the new commit
 - **Release anyway** — tag the recorded candidate despite the failure

@@ -26,13 +26,7 @@ git add CHANGELOG.md
 git commit -m "Prepare release x.y.z"
 ```
 
-Check that `git status --porcelain` prints nothing, record `git rev-parse HEAD` as the candidate, and run the integration suites against every test server, as in the release skill's Step 5:
-
-```bash
-zsh Skills/lume-vm/scripts/vm.sh itest --server all
-```
-
-When it fails, use `AskUserQuestion` to offer two choices: fix forward and run the suites again on the new commit, or release anyway. Then tag the commit the last run tested:
+Run the release skill's Step 5 on this commit, then tag the candidate it recorded:
 
 ```bash
 git tag x.y.z <candidate>
