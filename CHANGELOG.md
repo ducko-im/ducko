@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-26
+
 ### Added
 
 - React to messages with an emoji and see who reacted, in chats and rooms (XEP-0444)
@@ -866,7 +868,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.23.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.24.0...HEAD
+[0.24.0]: https://github.com/ducko-im/ducko/compare/0.23.0...0.24.0
 [0.23.0]: https://github.com/ducko-im/ducko/compare/0.22.0...0.23.0
 [0.22.0]: https://github.com/ducko-im/ducko/compare/0.21.0...0.22.0
 [0.21.0]: https://github.com/ducko-im/ducko/compare/0.20.0...0.21.0
