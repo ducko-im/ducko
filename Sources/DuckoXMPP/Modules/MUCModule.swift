@@ -417,37 +417,23 @@ public final class MUCModule: XMPPModule, Sendable {
             return
         }
 
-        // XEP-0424/0425: Message retraction or moderation
-        if let retract = message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) {
-            handleRetraction(retract: retract, in: message, from: from, roomJID: roomJID)
-            return
-        }
-
-        // XEP-0308: Message correction in groupchat
-        if let replace = message.element.child(named: "replace", namespace: XMPPNamespaces.messageCorrect),
-           let originalID = replace.attribute("id"),
-           let newBody = message.body {
-            let context = state.withLock { state -> ModuleContext? in
-                state.rooms[roomJID]?.lastActivity = .now
-                return state.context
-            }
-            context?.emitEvent(.messageCorrected(
-                originalID: originalID, newBody: newBody, replyFallbackRange: message.replyFallbackRange(in: newBody), from: from, messageType: .groupchat,
-                roomAuthor: roomAuthor(of: message, in: roomJID)
-            ))
-            return
-        }
+        if handleAmendment(message, from: from, roomJID: roomJID) { return }
 
         guard message.body != nil else { return }
         emitRoomMessage(message, in: roomJID)
     }
 
     private func emitRoomMessage(_ message: XMPPMessage, in roomJID: BareJID) {
-        let context = state.withLock { state -> ModuleContext? in
+        recordActivity(in: roomJID)?.emitEvent(.roomMessageReceived(message, author: roomAuthor(of: message, in: roomJID)))
+    }
+
+    /// Notes that the room just sent something, which puts off the next self-ping, and returns the context to report it
+    /// with.
+    func recordActivity(in roomJID: BareJID) -> ModuleContext? {
+        state.withLock { state in
             state.rooms[roomJID]?.lastActivity = .now
             return state.context
         }
-        context?.emitEvent(.roomMessageReceived(message, author: roomAuthor(of: message, in: roomJID)))
     }
 
     /// Handles a mediated (XEP-0045 §7.8.2) or direct (XEP-0249) invite. Returns whether `message` was one.
@@ -496,8 +482,8 @@ public final class MUCModule: XMPPModule, Sendable {
         context?.emitEvent(.roomInviteReceived(roomInvite))
     }
 
-    /// Returns `true` if the message was a MUC PM from a tracked room. A correction or retraction is left to
-    /// `ChatModule`, which classifies it for 1:1 and private chats alike, so its fallback body is never shown. An
+    /// Returns `true` if the message was a MUC PM from a tracked room. A correction, retraction or reaction is left
+    /// to `ChatModule`, which classifies it for 1:1 and private chats alike, so its fallback body is never shown. An
     /// OMEMO message is left to `OMEMOModule`, as a body or file link next to its payload is outside the encryption.
     private func handlePrivateMessage(_ message: XMPPMessage) -> Bool {
         guard message.messageType == .chat,
@@ -513,26 +499,6 @@ public final class MUCModule: XMPPModule, Sendable {
             context.emitEvent(.mucPrivateMessageReceived(message, author: roomAuthor(of: message, in: roomJID)))
         }
         return true
-    }
-
-    private func handleRetraction(retract: XMLElement, in message: XMPPMessage, from: JID, roomJID: BareJID) {
-        let context = state.withLock { $0.context }
-        if let moderated = retract.child(named: "moderated", namespace: XMPPNamespaces.messageModerate),
-           let originalID = retract.attribute("id") {
-            // XEP-0425: moderation messages come from bare room JID only
-            guard case .bare = from else {
-                log.warning("Rejected moderation from a non-bare JID")
-                log.debug("The rejected moderation came from \(from)")
-                return
-            }
-            let moderator = moderated.attribute("by") ?? from.description
-            let reason = retract.child(named: "reason")?.textContent
-            context?.emitEvent(.messageModerated(originalID: originalID, moderator: moderator, room: roomJID, reason: reason))
-        } else if let originalID = retract.attribute("id") {
-            context?.emitEvent(.messageRetracted(
-                originalID: originalID, from: from, messageType: .groupchat, roomAuthor: roomAuthor(of: message, in: roomJID)
-            ))
-        }
     }
 
     // MARK: - Public API
@@ -633,9 +599,9 @@ public final class MUCModule: XMPPModule, Sendable {
         try await context.sendStanza(message)
     }
 
-    /// Sends a private message to a room occupant (XEP-0045 §7.5).
+    /// Sends a private message to a room occupant (XEP-0045 §7.5). One that only carries reactions has no body.
     public func sendPrivateMessage(
-        to room: BareJID, nickname: String, body: String, id: String? = nil, additionalElements: [XMLElement] = []
+        to room: BareJID, nickname: String, body: String?, id: String? = nil, additionalElements: [XMLElement] = []
     ) async throws {
         guard let context = state.withLock({ $0.context }) else { return }
         let nickname = try Self.normalizedNickname(nickname)

@@ -141,6 +141,12 @@ enum TestCredentials {
         env("DUCKO_TEST_MUC_ARCHIVE_ID_MISMATCH") == "1"
     }
 
+    /// Whether the test server archives no message without a body, whatever its store hint (XEP-0334) asks. The tests that
+    /// read reactions from the archive record their absence as a known issue.
+    static var isArchiveLimitedToBodies: Bool {
+        env("DUCKO_TEST_ARCHIVE_LIMITED_TO_BODIES") == "1"
+    }
+
     /// Gate for the room-listing test: a public room the test server lists.
     static var isPublicRoomAvailable: Bool {
         isSet("DUCKO_TEST_PUBLIC_ROOM") && isSet("DUCKO_TEST_PUBLIC_ROOM_NAME")

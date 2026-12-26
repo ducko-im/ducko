@@ -33,8 +33,21 @@ enum Palette {
         isOutgoing ? .black.opacity(0.14) : incomingBubbleText.opacity(0.06)
     }
 
-    /// The dark shade over an image that its time, or a transfer's state, is drawn on.
+    /// The dark shade over an image that its time, a transfer's state, or the buttons at it are drawn on.
     static let imageShade = Color.black.opacity(0.45)
+
+    /// A reaction's chip. The user's own has its fill, border and text in shades of the accent color.
+    static func reactionFill(isOwn: Bool) -> Color {
+        isOwn ? Color(light: 0xD6E6F5, dark: 0x20415D) : Color(light: 0xF3F3F6, dark: 0x2C2C2F)
+    }
+
+    static func reactionBorder(isOwn: Bool) -> Color {
+        isOwn ? Color(light: 0x307ABD, dark: 0x5B9BD2) : Color(light: 0xD6D6D8, dark: 0x525254)
+    }
+
+    static func reactionText(isOwn: Bool) -> Color {
+        isOwn ? Color(light: 0x1D5C94, dark: 0xC4E0F8) : Color(light: 0x444445, dark: 0xD5D5D5)
+    }
 
     static func fileCard(isOutgoing: Bool) -> Color {
         isOutgoing ? .black.opacity(0.15) : Color(.textBackgroundColor)

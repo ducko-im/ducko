@@ -195,7 +195,7 @@ struct ChatWindowEditingTests {
         let save = Task { await fixture.windowState.saveEdit() }
         await transport.waitForBlockedSend()
 
-        let reopened = ChatWindowState(jidString: ChatWindowFixture.jidString, accountID: fixture.accountID, environment: fixture.environment)
+        let reopened = ChatWindowState(jidString: ChatWindowFixture.jidString, accountID: fixture.accountID, environment: fixture.environment, reactionSuggestions: ReactionSuggestions(defaults: fixture.preferences.defaults))
         await reopened.load()
         reopened.startEdit(of: message)
         reopened.editText = "Fixed again"

@@ -202,6 +202,8 @@ struct AttachmentView: View {
             Image(nsImage: image)
                 .resizable()
                 .scaledToFit()
+                .alignmentGuide(.imageLeading) { $0[.leading] }
+                .messageHoverAnchor()
                 .accessibilityLabel(attachment.displayFileName)
                 // Bounded by the image's own size as well as the cap, so a small one is shown as it is rather than
                 // blown up to fill the frame. A remote image has no size to read until it loads, so it only gets the cap.

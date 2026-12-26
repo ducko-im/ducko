@@ -428,6 +428,14 @@ SwiftUI passes a changed binding to `updateNSView` only on its next update pass,
 - Catch up even while an input method holds marked text. When the catch-up replaces the text, set the write-back flag before ending the composition with `unmarkText()` followed by `inputContext?.discardMarkedText()`. `unmarkText()` makes two character edits, which would otherwise write the composition back over the new text.
 - A Return or Esc whose composition the catch-up just ended has nothing left to do, so swallow it rather than sending or cancelling. In `keyDown(with:)`, read `hasMarkedText()` before the catch-up and again after it to tell.
 
+### The macOS emoji panel
+
+`NSApp.orderFrontCharacterPalette(_:)` opens a panel that types into the first responder of the active app's key window. That has to be a text view in the window's own content. One inside a popover receives nothing, because choosing an emoji closes the popover first. So close the popover, make a text view in the window first responder, and open the panel. Call `inputContext?.activate()` on that view right before opening it: the input context of a view that has just taken the keyboard is not active yet, and without the call the panel often did not show (macOS 27.0.1). Apple's documentation leaves `activate()` to the system, so make this call for the panel only.
+
+- A choice reaches the app as its window becomes key again, before the system has activated the text view's input context, and is then lost without a trace (seen in a VM, macOS 27.0.1). Activate the first responder's `inputContext` on `NSWindow.didBecomeKeyNotification`, as `ChatKeyboardKeeper` does.
+- Nothing tells the app that the panel was closed without a choice. Esc only makes the window key again, as a choice does. So a text view that waits for one choice has to stop waiting when something can open the panel for other text: the main menu beginning to track, or fn pressed while the window is key. Check for the key window because the app also gets `flagsChanged` while the panel is open, when its window is not key.
+- After many choices in a test run, the system's `CharacterPalette` process can keep typing into a dead session, so every later choice is lost in the app. Restart that process before blaming the app.
+
 ### NSViewControllerRepresentable (macOS-only)
 
 Wraps an AppKit `NSViewController` for use in SwiftUI.
@@ -465,6 +473,14 @@ someNSView.addSubview(hostingView)
 - `NSTableView` draws the rounded right-click highlight only when the table owns an `NSMenu`. A SwiftUI `.contextMenu` inside a hosted cell takes the right-click and defeats it. Give the table an `NSMenu` with an `NSMenuDelegate`, fill it in `menuNeedsUpdate(_:)` for `clickedRow`, and drop `.contextMenu` from the rows.
 - A table-owned menu does not answer VoiceOver's or AX's show-menu on the hosted row, because the SwiftUI element shadows the cell (an `accessibilityPerformShowMenu()` override on the cell is never reached). Add `.accessibilityAction(.showMenu)` to the row; it installs no pointer handler, so the native highlight stays. Pop the menu up deferred (`DispatchQueue.main.async { menu.popUp(…) }`), because `popUp` runs a modal loop that would block the accessibility call until the menu closes.
 - A cell `hitTest` that sends secondary clicks to the hosting view unless the hit view has selected text (`Sources/DuckoUI/Shared/HostingTableCellView.swift`) leaves an editable text view holding only a caret without its context menu. Let an editable text view keep the click.
+
+### Hover controls and popovers on NSHostingView rows in an NSTableView
+
+- `onHover` can miss that a row scrolled away from a resting pointer. In a chat list resting at its end, hover bars stayed on 15 of 16 new messages. Use `onPointerInRow` (`Sources/DuckoUI/Shared/PointerTracker.swift`), which checks where the pointer is each time the row moves.
+- `visibleRect` of a view that does not clip its subviews can be larger than the view. Intersect it with `bounds` before a hit test.
+- A hidden copy of a row that is only measured runs `onAppear` and `onDisappear` like the row on screen. Keep it from writing shared state: have the view read the `isMeasuredRow` environment value, as `AllReactionsPopover` (`Sources/DuckoUI/Chat/Reactions/ReactionChips.swift`) does. Otherwise measuring the next row undoes what the visible row set, such as closing its popover.
+- A popover closes when the view it is attached to goes away or gets a new identity, such as by `.id(…)` further out. Attach it to a container that stays while the content inside is rebuilt.
+- When a popover closes, AppKit gives the keyboard back to the view that had it before. When that view is gone by then, the window's first button gets it. Move the keyboard to a view that stays before opening the popover. `viewWillMove(toWindow:)` of the view that goes is too late, since the popover has the keyboard by then.
 
 ### Drag destination overrides on an NSTableView subclass
 

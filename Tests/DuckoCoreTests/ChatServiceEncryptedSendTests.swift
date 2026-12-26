@@ -491,6 +491,40 @@ struct EncryptedSendHarness {
         }
     }
 
+    /// What the user does to an encrypted message of theirs.
+    enum OwnChange: CaseIterable {
+        case correction, retraction, reaction
+    }
+
+    /// Makes `change` to the user's encrypted message `m1`, stored in the chat with bob, or in the room when `inRoom`.
+    /// Returns the copy of what was sent that the server hands back.
+    func returnedAmendment(_ change: OwnChange, inRoom: Bool) async throws -> XMPPMessage {
+        let chat = try #require(chatService.openConversations.first { $0.jid == (inRoom ? room : contact) })
+        let original = ChatMessage(
+            id: UUID(), conversationID: chat.id, stanzaID: "m1", serverID: "s1", fromJID: inRoom ? "me" : contact.description, body: "secret",
+            timestamp: Date(), isOutgoing: true, isDelivered: false, isEdited: false, type: inRoom ? "groupchat" : "chat", isEncrypted: true
+        )
+        await transcripts.addMessage(original)
+        if inRoom {
+            await chatService.confirmJoin(of: room, accountID: accountID)
+        }
+        switch change {
+        case .correction: try await chatService.sendCorrection(of: original, newBody: "fixed", in: chat, accountID: accountID)
+        case .retraction: try await chatService.retractMessage(original, in: chat, accountID: accountID)
+        case .reaction: _ = try await chatService.toggleReaction("👍", on: original, in: chat, acceptsUnencrypted: true, accountID: accountID)
+        }
+        return try await returnedCopy()
+    }
+
+    /// The last message the account sent, as the server hands a copy of it back: under the user's nickname from the
+    /// room, else from the account.
+    func returnedCopy() async throws -> XMPPMessage {
+        let sent = try #require(await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }.last { $0.hasPrefix("<message") })
+        var message = try XMPPMessage(element: parsed(sent))
+        message.from = JID.parse(message.messageType == .groupchat ? "\(room)/me" : "\(testJIDString)/ducko")
+        return message
+    }
+
     /// A read of the account's own device list carries no `to`.
     nonisolated static func isOwnListRead(_ stanza: String) -> Bool {
         stanza.contains(XMPPNamespaces.omemoDevices) && stanza.contains("<items") && !stanza.contains(" to=")

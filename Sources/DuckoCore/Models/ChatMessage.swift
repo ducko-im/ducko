@@ -40,6 +40,10 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     /// A decrypted message from, or corrected or retracted from, a device the user has not trusted for encryption.
     public var isFromUntrustedDevice: Bool
     public var attachments: [Attachment]
+    /// What each person has on this message, one entry per person. An entry stays without emoji once its person removed
+    /// them all.
+    public internal(set) var reactions: [MessageReaction]
+    var reactionOrder: ReactionOrder
 
     public init(
         id: UUID,
@@ -69,7 +73,8 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         isUndecryptable: Bool = false,
         undecryptableReason: UndecryptableReason? = nil,
         isFromUntrustedDevice: Bool = false,
-        attachments: [Attachment] = []
+        attachments: [Attachment] = [],
+        reactions: [MessageReaction] = []
     ) {
         self.id = id
         self.conversationID = conversationID
@@ -99,6 +104,8 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.undecryptableReason = undecryptableReason
         self.isFromUntrustedDevice = isFromUntrustedDevice
         self.attachments = attachments
+        self.reactions = reactions
+        self.reactionOrder = ReactionOrder(reactions)
     }
 
     /// How far an outgoing message is known to have come.

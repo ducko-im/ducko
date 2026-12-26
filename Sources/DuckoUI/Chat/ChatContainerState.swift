@@ -112,10 +112,13 @@ public final class ChatContainerState {
 
     private let environment: AppEnvironment
     private let defaults: UserDefaults
+    /// One for the app, so every chat ranks by the same counts.
+    private let reactionSuggestions: ReactionSuggestions
 
     public init(environment: AppEnvironment, defaults: UserDefaults) {
         self.environment = environment
         self.defaults = defaults
+        self.reactionSuggestions = ReactionSuggestions(defaults: defaults)
 
         // Here rather than in the chat window's view, so no tab outlives its conversation while the window is closed.
         Task { [weak self] in
@@ -169,7 +172,7 @@ public final class ChatContainerState {
     }
 
     private func addTab(_ key: ConversationKey, selecting: Bool) {
-        let state = ChatWindowState(jidString: key.jid, accountID: key.accountID, environment: environment)
+        let state = ChatWindowState(jidString: key.jid, accountID: key.accountID, environment: environment, reactionSuggestions: reactionSuggestions)
         // Arriving at the newest message is what makes a chat seen, and leaving it what ends that.
         state.scroller.onIsAtNewestChange = { [weak self, weak state] in
             guard let self, let state, state === selectedState else { return }

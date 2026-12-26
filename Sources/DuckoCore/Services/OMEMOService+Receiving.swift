@@ -54,6 +54,12 @@ extension OMEMOService {
         return await encryptedContent(of: outcome, accountID: accountID)
     }
 
+    /// Whether this device sent `ownMessage`, a copy already told apart as the user's own by its address. The app and
+    /// `ducko` count as one device.
+    func isSentByThisDevice(_ ownMessage: XMPPMessage, accountID: UUID) async -> Bool {
+        await accountService?.client(for: accountID)?.module(ofType: OMEMOModule.self)?.isNamedAsSender(of: ownMessage) == true
+    }
+
     /// What `outcome` files as, with a decrypted message marked when its device is not trusted for encryption.
     private func encryptedContent(of outcome: OMEMOReceiveOutcome, accountID: UUID) async -> EncryptedContent {
         guard case let .decrypted(decrypted) = outcome else { return EncryptedContent(outcome) }

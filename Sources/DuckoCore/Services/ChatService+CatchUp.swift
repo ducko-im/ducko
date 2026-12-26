@@ -69,7 +69,7 @@ extension ChatService {
 
     /// What a catch-up gathers from the entries of the archive it reads.
     private struct CatchUpFindings {
-        /// The corrections and retractions whose message was not stored yet.
+        /// The corrections, retractions and reactions whose message was not stored yet.
         var waitingAmendments: [(amendment: MessageAmendment, conversation: Conversation)] = []
         /// Whether each room with a private chat among the entries advertises occupant ids, asked for once.
         var occupantIDSupport: [BareJID: Bool?] = [:]
@@ -572,7 +572,8 @@ extension ChatService {
                     entry, among: conversations, accountJID: session.accountJID, accountID: accountID
                 )
             }
-            guard let conversation = try await catchUpConversation(for: message, among: conversations, session: session) else { return }
+            let decrypted: XMPPMessage? = if case let .decrypted(message, _, _) = read.decrypted[entry.messageID] { message } else { nil }
+            guard let conversation = try await catchUpConversation(for: message, decryptedAs: decrypted, among: conversations, session: session) else { return }
             if conversation.occupantNickname != nil {
                 read.roomSupportsOccupantIDs = await supportsOccupantIDs(conversation.jid, findings: &findings, accountID: accountID)
             }
@@ -607,8 +608,8 @@ extension ChatService {
         return outcome
     }
 
-    /// Stores `entry` in `conversation`, or applies the correction or retraction it carries. One whose message is not
-    /// stored yet waits for the end of the catch-up.
+    /// Stores `entry` in `conversation`, or applies the correction, retraction or reaction it carries. One whose message
+    /// is not stored yet waits for the end of the catch-up.
     private func ingest(
         _ entry: ArchivedMessage, in conversation: Conversation, read: ArchiveRead, findings: inout CatchUpFindings, session: CatchUpSession
     ) async throws {
@@ -616,7 +617,7 @@ extension ChatService {
         case .stored, .filledIn:
             findings.hasStored = true
         case let .amendment(amendment):
-            if await apply(amendment, in: conversation, accountID: session.accountID) == nil {
+            if case .messageNotFound = await apply(amendment, in: conversation, accountID: session.accountID) {
                 findings.waitingAmendments.append((amendment, conversation))
             }
         case .nothing:
@@ -637,12 +638,13 @@ extension ChatService {
     }
 
     /// The chat an entry of the account's own archive belongs in, created for a message from or to someone the account
-    /// has no chat with yet. A room occupant's message goes to the private chat with them, and a correction or
-    /// retraction goes only to a chat that exists. Nil for entries that make no chat: room messages, headlines and
-    /// errors; anything to or from the account's server or a room's own address; invites; private messages from a room
-    /// the user has no chat with; and entries without a message, such as receipts, chat states or OMEMO key exchanges.
+    /// has no chat with yet. A room occupant's message goes to the private chat with them, and a correction, retraction
+    /// or reaction goes only to a chat that exists. In an encrypted `message`, only `decrypted`, what it decrypted to,
+    /// tells that it is one. Nil for entries that make no chat: room messages, headlines and errors; anything
+    /// to or from the account's server or a room's own address; invites; private messages from a room the user has no
+    /// chat with; and entries without a message, such as receipts, chat states or OMEMO key exchanges.
     private func catchUpConversation(
-        for message: XMPPMessage, among conversations: [Conversation], session: CatchUpSession
+        for message: XMPPMessage, decryptedAs decrypted: XMPPMessage?, among conversations: [Conversation], session: CatchUpSession
     ) async throws -> Conversation? {
         let messageType = message.messageType ?? .normal
         switch messageType {
@@ -653,7 +655,7 @@ extension ChatService {
         guard let peer = isOutgoing ? message.to : message.from,
               peer.bareJID.localPart != nil || peer.bareJID.domainPart != session.accountJID.domainPart
         else { return nil }
-        if MessageAmendment.isCarried(by: message) {
+        if MessageAmendment.isCarried(by: decrypted ?? message) {
             return await amendedConversation(chatWith: peer, messageType: messageType, accountID: session.accountID)
         }
         guard Self.holdsArchivedMessage(message) else { return nil }

@@ -7,11 +7,20 @@ struct ImageTimeStrip: View {
     let message: ChatMessage
     let sendState: ChatMessage.SendState?
 
+    /// The space around the strip, and the least it gets by with where room is short.
+    nonisolated static let margin: CGFloat = 6
+    nonisolated static let tightMargin: CGFloat = 3
+
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            strip(stacksMarks: false, margin: 6)
-            strip(stacksMarks: false, margin: 3)
-            strip(stacksMarks: true, margin: 3)
+            Group {
+                strip(stacksMarks: false, margin: Self.margin)
+                strip(stacksMarks: false, margin: Self.tightMargin)
+                strip(stacksMarks: true, margin: Self.tightMargin)
+            }
+            .alignmentGuide(.readableTime) { $0[.leading] }
+            // Shrinks where nothing else fits.
+            strip(stacksMarks: true, margin: Self.tightMargin)
         }
     }
 
@@ -24,4 +33,15 @@ struct ImageTimeStrip: View {
             .background(Palette.imageShade, in: .rect(cornerRadius: 9))
             .padding(margin)
     }
+}
+
+extension HorizontalAlignment {
+    private enum ReadableTime: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat {
+            context[.leading]
+        }
+    }
+
+    /// Set on a time strip only while it has the width it needs, so a layout can tell that it is not shrunk.
+    static let readableTime = HorizontalAlignment(ReadableTime.self)
 }

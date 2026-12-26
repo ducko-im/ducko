@@ -52,7 +52,7 @@ enum CLIBootstrap {
                 await eventHandler.handleEncryptedMessage(message, in: conversation, accountID: accountID)
             }
         }
-        // An encrypted correction or retraction prints as a plaintext one's event does, once applied.
+        // An encrypted correction, retraction or reaction prints as a plaintext one's event does, once applied.
         environment.chatService.onDecryptedAmendment = { event, isFromUntrustedDevice, accountID in
             Task {
                 await eventHandler.handleEvent(event, isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID)

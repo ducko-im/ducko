@@ -39,6 +39,9 @@ struct PlainFormatter: CLIFormatter {
         if let errorText = message.errorText {
             line += " [error: \(errorText)]"
         }
+        if let reactions = shownReactionsText(message) {
+            line += " \(reactions)"
+        }
         for attachment in attachmentsBelowSenderLine(message) {
             line += "\n" + formatFileMessage(fileName: attachment.displayFileName, url: attachment.url, fileSize: attachment.fileSize)
         }
@@ -137,6 +140,7 @@ struct PlainFormatter: CLIFormatter {
         case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
         case let .messageError(_, from, error): "message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")"
         case let .messageRetracted(originalID, from, messageType, roomAuthor): "[retracted] message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
+        case let .messageReacted(targetID, emojis, message, roomAuthor): reactionText(targetID: targetID, emojis: emojis, message: message, roomAuthor: roomAuthor).map { $0 + (isFromUntrustedDevice ? Self.untrustedDeviceMark : "") }
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(room): \(occupant.nickname) joined"

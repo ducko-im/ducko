@@ -83,7 +83,7 @@ extension ChatService {
         try await recordLocalRetraction(of: original, stanzaID: stanzaID, in: chat.conversation.id)
     }
 
-    private static let privateChatsUnencrypted = "a room's private chats are not encrypted"
+    static let privateChatsUnencrypted = "a room's private chats are not encrypted"
 
     private struct PrivateChat {
         let occupant: FullJID
@@ -105,8 +105,8 @@ extension ChatService {
         guard let client = accountService?.connectedClient(for: accountID), let mucModule = await client.module(ofType: MUCModule.self) else {
             throw ChatServiceError.notConnected(accountID)
         }
-        guard let nickname = conversation.occupantNickname, let occupant = FullJID(bareJID: conversation.jid, resourcePart: nickname) else {
-            throw ChatServiceError.invalidJID(conversation.occupantNickname ?? conversation.jid.description)
+        guard case let .occupant(occupant) = try conversation.recipient() else {
+            throw ChatServiceError.invalidJID(conversation.jid.description)
         }
         return PrivateChat(occupant: occupant, conversation: conversation, client: client, mucModule: mucModule)
     }

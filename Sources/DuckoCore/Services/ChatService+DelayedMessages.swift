@@ -9,6 +9,9 @@ struct RoomArrival {
     /// Whether it can count as unread. History does when it is not older than the newest message the room had stored
     /// when the join went out, as `isMissed` compares the two.
     let counts: Bool
+    /// The time named by the delay stamp of a trusted party, even where `sentTime` does not go by it. Nil for one that
+    /// arrived just now.
+    var delayedTime: Date?
 }
 
 /// How a live 1:1 or private message arrived.
@@ -17,6 +20,8 @@ struct DirectArrival {
     /// Whether the account's server kept it while the user was away, and delivered it before the account's archive was
     /// caught up on.
     let isHeld: Bool
+    /// The time named by the server's delay stamp. Nil for one that arrived just now.
+    var delayedTime: Date?
 }
 
 extension ChatService {
@@ -24,7 +29,10 @@ extension ChatService {
     /// on one it kept, which names when it was sent. Read before the first wait, because catch-up can end meanwhile.
     func directArrival(of message: XMPPMessage, accountID: UUID) -> DirectArrival {
         let delay = delayStamp(of: message, accountID: accountID)
-        return DirectArrival(sentTime: delay?.sentTime ?? Date(), isHeld: delay != nil && isCatchingUp(on: .account, accountID: accountID))
+        return DirectArrival(
+            sentTime: delay?.sentTime ?? Date(), isHeld: delay != nil && isCatchingUp(on: .account, accountID: accountID),
+            delayedTime: delay?.sentTime
+        )
     }
 
     private func delayStamp(of message: XMPPMessage, accountID: UUID) -> DelayStamp? {
@@ -38,14 +46,15 @@ extension ChatService {
     func roomArrival(of message: XMPPMessage, in room: BareJID, accountID: UUID) -> RoomArrival {
         let delay = delayStamp(of: message, accountID: accountID)
         guard let delay, delay.isFromRoom else {
-            return RoomArrival(sentTime: delay?.sentTime ?? Date(), isJoinHistory: false, counts: true)
+            return RoomArrival(sentTime: delay?.sentTime ?? Date(), isJoinHistory: false, counts: true, delayedTime: delay?.sentTime)
         }
         guard roomService.isReplayingHistory(in: room, accountID: accountID) else {
-            return RoomArrival(sentTime: Date(), isJoinHistory: false, counts: true)
+            return RoomArrival(sentTime: Date(), isJoinHistory: false, counts: true, delayedTime: delay.sentTime)
         }
         let start = roomService.joinHistoryStart(in: room, accountID: accountID)
         return RoomArrival(
-            sentTime: delay.sentTime, isJoinHistory: true, counts: isMissed(sentAt: delay.sentTime, since: start, accountID: accountID)
+            sentTime: delay.sentTime, isJoinHistory: true, counts: isMissed(sentAt: delay.sentTime, since: start, accountID: accountID),
+            delayedTime: delay.sentTime
         )
     }
 }

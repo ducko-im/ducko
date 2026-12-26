@@ -66,6 +66,54 @@ extension DuckoIntegrationTests.UILayer {
             }
         }
 
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `reacting from a message's menu shows a chip there, beside the contact's own`() async throws {
+            let bobProfile = "inttest-ui-bob-\(UUID().uuidString.prefix(8))"
+            try await UISeededApp.withSeededApp { app in
+                let alice = TestCredentials.alice
+                try await Self.openChat(app: app)
+                let bobName = try #require(await app.label(identifier: "chat-header-title"))
+
+                try await CLIProcess.withProcess(profile: bobProfile) { bobCLI in
+                    let bobREPL = try await REPLSession.start(
+                        cli: bobCLI, credentials: TestCredentials.bob, arguments: ["--output", "plain"]
+                    )
+                    await bobCLI.addCleanup { await bobREPL.terminate() }
+                    let body = "ui-react-\(UUID().uuidString.prefix(8))"
+                    let bubble = try await Self.send(body, app: app)
+                    _ = try await bobREPL.waitForOutput(containing: body, timeout: TestTimeout.event)
+
+                    try await app.rightClick(identifier: bubble)
+                    try await app.contextMenuItem(title: "React…")
+                    try await app.waitForElement(identifier: "reaction-pick-👍")
+                    try await app.click(identifier: "reaction-pick-👍")
+
+                    try await Self.waitForReactions(["👍"], on: bubble, app: app)
+                    try await app.waitForDescendantButton(label: "👍, You", underIdentifier: bubble)
+                    _ = try await bobREPL.waitForOutput(containing: "reaction by \(alice.jid)", timeout: TestTimeout.event)
+
+                    try await bobREPL.send("/react \(alice.jid) ❤️")
+                    try await Self.waitForReactions(["👍", "❤️"], on: bubble, app: app)
+                    try await app.waitForDescendantButton(label: "❤️, \(bobName)", underIdentifier: bubble)
+
+                    // A press on the user's own chip takes the reaction back.
+                    try await app.clickDescendantButton(label: "👍, You", underIdentifier: bubble)
+                    try await Self.waitForReactions(["❤️"], on: bubble, app: app)
+                    _ = try await bobREPL.waitForOutput(containing: "reactions removed by \(alice.jid)", timeout: TestTimeout.event)
+                }
+            }
+        }
+
+        /// Waits until the bubble `identifier` shows a chip for each of `emojis`, in that order, and no other.
+        @MainActor private static func waitForReactions(_ emojis: [String], on identifier: String, app: AppAccessor) async throws {
+            try await app.waitForOrderedIdentifiers(
+                emojis.map { "message-reaction-\($0)" }, matchingPrefixes: ["message-reaction-"], in: identifier, timeout: TestTimeout.event
+            )
+        }
+
         @MainActor private static func waitUntilTypingInContactSearch(_ app: AppAccessor) async throws {
             let deadline = ContinuousClock.now.advanced(by: .seconds(1))
             while ContinuousClock.now < deadline {

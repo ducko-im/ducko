@@ -54,6 +54,9 @@ struct ANSIFormatter: CLIFormatter {
         if let errorText = message.errorText {
             line += " \(Color.red)[error: \(errorText)]\(Color.reset)"
         }
+        if let reactions = shownReactionsText(message) {
+            line += " \(Color.dim)\(reactions)\(Color.reset)"
+        }
         for attachment in attachmentsBelowSenderLine(message) {
             line += "\n" + formatFileMessage(fileName: attachment.displayFileName, url: attachment.url, fileSize: attachment.fileSize)
         }
@@ -164,6 +167,7 @@ struct ANSIFormatter: CLIFormatter {
         case let .messageCorrected(_, newBody, _, from, messageType, roomAuthor): "\(Color.yellow)message corrected by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor)): \(newBody)\(Color.reset)\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
         case let .messageError(_, from, error): "\(Color.red)message error from \(from.bareJID): \(error.displayText.collapsedToOneLine ?? "")\(Color.reset)"
         case let .messageRetracted(originalID, from, messageType, roomAuthor): "\(Color.dim)\u{2298} message retracted by \(senderName(from, messageType: messageType, roomAuthor: roomAuthor))\(idSuffix(originalID))\(Color.reset)\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")"
+        case let .messageReacted(targetID, emojis, message, roomAuthor): reactionText(targetID: targetID, emojis: emojis, message: message, roomAuthor: roomAuthor).map { "\(Color.dim)\($0)\(Color.reset)\(isFromUntrustedDevice ? Self.untrustedDeviceMark : "")" }
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedMUC(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated)
         case let .roomOccupantJoined(room, occupant): "\(Color.yellow)\(room): \(occupant.nickname) joined\(Color.reset)"
@@ -185,7 +189,6 @@ struct ANSIFormatter: CLIFormatter {
         case let .omemoSessionEstablished(jid, deviceID, version, _, _): "\(Color.green)OMEMO session established with \(jid) device \(deviceID) (\(omemoVersionName(version)))\(Color.reset)"
         case let .omemoRecipientsPartial(conversation, dropped): "\(Color.yellow)⚠ OMEMO: skipped \(dropped.count.counted("device", "devices")) for \(conversation) — bundles missing\(Color.reset)"
         case let .omemoSetupChanged(status): "\(status == .complete ? Color.green : Color.yellow)\(omemoSetupLine(status))\(Color.reset)"
-        case .omemoEncryptedMessageReceived, .omemoSessionAdvanced: nil
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
              .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
@@ -194,7 +197,7 @@ struct ANSIFormatter: CLIFormatter {
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .jingleChecksumReceived,
-             .blockListLoaded, .contactBlocked, .contactUnblocked:
+             .blockListLoaded, .contactBlocked, .contactUnblocked, .omemoEncryptedMessageReceived, .omemoSessionAdvanced:
             nil
         }
     }

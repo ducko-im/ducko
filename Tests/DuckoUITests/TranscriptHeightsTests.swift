@@ -10,6 +10,7 @@ import Testing
 private final class HeightsFixture {
     private let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
     private let consent = RemoteImageConsent()
+    private let preferences = PreferencesFixture()
     private let measurer = TranscriptRowMeasurer()
     private(set) var measureCount = 0
 
@@ -18,7 +19,7 @@ private final class HeightsFixture {
 
     /// A chat with nothing loaded, which is enough to draw a chat row.
     func drawAsChat() {
-        context = .chat(ChatWindowState(jidString: "bob@example.com", accountID: nil, environment: environment))
+        context = .chat(ChatWindowState(jidString: "bob@example.com", accountID: nil, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults)))
     }
 
     /// What the list does for a row within reach at each settle.
@@ -165,6 +166,31 @@ struct TranscriptHeightsTests {
         }
 
         #expect(height(true) == height(false).map { $0 + 4 + TransferSlotView.lineHeight })
+    }
+
+    @Test func `a reaction measures the row again, taller by what the chips reach below the bubble, in a chat as in History`() {
+        let fixture = HeightsFixture()
+        let id = UUID()
+        let row = { (emojis: [String]) in
+            let message = ChatMessage(
+                id: id, conversationID: id, fromJID: "bob@example.com", body: "Ok", timestamp: Date(timeIntervalSince1970: 1_700_000_000),
+                isOutgoing: false, isDelivered: false, isEdited: false, type: "chat",
+                reactions: [MessageReaction(reactor: Reactor(isOwn: false, address: "bob@example.com"), emojis: emojis, timestamp: Date(timeIntervalSince1970: 1_700_000_060))]
+            )
+            return TranscriptRows.history(
+                items: [.message(message)], positions: [:], details: TranscriptRows.Details(), transfers: [], liveSendState: { _ in nil }
+            )[0]
+        }
+        let measured = {
+            var heights = TranscriptHeights()
+            return [[], ["👍"], ["👍", "❤️", "😂", "😮", "😢", "🎉", "🦆"], []].map { fixture.settle(&heights, row($0), width: 400) }
+        }
+
+        let history = measured()
+        #expect(history.map { $0 - history[0] } == [0, 16, 16, 0])
+        fixture.drawAsChat()
+        let chat = measured()
+        #expect(chat.map { $0 - chat[0] } == [0, 16, 16, 0])
     }
 
     @Test func `a row that continues a group sits closer to the one before it than a row that starts one`() {

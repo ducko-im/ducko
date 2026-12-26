@@ -362,6 +362,12 @@ final class TestHarness {
         return try #require(await chatService.loadMessages(for: conversationID).first(where: predicate))
     }
 
+    /// Polls until the message with `body` in `conversationID` shows the reactions `emojis`, in that order, for the
+    /// account registered under `label`, and returns it.
+    func storedMessage(_ body: String, showing emojis: [String], in conversationID: UUID, for label: String) async throws -> ChatMessage {
+        try await storedMessage(in: conversationID, for: label) { $0.body == body && $0.shownReactions.map(\.emoji) == emojis }
+    }
+
     // MARK: - OMEMO Fixtures
 
     /// Seeds the harness's in-memory OMEMO store from a previously-captured

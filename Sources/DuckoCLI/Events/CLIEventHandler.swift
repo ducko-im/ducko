@@ -15,22 +15,23 @@ actor CLIEventHandler {
     }
 
     func handleEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) {
+        var rings = false
         switch event {
         case let .messageReceived(message):
             if message.hasClassifiedEvent { return }
-            ringBell()
+            rings = true
         case let .roomMessageReceived(message, _), let .mucPrivateMessageReceived(message, _):
             // An encrypted one prints and rings once stored, with its text or its notice.
             if message.isEncrypted { return }
-            ringBell()
+            rings = true
         case let .messageCarbonSent(forwarded), let .messageCarbonReceived(forwarded):
-            // A retraction prints and rings nothing, and an encrypted one prints and rings once stored.
+            // A retraction or reaction prints and rings nothing, and an encrypted one prints and rings once stored.
             if !printsFromEvent(carbon: forwarded.message) { return }
-            ringBell()
+            rings = true
         case .roomInviteReceived,
              .jingleFileTransferReceived,
              .oobIQOfferReceived:
-            ringBell()
+            rings = true
         case let .chatStateChanged(from, state, messageType):
             // A room's occupant is named by the nickname in its address, as its room lines are; a contact by its bare address.
             let typist: JID = messageType == .groupchat ? from : .bare(from.bareJID)
@@ -47,7 +48,7 @@ actor CLIEventHandler {
              .presenceSubscriptionApproved, .presenceSubscriptionRevoked,
              .archivedMessagesLoaded,
              .messageAcknowledged, .deliveryReceiptReceived, .chatMarkerReceived,
-             .messageCorrected, .messageRetracted, .messageModerated, .messageError,
+             .messageCorrected, .messageRetracted, .messageReacted, .messageModerated, .messageError,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
@@ -63,6 +64,8 @@ actor CLIEventHandler {
             break
         }
         guard let output = formatter.formatEvent(event, isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID) else { return }
+        // Only what prints rings. Chat states, receipts and the stanza a carbon comes in are messages too, without a line.
+        if rings { ringBell() }
         print(output)
     }
 

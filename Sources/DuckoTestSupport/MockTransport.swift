@@ -334,16 +334,26 @@ public actor MockTransport: XMPPTransport {
     /// Lets only the held sends out whose stanza matches `predicate`. The others stay held, and so does any later match
     /// of `blockSends(where:)`.
     public func releaseBlockedSends(where predicate: @Sendable (String) -> Bool) {
-        let released = blockedSends.filter { predicate($0.stanza) }
-        blockedSends.removeAll { predicate($0.stanza) }
-        for send in released {
-            send.continuation.resume()
-        }
+        resumeBlockedSends(where: predicate, with: .success(()))
     }
 
     /// Like `releaseBlockedSends()`, but each held send throws `error` instead of going out.
     public func failBlockedSends(with error: any Error) {
         resumeBlockedSends(with: .failure(error))
+    }
+
+    /// Like `releaseBlockedSends(where:)`, but each of these held sends throws `error` instead of going out. Later matches
+    /// stay held as well.
+    public func failBlockedSends(with error: any Error, where predicate: @Sendable (String) -> Bool) {
+        resumeBlockedSends(where: predicate, with: .failure(error))
+    }
+
+    private func resumeBlockedSends(where predicate: (String) -> Bool, with result: Result<Void, any Error>) {
+        let resumed = blockedSends.filter { predicate($0.stanza) }
+        blockedSends.removeAll { predicate($0.stanza) }
+        for send in resumed {
+            send.continuation.resume(with: result)
+        }
     }
 
     /// Suspends until `blockSends(where:)` holds a send, so a test acts on it only once it is actually in flight.
@@ -354,11 +364,7 @@ public actor MockTransport: XMPPTransport {
 
     private func resumeBlockedSends(with result: Result<Void, any Error>) {
         blockedReleased = true
-        let pending = blockedSends
-        blockedSends.removeAll()
-        for send in pending {
-            send.continuation.resume(with: result)
-        }
+        resumeBlockedSends(where: { _ in true }, with: result)
     }
 
     /// Feeds `reply`'s result for a sent stanza back as received, from inside `send`, so a scripted server reply

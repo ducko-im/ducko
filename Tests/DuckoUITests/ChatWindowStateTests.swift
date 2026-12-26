@@ -9,6 +9,7 @@ import Testing
 
 @MainActor
 struct ChatWindowStateTests {
+    private let preferences = PreferencesFixture()
     private static let jidString = ChatWindowFixture.jidString
 
     @Test func `windowState carries the opened accountID`() async throws {
@@ -29,7 +30,7 @@ struct ChatWindowStateTests {
         let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
         let accountID = UUID()
         let jidString = conversation.occupant.map { "room@conference.example.com/\($0)" } ?? "room@conference.example.com"
-        let windowState = ChatWindowState(jidString: jidString, accountID: accountID, environment: environment)
+        let windowState = ChatWindowState(jidString: jidString, accountID: accountID, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         windowState.conversation = try Conversation(
             id: UUID(), accountID: accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: conversation.type,
             isMuted: false, unreadCount: 0, occupantNickname: conversation.occupant, createdAt: Date()
@@ -59,7 +60,7 @@ struct ChatWindowStateTests {
         try await environment.rosterService.loadContacts(for: accountA.id)
         try await environment.rosterService.loadContacts(for: accountB.id)
 
-        let windowState = ChatWindowState(jidString: Self.jidString, accountID: accountB.id, environment: environment)
+        let windowState = ChatWindowState(jidString: Self.jidString, accountID: accountB.id, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         await windowState.load()
 
         #expect(windowState.accountID == accountB.id)
@@ -92,7 +93,7 @@ struct ChatWindowStateTests {
     @Test func `loadOlderMessages in a private chat within a room asks no archive`() async throws {
         let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
         let accountID = UUID()
-        let windowState = ChatWindowState(jidString: "room@conference.example.com/nick", accountID: accountID, environment: environment)
+        let windowState = ChatWindowState(jidString: "room@conference.example.com/nick", accountID: accountID, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         windowState.conversation = try Conversation(
             id: UUID(), accountID: accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: .chat,
             isMuted: false, unreadCount: 0, occupantNickname: "nick", createdAt: Date()
@@ -187,7 +188,7 @@ struct ChatWindowStateTests {
         let fixture = try await ChatWindowFixture.make(clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatStatesModule()]))
         let session = MockServerSession(transport: transport)
         try await session.connect(fixture.environment, accountID: fixture.accountID)
-        let windowState = ChatWindowState(jidString: "room@conference.example.com/nick", accountID: fixture.accountID, environment: fixture.environment)
+        let windowState = ChatWindowState(jidString: "room@conference.example.com/nick", accountID: fixture.accountID, environment: fixture.environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         windowState.conversation = try Conversation(
             id: UUID(), accountID: fixture.accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: .chat,
             isMuted: false, unreadCount: 0, occupantNickname: "nick", createdAt: Date()
@@ -645,7 +646,7 @@ struct ChatWindowStateTests {
 
         let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
         try await environment.accountService.loadAccounts()
-        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment)
+        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         await windowState.load()
         #expect(windowState.roomSubject == nil)
 
@@ -682,7 +683,7 @@ struct ChatWindowStateTests {
 
         let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
         try await environment.accountService.loadAccounts()
-        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment)
+        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         await windowState.load()
         #expect(windowState.displayName == "Old Room Name")
 
@@ -732,7 +733,7 @@ struct ChatWindowStateTests {
             ),
             accountID: account.id
         )
-        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment)
+        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         await windowState.load()
         #expect(windowState.myRoomRole == .moderator)
 
@@ -780,7 +781,7 @@ struct ChatWindowStateTests {
 
         let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
         try await environment.accountService.loadAccounts()
-        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment)
+        let windowState = ChatWindowState(jidString: roomJIDString, accountID: account.id, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         await windowState.load()
         #expect(windowState.displayName == "Room Name")
         #expect(windowState.roomSubject == "Daily standup")
@@ -979,7 +980,7 @@ struct ChatWindowStateTests {
             timestamp: start, isOutgoing: false, isDelivered: false, isEdited: false, type: "chat"
         ))
 
-        let opened = ChatWindowState(jidString: Self.jidString, accountID: fixture.accountID, environment: fixture.environment)
+        let opened = ChatWindowState(jidString: Self.jidString, accountID: fixture.accountID, environment: fixture.environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         await opened.load()
 
         // A note older than everything loaded belongs with the older messages, which are not on screen yet.

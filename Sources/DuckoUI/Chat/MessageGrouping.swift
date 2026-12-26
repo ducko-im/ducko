@@ -74,17 +74,27 @@ enum FileGroupEntry {
     case sendingFile(id: UUID, startedAt: Date)
 }
 
+extension ChatMessage {
+    /// Whether the message's attachments are one image, which can be a tile of a grid.
+    var isSingleImage: Bool {
+        attachments.count == 1 && attachments[0].isImage
+    }
+}
+
 /// The positions of the entries in runs drawn as one bubble: consecutive file-only messages from one sender, each within
 /// `groupingInterval` of the one before it and on the same day. An entry outside a run of two or more has none. Text,
 /// a reply, an edited or retracted message, a note or the line above the message `newMessagesStart` ends a run, and so
-/// does a file whose encryption marks differ, since the run shows one set of them.
+/// does a file whose encryption marks differ, since the run shows one set of them. A file with reactions stands alone as
+/// well, because they hang over its bubble's edge, unless it is an image, which shows them on itself. The message
+/// `listedMessageID`, whose reactions are all listed, counts as one with reactions even when the last one goes.
 func computeFileGroupPositions(
-    _ entries: [FileGroupEntry], newMessagesStart: UUID? = nil, groupingInterval: TimeInterval = messageGroupingInterval
+    _ entries: [FileGroupEntry], newMessagesStart: UUID? = nil, listedMessageID: UUID? = nil,
+    groupingInterval: TimeInterval = messageGroupingInterval
 ) -> [UUID: MessagePosition] {
     var runs: [[UUID]] = []
     var current: FileRun?
     for entry in entries {
-        guard let member = FileRunMember(entry) else {
+        guard let member = FileRunMember(entry, listedMessageID: listedMessageID) else {
             current.map { runs.append($0.ids) }
             current = nil
             continue
@@ -118,11 +128,12 @@ private struct FileRunMember {
         message?.isOutgoing ?? true
     }
 
-    init?(_ entry: FileGroupEntry) {
+    init?(_ entry: FileGroupEntry, listedMessageID: UUID?) {
         switch entry {
         case let .message(message):
             guard !message.attachments.isEmpty, !message.isRetracted, !message.isEdited, message.replyToID == nil,
-                  message.shownBody == nil else { return nil }
+                  message.shownBody == nil,
+                  message.isSingleImage || (message.id != listedMessageID && message.reactions.allSatisfy(\.emojis.isEmpty)) else { return nil }
             self.id = message.id
             self.timestamp = message.timestamp
             self.message = message

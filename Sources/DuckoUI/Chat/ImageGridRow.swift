@@ -85,37 +85,45 @@ private struct ImageGridTile: View {
         switch tile {
         case let .message(row):
             let message = row.message
-            AttachmentView(
-                attachment: message.attachments[0], isOutgoing: message.isOutgoing,
-                loadsIncomingImageOnSight: row.loadsIncomingImagesOnSight, isInEncryptedMessage: message.isEncrypted,
-                fillsFrame: true
-            )
-            .overlay {
-                TransferSlotView(
-                    status: row.transferStatus, metadata: nil, isOutgoing: message.isOutgoing,
-                    stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
-                    retryTransfer: row.canRetry ? { Task { await windowState.retryTransfer(id: message.id) } } : nil,
-                    layout: .tile
+            let reactionActions = windowState.reactionActions(for: row)
+            AllReactionsPopover(
+                reactions: row.reactions, actions: reactionActions, isPresented: windowState.listsAllReactions(on: message)
+            ) { listAllReactions in
+                AttachmentView(
+                    attachment: message.attachments[0], isOutgoing: message.isOutgoing,
+                    loadsIncomingImageOnSight: row.loadsIncomingImagesOnSight, isInEncryptedMessage: message.isEncrypted,
+                    fillsFrame: true
                 )
-            }
-            .overlay {
-                if let searchMatch = row.searchMatch {
-                    // Rounded only where the tile meets a corner of the grid.
-                    ConcentricRectangle()
-                        .stroke(Color.yellow.opacity(searchMatch.isCurrent ? 0.9 : 0.5), lineWidth: Self.searchMarkWidth)
-                        .padding(Self.searchMarkWidth / 2)
+                .overlay {
+                    TransferSlotView(
+                        status: row.transferStatus, metadata: nil, isOutgoing: message.isOutgoing,
+                        stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
+                        retryTransfer: row.canRetry ? { Task { await windowState.retryTransfer(id: message.id) } } : nil,
+                        layout: .tile
+                    )
                 }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if row.showsRunTime {
-                    ImageTimeStrip(message: message, sendState: row.sendState)
+                .overlay {
+                    if let searchMatch = row.searchMatch {
+                        // Rounded only where the tile meets a corner of the grid.
+                        ConcentricRectangle()
+                            .stroke(Color.yellow.opacity(searchMatch.isCurrent ? 0.9 : 0.5), lineWidth: Self.searchMarkWidth)
+                            .padding(Self.searchMarkWidth / 2)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    ImageFooterLayout(hasTime: row.showsRunTime) {
+                        if !row.reactions.isEmpty {
+                            ReactionChips(reactions: row.reactions, actions: reactionActions, place: .image, listAll: listAllReactions)
+                        }
+                        if row.showsRunTime {
+                            ImageTimeStrip(message: message, sendState: row.sendState)
+                        }
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("message-bubble-\(message.id)")
-            .contextMenu {
-                MessageContextMenu(message: message, windowState: windowState)
-            }
+            .modifier(MessageHoverArea(row: row, windowState: windowState, isTile: true))
         case let .sendingFile(id, file):
             AttachmentView(
                 attachment: file.attachment(id: id), isOutgoing: true, loadsIncomingImageOnSight: false,

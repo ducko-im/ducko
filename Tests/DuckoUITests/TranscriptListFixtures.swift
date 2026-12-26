@@ -22,12 +22,12 @@ func makeTranscriptRow(
 /// What a row holds for `message` in a one-to-one chat, with nothing beside it but what is given.
 func makeMessageRow(
     _ message: ChatMessage, isFirstInGroup: Bool = true, startsDay: Bool = false, transferStatus: TransferStatus? = nil,
-    sendState: ChatMessage.SendState? = nil, showsRunTime: Bool = false
+    sendState: ChatMessage.SendState? = nil, showsRunTime: Bool = false, editText: String? = nil
 ) -> TranscriptRow.Message {
     TranscriptRow.Message(
         message: message, position: MessagePosition(isFirstInGroup: isFirstInGroup, isLastInGroup: true), isGroupchat: false,
         startsDay: startsDay, replyQuote: nil, linkPreview: nil, transferStatus: transferStatus, sendState: sendState, actionSenderName: "",
-        loadsIncomingImagesOnSight: false, searchMatch: nil, editText: nil, showsRunTime: showsRunTime
+        loadsIncomingImagesOnSight: false, searchMatch: nil, editText: editText, showsRunTime: showsRunTime
     )
 }
 

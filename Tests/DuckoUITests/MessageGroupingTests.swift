@@ -122,13 +122,13 @@ struct MessageGroupingTests {
 
     private func file(
         fromJID: String = "alice@example.com", occupantID: String? = nil, isOutgoing: Bool = false, at timestamp: Date,
-        configure: (inout ChatMessage) -> Void = { _ in }
+        mimeType: String = "image/png", reactions: [MessageReaction] = [], configure: (inout ChatMessage) -> Void = { _ in }
     ) -> ChatMessage {
         var message = ChatMessage(
             id: UUID(), conversationID: UUID(), fromJID: fromJID,
             roomSender: occupantID.map { RoomSenderIdentity(occupantID: $0) },
             body: "", timestamp: timestamp, isOutgoing: isOutgoing, isDelivered: false, isEdited: false, type: "groupchat",
-            attachments: [Attachment(id: UUID(), url: "https://upload.example.com/a.png", mimeType: "image/png")]
+            attachments: [Attachment(id: UUID(), url: "https://upload.example.com/a", mimeType: mimeType)], reactions: reactions
         )
         configure(&message)
         return message
@@ -171,6 +171,26 @@ struct MessageGroupingTests {
         }
 
         #expect(positions([file(at: noon), middleFile, file(at: noon.addingTimeInterval(20))]) == [nil, nil, nil])
+    }
+
+    struct ReactedFile {
+        let mimeType: String
+        let emojis: [String]
+        let staysInRun: Bool
+    }
+
+    /// A document's reactions hang over its bubble's edge, which a run has only once, and an image shows them on itself. A
+    /// reaction that was removed is kept without an emoji.
+    @Test(arguments: [
+        ReactedFile(mimeType: "application/pdf", emojis: ["👍"], staysInRun: false),
+        ReactedFile(mimeType: "image/png", emojis: ["👍"], staysInRun: true),
+        ReactedFile(mimeType: "application/pdf", emojis: [], staysInRun: true)
+    ])
+    func `a document with a reaction ends a run, and an image with one does not`(reactedFile: ReactedFile) {
+        let reaction = MessageReaction(reactor: Reactor(isOwn: true, address: "me@example.com"), emojis: reactedFile.emojis, timestamp: noon)
+        let reacted = file(at: noon.addingTimeInterval(10), mimeType: reactedFile.mimeType, reactions: [reaction])
+
+        #expect(positions([file(at: noon), reacted, file(at: noon.addingTimeInterval(20))]) == (reactedFile.staysInRun ? [first, middle, last] : [nil, nil, nil]))
     }
 
     @Test func `a new day ends a run`() throws {

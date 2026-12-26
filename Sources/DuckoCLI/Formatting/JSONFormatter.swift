@@ -12,7 +12,7 @@ struct JSONFormatter: CLIFormatter {
     // MARK: - CLIFormatter
 
     func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil, liveSendState: ChatService.LiveSendState? = nil) -> String {
-        encode(messageFields(message, accountJID: accountJID, liveSendState: liveSendState))
+        encode(MessageJSON(fields: messageFields(message, accountJID: accountJID, liveSendState: liveSendState), reactions: message.reactions))
     }
 
     private func messageFields(_ message: ChatMessage, accountJID: BareJID?, liveSendState: ChatService.LiveSendState?) -> [String: String] {
@@ -260,6 +260,7 @@ struct JSONFormatter: CLIFormatter {
         case let .messageCorrected(originalID, newBody, _, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_corrected", "original_id": originalID, "new_body": newBody, "account": account], from: from, messageType: messageType, roomAuthor: roomAuthor, isFromUntrustedDevice: isFromUntrustedDevice)
         case let .messageError(_, from, error): formatMessageError(from: from, error: error, account: account)
         case let .messageRetracted(originalID, from, messageType, roomAuthor): formatAmendedMessage(["type": "message_retracted", "original_id": originalID, "account": account], from: from, messageType: messageType, roomAuthor: roomAuthor, isFromUntrustedDevice: isFromUntrustedDevice)
+        case let .messageReacted(targetID, emojis, message, roomAuthor): message.from.map { formatAmendedMessage(["type": "message_reacted", "original_id": targetID, "emojis": ReactionEmoji.receivedSet(emojis).joined(separator: " "), "account": account], from: $0, messageType: message.messageType ?? .normal, roomAuthor: roomAuthor, isFromUntrustedDevice: isFromUntrustedDevice) }
         case let .messageModerated(originalID, moderator, room, reason): formatModeratedMessage(originalID: originalID, moderator: moderator, room: room, reason: reason, account: account)
         case let .roomJoined(room, occupancy, isNewlyCreated): formatRoomJoinedEvent(room: room, occupancy: occupancy, isNewlyCreated: isNewlyCreated, account: account)
         case let .roomOccupantJoined(room, occupant): encode(["type": "room_occupant_joined", "room": room.description, "nickname": occupant.nickname, "account": account])
@@ -277,8 +278,7 @@ struct JSONFormatter: CLIFormatter {
         case let .jingleFileTransferFailed(sid, offerID, reason): encode(["type": "jingle_transfer_failed", "sid": sid, "offer_id": offerID, "reason": reason.rawValue, "account": account])
         case let .oobIQOfferReceived(offer): formatOOBIQOfferEvent(offer, account: account)
         case .presenceReceived, .iqReceived,
-             .rosterUpdated,
-             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
+             .rosterUpdated, .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
              .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
@@ -884,6 +884,26 @@ private struct OMEMORecipientsPartialJSON: Encodable {
             case jid
             case deviceID = "device_id"
         }
+    }
+}
+
+/// A message's fields with the reactions it has, one entry for each person. Like the message's own `from`, theirs is an
+/// occupant's nickname in a room.
+private struct MessageJSON: Encodable {
+    let fields: [String: String]
+    let reactions: [MessageReaction]
+
+    private enum CodingKeys: String, CodingKey {
+        case reactions
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try fields.encode(to: encoder)
+        // An entry without emoji is someone who removed theirs.
+        let shown = reactions.filter { !$0.emojis.isEmpty }.map { ["from": $0.reactor.address, "emojis": $0.emojis.joined(separator: " ")] }
+        guard !shown.isEmpty else { return }
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(shown, forKey: .reactions)
     }
 }
 

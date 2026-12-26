@@ -10,6 +10,8 @@ public struct TranscriptAmendment: Sendable {
         /// Records `serverID` on a message stored before the server assigned one, such as the user's own room message
         /// once the room echoes it.
         case serverIDAssigned
+        /// Records the emoji one person now has on the message.
+        case react
     }
 
     public var action: Action
@@ -36,6 +38,8 @@ public struct TranscriptAmendment: Sendable {
     public var errorText: String?
     /// The server ID a `serverIDAssigned` amendment records.
     public var serverID: String?
+    /// What a `react` amendment records.
+    public var reaction: MessageReaction?
 
     public init(
         action: Action,
@@ -51,7 +55,8 @@ public struct TranscriptAmendment: Sendable {
         attachments: [Attachment]? = nil,
         isFromUntrustedDevice: Bool? = nil,
         errorText: String? = nil,
-        serverID: String? = nil
+        serverID: String? = nil,
+        reaction: MessageReaction? = nil
     ) {
         self.action = action
         self.targetMessageID = targetMessageID
@@ -67,6 +72,7 @@ public struct TranscriptAmendment: Sendable {
         self.isFromUntrustedDevice = isFromUntrustedDevice
         self.errorText = errorText
         self.serverID = serverID
+        self.reaction = reaction
     }
 }
 
@@ -99,6 +105,7 @@ package extension ChatMessage {
             body = ""
             htmlBody = nil
             attachments = []
+            removeReactions()
             markDevice(of: amendment)
         case .acknowledged:
             isAcknowledged = true
@@ -114,6 +121,9 @@ package extension ChatMessage {
         case .serverIDAssigned:
             guard serverID == nil else { return }
             serverID = amendment.serverID
+        case .react:
+            guard let reaction = amendment.reaction else { return }
+            apply(reaction)
         }
     }
 

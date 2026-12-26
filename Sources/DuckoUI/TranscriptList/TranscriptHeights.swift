@@ -47,12 +47,20 @@ struct TranscriptHeights {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether the row is a copy that is only measured. It comes and goes apart from the row on screen, so nothing in it may
+    /// change what the two share.
+    @Entry var isMeasuredRow = false
+}
+
 /// Measures a row's height at a width with one reused hosting controller, without putting the row on screen.
 @MainActor
 final class TranscriptRowMeasurer {
     private var controller: NSHostingController<TranscriptRowView>?
 
     func height(of content: TranscriptRowView, width: CGFloat) -> CGFloat {
+        var content = content
+        content.isMeasured = true
         let controller = controller ?? NSHostingController(rootView: content)
         self.controller = controller
         controller.rootView = content

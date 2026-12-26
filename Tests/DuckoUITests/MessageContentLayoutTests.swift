@@ -295,6 +295,23 @@ struct MessageContentLayoutTests {
         #expect(Self.size(of: layout, width: 200).width == 200)
     }
 
+    /// What stands beside the message at its bottom is a view taller than the bubble here, so the chips add to the height
+    /// only when it lines up with the bubble instead of them.
+    @Test func `the avatar beside a message lines up with the bubble, not with the reactions below it`() {
+        let height = { (reactions: [TranscriptRow.Reaction]) in
+            Self.size(of: HStack(alignment: .bottom) {
+                Color.clear.frame(width: 32, height: 100)
+                MessageContentView(
+                    message: Self.message(isOutgoing: false), isGroupchatIncoming: false, actionSenderName: "", loadsIncomingImagesOnSight: false,
+                    transferStatus: nil, sendState: nil, reactions: reactions
+                )
+            }.fixedSize(horizontal: false, vertical: true), width: 400).height
+        }
+
+        #expect(height([]) == 100)
+        #expect(height([TranscriptRow.Reaction(id: "👍", emoji: "👍", people: ["Lena"], isOwn: false)]) == 116)
+    }
+
     @Test func `a body in several pieces has its time on a line of its own`() {
         let metadata = Color.clear.frame(width: 50, height: 10)
         let content = Text(verbatim: "Absolutely!")

@@ -285,6 +285,70 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
+        @Test(.timeLimit(.minutes(2))) @MainActor func `Service reaction to an encrypted message goes out encrypted`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await Self.setUpAliceBobWithTOFU(harness: harness)
+                let ctx = try await Self.primeBobForEncryption(harness: harness)
+                let aliceJID = try harness.jid(for: TestCredentials.alice)
+                let bobJID = ctx.bobJID
+                let chatService = harness.environment.chatService
+                let aliceChat = try await chatService.openConversation(for: bobJID, accountID: ctx.alice.accountID)
+                let bobChat = try await chatService.openConversation(for: aliceJID, accountID: ctx.bob.accountID)
+
+                let body = "omemo-react-\(UUID().uuidString.prefix(8))"
+                try await chatService.sendMessage(to: bobJID, body: body, accountID: ctx.alice.accountID)
+                let bobRow = try await harness.storedMessage(in: bobChat.id, for: "bob", timeout: TestTimeout.omemoSession) { $0.body == body }
+                #expect(bobRow.isEncrypted)
+
+                let toggle = try await chatService.toggleReaction("👍", on: bobRow, in: bobChat, acceptsUnencrypted: false, accountID: ctx.bob.accountID)
+                #expect(toggle.isOn)
+                #expect(toggle.encryption == .encrypted)
+
+                let reacted = try await harness.storedMessage(body, showing: ["👍"], in: aliceChat.id, for: "alice")
+                let stanzaID = try #require(reacted.reactions.first?.stanzaID)
+                let received = try await ctx.alice.waitForEvent(extracting: { event -> XMPPMessage? in
+                    guard case let .messageReceived(message) = event, message.id == stanzaID else { return nil }
+                    return message
+                })
+                #expect(received.element.child(named: "encrypted", namespace: XMPPNamespaces.omemo) != nil)
+                #expect(received.reactions == nil)
+            }
+        }
+
+        @Test(.timeLimit(.minutes(2))) @MainActor func `The room's echo of an encrypted correction leaves no notice`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await Self.setUpAliceBobWithTOFU(harness: harness)
+                let ctx = try await Self.primeBobForEncryption(harness: harness)
+                let chatService = harness.environment.chatService
+                let aliceID = ctx.alice.accountID
+                let roomJID = try await Self.createNonAnonymousRoom(withMember: ctx.bobJID, harness: harness)
+                let aliceRoom = try await harness.storedRoom(roomJID, for: "alice")
+                let bobRoom = try await harness.storedRoom(roomJID, for: "bob")
+                try await chatService.setEncryptionEnabled(true, for: aliceRoom.id, accountID: aliceID)
+
+                let body = "omemo-room-\(UUID().uuidString.prefix(8))"
+                try await chatService.sendGroupMessage(to: roomJID, body: body, accountID: aliceID)
+                let original = try await harness.storedMessage(in: aliceRoom.id, for: "alice") { $0.body == body && $0.serverID != nil }
+                #expect(original.isEncrypted)
+                let bobRow = try await harness.storedMessage(in: bobRoom.id, for: "bob", timeout: TestTimeout.omemoSession) { $0.body == body }
+
+                let newBody = "omemo-room-\(UUID().uuidString.prefix(8))"
+                let encryptedRoom = try await harness.storedRoom(roomJID, for: "alice") { $0.encryptionEnabled }
+                try await chatService.sendCorrection(of: original, newBody: newBody, in: encryptedRoom, accountID: aliceID)
+                _ = try await harness.storedMessage(in: bobRoom.id, for: "bob") { $0.id == bobRow.id && $0.isEdited && $0.body == newBody }
+
+                // The room echoes in the order sent, so once Alice has the echo of a later message, she has had that of
+                // the correction.
+                let laterBody = "omemo-room-\(UUID().uuidString.prefix(8))"
+                try await chatService.sendGroupMessage(to: roomJID, body: laterBody, accountID: aliceID)
+                let later = try await harness.storedMessage(in: aliceRoom.id, for: "alice") { $0.body == laterBody && $0.serverID != nil }
+
+                let messages = await chatService.loadMessages(for: aliceRoom.id)
+                #expect(messages.map(\.id) == [original.id, later.id])
+                #expect(messages.first?.body == newBody)
+            }
+        }
+
         @Test(.timeLimit(.minutes(2))) @MainActor func `Service trust device transitions through trust levels`() async throws {
             try await TestHarness.withHarness { harness in
                 try await Self.setUpAliceBobWithTOFU(harness: harness)
@@ -400,6 +464,29 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 aliceID: alice.accountID, peerLabel: "bob", peerJID: bobJID
             )
             return EncryptionContext(alice: alice, bob: bob, bobJID: bobJID)
+        }
+
+        /// Creates a room of Alice's that shows everyone's real address and has `member` as a member, which an encrypted
+        /// room message needs, and joins it as both.
+        @MainActor
+        private static func createNonAnonymousRoom(withMember member: BareJID, harness: TestHarness) async throws -> BareJID {
+            let roomJID = try await harness.createEphemeralRoom(using: "alice")
+            let alice = try #require(harness.accounts["alice"])
+            let bob = try #require(harness.accounts["bob"])
+            let chatService = harness.environment.chatService
+            var fields = try await chatService.getRoomConfig(jidString: roomJID.description, accountID: alice.accountID).fields
+            let whois = try #require(fields.firstIndex { $0.variable == "muc#roomconfig_whois" })
+            fields[whois].values = ["anyone"]
+            try await chatService.submitRoomConfig(jidString: roomJID.description, fields: fields, accountID: alice.accountID)
+            let aliceMUC = try await harness.module(MUCModule.self, for: "alice")
+            try await aliceMUC.setAffiliation(jid: member, in: roomJID, to: .member)
+            try await harness.joinRoom(roomJID, as: "bob", using: "bob")
+
+            // A client reads a room's features when it joins, so Alice joins again. Bob keeps the room open meanwhile.
+            try await aliceMUC.leaveRoom(roomJID)
+            _ = try await bob.waitForEvent { $0.isDeparture(of: "alice", from: roomJID) }
+            try await harness.joinRoom(roomJID, as: "alice", using: "alice")
+            return roomJID
         }
 
         /// Waits for both accounts' OMEMO setup, which `setUp` does not, so the

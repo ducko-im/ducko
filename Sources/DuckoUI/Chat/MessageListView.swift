@@ -44,7 +44,8 @@ struct MessageListView: View {
                 showsTopSlot: windowState.conversation != nil && !windowState.isLoading && !windowState.hasReachedEnd,
                 isLoadingOlder: windowState.isLoadingOlder,
                 newMessagesStart: windowState.newMessagesStart,
-                editing: windowState.editingMessage.map { ($0.id, windowState.editText) }
+                editing: windowState.editingMessage.map { ($0.id, windowState.editText) },
+                listedMessageID: windowState.reactions.listedMessageID
             ),
             transfers: TranscriptRows.Transfers(
                 all: environment.fileTransferService.activeTransfers,

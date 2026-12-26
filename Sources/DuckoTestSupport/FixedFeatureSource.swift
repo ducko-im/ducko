@@ -7,6 +7,8 @@ public struct FixedFeatureSource: DiscoveredFeatureSource {
     public var accountFeatures: Set<String>?
     /// The features every room advertises.
     public var roomFeatures: Set<String>?
+    /// The extended-info forms of every room with known features.
+    public var roomForms: [[DataFormField]] = []
 
     public init(accountFeatures: Set<String>? = nil, roomFeatures: Set<String>? = nil) {
         self.accountFeatures = accountFeatures
@@ -33,6 +35,6 @@ public struct FixedFeatureSource: DiscoveredFeatureSource {
     }
 
     public func knownRoomInfo(_ room: BareJID, accountID: UUID) -> ServiceDiscoveryModule.InfoResult? {
-        roomFeatures.map { ServiceDiscoveryModule.InfoResult(identities: [], features: $0) }
+        roomFeatures.map { ServiceDiscoveryModule.InfoResult(identities: [], features: $0, forms: roomForms) }
     }
 }

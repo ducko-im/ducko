@@ -4,7 +4,8 @@ import Logging
 
 private let log = Logger(label: "im.ducko.core.chat")
 
-/// The messages arriving in one chat and the moves of its read position, handled one after another.
+/// The messages arriving in one chat, the reactions stored in it and the moves of its read position, handled one after
+/// another.
 struct ConversationQueue {
     /// Tells this queue apart from one put in its place after the account was deleted.
     let id = UUID()
@@ -17,8 +18,9 @@ struct ConversationQueue {
 
 /// The messages that arrive in a chat, its unread count and its read position are handled in one queue per chat, so a
 /// message is never looked up and stored while another copy of it is, and the count follows the messages stored.
-/// Messages this device sends, and corrections and retractions, are stored outside it. Only the entry points queue. An
-/// operation never waits for another one of its chat, nor for the network.
+/// Reactions are stored in it too, the user's own included. Messages this device sends, and corrections and retractions,
+/// are stored outside it. Only the entry points queue. An operation never waits for another one of its chat, nor for the
+/// network.
 extension ChatService {
     // MARK: - Queue
 

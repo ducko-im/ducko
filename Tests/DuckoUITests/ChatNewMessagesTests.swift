@@ -53,7 +53,7 @@ struct ChatNewMessagesTests {
         for message in messages {
             try await chat.transcripts.appendMessage(message)
         }
-        let container = ChatContainerState(environment: chat.environment, defaults: PreferencesFixture().defaults)
+        let container = ChatContainerState(environment: chat.environment, defaults: chat.preferences.defaults)
         let fixture = Fixture(chat: chat, container: container, messages: messages)
         try await fixture.setUnreadCount(unread)
         return fixture
@@ -438,7 +438,7 @@ struct ChatCatchUpTests {
         await signInWithoutTLS(on: transport)
         try await connection.value
         try await awaitConnected(chat.accountID, on: accountService)
-        let container = ChatContainerState(environment: chat.environment, defaults: PreferencesFixture().defaults)
+        let container = ChatContainerState(environment: chat.environment, defaults: chat.preferences.defaults)
         container.isWindowOpen = true
         container.isWindowFocused = true
         return Fixture(chat: chat, container: container, transport: transport)

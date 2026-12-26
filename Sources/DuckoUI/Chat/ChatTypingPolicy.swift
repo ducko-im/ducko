@@ -32,6 +32,27 @@ enum ChatTypingPolicy {
         kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20
     ]
 
+    /// Where a key goes.
+    enum Destination {
+        /// To what has the keyboard.
+        case responder
+        case messageFieldEnd
+        /// Where the message field was left.
+        case messageFieldCaret
+    }
+
+    /// Where `key` goes while `responder` has the keyboard. While the macOS emoji panel's choice is awaited, any key is for
+    /// the message field, since one pressed in the panel does not come here. This is the case after the user closed the
+    /// panel without a choice.
+    @MainActor
+    static func destination(of key: Key, in window: WindowState, responder: NSResponder?, spaceActivatesControls: Bool) -> Destination {
+        if responder is EmojiPanelCatcherView { return .messageFieldCaret }
+        let redirects = redirectsToMessageField(
+            key, in: window, responderTakesText: takesText(responder), spaceActivatesControls: spaceActivatesControls
+        )
+        return redirects ? .messageFieldEnd : .responder
+    }
+
     /// A key outside `keysThatTypeNothing` is taken to type, a dead key included, which is told apart by the key rather
     /// than by what it types, since it types nothing yet.
     /// - Parameters:
@@ -51,9 +72,11 @@ enum ChatTypingPolicy {
     }
 
     /// Whether `responder` is something the user types in. Text that can only be read and selected is not. A text
-    /// input of another kind is taken to be, since whether it can be typed in cannot be told.
+    /// input of another kind is taken to be, since whether it can be typed in cannot be told. What waits for the macOS
+    /// emoji panel takes only what is chosen there.
     @MainActor
     static func takesText(_ responder: NSResponder?) -> Bool {
+        if responder is EmojiPanelCatcherView { return false }
         if let textView = responder as? NSTextView { return textView.isEditable }
         if let field = responder as? NSTextField { return field.isEditable }
         return responder is NSTextInputClient

@@ -122,7 +122,7 @@ osascript -e 'tell application "System Events" to click button "Submit" of group
 >
 > Peekaboo targets apps by **display name** (`--app Ducko`), not the executable name (`DuckoApp`).
 >
-> Peekaboo 4 replaced `click --coords` with `--at X,Y`. In the background, `--at` coordinates are relative to the window of a `--snapshot` from a fresh `see --window-id WID`. `--foreground` focuses the target app instead, so use it only in the `/lume-vm` VM.
+> Peekaboo 4 replaced `click --coords` with `--at X,Y`. In the background, `--at` coordinates are relative to the window of a `--snapshot` from a fresh `see --window-id WID`. `--foreground` focuses the target app instead, so use it only in the `/lume-vm` VM. A `--foreground` click also closes an open popover before it lands (observed on macOS 27.0.1), so click inside a popover with posted `CGEvent` mouse events.
 
 ### Step 6: Verify Results
 

@@ -4,8 +4,8 @@ import Logging
 
 private let log = Logger(label: "im.ducko.core.chat")
 
-/// Who sent a correction or retraction: the address it came from and, in a room or a room's private chat, who that
-/// is beyond the nickname.
+/// Who sent a correction, retraction or reaction: the address it came from and, in a room or a room's private chat, who
+/// that is beyond the nickname.
 struct AmendmentSender {
     let from: JID
     let roomAuthor: RoomAuthorIdentity?
@@ -27,6 +27,14 @@ extension ChatService {
     func handleMessageRetracted(originalID: String, by sender: AmendmentSender, messageType: XMPPMessage.MessageType, accountID: UUID) async {
         guard let conversation = await amendedConversation(chatWith: sender.from, messageType: messageType, accountID: accountID) else { return }
         await applyRetraction(originalID: originalID, by: sender, in: conversation, accountID: accountID)
+    }
+
+    /// Applies a room's own moderation of the message it assigned the stanza-id `originalID` to. It applies in the room
+    /// alone, never in a private chat with one of its occupants.
+    func handleMessageModerated(originalID: String, room: BareJID, accountID: UUID) async {
+        guard let conversation = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
+        else { return }
+        try? await recordModeration(of: originalID, in: conversation.id)
     }
 
     /// Applies a correction from `sender`, made at `timestamp`, in `conversation`, and returns the id of the message it
@@ -101,7 +109,7 @@ extension ChatService {
         return original.id
     }
 
-    /// The conversation a correction or retraction of `messageType` in the chat with `peer` amends. A `groupchat` one
+    /// The conversation a correction, retraction or reaction of `messageType` in the chat with `peer` amends. A `groupchat` one
     /// amends the room. Any other amends the private chat with the occupant when `peer` is in a room, else the 1:1
     /// chat, so a room occupant's private amendment never lands in the room or in the private chat with another
     /// occupant.

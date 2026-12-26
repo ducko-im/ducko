@@ -32,22 +32,7 @@ on run argv
             $(ducko_as_raise_scene_window "chat" "chat window not found" "chatWin")
             $(ducko_as_find_element_by_id '"message-edit-field"' 'chatWin' 'no message is being edited' 'editField')
             -- The bubble being edited, so the saved text is looked for in it rather than anywhere in the chat.
-            set bubbleID to missing value
-            set walker to editField
-            repeat 30 times
-                try
-                    set walker to value of attribute "AXParent" of walker
-                on error
-                    exit repeat
-                end try
-                try
-                    set walkerID to (value of attribute "AXIdentifier" of walker) as text
-                    if walkerID starts with "message-bubble-" then
-                        set bubbleID to walkerID
-                        exit repeat
-                    end if
-                end try
-            end repeat
+            set bubbleID to my bubbleIdAround(editField)
             if bubbleID is missing value then return "ERROR: the bubble of the edited message was not found"
             $(ducko_as_fill_element "editField" "savedText")
             -- macOS text substitution can change typed text, such as a double space into a period, which the bubble

@@ -8,6 +8,7 @@ struct TranscriptRowView: View {
     let context: TranscriptRowContext
     let environment: AppEnvironment
     let remoteImageConsent: RemoteImageConsent
+    var isMeasured = false
 
     var body: some View {
         content
@@ -18,6 +19,7 @@ struct TranscriptRowView: View {
             .id(row.id)
             .environment(environment)
             .environment(remoteImageConsent)
+            .environment(\.isMeasuredRow, isMeasured)
     }
 
     @ViewBuilder
@@ -86,6 +88,8 @@ private struct ChatMessageRow: View {
 
             MessageBubbleView(row: row, windowState: windowState)
                 .messageRowFrame(row)
+                // Around the row's own spacing, so the bar does not blink on the way from one row to the next.
+                .modifier(MessageHoverArea(row: row, windowState: windowState))
         }
     }
 }

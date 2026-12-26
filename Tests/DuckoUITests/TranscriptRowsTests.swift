@@ -54,6 +54,25 @@ struct TranscriptRowsTests {
         #expect(first.position.isFirstInGroup)
     }
 
+    @Test func `only the message whose reactions are listed says so`() {
+        let messages = (0 ..< 3).map { message(at: TimeInterval($0 * 10)) }
+
+        let listing = rows(messages, chat: TranscriptRows.Details(listedMessageID: messages[1].id))
+
+        #expect(changed(rows(messages), listing) == [1])
+    }
+
+    /// A document with reactions stands alone. It would change its place under the open list with the last one.
+    @Test func `a document whose reactions are listed stays out of its run of files when the last one goes`() {
+        let messages = (0 ..< 3).map { message(at: TimeInterval($0 * 10), body: "", localFile: true) }
+        let fileGroups = { (rows: [TranscriptRow]) -> [MessagePosition?] in
+            rows.map { if case let .message(message) = $0.kind { message.fileGroup } else { nil } }
+        }
+
+        #expect(fileGroups(rows(messages)).allSatisfy { $0 != nil })
+        #expect(fileGroups(rows(messages, chat: TranscriptRows.Details(listedMessageID: messages[1].id))).allSatisfy { $0 == nil })
+    }
+
     @Test func `the line above the new messages parts a run of files`() {
         let messages = (0 ..< 4).map { message(at: TimeInterval($0 * 10), body: "", localFile: true) }
 
@@ -321,6 +340,47 @@ struct TranscriptRowsTests {
         }
 
         #expect(row.replyQuote?.previewText == (quotesOwnMessage ? "own" : "theirs"))
+    }
+
+    struct ReactionNames {
+        let type: String
+        let contactName: String?
+        let address: String
+        let name: String
+    }
+
+    /// A room's occupant never takes the contact's name, and a private chat within one has no contact.
+    @Test(arguments: [
+        ReactionNames(type: "chat", contactName: "Bob Miller", address: "bob@example.com", name: "Bob Miller"),
+        ReactionNames(type: "chat", contactName: nil, address: "bob@example.com", name: "bob@example.com"),
+        ReactionNames(type: "chat", contactName: nil, address: "Jonas", name: "Jonas"),
+        ReactionNames(type: "groupchat", contactName: "Bob Miller", address: "Jo\nnas", name: "Jo nas")
+    ])
+    func `a reaction names its people, the user first, in the chat and in History`(names: ReactionNames) {
+        let reaction = { (isOwn: Bool, emojis: [String]) in
+            MessageReaction(
+                reactor: Reactor(isOwn: isOwn, address: isOwn ? "alice@example.com" : names.address), emojis: emojis, timestamp: start
+            )
+        }
+        let message = ChatMessage(
+            id: UUID(), conversationID: conversationID, fromJID: "bob@example.com", body: "hello", timestamp: start, isOutgoing: false,
+            isDelivered: false, isEdited: false, type: names.type, reactions: [reaction(false, ["👍", "❤"]), reaction(true, ["👍"])]
+        )
+        let details = TranscriptRows.Details(isGroupchat: names.type == "groupchat", contactName: names.contactName)
+        let history = TranscriptRows.history(
+            items: [.message(message)], positions: [:], details: details, transfers: [], liveSendState: { _ in nil }
+        )
+
+        for row in rows([message], chat: details) + history {
+            guard case let .message(row) = row.kind else {
+                Issue.record("Expected a message row")
+                return
+            }
+            #expect(row.reactions == [
+                TranscriptRow.Reaction(id: "👍", emoji: "👍", people: ["You", names.name], isOwn: true),
+                TranscriptRow.Reaction(id: "❤", emoji: "❤️", people: [names.name], isOwn: false)
+            ])
+        }
     }
 
     @Test func `a room reply finds the message it quotes by the room's stanza-id`() {

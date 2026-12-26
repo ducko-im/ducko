@@ -10,7 +10,7 @@ struct REPLCommandTests {
     }
 
     @Test(arguments: [
-        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/remove", "/group", "/group-add", "/group-remove", "/rename", "/approve", "/deny", "/share-status", "/ask-to-see", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-trust", "/omemo-untrust", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile", "/affiliate",
+        "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/react", "/remove", "/group", "/group-add", "/group-remove", "/rename", "/approve", "/deny", "/share-status", "/ask-to-see", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-trust", "/omemo-untrust", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile", "/affiliate",
         "/roster extra", "/who extra", "/profile extra", "/blocklist extra", "/transfers extra", "/connection-info extra", "/omemo-setup extra", "/pins extra", "/unregister-account extra", "/change-password extra", "help extra", "quit extra", "exit extra",
         "/joiner room", "/join\troom", "send\ta hi", "/pm\nAlice hi", "/unknown"
     ])
@@ -24,7 +24,7 @@ struct REPLCommandTests {
         ("/group alice@example.com Close Friends", .group), ("/group alice@example.com", .group),
         ("/group-add alice@example.com Close Friends", .groupAdd), ("/group-remove alice@example.com Close Friends", .groupRemove),
         ("/rename alice@example.com Alice Smith", .rename), ("/rename alice@example.com", .rename),
-        ("/reply alice@example.com hi", .reply), ("/retract alice@example.com", .retract),
+        ("/reply alice@example.com hi", .reply), ("/react alice@example.com 👍", .react), ("/retract alice@example.com", .retract),
         ("/edit alice@example.com revised", .edit), ("/search alice@example.com query", .search), ("/searchall two words", .searchAll),
         ("/approve alice@example.com", .approve), ("/deny alice@example.com", .deny), ("/share-status alice@example.com", .shareStatus),
         ("/ask-to-see alice@example.com", .askToSee),
@@ -176,6 +176,7 @@ Commands:
   /history <jid> [limit]   Show message history
   /profile                 View own vCard profile
   /reply <jid> <message>   Reply to last incoming message; room/nick for a PM
+  /react <jid> <emoji>     Add or remove a reaction to last message; room/nick for a PM
   /retract <jid>           Retract last sent message; room/nick for a PM
   /edit <jid> <new-body>   Edit last sent message; room/nick for a PM
   /search <jid> <query>    Search message history

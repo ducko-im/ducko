@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 @testable import DuckoUI
 
-/// A sent message's text and code stay readable on its bubble, in either appearance (WCAG AA, 4.5:1 for text).
+/// Text stays readable on the app's own colors, in either appearance (WCAG AA, 4.5:1 for text and 3:1 for other marks).
 @MainActor
 struct PaletteContrastTests {
     private struct RGB {
@@ -59,5 +59,24 @@ struct PaletteContrastTests {
         let text = try Self.resolve(Palette.bubbleText(isOutgoing: true), in: appearance).rgb
 
         #expect(text.contrast(with: tint.rgb.composited(over: fill, alpha: tint.alpha)) >= 4.5)
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua], [true, false])
+    func `a reaction's count is readable on its chip`(appearance: NSAppearance.Name, isOwn: Bool) throws {
+        let fill = try Self.resolve(Palette.reactionFill(isOwn: isOwn), in: appearance).rgb
+        let text = try Self.resolve(Palette.reactionText(isOwn: isOwn), in: appearance).rgb
+
+        #expect(text.contrast(with: fill) >= 4.5)
+    }
+
+    /// The border tells the user's own reaction apart, inside against its fill and outside against the window.
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func `the border of the user's own reaction stands out on both of its sides`(appearance: NSAppearance.Name) throws {
+        let border = try Self.resolve(Palette.reactionBorder(isOwn: true), in: appearance).rgb
+        let fill = try Self.resolve(Palette.reactionFill(isOwn: true), in: appearance).rgb
+        let window = try Self.resolve(Color(nsColor: .windowBackgroundColor), in: appearance).rgb
+
+        #expect(border.contrast(with: fill) >= 3)
+        #expect(border.contrast(with: window) >= 3)
     }
 }

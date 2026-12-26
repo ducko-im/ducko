@@ -307,7 +307,7 @@ public final class PresenceService {
              .messageCarbonReceived, .messageCarbonSent,
              .archivedMessagesLoaded,
              .chatStateChanged, .messageAcknowledged, .deliveryReceiptReceived, .chatMarkerReceived,
-             .messageCorrected, .messageRetracted, .messageModerated, .messageError,
+             .messageCorrected, .messageRetracted, .messageReacted, .messageModerated, .messageError,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,

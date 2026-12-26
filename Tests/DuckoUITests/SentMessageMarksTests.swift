@@ -80,7 +80,7 @@ struct SentMessageMarksTests {
         let fixture = try await ChatWindowFixture.make()
         let row = makeMessageRow(Self.message, sendState: state)
         var structure = ""
-        dump(MessageBubbleView(row: row, windowState: fixture.windowState).body, to: &structure, maxDepth: 10)
+        dump(MessageBubbleView(row: row, windowState: fixture.windowState).bubble(reactionActions: nil, listAllReactions: { _ in }), to: &structure, maxDepth: 10)
 
         let kinds = Set(structure.matches(of: /AccessibilityChildBehavior\.\w+/).map { String($0.output) })
         #expect(kinds == [kind])

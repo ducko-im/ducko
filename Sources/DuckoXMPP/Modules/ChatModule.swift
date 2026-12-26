@@ -4,14 +4,14 @@ import struct os.OSAllocatedUnfairLock
 package let retractionFallbackBody = "This person attempted to retract a previous message, but it's unsupported by your client."
 
 /// Handles 1:1 `<message>` stanzas with `type="chat"` or `type="normal"`,
-/// including XEP-0308 corrections and XEP-0461 replies.
+/// including XEP-0308 corrections, XEP-0444 reactions and XEP-0461 replies.
 public final class ChatModule: XMPPModule, Sendable {
     private let state: OSAllocatedUnfairLock<ModuleContext?>
     /// Tells who sent a room private chat's amendment.
     private let mucModule: MUCModule?
 
     public var features: [String] {
-        [XMPPNamespaces.messageRetract, XMPPNamespaces.messageCorrect, XMPPNamespaces.messageReply, XMPPNamespaces.oob]
+        [XMPPNamespaces.messageRetract, XMPPNamespaces.messageCorrect, XMPPNamespaces.messageReply, XMPPNamespaces.reactions, XMPPNamespaces.oob]
     }
 
     public init(mucModule: MUCModule? = nil) {
@@ -37,8 +37,8 @@ public final class ChatModule: XMPPModule, Sendable {
             return
         }
 
-        // An encrypted message's corrections and retractions are only read from inside its encryption, by OMEMOModule
-        // after decryption. One encrypted with another method shows only its notice (XEP-0380).
+        // An encrypted message's corrections, retractions and reactions are only read from inside its encryption, by
+        // OMEMOModule after decryption. One encrypted with another method shows only its notice (XEP-0380).
         if message.isEncrypted {
             return
         }
@@ -61,6 +61,14 @@ public final class ChatModule: XMPPModule, Sendable {
                 originalID: originalID, newBody: newBody, replyFallbackRange: message.replyFallbackRange(in: newBody), from: from, messageType: messageType,
                 roomAuthor: roomAuthor
             ))
+            return
+        }
+
+        // XEP-0444: Message reactions. Ones without an id are malformed, and are still never read as a message.
+        if let reactions = message.reactions {
+            if let targetID = reactions.targetID {
+                context?.emitEvent(.messageReacted(targetID: targetID, emojis: reactions.emojis, message: message, roomAuthor: roomAuthor))
+            }
             return
         }
 

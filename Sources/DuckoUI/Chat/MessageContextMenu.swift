@@ -4,6 +4,10 @@ import SwiftUI
 struct MessageContextMenu: View {
     let message: ChatMessage
     let windowState: ChatWindowState
+    /// The bar whose "…" opens the menu, which then leaves out what that bar shows. The right-click menu lists every action.
+    var bar: MessageBarContent?
+    /// Opens the emoji to react with.
+    let pickReaction: () -> Void
 
     /// Buttons inside `.contextMenu { }` carry no `.accessibilityIdentifier`:
     /// SwiftUI does not reliably propagate the modifier to the bridged
@@ -12,49 +16,38 @@ struct MessageContextMenu: View {
     /// by title via `AppAccessor.contextMenuItem(title:)`, which matches
     /// `kAXTitleAttribute` directly.
     var body: some View {
-        if !message.isRetracted, !message.isUndecryptable {
-            // A shared file's body is its link, and nothing of it shows as text.
-            Button(message.bodyIsAttachmentLink ? "Copy Link" : "Copy") {
-                copyToPasteboard(message.body)
-            }
-
-            // A room message is replied to by the stanza-id the room assigns once it echoes the message.
-            if message.replyReference != nil {
+        ForEach(bar?.more ?? windowState.actions(on: message), id: \.self) { action in
+            switch action {
+            case .copy:
+                // A shared file's body is its link, and nothing of it shows as text.
+                Button(message.bodyIsAttachmentLink ? "Copy Link" : "Copy") {
+                    copyToPasteboard(message.body)
+                }
+            case .reply:
                 Button("Reply") {
                     windowState.startReply(to: message)
                 }
-            }
-        }
-
-        let localFileURLs = message.attachments.compactMap(\.localFileURL)
-        if !localFileURLs.isEmpty {
-            Button("Reveal in Finder") {
-                revealInFinder(localFileURLs)
-            }
-        }
-
-        if message.isEditable {
-            Button("Edit") {
-                windowState.startEdit(of: message)
-            }
-        }
-
-        if message.isOutgoing, !message.isRetracted, message.stanzaID != nil {
-            // A room message is retracted by the stanza-id the room assigns once it echoes the message.
-            if !windowState.isGroupchat || message.serverID != nil {
+            case .react:
+                Button("React…", action: pickReaction)
+            case .revealInFinder:
+                Button("Reveal in Finder") {
+                    revealInFinder(message.attachments.compactMap(\.localFileURL))
+                }
+            case .edit:
+                Button("Edit") {
+                    windowState.startEdit(of: message)
+                }
+            case .retract:
                 Button("Retract") {
                     Task {
                         await windowState.retractMessage(message)
                     }
                 }
-            }
-        }
-
-        if !message.isOutgoing, !message.isRetracted, message.serverID != nil,
-           windowState.isGroupchat, windowState.myRoomRole == .moderator {
-            Button("Remove Message") {
-                Task {
-                    await windowState.moderateMessage(message, reason: nil)
+            case .moderate:
+                Button("Remove Message") {
+                    Task {
+                        await windowState.moderateMessage(message, reason: nil)
+                    }
                 }
             }
         }

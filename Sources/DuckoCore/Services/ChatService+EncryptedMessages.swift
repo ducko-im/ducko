@@ -76,7 +76,7 @@ extension ChatService {
 
     /// Files a live encrypted room message. The room echoes the user's own messages, and the sending device never
     /// encrypts for itself. An undecryptable echo of a row this device stored therefore only records on that row that
-    /// the room has the message.
+    /// the room has the message, and one of anything else this device sent, such as a correction, stores nothing.
     private func receiveEncryptedRoomMessage(
         _ stanza: XMPPMessage, content received: EncryptedContent, roomAuthor: RoomAuthorIdentity?, roomArrival: RoomArrival, accountID: UUID
     ) async {
@@ -86,18 +86,19 @@ extension ChatService {
         let serverID = trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(room, accountID: accountID))
         let sentTime = roomArrival.sentTime
         let isOwn = await isOwnRoomEcho(stanza, ofEncrypted: true, body: "", author: roomAuthor, accountID: accountID)
-        // One from the user that matches no row this device sent came from another device of theirs, and shows its
-        // notice.
-        if isOwn, case .undecryptable = received,
-           let ownRow = await ownRow(echoedBy: metadata, ofEncrypted: true, body: "", in: room, accountID: accountID) {
-            try? await recordEcho(of: ownRow, serverID: serverID)
-            return
+        // One the user sent from another device shows its notice.
+        if isOwn, case .undecryptable = received {
+            if let ownRow = await ownRow(echoedBy: metadata, ofEncrypted: true, body: "", in: room, accountID: accountID) {
+                try? await recordEcho(of: ownRow, serverID: serverID)
+                return
+            }
+            if await omemoService?.isSentByThisDevice(stanza, accountID: accountID) == true { return }
         }
         let content = checkingTime(of: received, sentAt: sentTime)
         if case let .decrypted(message, _, isFromUntrustedDevice) = content,
            await applyAmendment(
-               carriedBy: message, chatWith: .full(occupant), sentAt: sentTime, roomAuthor: roomAuthor, isDecrypted: true,
-               isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID
+               carriedBy: message, chatWith: .full(occupant), sentAt: sentTime, delayedTime: roomArrival.delayedTime, roomAuthor: roomAuthor,
+               isDecrypted: true, isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID
            ) {
             return
         }
@@ -119,7 +120,7 @@ extension ChatService {
 
     /// A 1:1 message or a room's private message, live or from a carbon, filed in the chat with its peer: the recipient
     /// of a sent carbon, else the sender. A live private message's sender is `roomAuthor`, and a carbon's is read from
-    /// the forwarded stanza.
+    /// the forwarded stanza. A copy of what this device sent, which it cannot read, stores nothing.
     private func receiveEncryptedChatMessage(
         _ stanza: XMPPMessage, content: EncryptedContent, origin: EncryptedMessageOrigin, directArrival: DirectArrival? = nil,
         roomAuthor liveRoomAuthor: RoomAuthorIdentity?, accountID: UUID
@@ -140,8 +141,8 @@ extension ChatService {
         let content = checkingTime(of: content, sentAt: sentTime)
         if case let .decrypted(message, _, isFromUntrustedDevice) = content,
            await applyAmendment(
-               carriedBy: message, chatWith: peer, sentAt: sentTime, roomAuthor: roomAuthor, isDecrypted: true,
-               isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID
+               carriedBy: message, chatWith: peer, sentAt: sentTime, delayedTime: arrived.delayedTime, roomAuthor: roomAuthor,
+               isDecrypted: true, isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID
            ) {
             return
         }
@@ -150,6 +151,7 @@ extension ChatService {
         case .live: isOwnMessage(from: peer, accountID: accountID)
         case let .carbon(isOutgoing, _): isOutgoing
         }
+        if isOutgoing, case .undecryptable = content, await omemoService?.isSentByThisDevice(stanza, accountID: accountID) == true { return }
         let arrival = EncryptedArrival(
             stanza: stanza, content: content, sender: chat.occupant?.resourcePart ?? peer.bareJID.description,
             roomSender: chat.occupant == nil ? nil : roomAuthor.map(RoomSenderIdentity.init), isOutgoing: isOutgoing, sentTime: sentTime,
@@ -160,7 +162,7 @@ extension ChatService {
         // Only a new message from the contact that this device could read says something about them. A copy already
         // stored, as a stanza re-sent after a resume is, says nothing new, and a failed decrypt must not steer routing.
         guard let outcome, outcome != .duplicate, !isOutgoing, case let .decrypted(message, _, _) = content else { return }
-        learnChatStateUse(of: chat.occupant.map(ChatStateRecipient.occupant) ?? .contact(peer.bareJID), uses: message.chatState != nil, accountID: accountID)
+        learnChatStateUse(of: chat.occupant.map(ChatRecipient.occupant) ?? .contact(peer.bareJID), uses: message.chatState != nil, accountID: accountID)
         guard chat.occupant == nil, case .live = origin, let from = stanza.from else { return }
         learnResourceLock(from: from, accountID: accountID, sequence: lockSequence)
     }

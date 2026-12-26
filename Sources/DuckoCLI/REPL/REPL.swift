@@ -79,6 +79,7 @@ private func dispatchREPLCommand(
     case .history: await handleHistoryCommand(arguments, context: context)
     case .profile: await handleProfileREPLCommand(context: context)
     case .reply: await handleReplyREPLCommand(arguments, context: context)
+    case .react: await handleReactREPLCommand(arguments, context: context)
     case .retract: await handleRetractREPLCommand(arguments, context: context)
     case .edit: await handleEditREPLCommand(arguments, context: context)
     case .search: await handleSearchREPLCommand(arguments, context: context)
@@ -136,7 +137,7 @@ private func dispatchRoomREPLCommand(
     case .affiliate: await handleAffiliateREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .config: await handleConfigREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .moderate: await handleModerateREPLCommand(arguments, context: context, currentRoom: currentRoom)
-    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
+    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .react, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .omemoSetup, .pref, .help, .quit: break
     }
     return .unchanged
 }
@@ -149,6 +150,6 @@ private func dispatchOMEMOREPLCommand(_ kind: REPLCommand.Kind, arguments: Strin
     case .omemoVerify: await handleOMEMOVerifyREPLCommand(arguments, context: context)
     case .omemoReset: await handleOMEMOResetREPLCommand(arguments, context: context)
     case .omemoSetup: await handleOMEMOSetupREPLCommand(context: context)
-    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .affiliate, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .pref, .help, .quit: break
+    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .react, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .affiliate, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .pref, .help, .quit: break
     }
 }

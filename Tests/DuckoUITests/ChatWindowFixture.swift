@@ -16,6 +16,8 @@ struct ChatWindowFixture {
     let transcripts: MockTranscriptStore
     let accountID: UUID
     let conversationID: UUID
+    /// Holds the counts of the reactions, which go with it.
+    let preferences: PreferencesFixture
 
     /// `loads: false` leaves `load()` to the test, for the tests about what happens during it. A private chat with a room's
     /// occupant is opened by the occupant's address, `room@service/nick`.
@@ -25,6 +27,7 @@ struct ChatWindowFixture {
         linkPreviewFetcher: any LinkPreviewFetcher = NoOpLinkPreviewFetcher(),
         clientFactory: any XMPPClientFactory = DefaultXMPPClientFactory(),
         requireTLS: Bool = true,
+        omemoStore: (any OMEMOStore)? = nil,
         loads: Bool = true
     ) async throws -> ChatWindowFixture {
         let store = MockPersistenceStore()
@@ -56,17 +59,21 @@ struct ChatWindowFixture {
             store: store,
             transcripts: transcripts,
             credentialStore: NullCredentialStore(),
+            omemoStore: omemoStore,
             linkPreviewFetcher: linkPreviewFetcher,
             clientFactory: clientFactory
         )
         try await environment.accountService.loadAccounts()
-        let windowState = ChatWindowState(jidString: jidString, accountID: account.id, environment: environment)
+        let preferences = PreferencesFixture()
+        let windowState = ChatWindowState(
+            jidString: jidString, accountID: account.id, environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults)
+        )
         if loads {
             await windowState.load()
         }
         return ChatWindowFixture(
             windowState: windowState, environment: environment, store: store, transcripts: transcripts,
-            accountID: account.id, conversationID: conversation.id
+            accountID: account.id, conversationID: conversation.id, preferences: preferences
         )
     }
 }

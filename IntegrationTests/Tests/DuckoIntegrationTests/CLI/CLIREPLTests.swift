@@ -137,5 +137,57 @@ extension DuckoIntegrationTests.CLILayer {
                 )
             }
         }
+
+        @Test
+        @MainActor func `REPL /react adds and removes a reaction, and history shows it`() async throws {
+            try await CLIProcess.withProcessPair { aliceCLI, bobCLI in
+                let alice = TestCredentials.alice
+                let bob = TestCredentials.bob
+
+                let aliceREPL = try await REPLSession.start(
+                    cli: aliceCLI, credentials: alice, arguments: ["--output", "plain"]
+                )
+                await aliceCLI.addCleanup { await aliceREPL.terminate() }
+
+                let bobREPL = try await REPLSession.start(
+                    cli: bobCLI, credentials: bob, arguments: ["--output", "plain"]
+                )
+                await bobCLI.addCleanup { await bobREPL.terminate() }
+
+                let body = "react-\(UUID().uuidString.prefix(8))"
+                try await bobREPL.send("send \(alice.jid) \(body)")
+                _ = try await aliceREPL.waitForOutput(containing: body, timeout: TestTimeout.replOutput)
+
+                // The message is the newest one, so nothing behind it in the
+                // history belongs to another message.
+                try await aliceREPL.send("/react \(bob.jid) 👍")
+                _ = try await aliceREPL.waitForOutput(containing: "Added 👍 to message: ", timeout: TestTimeout.replOutput)
+                _ = try await bobREPL.waitForOutput(containing: "reaction by \(alice.jid)", timeout: TestTimeout.replOutput)
+                let cursorAfterAdding = await aliceREPL.cursor()
+                try await aliceREPL.send("/history \(bob.jid)")
+                _ = try await aliceREPL.waitForOutput(
+                    containing: "[reactions: 👍 \(alice.jid)]",
+                    behind: body,
+                    after: cursorAfterAdding,
+                    timeout: TestTimeout.replOutput
+                )
+
+                try await aliceREPL.send("/react \(bob.jid) 👍")
+                _ = try await aliceREPL.waitForOutput(containing: "Removed 👍 from message: ", timeout: TestTimeout.replOutput)
+                _ = try await bobREPL.waitForOutput(containing: "reactions removed by \(alice.jid)", timeout: TestTimeout.replOutput)
+                let cursorAfterRemoving = await aliceREPL.cursor()
+                try await aliceREPL.send("/history \(bob.jid)")
+                // What `/status` prints next marks the end of the history.
+                try await aliceREPL.send("/status")
+                let output = try await aliceREPL.waitForOutput(
+                    containing: "\(alice.jid) is ",
+                    behind: body,
+                    after: cursorAfterRemoving,
+                    timeout: TestTimeout.replOutput
+                )
+                let lastPrinted = try #require(output.range(of: body, options: .backwards))
+                #expect(!output[lastPrinted.upperBound...].contains("[reactions:"))
+            }
+        }
     }
 }

@@ -25,6 +25,8 @@ extension JSONFormatter {
         case let .transferRetried(offerID, fileName, jid):
             ["action": "retry_transfer", "offer_id": offerID, "file_name": fileName, "jid": jid]
         case let .encryptedFileSaved(path): ["action": "save_encrypted_file", "path": path]
+        case let .reactionToggled(id, emoji, added, encryption):
+            ["action": "react", "original_id": id, "emoji": emoji, "added": "\(added)", "encrypted": "\(encryption == .encrypted)"]
         case let .messageRetracted(id): ["action": "retract", "original_id": id]
         case let .messageEdited(id): ["action": "edit", "original_id": id]
         case let .preference(_, key, enabled, changed):

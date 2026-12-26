@@ -15,7 +15,7 @@ extension JSONFormatter {
         return encode(dict)
     }
 
-    /// A correction's or retraction's record: `fields`, and who sent it.
+    /// A correction's, retraction's or reaction's record: `fields`, and who sent it.
     func formatAmendedMessage(
         _ fields: [String: String], from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?, isFromUntrustedDevice: Bool
     ) -> String {

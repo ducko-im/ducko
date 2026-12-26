@@ -2,7 +2,7 @@ import DuckoXMPP
 import Foundation
 
 /// Sending in one of the account's conversations: a message or a reply to one, a correction of one of the user's own
-/// messages, a retraction of one, and a moderator's removal of a room's message. The conversation is read as stored
+/// messages, a retraction of one, a moderator's removal of a room's message, and a reaction to any message. The conversation is read as stored
 /// now, since the caller's copy can be older, and that decides where it goes (the room, the occupant of a private chat
 /// in one, or the contact of a 1:1 chat) and whether it is encrypted.
 public extension ChatService {
@@ -66,6 +66,23 @@ public extension ChatService {
 
         try await mucModule.moderateMessage(room: conversation.jid, stanzaID: serverID, reason: reason)
         try await recordModeration(of: serverID, in: conversation.id)
+    }
+
+    /// Adds `emoji` to the user's reactions to `message` in `conversation` (XEP-0444), or removes it when they have it
+    /// there. The whole set goes out in the clear when neither the chat nor the message is encrypted. Otherwise it goes
+    /// out in an OMEMO 2 envelope, or in the clear when a device it is for reads legacy OMEMO alone. It is stored once it
+    /// is sent. Several at once for a message go out one after another, each with the choices before it.
+    ///
+    /// `acceptsUnencrypted` is whether the user knows that a reaction can go out in the clear although the chat or the
+    /// message is encrypted. Without that, such a reaction is not sent, and `reactionNotEncrypted` is thrown.
+    func toggleReaction(
+        _ emoji: String, on message: ChatMessage, in conversation: Conversation, acceptsUnencrypted: Bool, accountID: UUID
+    ) async throws -> ReactionToggle {
+        try await runReactionToggle(onMessage: message.id) { [self] in
+            try await toggleReaction(
+                emoji, onMessage: message.id, inConversation: conversation.id, acceptsUnencrypted: acceptsUnencrypted, accountID: accountID
+            )
+        }
     }
 }
 

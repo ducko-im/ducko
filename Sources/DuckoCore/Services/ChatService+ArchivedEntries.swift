@@ -4,7 +4,7 @@ import Foundation
 /// Storing what an archive returns (XEP-0313), one entry after another.
 extension ChatService {
     /// Stores the new messages among `archived`, a page of `conversation`'s older messages, and returns them oldest first
-    /// with the archive's corrections and retractions. Their senders are told apart, and their encrypted entries stored,
+    /// with the archive's corrections, retractions and reactions. Their senders are told apart, and their encrypted entries stored,
     /// as `read` tells.
     func convertAndDedup(
         archived: [ArchivedMessage],
@@ -35,7 +35,9 @@ extension ChatService {
         let message = forwarded.message
         let roomAuthor = archivedRoomAuthor(of: message, in: conversation, roomSupportsOccupantIDs: read.roomSupportsOccupantIDs, accountID: accountID)
         if MessageAmendment.isCarried(by: message) {
-            let amendment = MessageAmendment(message, timestamp: forwarded.sentTime, roomAuthor: roomAuthor, in: conversation, isDecrypted: false)
+            let amendment = MessageAmendment(
+                message, timestamp: forwarded.sentTime, delayedTime: forwarded.sentTime, roomAuthor: roomAuthor, in: conversation, isDecrypted: false
+            )
             return amendment.map(ArchivedEntryResult.amendment) ?? .nothing
         }
         if message.carriesOnlyOMEMOKeys { return .nothing }

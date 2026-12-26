@@ -136,6 +136,40 @@ func handleReplyREPLCommand(_ arguments: String, context: REPLContext) async {
     }
 }
 
+func handleReactREPLCommand(_ arguments: String, context: REPLContext) async {
+    await print(reactREPLLine(arguments, context: context))
+}
+
+/// What `/react` prints once it has added the emoji to the newest recent message that takes a reaction, from either side,
+/// or removed it there when the user already has it.
+@MainActor
+func reactREPLLine(_ arguments: String, context: REPLContext) async -> String {
+    let parts = arguments.split(separator: " ")
+    guard parts.count == 2 else {
+        return context.formatter.formatUsageError("Usage: /react <jid> <emoji>")
+    }
+    let emoji = String(parts[1])
+    let chatService = context.environment.chatService
+    do {
+        let conversation = try await namedConversation(String(parts[0]), context: context)
+        let messages = try await recentMessages(in: conversation, context: context)
+        guard let message = messages.last(where: { chatService.canReact(to: $0, in: conversation, accountID: context.accountID) }),
+              let replyReference = message.replyReference
+        else {
+            return context.formatter.formatEmptyResult(.recentMessage(.react))
+        }
+        // The result says when it went out in the clear.
+        let toggle = try await chatService.toggleReaction(
+            emoji, on: message, in: conversation, acceptsUnencrypted: true, accountID: context.accountID
+        )
+        return context.formatter.formatCommandResult(.reactionToggled(
+            id: replyReference, emoji: emoji, added: toggle.isOn, encryption: toggle.encryption
+        ))
+    } catch {
+        return context.formatter.formatError(error)
+    }
+}
+
 func handleSearchREPLCommand(_ arguments: String, context: REPLContext) async {
     let parts = arguments.split(separator: " ", maxSplits: 1)
     guard parts.count == 2 else {

@@ -22,6 +22,13 @@ struct MessageContentView<Header: View>: View {
     var removeTransfer: (() -> Void)?
     /// A search's text, whose occurrences in the message's text are highlighted.
     var highlight: String?
+    var reactions: [TranscriptRow.Reaction] = []
+    /// What the user can do with the reactions. The History window has nothing to give.
+    var reactionActions: ReactionActions?
+    /// Whether the reactions keep their room when the last one goes, for as long as the open list of all reactions stands
+    /// where they were.
+    var keepsReactionRoom = false
+    var listAllReactions: (CGRect) -> Void = { _ in }
     @ViewBuilder let header: Header
 
     /// The width of every file's bubble: an image at its largest, inside the bubble's padding. One width lets a run of
@@ -33,8 +40,7 @@ struct MessageContentView<Header: View>: View {
     /// An image on its own, drawn without a bubble, its time on a strip over it. An image with a transfer to report on,
     /// or one of a run of files, is drawn in a bubble with its slot below.
     private var isBareImage: Bool {
-        message.shownBody == nil && message.attachments.count == 1 && message.attachments[0].isImage
-            && transferStatus == nil && fileGroup == nil
+        message.shownBody == nil && message.isSingleImage && transferStatus == nil && fileGroup == nil
     }
 
     private var isFileBubble: Bool {
@@ -56,17 +62,25 @@ struct MessageContentView<Header: View>: View {
         fileGroup == nil || showsRunTime || !TransferStatus.isSettled(transferStatus)
     }
 
+    /// Where reactions show. A file with reactions that shares its bubble with others is an image, which shows them on
+    /// itself.
+    private var reactionPlace: ReactionChips.Place {
+        fileGroup == nil ? .bubbleEdge : .image
+    }
+
+    private var hasReactionRoom: Bool {
+        !reactions.isEmpty || keepsReactionRoom
+    }
+
     private var metadata: MessageMetadataView {
         MessageMetadataView(message: message, sendState: sendState, style: .bubble(isOutgoing: message.isOutgoing))
     }
 
     var body: some View {
+        let overhang = hasReactionRoom ? reactionPlace.overhang : 0
         HStack(spacing: 6) {
-            if TransferStatus.marksFailureBeside(message, status: transferStatus), let errorText = message.errorText {
-                MessageProblemMark.failed(errorText)
-            } else if sendState == .unconfirmed {
-                MessageProblemMark.unconfirmed
-            }
+            problemMark
+                .transformAnchorPreference(key: MessageHoverAnchors.Key.self, value: .bounds) { $0.mark = $1 }
 
             VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 4) {
                 if isGroupchatIncoming, fileGroup?.isFirstInGroup ?? true {
@@ -75,28 +89,65 @@ struct MessageContentView<Header: View>: View {
 
                 if message.isRetracted {
                     noticeBubble("This message was retracted", tooltip: retractedTooltip, accessibilityLabel: retractedAccessibilityLabel)
+                        .messageHoverAnchor()
                         .accessibilityIdentifier("retracted-message")
                 } else if message.isUndecryptable {
-                    noticeBubble(message.undecryptableNotice)
-                        .accessibilityIdentifier("undecryptable-message")
+                    withReactions(
+                        noticeBubble(message.undecryptableNotice)
+                            .messageHoverAnchor()
+                            .accessibilityIdentifier("undecryptable-message"),
+                        at: .bubbleEdge
+                    )
                 } else {
                     header
 
-                    if isBareImage {
-                        bareImage
-                    } else if isFileBubble {
-                        fileBubble
-                    } else {
-                        textBubble
-                    }
+                    withReactions(contentBubble.messageHoverAnchor(keepsImage: isBareImage), at: .bubbleEdge)
                 }
             }
+            // The mark is centered on the message without the reactions below it.
+            .alignmentGuide(VerticalAlignment.center) { ($0.height - overhang) / 2 }
         }
         // The row around this stack hands it the row's height, which the stack would share out among its parts by how
         // much each can give: a reply quote's bar takes what a long text is then cut short by.
         .fixedSize(horizontal: false, vertical: true)
         // A file's bubble takes its full width before the row's spacer takes the rest.
         .layoutPriority(isFileBubble ? 1 : 0)
+        // What stands beside the message at its bottom, such as the avatar, lines up with the bubble and not with the
+        // reactions below it.
+        .alignmentGuide(.bottom) { $0[.bottom] - overhang }
+    }
+
+    @ContentBuilder
+    private var problemMark: some View {
+        if TransferStatus.marksFailureBeside(message, status: transferStatus), let errorText = message.errorText {
+            MessageProblemMark.failed(errorText)
+        } else if sendState == .unconfirmed {
+            MessageProblemMark.unconfirmed
+        }
+    }
+
+    @ContentBuilder
+    private var contentBubble: some View {
+        if isBareImage {
+            bareImage
+        } else if isFileBubble {
+            fileBubble
+        } else {
+            textBubble
+        }
+    }
+
+    /// `content` with the reactions, if `place` is where they show. It keeps its identity when the first one arrives, so an
+    /// image is not loaded again.
+    private func withReactions(_ content: some View, at place: ReactionChips.Place) -> some View {
+        ReactionEdgeLayout(place: place, isOutgoing: message.isOutgoing, startsAtImage: isBareImage || place == .image) {
+            content
+            if place == reactionPlace, !reactions.isEmpty {
+                ReactionChips(reactions: reactions, actions: reactionActions, place: place, listAll: listAllReactions)
+            } else if place == reactionPlace, hasReactionRoom {
+                Color.clear.frame(width: 0, height: ReactionChip.height)
+            }
+        }
     }
 
     private var bareImage: some View {
@@ -109,7 +160,7 @@ struct MessageContentView<Header: View>: View {
     private var fileBubble: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(message.attachments) { attachment in
-                attachmentView(attachment)
+                withReactions(attachmentView(attachment), at: .image)
             }
             if showsFileSlot {
                 TransferSlotView(
@@ -281,7 +332,9 @@ extension MessageContentView where Header == EmptyView {
         stopTransfer: (() -> Void)? = nil,
         retryTransfer: (() -> Void)? = nil,
         removeTransfer: (() -> Void)? = nil,
-        highlight: String? = nil
+        highlight: String? = nil,
+        reactions: [TranscriptRow.Reaction] = [],
+        listAllReactions: @escaping (CGRect) -> Void = { _ in }
     ) {
         self.init(
             message: message,
@@ -295,6 +348,8 @@ extension MessageContentView where Header == EmptyView {
             retryTransfer: retryTransfer,
             removeTransfer: removeTransfer,
             highlight: highlight,
+            reactions: reactions,
+            listAllReactions: listAllReactions,
             header: { EmptyView() }
         )
     }

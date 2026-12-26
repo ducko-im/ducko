@@ -45,9 +45,9 @@ extension ChatService {
     /// The body and elements of a stanza that sends `content` to `room`, encrypted for `recipients` and the account's
     /// own devices.
     func encryptedGroupStanza(
-        _ content: [DuckoXMPP.XMLElement], in room: BareJID, for recipients: [(jid: BareJID, deviceIDs: [UInt32])],
-        omemoService: OMEMOService, accountID: UUID
+        _ content: [DuckoXMPP.XMLElement], in room: BareJID, for recipients: [(jid: BareJID, deviceIDs: [UInt32])], accountID: UUID
     ) async throws -> (body: String?, elements: [DuckoXMPP.XMLElement]) {
+        guard let omemoService else { throw ChatServiceError.omemoServiceUnavailable(conversationJID: room) }
         let elements = try await omemoService.encryptGroupMessage(
             content: content, legacyBody: Self.legacyBody(of: content), roomJID: room, recipients: recipients, accountID: accountID
         )

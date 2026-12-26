@@ -29,6 +29,7 @@ struct EmptyResultFormatterTests {
         (.recentMessage(.retract), ["type": "recent_message_empty", "purpose": "retract"]),
         (.recentMessage(.edit), ["type": "recent_message_empty", "purpose": "edit"]),
         (.recentMessage(.reply), ["type": "recent_message_empty", "purpose": "reply"]),
+        (.recentMessage(.react), ["type": "recent_message_empty", "purpose": "react"]),
         (.moderatableMessage, ["type": "moderatable_message_empty"])
     ])
     func `json empty result is a structured record`(result: CLIEmptyResult, expected: [String: String]) throws {
@@ -54,6 +55,7 @@ struct EmptyResultFormatterTests {
         (.recentMessage(.retract), "No recent outgoing message to retract."),
         (.recentMessage(.edit), "No recent outgoing message to edit."),
         (.recentMessage(.reply), "No recent incoming message to reply to."),
+        (.recentMessage(.react), "No recent message that takes a reaction."),
         (.moderatableMessage, "No moderatable message found.")
     ])
     func `plain and ansi empty results print the message`(result: CLIEmptyResult, message: String) {

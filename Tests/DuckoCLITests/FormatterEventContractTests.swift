@@ -8,6 +8,12 @@ struct FormatterEventContractTests {
     private let accountID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private let peer = BareJID.parse("alice@example.com")!
 
+    private func reaction(from sender: FullJID, type: XMPPMessage.MessageType) -> XMPPMessage {
+        var message = XMPPMessage(type: type)
+        message.from = .full(sender)
+        return message
+    }
+
     @Test func `event categories retain exact text ANSI and JSON envelopes`() throws {
         let full = try #require(FullJID.parse("alice@example.com/laptop"))
         let room = try #require(BareJID.parse("room@conference.example.com"))
@@ -39,6 +45,10 @@ struct FormatterEventContractTests {
             .init(.messageRetracted(originalID: "m1", from: .full(occupant), messageType: .chat, roomAuthor: RoomAuthorIdentity(roomSupportsOccupantIDs: nil)),
                   "[retracted] message retracted by alice (id: m1)", "\u{001B}[2m⊘ message retracted by alice (id: m1)\(reset)",
                   ["type": "message_retracted", "original_id": "m1", "from": room.description, "nickname": "alice", "message_type": "chat", "account": account]),
+            .init(.messageReacted(targetID: "m1", emojis: ["👍", "🎉"], message: reaction(from: full, type: .chat)), "reaction by alice@example.com (id: m1): 👍 🎉", "\u{001B}[2mreaction by alice@example.com (id: m1): 👍 🎉\(reset)",
+                  ["type": "message_reacted", "original_id": "m1", "emojis": "👍 🎉", "from": peer.description, "message_type": "chat", "account": account]),
+            .init(.messageReacted(targetID: "m1", emojis: [], message: reaction(from: occupant, type: .groupchat)), "reactions removed by alice (id: m1)", "\u{001B}[2mreactions removed by alice (id: m1)\(reset)",
+                  ["type": "message_reacted", "original_id": "m1", "emojis": "", "from": room.description, "nickname": "alice", "message_type": "groupchat", "account": account]),
             .init(.messageModerated(originalID: "m1", moderator: "mod", room: room, reason: "reason"), "[moderated] message moderated by mod in room@conference.example.com (id: m1): reason", "\u{001B}[2m⊘ message moderated by mod in room@conference.example.com (id: m1): reason\(reset)",
                   ["type": "message_moderated", "original_id": "m1", "moderator": "mod", "room": room.description, "reason": "reason", "account": account]),
             .init(.jingleFileTransferCompleted(sid: "transfer", offerID: "offer", transport: .ibb), "Transfer completed: transfer — IBB", "\u{001B}[32m✅ Transfer completed: transfer — IBB\(reset)",
@@ -355,6 +365,13 @@ struct FormatterEventContractTests {
         retraction.from = .full(device)
         retraction.body = "This person attempted to retract a previous message, but it's unsupported by your client."
         retraction.element.addChild(DuckoXMPP.XMLElement(name: "retract", namespace: XMPPNamespaces.messageRetract, attributes: ["id": "m1"]))
+        // So is the body of reactions, when it is marked as their fallback.
+        var reaction = XMPPMessage(type: .chat, to: .bare(peer), id: "r2")
+        reaction.from = .full(device)
+        reaction.element.addChild(MessageReactions(to: "m1", emojis: ["👍"]).element)
+        var reactionWithFallback = reaction
+        reactionWithFallback.body = "> hello\n👍"
+        reactionWithFallback.element.addChild(FallbackIndication(for: XMPPNamespaces.reactions).element)
         // An encrypted message's body and links are outside its encryption. It prints once stored, through
         // `formatEncryptedMessage`.
         var omemo = XMPPMessage(type: .chat, to: .bare(peer), id: "e1")
@@ -370,6 +387,9 @@ struct FormatterEventContractTests {
         let events: [XMPPEvent] = [
             .messageCarbonReceived(ForwardedMessage(message: retraction, timestamp: nil)),
             .messageCarbonSent(ForwardedMessage(message: retraction, timestamp: nil)),
+            .messageCarbonReceived(ForwardedMessage(message: reaction, timestamp: nil)),
+            .messageCarbonReceived(ForwardedMessage(message: reactionWithFallback, timestamp: nil)),
+            .messageCarbonSent(ForwardedMessage(message: reactionWithFallback, timestamp: nil)),
             .messageCarbonReceived(ForwardedMessage(message: omemo, timestamp: nil)),
             .messageCarbonSent(ForwardedMessage(message: omemo, timestamp: nil)),
             .messageCarbonReceived(ForwardedMessage(message: otherMethod, timestamp: nil)),
@@ -490,13 +510,20 @@ struct FormatterEventContractTests {
         )
     }
 
-    /// `isRetraction` picks a retraction over a correction.
-    @Test(arguments: [true, false])
-    func `a correction or retraction from an untrusted device is marked as a message from one is`(isRetraction: Bool) throws {
+    enum AmendmentKind: CaseIterable {
+        case correction, retraction, reaction
+    }
+
+    @Test(arguments: AmendmentKind.allCases)
+    func `a correction, retraction or reaction from an untrusted device is marked as a message from one is`(kind: AmendmentKind) throws {
         let from = JID.bare(peer)
-        let event: XMPPEvent = isRetraction
-            ? .messageRetracted(originalID: "m1", from: from, messageType: .chat)
-            : .messageCorrected(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: from, messageType: .chat)
+        var reaction = XMPPMessage(type: .chat, to: from, id: "x1")
+        reaction.from = from
+        let event: XMPPEvent = switch kind {
+        case .correction: .messageCorrected(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: from, messageType: .chat)
+        case .retraction: .messageRetracted(originalID: "m1", from: from, messageType: .chat)
+        case .reaction: .messageReacted(targetID: "m1", emojis: ["👍"], message: reaction, roomAuthor: nil)
+        }
         func line(_ formatter: some CLIFormatter, marked: Bool) throws -> String {
             let line = formatter.formatEvent(event, isFromUntrustedDevice: marked, accountID: accountID)
             return try #require(line)

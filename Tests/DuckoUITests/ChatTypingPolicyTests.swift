@@ -106,6 +106,24 @@ struct ChatTypingPolicyTests {
         #expect(ChatTypingPolicy.takesText(NSTextField(string: "draft")))
         #expect(!ChatTypingPolicy.takesText(NSTextField(labelWithString: "label")))
         #expect(!ChatTypingPolicy.takesText(NSView()))
+        // It is a text input only for the macOS emoji panel, and invisible.
+        #expect(!ChatTypingPolicy.takesText(EmojiPanelCatcherView()))
         #expect(!ChatTypingPolicy.takesText(nil))
+    }
+
+    /// Typing after the macOS emoji panel was closed without a choice is meant for the message field, as it was left.
+    @MainActor
+    @Test(arguments: [(UInt16(kVK_ANSI_A), "a"), (UInt16(kVK_Delete), "\u{7F}"), (UInt16(kVK_LeftArrow), "\u{F702}")])
+    func `while the emoji panel's choice is awaited, every key goes to the message field at its caret`(keyCode: UInt16, characters: String) {
+        let destination = { (responder: NSResponder?) in
+            ChatTypingPolicy.destination(
+                of: ChatTypingPolicy.Key(keyCode: keyCode, characters: characters), in: ChatTypingPolicy.WindowState(), responder: responder,
+                spaceActivatesControls: false
+            )
+        }
+
+        #expect(destination(EmojiPanelCatcherView()) == .messageFieldCaret)
+        #expect(destination(NSView()) == (keyCode == UInt16(kVK_ANSI_A) ? .messageFieldEnd : .responder))
+        #expect(destination(NSTextView()) == .responder)
     }
 }

@@ -168,6 +168,8 @@ let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-toggle-preference.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-toggle-sidebar.sh", arguments: [], appleScriptArguments: []),
     HandlerScriptCase(script: "ducko-reply.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
+    HandlerScriptCase(script: "ducko-react.sh", arguments: ["👍", scriptSpecialArgument], appleScriptArguments: ["-", "👍", scriptSpecialArgument], response: "ADDED"),
+    HandlerScriptCase(script: "ducko-hover-action.sh", arguments: ["react", scriptSpecialArgument], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-connection-info.sh", arguments: [], appleScriptArguments: ["-", ""], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-connection-info.sh", arguments: ["open", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"])
 ]

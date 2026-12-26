@@ -73,6 +73,8 @@ struct ChatContainerStateTests {
         let account: Account
         let roomJID: BareJID
         let roomJIDString = "room@conference.example.com"
+        // periphery:ignore - Held only to keep the container's preferences until the test is over
+        let preferences: PreferencesFixture
     }
 
     /// Builds a container with a single groupchat conversation seeded in the store.
@@ -99,11 +101,13 @@ struct ChatContainerStateTests {
         ))
         let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
         try await environment.accountService.loadAccounts()
+        let preferences = PreferencesFixture()
         return RoomFixture(
-            container: ChatContainerState(environment: environment, defaults: PreferencesFixture().defaults),
+            container: ChatContainerState(environment: environment, defaults: preferences.defaults),
             environment: environment,
             account: account,
-            roomJID: roomJID
+            roomJID: roomJID,
+            preferences: preferences
         )
     }
 
@@ -117,6 +121,19 @@ struct ChatContainerStateTests {
             await Task.yield()
         }
         Issue.record("tab \(jid) did not finish loading within budget")
+    }
+
+    /// Each instance writes all its counts, so two would overwrite each other's.
+    @Test
+    func `All tabs share one set of emoji suggestions`() async throws {
+        let fixture = try await Self.makeFixture()
+        fixture.container.open("bob@example.com", accountID: fixture.accountID)
+        let first = try #require(fixture.container.selectedState)
+        fixture.container.open("carol@example.com", accountID: fixture.accountID)
+        let second = try #require(fixture.container.selectedState)
+
+        #expect(first !== second)
+        #expect(first.reactions.suggestions === second.reactions.suggestions)
     }
 
     @Test func `open appends a tab and selects it`() async throws {

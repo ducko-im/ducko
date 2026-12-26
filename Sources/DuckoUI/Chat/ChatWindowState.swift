@@ -24,6 +24,7 @@ public final class ChatWindowState {
     /// Where the transcript is scrolled to. Kept here so the tab has its place back when it is selected again.
     let scroller = TranscriptScroller()
     let remoteImageConsent = RemoteImageConsent()
+    let reactions: ChatReactions
 
     var isAtNewest: Bool {
         scroller.isAtNewest
@@ -324,10 +325,11 @@ public final class ChatWindowState {
     let accountID: UUID?
     let environment: AppEnvironment
 
-    init(jidString: String, accountID: UUID?, environment: AppEnvironment) {
+    init(jidString: String, accountID: UUID?, environment: AppEnvironment, reactionSuggestions: ReactionSuggestions) {
         self.jidString = jidString
         self.accountID = accountID
         self.environment = environment
+        self.reactions = ChatReactions(suggestions: reactionSuggestions)
     }
 
     /// The account to route this tab's reads/sends through: the bound `accountID`, falling back
@@ -398,6 +400,7 @@ public final class ChatWindowState {
             unread.map { $0.messageCount + MessageWindow.pageSize } ?? 0
         )
         let reloaded = await (try? chatService.fetchShownMessages(for: conversationID, before: nil, limit: limit)) ?? []
+        let olderReactedTo = await readOlderReactedTo(than: reloaded, in: conversationID)
         let fetchedNotes = await chatService.fetchNotes(for: conversationID, since: reloaded.first?.timestamp)
         let loadedIDs = Set(messages.map(\.id))
         await loadStoredPreviews(for: reloaded.filter { !loadedIDs.contains($0.id) })
@@ -416,7 +419,7 @@ public final class ChatWindowState {
         if let newStart, !window.contains(where: { $0.id == newStart }) {
             window = reloaded
         }
-        publish(messages: window, fetchedNotes: fetchedNotes)
+        publish(messages: window.map { olderReactedTo[$0.id] ?? $0 }, fetchedNotes: fetchedNotes)
         // In one step with the messages, so the view goes to the line at once.
         if let newStart, newStart != newMessagesStart {
             newMessagesStart = newStart

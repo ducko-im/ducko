@@ -33,14 +33,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Per-conversation revision tick. The chat view observes via `.onChange` to refresh after amendments
-    /// (corrections, retractions, markers) — these don't bump `lastMessageDate`.
+    /// (corrections, retractions, reactions, markers), which don't bump `lastMessageDate`.
     public private(set) var messagesRevisions: [UUID: Int] = [:]
     public var onIncomingMessage: ((ChatMessage, Conversation) -> Void)?
     /// A join that created a room, which stays locked until its configuration is submitted. Called once per creating
     /// join, unless a leave or the end of the session cleared the mark before the join was stored.
     public var onRoomCreated: ((_ roomJID: String, _ accountID: UUID) -> Void)?
-    /// A correction or retraction that came encrypted and was applied, as the event a plaintext one comes in, whether a
-    /// device the user has not trusted sent it, and its account.
+    /// A correction, retraction or reaction that came encrypted and was applied, as the event a plaintext one comes in,
+    /// whether a device the user has not trusted sent it, and its account.
     public var onDecryptedAmendment: ((_ event: XMPPEvent, _ isFromUntrustedDevice: Bool, _ accountID: UUID) -> Void)?
     /// A conversation and its account whose read position moved because the chat was looked at here.
     var onReadHere: ((_ conversationID: UUID, _ accountID: UUID) -> Void)?
@@ -58,11 +58,11 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     weak var accountService: AccountService?
     private(set) weak var omemoService: OMEMOService?
     /// The `paused` each chat gets once the user stops typing, per account.
-    var typingDebounce: [UUID: [ChatStateRecipient: Task<Void, Never>]] = [:]
+    var typingDebounce: [UUID: [ChatRecipient: Task<Void, Never>]] = [:]
     /// The chat state last sent to each chat, per account, so typing sends `composing` once, not on every keystroke.
-    var sentChatStates: [UUID: [ChatStateRecipient: ChatState]] = [:]
+    var sentChatStates: [UUID: [ChatRecipient: ChatState]] = [:]
     /// The contacts and occupants, per account, whose last message came without a chat state and who get none, across sessions.
-    var chatStateSilentPeers: [UUID: Set<ChatStateRecipient>] = [:]
+    var chatStateSilentPeers: [UUID: Set<ChatRecipient>] = [:]
     /// Fire-and-forget MAM sync tasks that outlive the
     /// call that spawned them. Drained by `AppEnvironment.shutdown(within:)` so they can't race transcript
     /// teardown; each task removes its own handle on completion via `defer`.
@@ -107,6 +107,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     var plaintextRequestsInFlight: Set<UUID> = []
     /// The messages whose corrections are being sent right now.
     var correctionsInFlight: Set<UUID> = []
+    /// Per account, the reactions sent from this process, by the stanza id each went out under.
+    var sentReactions: [UUID: [String: SentReaction]] = [:]
+    /// By message id, the last of the changes to the user's reactions on it that are on their way.
+    var reactionToggles: [UUID: Task<Void, Never>] = [:]
     /// The message each conversation's last displayed marker named, so looking at an unchanged chat again does not
     /// send the contact the same marker again.
     private var lastDisplayedMarkerSent: [UUID: UUID] = [:]
@@ -728,10 +732,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         return conversation
     }
 
-    private func roomMemberJIDs(roomJIDString: String, accountID: UUID) async throws -> [BareJID] {
-        try await roomService.roomMemberJIDs(roomJIDString: roomJIDString, accountID: accountID)
-    }
-
     // MARK: - MUC Bridge
 
     public func participantGroups(forRoomJIDString jidString: String, accountID: UUID) -> [RoomParticipantGroup] {
@@ -872,12 +872,22 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case notRoom
         /// The conversation a message is sent in is not one of the account's.
         case conversationNotInAccount
-        /// The message replied to, corrected or retracted is not in the conversation it is sent in.
+        /// The message replied to, corrected, retracted or reacted to is not in the conversation it is sent in.
         case messageNotInConversation
-        /// The message to correct has been retracted since.
+        /// The message to correct or to react to has been retracted since.
         case messageRetracted
         /// An earlier correction of the message is still being sent.
         case correctionInFlight
+        /// The message takes no reaction, as `canReact(to:in:accountID:)` tells.
+        case reactionsUnavailable
+        /// The server or the recipient refused the reaction before it was stored.
+        case reactionRefused(ReactionEncryption)
+        /// The reaction would have gone out in the clear from an encrypted chat, which the user was not told before.
+        case reactionNotEncrypted
+        /// What was to be added is not one emoji.
+        case notAnEmoji
+        /// The room lists the emoji it takes, without this one.
+        case emojiNotAllowed(String)
         case timeout
         /// The archive cannot be read until its features, and in a room the user's own occupant id, are known.
         case archiveNotReady
@@ -926,6 +936,11 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             case .messageNotInConversation: "The message is not in this chat"
             case .messageRetracted: "The message has been retracted"
             case .correctionInFlight: "An earlier edit of this message is still being sent"
+            case .reactionsUnavailable: "This message does not take reactions"
+            case let .reactionRefused(encryption): encryption == .missing ? "The reaction was refused. It was not encrypted." : "The reaction was refused"
+            case .reactionNotEncrypted: "\(ChatService.unencryptedReactionNotice). React again to send it anyway."
+            case .notAnEmoji: "A reaction is a single emoji"
+            case let .emojiNotAllowed(emoji): "The room does not take \(emoji) as a reaction"
             case .timeout: "The room did not confirm the join in time"
             case .archiveNotReady: "The archive isn't ready to read yet. Try again shortly."
             case .unstableArchive: "The server's archive is still settling. Try again shortly."
@@ -957,8 +972,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     func handleEvent(_ event: XMPPEvent, accountID: UUID) async {
         switch event {
-        case let .messageReceived(xmppMessage):
-            await handleMessageReceived(xmppMessage, accountID: accountID)
+        case let .messageReceived(message): await handleMessageReceived(message, accountID: accountID)
         case let .messageCarbonReceived(forwarded): await handleCarbon(forwarded, accountID: accountID, isOutgoing: false)
         case let .messageCarbonSent(forwarded): await handleCarbon(forwarded, accountID: accountID, isOutgoing: true)
         case let .deliveryReceiptReceived(messageID, from):
@@ -970,6 +984,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case let .messageCorrected(id, body, range, from, type, author):
             await handleMessageCorrected(originalID: id, newBody: body, replyFallbackRange: range, by: AmendmentSender(from: from, roomAuthor: author), messageType: type, accountID: accountID)
         case let .messageRetracted(id, from, type, author): await handleMessageRetracted(originalID: id, by: AmendmentSender(from: from, roomAuthor: author), messageType: type, accountID: accountID)
+        case let .messageReacted(_, _, message, author): await handleMessageReacted(message, roomAuthor: author, accountID: accountID)
         case let .messageModerated(id, _, room, _): await handleMessageModerated(originalID: id, room: room, accountID: accountID)
         case let .messageError(id, from, error): await handleMessageError(messageID: id, errorText: error.displayText, from: from, accountID: accountID)
         case let .rosterUpdated(update):
@@ -1125,15 +1140,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         learnChatStateUse(of: chatStatePeer(from, accountID: accountID), uses: true, accountID: accountID)
     }
 
-    /// A moderation is applied in the room alone, never in a private chat with one of its occupants.
-    private func handleMessageModerated(originalID: String, room: BareJID, accountID: UUID) async {
-        guard let conversation = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
-        else { return }
-        try? await recordModeration(of: originalID, in: conversation.id)
-    }
-
     private func handleMessageError(messageID: String?, errorText: String, from: JID, accountID: UUID) async {
-        guard let messageID,
+        guard let messageID, await !undoReaction(sentAs: messageID, refusedBy: from, accountID: accountID),
               let conversationID = await conversation(forSender: from, accountID: accountID)?.id,
               await amendSentMessage(stanzaID: messageID, in: conversationID, {
                   TranscriptAmendment(action: .error, targetMessageID: $0, errorText: errorText)
@@ -1416,11 +1424,13 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Drops what a disconnect keeps of a deleted account: its published conversations and which of its peers send no
-    /// chat states. The messages it still had on their way go too, and the arrivals not taken up yet.
+    /// chat states. The messages it still had on their way go too, as do the arrivals not taken up yet and the record of
+    /// the reactions it sent.
     func forgetAccount(_ accountID: UUID) {
         removeOutstandingSends(accountID: accountID)
         dropQueuedOperations(accountID: accountID)
         catchUpProgress[accountID] = nil
+        sentReactions[accountID] = nil
         conversationsByAccount.removeValue(forKey: accountID)
         rebuildOpenConversations()
         forgetChatStateUse(of: accountID)
@@ -1438,11 +1448,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let additionalElements: [DuckoXMPP.XMLElement]
     }
 
-    /// Resolves OMEMO for a group message and prepares the wire payload without sending. Fail-closed while a member's
-    /// request for unencrypted messages is unanswered, when the service is unwired, the room is not known to be
-    /// non-anonymous, its member lists or one member's device list cannot be read, or no member but the user has a
-    /// trusted device. The message is encrypted to the trusted devices of the members that have any, and members
-    /// without one receive nothing.
+    /// Resolves OMEMO for a group message and prepares the wire payload without sending. An encrypted one goes to
+    /// `groupRecipients`, and none is prepared where that throws.
     func prepareGroupMessage(
         room: BareJID, body: String,
         conversation: Conversation, additionalElements: [DuckoXMPP.XMLElement]
@@ -1450,62 +1457,11 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         guard conversation.encryptionEnabled, let accountID = conversation.accountID else {
             return PreparedGroupMessage(isEncrypted: false, body: body, additionalElements: additionalElements)
         }
-        try refuseWhilePlaintextRequested(in: conversation)
-        guard let omemoService else {
-            throw ChatServiceError.omemoServiceUnavailable(conversationJID: room)
-        }
-        guard await roomAdvertisesAskingIfUnknown(XMPPNamespaces.mucNonAnonymous, room: room, accountID: accountID) else {
-            throw ChatServiceError.omemoRoomNotNonAnonymous(roomJID: room)
-        }
-
-        let memberJIDs = try await roomMemberJIDs(roomJIDString: room.description, accountID: accountID)
-        guard !memberJIDs.isEmpty else {
-            throw ChatServiceError.encryptionFailed("no room members with known JIDs")
-        }
-        let recipients = try await groupRecipients(among: memberJIDs, in: room, omemoService: omemoService, accountID: accountID)
+        let recipients = try await groupRecipients(in: conversation, accountID: accountID)
         let stanza = try await encryptedGroupStanza(
-            Self.envelopeContent(body: body, additionalElements, isMarkable: true), in: room, for: recipients, omemoService: omemoService, accountID: accountID
+            Self.envelopeContent(body: body, additionalElements, isMarkable: true), in: room, for: recipients, accountID: accountID
         )
         return PreparedGroupMessage(isEncrypted: true, body: stanza.body, additionalElements: stanza.elements)
-    }
-
-    /// The trusted devices of each of `memberJIDs` but the account itself, whose own devices are encrypted to
-    /// separately. Members without a trusted device are left out, and none having one throws, naming them.
-    private func groupRecipients(
-        among memberJIDs: [BareJID], in room: BareJID, omemoService: OMEMOService, accountID: UUID
-    ) async throws -> [(jid: BareJID, deviceIDs: [UInt32])] {
-        let ownJID = resolvedAccountJID(for: accountID)
-        let members = memberJIDs.filter { $0 != ownJID }
-        let resolutions = await withTaskGroup(of: (BareJID, OMEMOService.EncryptionResolution).self) { group in
-            for member in members {
-                group.addTask { await (member, omemoService.shouldEncrypt(jid: member, accountID: accountID, conversationEncryptionEnabled: true)) }
-            }
-            var resolutions: [BareJID: OMEMOService.EncryptionResolution] = [:]
-            for await (member, resolution) in group {
-                resolutions[member] = resolution
-            }
-            return resolutions
-        }
-        var recipients: [(jid: BareJID, deviceIDs: [UInt32])] = []
-        var untrustedJIDs: [BareJID] = []
-        for member in members {
-            guard let resolution = resolutions[member] else { continue }
-            switch resolution {
-            case let .proceed(deviceIDs):
-                recipients.append((jid: member, deviceIDs: deviceIDs))
-            case .noLocalDevicesForPeer, .noTrustedDevicesForPeer:
-                untrustedJIDs.append(member)
-            case .deviceListUnavailable:
-                throw ChatServiceError.omemoDeviceListUnavailable(conversationJID: member)
-            case .userDisabled, .serviceUnavailable:
-                // Neither is reached: encryption was asked for, and the service is wired.
-                throw ChatServiceError.omemoServiceUnavailable(conversationJID: room)
-            }
-        }
-        guard !recipients.isEmpty else {
-            throw ChatServiceError.omemoNoTrustedDevicesInRoom(roomJID: room, untrustedJIDs: untrustedJIDs)
-        }
-        return recipients
     }
 
     /// Sends a prepared group payload. The only step that touches the transport — kept separate so callers
@@ -1764,7 +1720,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let ids = MessageIDs(serverID: serverID, stanzaID: metadata.stanzaID, sentTime: message.timestamp)
         await receiveMessage(message, in: chat.conversation, accountID: accountID, didStore: { [self] in
             guard !isOutgoing else { return }
-            learnChatStateUse(of: chat.occupant.map(ChatStateRecipient.occupant) ?? .contact(jid), from: forwarded.message, accountID: accountID)
+            learnChatStateUse(of: chat.occupant.map(ChatRecipient.occupant) ?? .contact(jid), from: forwarded.message, accountID: accountID)
         }, unlessStored: { [self] in
             if isOutgoing {
                 await isStoredSent(ids, in: chat.conversation, accountID: accountID)
@@ -1937,8 +1893,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let to: BareJID? = conversation.type == .groupchat ? conversation.jid : nil
         let with: BareJID? = conversation.type == .groupchat ? nil : jid
         // The last page of the range is the one adjacent to `before`. A page can hold nothing to add, only duplicates
-        // and entries without a body, while the archive goes on before it. A correction or retraction can come a page
-        // before the message it names, so it waits for the pages before it, and is dropped when the fetch ends first.
+        // and entries without a body, while the archive goes on before it. A correction, retraction or reaction can come a
+        // page before the message it names, so it waits for the pages before it, and is dropped when the fetch ends first.
         var page = MAMModule.RSMBefore.lastPage
         var added: [ChatMessage] = []
         var waiting: [MessageAmendment] = []
@@ -1961,7 +1917,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
                 await republishConversations(for: accountID)
             }
             let applied = await applyArchivedAmendments(waiting + converted.amendments, in: conversation, accountID: accountID)
-            waiting = applied.unapplied
+            waiting = applied.waiting
             amendedIDs.formUnion(applied.amendedIDs)
             guard added.isEmpty || !waiting.isEmpty, !fin.complete, let first = fin.first else {
                 return try await (stored(added, amendedIDs: amendedIDs), !fin.complete)
@@ -1974,7 +1930,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// How many archive pages one history fetch reads before it gives up finding anything to add.
     private static let maxServerHistoryPages = 10
 
-    /// `messages` as stored, with the corrections and retractions applied to the ones in `amendedIDs`.
+    /// `messages` as stored, with the corrections, retractions and reactions applied to the ones in `amendedIDs`.
     private func stored(_ messages: [ChatMessage], amendedIDs: Set<UUID>) async throws -> [ChatMessage] {
         var current: [ChatMessage] = []
         for message in messages {

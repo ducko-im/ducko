@@ -23,7 +23,7 @@ enum ArchivedEntryResult {
     case stored(ChatMessage)
     /// A notice stored earlier now reads as the entry.
     case filledIn
-    /// The entry corrects or retracts a message, which is left to whoever reads the archive to apply.
+    /// The entry corrects, retracts or reacts to a message, which is left to whoever reads the archive to apply.
     case amendment(MessageAmendment)
     /// Nothing new: a copy of a stored message, or an entry with nothing to show.
     case nothing
@@ -87,7 +87,7 @@ extension ChatService {
 
     /// Stores an archived encrypted entry unless a copy of it is stored already. It is stored as what `read` decrypted it
     /// to when that passes the envelope's time check (XEP-0420), and as a notice otherwise, which a decrypted copy
-    /// replaces. A decrypted correction or retraction is returned rather than stored. A decrypted message without a body
+    /// replaces. A decrypted correction, retraction or reaction is returned rather than stored. A decrypted message without a body
     /// or attachment stores nothing, and neither does one this device read before, whose stored copy only gets the
     /// archive's id. At catch-up, a message from someone else is taken up as a live one is, by `takeUpDecryptedMessage`.
     func storeArchivedEncryptedEntry(
@@ -113,7 +113,8 @@ extension ChatService {
         }
         if MessageAmendment.isCarried(by: decrypted) {
             let amendment = MessageAmendment(
-                decrypted, timestamp: sentTime, roomAuthor: entry.roomAuthor, in: conversation, isDecrypted: true, isFromUntrustedDevice: isFromUntrustedDevice
+                decrypted, timestamp: sentTime, delayedTime: sentTime, roomAuthor: entry.roomAuthor, in: conversation, isDecrypted: true,
+                isFromUntrustedDevice: isFromUntrustedDevice
             )
             return amendment.map(ArchivedEntryResult.amendment) ?? .nothing
         }
@@ -150,17 +151,22 @@ extension ChatService {
     ) async throws -> StoredArrival? {
         let handling = handling(ofMessageSentAt: message.timestamp, read: read, accountID: accountID)
         return try await runArrival(of: message, in: conversation, accountID: accountID, handling) { [self] in
-            try await storedArrival(of: message, as: storeArchivedEncryptedMessage(message, of: entry, in: conversation))
+            try await storedArrival(of: message, as: storeArchivedEncryptedMessage(message, of: entry, in: conversation, accountID: accountID))
         }
     }
 
     /// Stores `message`, the row of an archived encrypted `entry`. A copy stored without a server id, such as the user's
     /// own message stored before it was sent, gets the archive's id recorded rather than a second row, and is then
-    /// upgraded when it is a notice and `message` is readable.
+    /// upgraded when it is a notice and `message` is readable. An unreadable copy of anything else this device sent, such
+    /// as a correction, stores nothing.
     private func storeArchivedEncryptedMessage(
-        _ message: ChatMessage, of entry: ArchivedEntry, in conversation: Conversation
+        _ message: ChatMessage, of entry: ArchivedEntry, in conversation: Conversation, accountID: UUID
     ) async throws -> EncryptedMessageStoreOutcome {
         if let copy = try await recordArchiveID(onCopyOf: entry, in: conversation), !copy.isUndecryptable || message.isUndecryptable {
+            return .duplicate
+        }
+        if message.isUndecryptable, entry.meta.isOutgoing,
+           await omemoService?.isSentByThisDevice(entry.forwarded.message, accountID: accountID) == true {
             return .duplicate
         }
         return try await transcripts.storeEncryptedMessage(message, fromArchive: true)

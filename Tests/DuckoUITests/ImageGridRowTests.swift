@@ -7,6 +7,7 @@ import Testing
 
 @MainActor
 struct ImageGridRowTests {
+    private let preferences = PreferencesFixture()
     private let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
 
     /// The image has no address, so its tile draws a placeholder and fetches nothing.
@@ -27,7 +28,7 @@ struct ImageGridRowTests {
     }
 
     private func grid(_ tiles: [TranscriptRow.ImageGrid.Tile]) -> some View {
-        let windowState = ChatWindowState(jidString: "bob@example.com", accountID: UUID(), environment: environment)
+        let windowState = ChatWindowState(jidString: "bob@example.com", accountID: UUID(), environment: environment, reactionSuggestions: ReactionSuggestions(defaults: preferences.defaults))
         return ImageGridRow(grid: TranscriptRow.ImageGrid(tiles: tiles), windowState: windowState)
             .fixedSize()
             .environment(environment)

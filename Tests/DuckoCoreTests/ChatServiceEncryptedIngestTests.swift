@@ -5,11 +5,16 @@ import Testing
 @testable import DuckoXMPP
 
 /// An encrypted stanza of `type` from `from` with message id `id`, as `OMEMOModule` hands it on. `serverID` adds the
-/// account archive's stamp.
-func makeEncryptedStanza(from: JID, id: String?, serverID: String? = nil, type: XMPPMessage.MessageType = .chat) -> XMPPMessage {
+/// account archive's stamp, and `senderDeviceID` a header that names the sending device and holds no keys.
+func makeEncryptedStanza(
+    from: JID, id: String?, serverID: String? = nil, type: XMPPMessage.MessageType = .chat, senderDeviceID: UInt32? = nil
+) -> XMPPMessage {
     var message = XMPPMessage(type: type, id: id)
     message.from = from
     var encrypted = DuckoXMPP.XMLElement(name: "encrypted", namespace: XMPPNamespaces.omemo)
+    if let senderDeviceID {
+        encrypted.addChild(DuckoXMPP.XMLElement(name: "header", attributes: ["sid": "\(senderDeviceID)"]))
+    }
     encrypted.addChild(DuckoXMPP.XMLElement(name: "payload"))
     message.element.addChild(encrypted)
     if let serverID {

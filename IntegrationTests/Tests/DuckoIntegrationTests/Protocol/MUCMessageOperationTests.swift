@@ -185,6 +185,69 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
+        @Test(.timeLimit(.minutes(2))) @MainActor func `Service reactions in a room add up, come off again, and read back from the archive`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: [
+                    "alice": TestCredentials.alice,
+                    "bob": TestCredentials.bob,
+                    "carol": TestCredentials.carol
+                ])
+
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+                let alice = try #require(harness.accounts["alice"])
+                let bob = try #require(harness.accounts["bob"])
+                let carol = try #require(harness.accounts["carol"])
+                _ = try await harness.joinRoom(roomJID, as: "bob", using: "bob")
+                _ = try await harness.joinRoom(roomJID, as: "carol", using: "carol")
+                let chatService = harness.environment.chatService
+                // Alice's occupant id lets her catch-up read the room's archive before she joins it again. She does not
+                // join it again here, since the harness turns auto-join off.
+                let aliceRoom = try await harness.storedRoom(roomJID, for: "alice") { $0.roomOccupantID != nil }
+                let bobRoom = try await harness.storedRoom(roomJID, for: "bob")
+                let carolRoom = try await harness.storedRoom(roomJID, for: "carol") { $0.roomOccupantID != nil }
+
+                // Alice is away for the message and the reactions, so she has them only from the archive.
+                await harness.environment.accountService.disconnect(accountID: alice.accountID)
+                try await harness.waitUntilDisconnected("alice")
+                _ = try await bob.waitForEvent { $0.isDeparture(of: "alice", from: roomJID) }
+
+                let body = "msg-\(UUID().uuidString.prefix(8))"
+                try await chatService.sendGroupMessage(to: roomJID, body: body, accountID: bob.accountID)
+                // The room's echo records the stanza-id on Bob's row, which the reactions name.
+                _ = try await harness.storedMessage(in: bobRoom.id, for: "bob") { $0.body == body && $0.serverID != nil }
+                let carolRow = try await harness.storedMessage(in: carolRoom.id, for: "carol") { $0.body == body }
+
+                _ = try await chatService.toggleReaction("👍", on: carolRow, in: carolRoom, acceptsUnencrypted: false, accountID: carol.accountID)
+                let reacted = try await harness.storedMessage(body, showing: ["👍"], in: bobRoom.id, for: "bob")
+                #expect(reacted.shownReactions.first?.people.map(\.address) == ["carol"])
+                #expect(reacted.shownReactions.first?.isOwn == false)
+                _ = try await chatService.toggleReaction("❤️", on: carolRow, in: carolRoom, acceptsUnencrypted: false, accountID: carol.accountID)
+                _ = try await harness.storedMessage(body, showing: ["👍", "❤️"], in: bobRoom.id, for: "bob")
+                _ = try await chatService.toggleReaction("👍", on: carolRow, in: carolRoom, acceptsUnencrypted: false, accountID: carol.accountID)
+                _ = try await harness.storedMessage(body, showing: ["❤️"], in: bobRoom.id, for: "bob")
+
+                // The harness never saves the password, and a disconnect forgets it.
+                try await harness.environment.accountService.connect(accountID: alice.accountID, password: TestCredentials.alice.password)
+                try await alice.waitForSessionReady()
+                _ = try await harness.storedMessage(in: aliceRoom.id, for: "alice", timeout: TestTimeout.connect) { $0.body == body }
+                _ = await chatService.finishCatchUp(of: aliceRoom)
+                let caughtUp = await chatService.loadMessages(for: aliceRoom.id)
+                let archived = try #require(caughtUp.first { $0.body == body })
+                // XEP-0313: the stanza-id says under what id the archive stores a message, and a reaction names the
+                // stanza-id. Openfire's Monitoring plugin returns the archived message under another one, so a reaction
+                // would find no message. It also archives no message without a body, so it has no reactions to return.
+                withKnownIssue("The test server archives a room message under another id than its stanza-id, or none without a body") {
+                    #expect(archived.shownReactions.map(\.emoji) == ["❤️"])
+                    #expect(archived.shownReactions.first?.people.map(\.address) == ["carol"])
+                } when: {
+                    TestCredentials.isMUCArchiveIDMismatched || TestCredentials.isArchiveLimitedToBodies
+                }
+
+                _ = try await chatService.toggleReaction("❤️", on: carolRow, in: carolRoom, acceptsUnencrypted: false, accountID: carol.accountID)
+                _ = try await harness.storedMessage(body, showing: [], in: bobRoom.id, for: "bob")
+            }
+        }
+
         @Test @MainActor func `Service ignores amendments from another occupant under the author's nickname`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [

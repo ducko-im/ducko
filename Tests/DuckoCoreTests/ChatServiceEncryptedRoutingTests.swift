@@ -706,9 +706,108 @@ struct ChatServiceEncryptedRoutingTests {
         #expect(stored.serverID == "R10")
         #expect(stored.undecryptableReason == .notForThisDevice)
     }
+
+    // MARK: - Copies of What This Device Sent
+
+    /// How a copy of what the user sent reaches this device: echoed by the room, or as a sent carbon, which this device
+    /// gets of its own messages when the app and `ducko` share its id.
+    enum OwnCopy: CaseIterable {
+        case roomEcho, sentCarbon, legacySentCarbon
+    }
+
+    /// The change is applied when it is sent, and nothing else is stored that its copy could match.
+    @Test(arguments: OwnCopy.allCases, EncryptedSendHarness.OwnChange.allCases)
+    func `the copy of an encrypted correction, retraction or reaction this device sent adds no row`(
+        copy: OwnCopy, change: EncryptedSendHarness.OwnChange
+    ) async throws {
+        let harness = copy == .legacySentCarbon
+            ? try await EncryptedSendHarness.connect(contactDevices: [], legacyDeviceLists: [contact: [201]])
+            : try await EncryptedSendHarness.connect()
+        let amendment = try await harness.returnedAmendment(change, inRoom: copy == .roomEcho)
+        // To a device that reads only legacy OMEMO, a reaction goes in the clear.
+        try #require(amendment.isLegacyOMEMOEncrypted == (copy == .legacySentCarbon && change != .reaction))
+
+        try await harness.receive(amendment, isSentCarbon: copy != .roomEcho)
+
+        let stored = try #require(await harness.transcripts.messages.first)
+        #expect(await harness.transcripts.messages.map(\.stanzaID) == ["m1"])
+        let current = try #require(try await harness.transcripts.findMessage(id: stored.id, conversationID: stored.conversationID))
+        switch change {
+        case .correction: #expect(current.body == "fixed")
+        case .retraction: #expect(current.isRetracted)
+        case .reaction: #expect(current.reactions.map(\.emojis) == [["👍"]])
+        }
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test func `the room's echo of a message this device sent records its stanza-id`() async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        try await harness.send("secret", inRoom: true)
+        var echo = try await harness.returnedCopy()
+        echo.element.addChild(DuckoXMPP.XMLElement(name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R9", "by": room.description]))
+
+        try await harness.receive(echo)
+
+        let sent = try #require(await harness.transcripts.messages.first)
+        #expect(await harness.transcripts.messages.count == 1)
+        #expect(try await harness.transcripts.findMessage(id: sent.id, conversationID: sent.conversationID)?.serverID == "R9")
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test(arguments: [false, true])
+    func `an unreadable message another of the user's devices sent shows its notice`(inRoom: Bool) async throws {
+        let harness = try await EncryptedSendHarness.connect()
+        let stanza = encryptedStanza(
+            type: inRoom ? .groupchat : .chat, from: inRoom ? "\(room)/me" : "\(testJIDString)/phone", to: inRoom ? testJIDString : contact.description,
+            id: "o1", senderDeviceID: 101
+        )
+
+        try await harness.receive(stanza, isSentCarbon: !inRoom)
+
+        let stored = try #require(await harness.transcripts.messages.first)
+        #expect(stored.isOutgoing)
+        #expect(stored.isUndecryptable)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// A sender writes the device id in the header as they please, so it must not hide what they send.
+    @Test(arguments: [false, true])
+    func `someone else's unreadable message naming this device as its sender shows its notice`(inRoom: Bool) async throws {
+        let harness = try await EncryptedSendHarness.connect()
+        let stanza = encryptedStanza(
+            type: inRoom ? .groupchat : .chat, from: inRoom ? "\(room)/carol" : "\(contact)/desktop", to: testJIDString, id: "f1", senderDeviceID: 100
+        )
+
+        try await harness.receive(stanza)
+
+        let stored = try #require(await harness.transcripts.messages.first)
+        #expect(!stored.isOutgoing)
+        #expect(stored.isUndecryptable)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
 }
 
 // MARK: - Helpers
+
+private extension EncryptedSendHarness {
+    /// Files `stanza` as the account's device 100 reads it: as a carbon of what the user sent when `isSentCarbon`, else
+    /// live. A room's message is the user's under the nickname `me`, and the contact's under any other.
+    func receive(_ stanza: XMPPMessage, isSentCarbon: Bool = false) async throws {
+        let module = try #require(await accountService.client(for: accountID)?.module(ofType: OMEMOModule.self))
+        try #require(module.ownDeviceID == 100)
+        if isSentCarbon {
+            await chatService.handleEvent(.messageCarbonSent(ForwardedMessage(message: stanza, timestamp: nil)), accountID: accountID)
+            return
+        }
+        let outcome = try #require(module.receiveForwardedMessage(stanza))
+        let author: RoomAuthorIdentity? = if stanza.messageType == .groupchat, case let .full(occupant) = stanza.from {
+            RoomAuthorIdentity(roomSupportsOccupantIDs: false, realJID: occupant.resourcePart == "me" ? BareJID.parse(testJIDString) : contact)
+        } else {
+            nil
+        }
+        await omemoService.handleEvent(.omemoEncryptedMessageReceived(message: stanza, outcome: outcome, roomAuthor: author), accountID: accountID)
+    }
+}
 
 /// The account's device 100 with the modules that read a message, and a legacy client on the contact's device 300 with
 /// a session to it. In the room, the contact is the occupant carol.
@@ -873,8 +972,10 @@ private let openPGPEncryption = DuckoXMPP.XMLElement(
     name: "encryption", namespace: XMPPNamespaces.eme, attributes: ["namespace": "urn:xmpp:openpgp:0", "name": "Something else"]
 )
 
-private func encryptedStanza(type: XMPPMessage.MessageType = .chat, from: String, to: String, id: String) -> XMPPMessage {
-    var message = makeEncryptedStanza(from: JID.parse(from)!, id: id, type: type)
+private func encryptedStanza(
+    type: XMPPMessage.MessageType = .chat, from: String, to: String, id: String, senderDeviceID: UInt32? = nil
+) -> XMPPMessage {
+    var message = makeEncryptedStanza(from: JID.parse(from)!, id: id, type: type, senderDeviceID: senderDeviceID)
     message.to = JID.parse(to)
     return message
 }

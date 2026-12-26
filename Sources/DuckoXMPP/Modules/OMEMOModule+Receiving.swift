@@ -75,6 +75,16 @@ extension OMEMOModule {
         receive(message, as: .archived(sender: sender, isRoomPrivateMessage: isRoomPrivateMessage, allowsKeyExchange: allowsKeyExchange))
     }
 
+    /// Whether an `<encrypted>` element of `message`, in either version, names this device as its sender. This device
+    /// never encrypts for itself, so it cannot read such a message. A sender writes the id as they please, so it proves
+    /// nothing about a message not known to be the account's own.
+    package func isNamedAsSender(of message: XMPPMessage) -> Bool {
+        guard let ownDeviceID else { return false }
+        return [XMPPNamespaces.omemo, XMPPNamespaces.omemoLegacy].contains { namespace in
+            message.element.child(named: "encrypted", namespace: namespace).flatMap { try? parseHeader($0).sid } == ownDeviceID
+        }
+    }
+
     /// How a message reached this device.
     private enum Arrival {
         /// Live, or forwarded by a carbon.

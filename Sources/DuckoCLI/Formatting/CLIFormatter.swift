@@ -21,7 +21,7 @@ protocol CLIFormatter: Sendable {
     func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String
     func formatGroupHeader(_ group: ContactGroup) -> String
     func formatError(_ error: any Error) -> String
-    /// `isFromUntrustedDevice` marks a correction or retraction that came encrypted from a device the user has not trusted.
+    /// `isFromUntrustedDevice` marks a correction, retraction or reaction that came encrypted from a device the user has not trusted.
     func formatEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) -> String?
     /// An encrypted message as it was stored on arrival in `conversation`, printed the way `history` prints a stored
     /// message, except that a `/me` line the user sent from another device names the row's sender address rather than
@@ -91,7 +91,7 @@ enum CLIEmptyResult {
 
     /// The command that looked for the message, which JSON reports as `purpose`.
     enum RecentMessagePurpose: String {
-        case retract, edit, reply
+        case retract, edit, reply, react
     }
 
     var message: String {
@@ -119,6 +119,7 @@ enum CLIEmptyResult {
         case .recentMessage(.retract): "No recent outgoing message to retract."
         case .recentMessage(.edit): "No recent outgoing message to edit."
         case .recentMessage(.reply): "No recent incoming message to reply to."
+        case .recentMessage(.react): "No recent message that takes a reaction."
         case .moderatableMessage: "No moderatable message found."
         case .pins: "No pinned contacts or rooms."
         }
@@ -329,14 +330,32 @@ func occupantNickname(_ jid: JID?) -> String? {
     return occupant.resourcePart
 }
 
-/// The nickname of the occupant a correction or retraction in a room, or in a room's private chat, came from.
+/// The nickname of the occupant a correction, retraction or reaction in a room, or in a room's private chat, came from.
 func roomSenderNickname(_ from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?) -> String? {
     messageType == .groupchat || roomAuthor != nil ? occupantNickname(from) : nil
 }
 
-/// Who sent a correction or retraction: an occupant's nickname, else the sender's address.
+/// Who sent a correction, retraction or reaction: an occupant's nickname, else the sender's address.
 func senderName(_ from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?) -> String {
     roomSenderNickname(from, messageType: messageType, roomAuthor: roomAuthor) ?? from.bareJID.description
+}
+
+/// A reaction as text: who has which emoji on the message `targetID` now, or that they removed them all. Like history, it
+/// goes by what a received set counts as. Nil without a sender.
+func reactionText(targetID: String, emojis: [String], message: XMPPMessage, roomAuthor: RoomAuthorIdentity?) -> String? {
+    guard let from = message.from else { return nil }
+    let sender = senderName(from, messageType: message.messageType ?? .normal, roomAuthor: roomAuthor)
+    guard let shownEmojis = ReactionEmoji.receivedSet(emojis).joined(separator: " ").collapsedToOneLine else {
+        return "reactions removed by \(sender)\(idSuffix(targetID))"
+    }
+    return "reaction by \(sender)\(idSuffix(targetID)): \(shownEmojis)"
+}
+
+/// The reactions to `message` as the human-readable formatters print them after its text: each emoji, in the order they
+/// arrived, with the addresses or nicknames of who has it there. Nil without any.
+func shownReactionsText(_ message: ChatMessage) -> String? {
+    let reactions = message.shownReactions.map { "\($0.emoji) \($0.people.map(\.address).joined(separator: ", "))" }
+    return reactions.isEmpty ? nil : "[reactions: \(reactions.joined(separator: "; "))]"
 }
 
 /// Who sent an invitation: their nickname when the room relayed it from their occupant address, else their address.
@@ -376,11 +395,11 @@ func sentTime(of message: XMPPMessage) -> Date {
     DelayStamp(in: message, accountJID: message.to?.bareJID)?.sentTime ?? Date()
 }
 
-/// Whether a carbon's message prints from its event. A retraction's body (XEP-0424) is only the fallback for clients
-/// that cannot retract, so it never prints. An encrypted message's body and links are outside its encryption, so it
-/// prints once stored, through `formatEncryptedMessage`.
+/// Whether a carbon's message prints from its event. The body of a retraction (XEP-0424) or of reactions (XEP-0444) is
+/// only the fallback for clients that don't know them, so it never prints. An encrypted message's body and links are
+/// outside its encryption, so it prints once stored, through `formatEncryptedMessage`.
 func printsFromEvent(carbon message: XMPPMessage) -> Bool {
-    !message.isEncrypted && message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) == nil
+    !message.isEncrypted && message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) == nil && message.reactions == nil
 }
 
 /// The attachments a message's sender line has not already named, each printed on a line of its own. An attachment

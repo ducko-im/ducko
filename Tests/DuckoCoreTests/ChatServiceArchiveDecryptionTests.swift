@@ -449,6 +449,35 @@ struct ChatServiceArchiveDecryptionTests {
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
+    /// Only what the message decrypts to tells that it is a reaction, which belongs in no chat of its own.
+    @Test(arguments: [true, false])
+    func `an encrypted reaction catch-up decrypts applies to its message, and makes no chat`(hasChat: Bool) async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let original = try await bob.message([bodyElement("Lunch?")], id: "m1")
+        bob.confirmSession()
+        let reaction = try await bob.message([MessageReactions(to: "m1", emojis: ["👍"]).element], id: "x1")
+        if !hasChat {
+            let seeded = try #require(harness.chatService.openConversations.first { $0.jid == contact && $0.isDirectChat })
+            try await harness.chatService.store.deleteConversation(seeded.id)
+            try await harness.chatService.loadConversations(for: harness.accountID)
+            // Takes up the key exchange, without which the reaction cannot be read.
+            let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
+            _ = module.receiveArchivedMessage(original, sender: nil, isRoomPrivateMessage: false, allowsKeyExchange: true)
+        }
+
+        try await harness.catchUp(account: hasChat ? [("A1", original), ("A2", reaction)] : [("A2", reaction)])
+
+        if hasChat {
+            let stored = try await harness.storedMessages(in: contact)
+            #expect(stored.map(\.serverID) == ["A1"])
+            #expect(stored.first?.reactions.map(\.emojis) == [["👍"]])
+        } else {
+            #expect(try await harness.chatService.store.fetchConversations(for: harness.accountID).allSatisfy { $0.jid == room })
+        }
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
     enum EncryptedChange: CaseIterable {
         case correction, retraction
     }
@@ -623,6 +652,53 @@ struct ChatServiceArchiveDecryptionTests {
         #expect(stored.body == "psst")
         #expect(stored.isOutgoing)
         #expect(!stored.isUndecryptable)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test(arguments: [false, true], EncryptedSendHarness.OwnChange.allCases)
+    func `catch-up adds no row for an encrypted correction, retraction or reaction this device sent`(
+        inRoom: Bool, change: EncryptedSendHarness.OwnChange
+    ) async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let amendment = try await harness.returnedAmendment(change, inRoom: inRoom)
+
+        try await harness.catchUp(account: inRoom ? [] : [("A2", amendment)], room: inRoom ? [("A2", amendment)] : [])
+
+        #expect(await harness.transcripts.messages.map(\.stanzaID) == ["m1"])
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test(arguments: [false, true])
+    func `catch-up records the archive's id on an encrypted message this device sent`(inRoom: Bool) async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        try await harness.send("secret", inRoom: inRoom)
+        let copy = try await harness.returnedCopy()
+
+        try await harness.catchUp(account: inRoom ? [] : [("A1", copy)], room: inRoom ? [("A1", copy)] : [])
+
+        #expect(await harness.transcripts.messages.count == 1)
+        #expect(try await harness.storedMessage(archiveID: "A1", in: inRoom ? room : contact)?.body == "secret")
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// Only a copy told apart as the user's is left out by the device it names, since a sender writes that id as they
+    /// please.
+    @Test(arguments: [false, true], [false, true])
+    func `catch-up shows a notice for an unreadable message from another of the user's devices, and for someone else's that names this one`(
+        inRoom: Bool, isOwn: Bool
+    ) async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let sender = inRoom ? "\(room)/\(isOwn ? "me" : "bobby")" : isOwn ? "\(account)/phone" : "\(contact)/desktop"
+        var message = try makeEncryptedStanza(
+            from: #require(JID.parse(sender)), id: "x1", type: inRoom ? .groupchat : .chat, senderDeviceID: isOwn ? 101 : 100
+        )
+        message.to = .bare(isOwn && !inRoom ? contact : account)
+
+        try await harness.catchUp(account: inRoom ? [] : [("A1", message)], room: inRoom ? [("A1", message)] : [])
+
+        let stored = try #require(try await harness.storedMessage(archiveID: "A1", in: inRoom ? room : contact))
+        #expect(stored.isUndecryptable)
+        #expect(stored.isOutgoing == isOwn)
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 

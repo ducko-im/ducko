@@ -35,6 +35,10 @@ public enum XMPPEvent: Sendable {
     /// `originalID` is the room's stanza-id of the message for a `groupchat` retraction, else the message's own id.
     /// `roomAuthor` is who sent a room's or a room private chat's retraction, as the stanza showed it.
     case messageRetracted(originalID: String, from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity? = nil)
+    /// `emojis` is the sender's whole set of reactions to the message, so an empty one removes them. `targetID` names the
+    /// message as a retraction's `originalID` does. `message` is the stanza the set came in, and `roomAuthor` is who sent
+    /// a room's or a room private chat's reaction, as the stanza showed it.
+    case messageReacted(targetID: String, emojis: [String], message: XMPPMessage, roomAuthor: RoomAuthorIdentity? = nil)
     case messageModerated(originalID: String, moderator: String, room: BareJID, reason: String?)
     case messageError(messageID: String?, from: JID, error: XMPPStanzaError)
 

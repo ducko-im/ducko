@@ -75,6 +75,8 @@ swift test --filter IntegrationTests.APILayer
 
 IDs join nested suites with `/`, so the `.` in a filter like the one above only matches as a regex wildcard. The regex is also unanchored, so a bare suite name matches every suite that contains it. `--filter ChatTests` runs `UIChatTests` too, which may need a different setup. Anchor on both separators (`/ChatTests/`) or the parent suite (`ProtocolLayer/ChatTests`) to run only the suite named. `/ChatTests` alone also matches every test in a file named `ChatTests.swift`, through the ID's source location. A literal `\.ChatTests` matches nothing.
 
+The match is case-sensitive, so `--filter React` skips a test named "reacting to a message shows it". Select by suite name rather than by a word from the test names, and check in the log that the tests the change needs ran. A filter that misses them still ends in a passing run.
+
 Repeated `--filter`s are ORed, and each `--skip` excludes from what they select. `--skip` also matches suite IDs and skips everything under a matching suite. A negative-lookahead skip meant to leave one test running must therefore anchor on the `.swift:<line>:<column>` suffix, which suite IDs lack:
 
 ```bash

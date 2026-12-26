@@ -23,6 +23,8 @@ enum TranscriptRows {
         var newMessagesStart: UUID?
         /// The message the user edits, and the text typed into its bubble.
         var editing: (id: UUID, text: String)?
+        /// The message whose reactions are all listed.
+        var listedMessageID: UUID?
     }
 
     /// What a chat's rows draw from its transfers.
@@ -52,7 +54,7 @@ enum TranscriptRows {
             return !replacedIDs.contains(message.id)
         }
         let positions = computeMessagePositions(items, newMessagesStart: chat.newMessagesStart)
-        let fileGroups = fileGroupPositions(items, sending: sending, newMessagesStart: chat.newMessagesStart)
+        let fileGroups = fileGroupPositions(items, sending: sending, details: chat)
         let messagesByReference = messagesByReference(in: items)
         let transfersByID = Dictionary(transfers.all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // In a one-to-one chat with someone in your contact list, their photos load on sight. Anyone else's wait for a
@@ -75,12 +77,9 @@ enum TranscriptRows {
                     isGroupchat: chat.isGroupchat,
                     startsDay: isFirstOfDay,
                     startsNewMessages: message.id == chat.newMessagesStart,
-                    replyQuote: replied.map {
-                        TranscriptRow.ReplyQuote(
-                            senderName: $0.isOutgoing ? "You" : $0.incomingSenderName(contactName: chat.contactName),
-                            previewText: $0.previewText
-                        )
-                    },
+                    replyQuote: replied.map { replyQuote(of: $0, contactName: chat.contactName) },
+                    reactions: reactions(on: message, contactName: chat.contactName),
+                    listsAllReactions: message.id == chat.listedMessageID,
                     linkPreview: linkPreview(message),
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: chat.displayName),
                     sendState: message.sendState(live: liveSendState(message.id)),
@@ -169,8 +168,7 @@ enum TranscriptRows {
     private static func gridTile(_ row: TranscriptRow) -> TranscriptRow.ImageGrid.Tile? {
         switch row.kind {
         case let .message(message):
-            let attachments = message.message.attachments
-            guard message.fileGroup != nil, attachments.count == 1, attachments[0].isImage else { return nil }
+            guard message.fileGroup != nil, message.message.isSingleImage else { return nil }
             // A tile has no room beside it for the mark of a failed send.
             if TransferStatus.marksFailureBeside(message.message, status: message.transferStatus) { return nil }
             return .message(message)
@@ -212,14 +210,14 @@ enum TranscriptRows {
 
     /// Runs of files drawn as one bubble, the uploads after the timeline.
     private static func fileGroupPositions(
-        _ items: [TimelineItem], sending: [FileTransferService.ActiveTransfer], newMessagesStart: UUID?
+        _ items: [TimelineItem], sending: [FileTransferService.ActiveTransfer], details: Details
     ) -> [UUID: MessagePosition] {
         computeFileGroupPositions(items.map { item in
             switch item {
             case let .message(message): .message(message)
             case .note: .note
             }
-        } + sending.map { .sendingFile(id: $0.id, startedAt: $0.startedAt) }, newMessagesStart: newMessagesStart)
+        } + sending.map { .sendingFile(id: $0.id, startedAt: $0.startedAt) }, newMessagesStart: details.newMessagesStart, listedMessageID: details.listedMessageID)
     }
 
     /// The loaded messages by the id a reply names them by.
@@ -251,6 +249,7 @@ enum TranscriptRows {
                     isGroupchat: details.isGroupchat,
                     startsDay: false,
                     replyQuote: nil,
+                    reactions: reactions(on: message, contactName: details.contactName),
                     linkPreview: nil,
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: details.displayName),
                     sendState: message.sendState(live: liveSendState(message.id)),
@@ -308,6 +307,19 @@ enum TranscriptRows {
     private static func searchMatch(of message: ChatMessage, details: Details) -> TranscriptRow.SearchMatch? {
         guard details.searchResults.contains(message.id) else { return nil }
         return TranscriptRow.SearchMatch(query: details.searchQuery, isCurrent: message.id == details.currentSearchResult)
+    }
+
+    private static func replyQuote(of message: ChatMessage, contactName: String?) -> TranscriptRow.ReplyQuote {
+        TranscriptRow.ReplyQuote(
+            senderName: message.isOutgoing ? "You" : message.incomingSenderName(contactName: contactName), previewText: message.previewText
+        )
+    }
+
+    private static func reactions(on message: ChatMessage, contactName: String?) -> [TranscriptRow.Reaction] {
+        message.shownReactions.map { shown in
+            let others = shown.people.filter { !$0.isOwn }.map { message.reactorName($0, contactName: contactName) }
+            return TranscriptRow.Reaction(id: shown.id, emoji: shown.emoji, people: (shown.isOwn ? ["You"] : []) + others, isOwn: shown.isOwn)
+        }
     }
 
     private static func startsDay(at index: Int, in items: [TimelineItem]) -> Bool {

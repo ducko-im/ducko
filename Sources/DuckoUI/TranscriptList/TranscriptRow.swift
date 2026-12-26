@@ -15,6 +15,9 @@ struct TranscriptRow: Identifiable, Equatable {
         /// the row starts one.
         var startsNewMessages = false
         let replyQuote: ReplyQuote?
+        var reactions: [Reaction] = []
+        /// Whether all reactions are listed, as "+N" opens them, which keeps the row's height when the last one goes.
+        var listsAllReactions = false
         let linkPreview: LinkPreview?
         let transferStatus: TransferStatus?
         let sendState: ChatMessage.SendState?
@@ -43,6 +46,17 @@ struct TranscriptRow: Identifiable, Equatable {
     struct ReplyQuote: Equatable {
         let senderName: String
         let previewText: String
+    }
+
+    /// One emoji on a message, with everyone who has it there.
+    struct Reaction: Equatable, Identifiable {
+        /// What all spellings of the emoji share.
+        let id: String
+        let emoji: String
+        /// The people's names, the user's own "You" first.
+        let people: [String]
+        /// Whether the user is among the people.
+        let isOwn: Bool
     }
 
     /// A file the contact is sending right now. The row's id is the transfer's.

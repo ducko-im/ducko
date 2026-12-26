@@ -50,6 +50,7 @@ enum TranscriptRecord: Codable {
         var isFromUntrustedDevice: Bool?
         var errorText: String?
         var serverID: String?
+        var reaction: MessageReaction?
     }
 
     // MARK: - Note Entry
@@ -143,7 +144,8 @@ enum TranscriptRecord: Codable {
             attachments: amendment.attachments,
             isFromUntrustedDevice: amendment.isFromUntrustedDevice,
             errorText: amendment.errorText,
-            serverID: amendment.serverID
+            serverID: amendment.serverID,
+            reaction: amendment.reaction
         ))
     }
 
@@ -210,7 +212,8 @@ enum TranscriptRecord: Codable {
             attachments: entry.attachments,
             isFromUntrustedDevice: entry.isFromUntrustedDevice,
             errorText: entry.errorText,
-            serverID: entry.serverID
+            serverID: entry.serverID,
+            reaction: entry.reaction
         )
     }
 }

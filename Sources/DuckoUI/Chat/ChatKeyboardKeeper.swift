@@ -96,7 +96,10 @@ final class ChatKeyboardKeeperView: NSView {
         stopObserving()
         guard let window else { return }
         isFieldDue = true
-        observe(NSWindow.didBecomeKeyNotification, of: window) { $0.reconcile() }
+        observe(NSWindow.didBecomeKeyNotification, of: window) {
+            $0.reconcile()
+            $0.activateTextInput()
+        }
         observe(NSWindow.didResignKeyNotification, of: window) { $0.saveFocus() }
         observe(NSWindow.didEndSheetNotification, of: window) { $0.reconcileAfterUpdate() }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -139,6 +142,12 @@ final class ChatKeyboardKeeperView: NSView {
         }
     }
 
+    /// Lets what has the keyboard take an emoji from the macOS emoji panel. The panel gives the keyboard back on a choice and
+    /// inserts it right then, before the system activates the input context itself, so the emoji would be lost.
+    private func activateTextInput() {
+        (window?.firstResponder as? NSTextView)?.inputContext?.activate()
+    }
+
     /// The cursor stays where the text view has it: at the end of a tab's draft once the tab is shown, and where it
     /// was before the keyboard went to an edited message.
     private func focusMessageField() {
@@ -155,22 +164,22 @@ final class ChatKeyboardKeeperView: NSView {
         return responder is ComposerTextView ? .view : .otherTextInput
     }
 
-    /// Hands the message field the keyboard when `event` types text that nothing in the window would take, so the
-    /// event then reaches the field as if typed in it.
+    /// Hands the message field the keyboard when `ChatTypingPolicy` sends `event` there, so the event then reaches the
+    /// field as if typed in it.
     private func redirectTyping(_ event: NSEvent) -> NSEvent? {
-        guard let window, event.window === window,
-              ChatTypingPolicy.redirectsToMessageField(
-                  ChatTypingPolicy.Key(keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.characters ?? ""),
-                  in: ChatTypingPolicy.WindowState(
-                      isKey: window.isKeyWindow, isOpeningQuietly: isOpeningQuietly, hasSheet: window.attachedSheet != nil
-                  ),
-                  responderTakesText: ChatTypingPolicy.takesText(window.firstResponder),
-                  spaceActivatesControls: NSApp.isFullKeyboardAccessEnabled
-              ),
-              let textView = messageField.textView, window.makeFirstResponder(textView) else {
-            return event
+        guard let window, event.window === window else { return event }
+        let destination = ChatTypingPolicy.destination(
+            of: ChatTypingPolicy.Key(keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.characters ?? ""),
+            in: ChatTypingPolicy.WindowState(
+                isKey: window.isKeyWindow, isOpeningQuietly: isOpeningQuietly, hasSheet: window.attachedSheet != nil
+            ),
+            responder: window.firstResponder,
+            spaceActivatesControls: NSApp.isFullKeyboardAccessEnabled
+        )
+        guard destination != .responder, let textView = messageField.textView, window.makeFirstResponder(textView) else { return event }
+        if destination == .messageFieldEnd {
+            textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
         }
-        textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
         // A layout pass left until after the key can set the selection again, which would put a dead key's accent in
         // on its own instead of joining the next key, so the pass runs before the key reaches the field.
         window.contentView?.layoutSubtreeIfNeeded()

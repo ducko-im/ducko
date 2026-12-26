@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- React to messages with an emoji and see who reacted, in chats and rooms (XEP-0444)
+- Show React, Reply and a menu with everything else beside the message under the pointer
+- Add `/react` to `ducko interactive`, and show reactions there and in the CLI's history
+
 ### Changed
 
 - Name the account on the rows of a room that two of your accounts list in Contacts
@@ -26,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep your devices from announcing your photo to each other over and over, which could end the connection
 - Keep a contact's photo when their app only briefly says that they have none
 - Open sections such as Advanced and More Details with a click on their name, not only on the arrow
+- Put what you choose in the macOS emoji panel into your message, where it could get lost
+- Ring the bell in `ducko interactive` only when a line is printed, not for typing notices or receipts
 
 ## [0.23.0] - 2026-12-24
 

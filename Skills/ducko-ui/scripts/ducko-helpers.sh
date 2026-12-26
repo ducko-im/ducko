@@ -247,18 +247,39 @@ on collectStaticTexts(el, depth, maxDepth)
     return acc
 end collectStaticTexts
 
--- The static texts under root whose value holds msgText. An empty msgText matches every text with a value.
+-- The static texts under root whose value holds msgText. An empty msgText matches every text with a value,
+-- which takes a check of its own, since no text "contains" an empty one in AppleScript.
 on messageTextsContaining(root, msgText)
     set matchingTexts to {}
     tell application "System Events"
         repeat with mt in (my collectStaticTexts(root, 0, 30))
             try
-                if (value of mt) contains msgText then set end of matchingTexts to contents of mt
+                set shownText to value of mt
+                if shownText contains msgText or (msgText is "" and shownText is not missing value) then set end of matchingTexts to contents of mt
             end try
         end repeat
     end tell
     return matchingTexts
 end messageTextsContaining
+
+-- The identifier of the message bubble that el is or lies in, or missing value outside a bubble.
+on bubbleIdAround(el)
+    tell application "System Events"
+        set walker to el
+        repeat 30 times
+            try
+                set walkerId to value of attribute "AXIdentifier" of walker
+                if my startsExactly(walkerId, "message-bubble-") then return walkerId
+            end try
+            try
+                set walker to value of attribute "AXParent" of walker
+            on error
+                return missing value
+            end try
+        end repeat
+    end tell
+    return missing value
+end bubbleIdAround
 
 on collectByRole(el, roleWanted, depth, maxDepth)
     set acc to {}
@@ -1116,7 +1137,10 @@ EOF
 # Searches AXStaticText elements, scoped to the transcript (message-list) when
 # present to bound the walk. If search_text_var is empty, selects the last
 # message; otherwise the first message whose text contains search_text_var.
-# Sets the AppleScript variable $var_name (default: targetElem).
+# Takes the bubble around the text, since a bubble that holds more than text,
+# such as reactions, keeps its texts apart and has the message's menu itself.
+# Sets the AppleScript variable $var_name (default: targetElem), and bubbleId to
+# the bubble's identifier, or to missing value when the text is in no bubble.
 # Args: search_text_var [window_var] [error_msg] [var_name]
 ducko_as_find_message_by_text() {
     local search_text_var="$1"
@@ -1132,6 +1156,10 @@ ducko_as_find_message_by_text() {
                 set ${var_name} to item -1 of msgTexts
             else
                 set ${var_name} to item 1 of msgTexts
+            end if
+            set bubbleId to my bubbleIdAround(${var_name})
+            if bubbleId is not missing value then
+$(ducko_as_find_element_by_id bubbleId msgRoot "$error_msg" "$var_name")
             end if
 EOF
 }

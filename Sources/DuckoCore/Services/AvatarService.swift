@@ -133,7 +133,7 @@ public final class AvatarService {
              .messageCarbonReceived, .messageCarbonSent,
              .archivedMessagesLoaded,
              .chatStateChanged, .messageAcknowledged, .deliveryReceiptReceived, .chatMarkerReceived,
-             .messageCorrected, .messageRetracted, .messageModerated, .messageError,
+             .messageCorrected, .messageRetracted, .messageReacted, .messageModerated, .messageError,
              .pepItemsPublished, .pepItemsRetracted,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,

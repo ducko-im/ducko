@@ -26,6 +26,8 @@ public enum XMPPNamespaces {
     public static let chatStates = "http://jabber.org/protocol/chatstates"
     public static let messageCorrect = "urn:xmpp:message-correct:0"
     public static let messageReply = "urn:xmpp:reply:0"
+    public static let reactions = "urn:xmpp:reactions:0"
+    public static let reactionRestrictions = "urn:xmpp:reactions:0:restrictions"
     public static let muc = "http://jabber.org/protocol/muc"
     public static let mucUser = "http://jabber.org/protocol/muc#user"
     public static let mucAdmin = "http://jabber.org/protocol/muc#admin"

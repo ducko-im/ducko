@@ -1,17 +1,10 @@
 import DuckoXMPP
 import Foundation
 
-/// Where the user's chat states (XEP-0085) go: a contact, a room, or a room's occupant in a private chat. Each is a
-/// conversation of its own, with its own last state sent and its own pending `paused`.
-enum ChatStateRecipient: Hashable {
-    case contact(BareJID)
-    case room(BareJID)
-    case occupant(FullJID)
-}
-
-/// The chat states the user sends. One goes out only when it changes, and a contact or occupant whose last message came
-/// without one gets none, standalone or attached to a message, until they send one again (XEP-0085 §5.1). A room gets
-/// them whatever its occupants send.
+/// The chat states the user sends (XEP-0085). Each `ChatRecipient` has its own last state sent and its own pending
+/// `paused`. A state goes out only when it changes. A contact or occupant whose last message came without one gets none,
+/// standalone or attached to a message, until they send one again (XEP-0085 §5.1). A room gets them whatever its
+/// occupants send.
 public extension ChatService {
     /// `occupantNickname` names the occupant of the room `jid` in a private chat.
     func userIsTyping(in jid: BareJID, occupantNickname: String? = nil, accountID: UUID) async {
@@ -39,32 +32,32 @@ public extension ChatService {
 extension ChatService {
     /// The `<active/>` a content message to `recipient` carries when chat states go there, for a send that adds its
     /// own elements.
-    func attachedChatState(for recipient: ChatStateRecipient, accountID: UUID) -> [DuckoXMPP.XMLElement] {
+    func attachedChatState(for recipient: ChatRecipient, accountID: UUID) -> [DuckoXMPP.XMLElement] {
         guard sendsChatStates(to: recipient, accountID: accountID) else { return [] }
         return [DuckoXMPP.XMLElement(name: ChatState.active.rawValue, namespace: XMPPNamespaces.chatStates)]
     }
 
-    func sendsChatStates(to recipient: ChatStateRecipient, accountID: UUID) -> Bool {
+    func sendsChatStates(to recipient: ChatRecipient, accountID: UUID) -> Bool {
         ChatPreferences.shared.enableChatStates && chatStateSilentPeers[accountID]?.contains(recipient) != true
     }
 
     /// Notes a content message sent to `recipient`, which ends the typing there. The state it carried, if any, is the
     /// last one sent.
-    func didSendContentMessage(to recipient: ChatStateRecipient, carryingChatState: Bool, accountID: UUID) {
+    func didSendContentMessage(to recipient: ChatRecipient, carryingChatState: Bool, accountID: UUID) {
         typingDebounce[accountID]?.removeValue(forKey: recipient)?.cancel()
         sentChatStates[accountID, default: [:]][recipient] = carryingChatState ? .active : nil
     }
 
     /// Learns from a content message `peer` sent whether they use chat states. An encrypted message's state travels
     /// inside the encryption, so the stanza around it tells nothing.
-    func learnChatStateUse(of peer: ChatStateRecipient, from message: XMPPMessage, accountID: UUID) {
+    func learnChatStateUse(of peer: ChatRecipient, from message: XMPPMessage, accountID: UUID) {
         guard !message.isEncrypted else { return }
         learnChatStateUse(of: peer, uses: message.chatState != nil, accountID: accountID)
     }
 
     /// Records whether `peer` uses chat states: a content message without one says they do not, and any state from them
     /// says they do. Never fed by a room's own messages, since a room keeps getting the user's states.
-    func learnChatStateUse(of peer: ChatStateRecipient, uses: Bool, accountID: UUID) {
+    func learnChatStateUse(of peer: ChatRecipient, uses: Bool, accountID: UUID) {
         if uses {
             chatStateSilentPeers[accountID]?.remove(peer)
         } else {
@@ -74,7 +67,7 @@ extension ChatService {
 
     /// The contact or occupant a chat state from `sender` comes from. An occupant writes from the room's address, with
     /// their nickname as the resource.
-    func chatStatePeer(_ sender: JID, accountID: UUID) -> ChatStateRecipient {
+    func chatStatePeer(_ sender: JID, accountID: UUID) -> ChatRecipient {
         if case let .full(occupant) = sender, isOpenRoom(occupant.bareJID, accountID: accountID) {
             return .occupant(occupant)
         }
@@ -96,9 +89,9 @@ extension ChatService {
         chatStateSilentPeers.removeValue(forKey: accountID)
     }
 
-    private func chatStateRecipient(for jid: BareJID, occupantNickname: String?, accountID: UUID) -> ChatStateRecipient? {
+    private func chatStateRecipient(for jid: BareJID, occupantNickname: String?, accountID: UUID) -> ChatRecipient? {
         if let occupantNickname {
-            return FullJID(bareJID: jid, resourcePart: occupantNickname).map(ChatStateRecipient.occupant)
+            return FullJID(bareJID: jid, resourcePart: occupantNickname).map(ChatRecipient.occupant)
         }
         return isOpenRoom(jid, accountID: accountID) ? .room(jid) : .contact(jid)
     }
@@ -109,7 +102,7 @@ extension ChatService {
 
     /// Sends `state` to `recipient` unless it is the last state sent there. Once chat states no longer go there, the
     /// last one sent is forgotten instead.
-    private func sendChatState(_ state: ChatState, to recipient: ChatStateRecipient, module: ChatStatesModule, accountID: UUID) async {
+    private func sendChatState(_ state: ChatState, to recipient: ChatRecipient, module: ChatStatesModule, accountID: UUID) async {
         guard sendsChatStates(to: recipient, accountID: accountID) else {
             sentChatStates[accountID]?[recipient] = nil
             return

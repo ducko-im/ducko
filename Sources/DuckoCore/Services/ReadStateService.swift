@@ -114,7 +114,7 @@ public final class ReadStateService {
              .messageCarbonReceived, .messageCarbonSent,
              .archivedMessagesLoaded,
              .chatStateChanged, .messageAcknowledged, .deliveryReceiptReceived, .chatMarkerReceived,
-             .messageCorrected, .messageRetracted, .messageModerated, .messageError,
+             .messageCorrected, .messageRetracted, .messageReacted, .messageModerated, .messageError,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,
              .roomInviteReceived, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,

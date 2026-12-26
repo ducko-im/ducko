@@ -454,6 +454,65 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
+        @Test(.timeLimit(.minutes(2))) @MainActor func `Service reactions add up, come off again, and read back from the archive`() async throws {
+            let body = "msg-\(UUID().uuidString.prefix(8))"
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: [
+                    "alice": TestCredentials.alice,
+                    "bob": TestCredentials.bob
+                ])
+
+                let alice = try #require(harness.accounts["alice"])
+                let bob = try #require(harness.accounts["bob"])
+                let aliceJID = try harness.jid(for: TestCredentials.alice)
+                let bobJID = try harness.jid(for: TestCredentials.bob)
+                let chatService = harness.environment.chatService
+                let aliceChat = try await Self.openUnencryptedChat(with: bobJID, for: alice, in: harness)
+                let bobChat = try await Self.openUnencryptedChat(with: aliceJID, for: bob, in: harness)
+
+                try await chatService.sendMessage(to: bobJID, body: body, accountID: alice.accountID)
+                let aliceRow = try await harness.storedMessage(in: aliceChat.id, for: "alice") { $0.body == body }
+                let bobRow = try await harness.storedMessage(in: bobChat.id, for: "bob") { $0.body == body }
+
+                _ = try await chatService.toggleReaction("👍", on: bobRow, in: bobChat, acceptsUnencrypted: false, accountID: bob.accountID)
+                let reacted = try await harness.storedMessage(body, showing: ["👍"], in: aliceChat.id, for: "alice")
+                #expect(reacted.shownReactions.first?.people.map(\.address) == [bobJID.description])
+                #expect(reacted.shownReactions.first?.isOwn == false)
+
+                _ = try await chatService.toggleReaction("❤️", on: bobRow, in: bobChat, acceptsUnencrypted: false, accountID: bob.accountID)
+                _ = try await harness.storedMessage(body, showing: ["👍", "❤️"], in: aliceChat.id, for: "alice")
+                _ = try await chatService.toggleReaction("👍", on: bobRow, in: bobChat, acceptsUnencrypted: false, accountID: bob.accountID)
+                _ = try await harness.storedMessage(body, showing: ["❤️"], in: aliceChat.id, for: "alice")
+                _ = try await chatService.toggleReaction("❤️", on: bobRow, in: bobChat, acceptsUnencrypted: false, accountID: bob.accountID)
+                _ = try await harness.storedMessage(body, showing: [], in: aliceChat.id, for: "alice")
+
+                _ = try await chatService.toggleReaction("🎉", on: aliceRow, in: aliceChat, acceptsUnencrypted: false, accountID: alice.accountID)
+                _ = try await harness.storedMessage(body, showing: ["🎉"], in: bobChat.id, for: "bob")
+            }
+
+            // A new client of Alice's, with nothing stored, has the message and every change to its reactions only from
+            // her archive. Bob's emoji would still show if it missed that he removed them.
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice])
+                let chatService = harness.environment.chatService
+                let alice = try #require(harness.accounts["alice"])
+                let chat = try await chatService.openConversation(for: harness.jid(for: TestCredentials.bob), accountID: alice.accountID)
+                _ = try await harness.storedMessage(in: chat.id, for: "alice", timeout: TestTimeout.connect) { $0.body == body }
+                _ = await chatService.finishCatchUp(of: chat)
+
+                let messages = await chatService.loadMessages(for: chat.id)
+                let archived = try #require(messages.first { $0.body == body })
+                // XEP-0334: a server should store a message with a store hint. Openfire's Monitoring plugin 2.8.0 archives
+                // no message without a body, so the reactions are not in the archive.
+                withKnownIssue("The test server archives no message without a body") {
+                    #expect(archived.shownReactions.map(\.emoji) == ["🎉"])
+                    #expect(archived.shownReactions.first?.isOwn == true)
+                } when: {
+                    TestCredentials.isArchiveLimitedToBodies
+                }
+            }
+        }
+
         @Test @MainActor func `Service sendDisplayedMarker notifies peer`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: [
@@ -499,6 +558,18 @@ extension DuckoIntegrationTests.ProtocolLayer {
                     return false
                 }
             }
+        }
+
+        // MARK: - Helpers
+
+        /// Opens the chat of `account` with `peer`, with encryption off. A device restored from its fixture can take up
+        /// a key exchange from an earlier test at sign-in, which switches its chat to encrypted.
+        @MainActor
+        private static func openUnencryptedChat(with peer: BareJID, for account: ConnectedAccount, in harness: TestHarness) async throws -> Conversation {
+            let chatService = harness.environment.chatService
+            let chat = try await chatService.openConversation(for: peer, accountID: account.accountID)
+            try await chatService.setEncryptionEnabled(false, for: chat.id, accountID: account.accountID)
+            return try await chatService.openConversation(for: peer, accountID: account.accountID)
         }
     }
 }
