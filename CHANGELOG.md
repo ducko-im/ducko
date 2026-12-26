@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Keep a link that has a preview in the message's text when it shares its line with other text, so that the sentence around it stays whole
 - Quote only a reply's own words when someone answers it, without the message it quoted itself
+- Show the reply bar and the search bar in the same color as the rest of the window in Dark Mode
 - Keep the buttons beside a wide message in line with the other messages instead of close to the window's edge
 
 ## [0.24.0] - 2026-12-26

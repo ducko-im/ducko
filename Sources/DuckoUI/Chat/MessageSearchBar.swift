@@ -70,7 +70,6 @@ struct MessageSearchBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color(.windowBackgroundColor))
         .containerAccessibilityIdentifier("message-search-bar")
     }
 }
