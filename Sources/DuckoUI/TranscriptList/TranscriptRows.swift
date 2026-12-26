@@ -311,7 +311,8 @@ enum TranscriptRows {
 
     private static func replyQuote(of message: ChatMessage, contactName: String?) -> TranscriptRow.ReplyQuote {
         TranscriptRow.ReplyQuote(
-            senderName: message.isOutgoing ? "You" : message.incomingSenderName(contactName: contactName), previewText: message.previewText
+            senderName: message.isOutgoing ? "You" : message.incomingSenderName(contactName: contactName),
+            previewText: message.hidingReplyFallback().previewText
         )
     }
 

@@ -22,6 +22,12 @@ enum Palette {
         isOutgoing ? AnyShapeStyle(outgoingBubbleText.opacity(0.85)) : AnyShapeStyle(.secondary)
     }
 
+    /// The line beside a reply's quote. In a sent message it takes the text's color, since the bubble already has the
+    /// accent color.
+    static func replyQuoteLine(isOutgoing: Bool) -> Color {
+        isOutgoing ? outgoingBubbleText : accent
+    }
+
     /// The tint behind code. A sent message's code sits on a darkening tint, since a lightening one would take its white
     /// text below a readable contrast.
     static func codeTint(isOutgoing: Bool) -> Color {

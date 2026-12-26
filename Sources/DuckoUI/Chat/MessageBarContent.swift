@@ -20,7 +20,10 @@ struct MessageBarContent: Equatable {
         }
     }
 
-    /// The actions with a button of their own, in the order they stand from the bubble on.
+    /// The actions that get a button of their own where there is room, in the order they stand from the bubble on.
+    static let buttonActions: [MessageAction] = [.react, .reply]
+
+    /// Those of `buttonActions` this bar has.
     let buttons: [MessageAction]
     /// The actions behind "…", which leaves out what the bar already shows.
     let more: [MessageAction]
@@ -28,7 +31,7 @@ struct MessageBarContent: Equatable {
     /// Nil without actions, since a message nothing can be done with gets no bar.
     init?(actions: [MessageAction], place: Place) {
         guard !actions.isEmpty else { return nil }
-        let buttons = place.hasRoomForButtons ? [MessageAction.react, .reply].filter(actions.contains) : []
+        let buttons = place.hasRoomForButtons ? Self.buttonActions.filter(actions.contains) : []
         self.buttons = buttons
         self.more = actions.filter { !buttons.contains($0) }
     }

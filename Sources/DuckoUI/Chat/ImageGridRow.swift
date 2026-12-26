@@ -37,7 +37,7 @@ struct ImageGridRow: View {
     var body: some View {
         HStack(alignment: .bottom) {
             if isOutgoing {
-                Spacer(minLength: 60)
+                MessageRowSpacer()
             } else if let lastMessage, lastMessage.position.isLastInGroup {
                 SenderAvatarView(windowState: windowState, nickname: lastMessage.message.fromJID)
             } else {
@@ -68,7 +68,7 @@ struct ImageGridRow: View {
             // The grid takes the width it is offered before the spacer takes the rest.
             .layoutPriority(1)
 
-            if !isOutgoing { Spacer(minLength: 60) }
+            if !isOutgoing { MessageRowSpacer() }
         }
         .opacity(windowState.showsEditedMessage ? 0.45 : 1)
     }

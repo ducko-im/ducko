@@ -48,7 +48,7 @@ struct MessageBubbleView: View {
         return VStack(spacing: 0) {
             HStack(alignment: .bottom) {
                 if message.isOutgoing {
-                    Spacer(minLength: 60)
+                    MessageRowSpacer()
                 } else if row.position.isLastInGroup {
                     SenderAvatarView(windowState: windowState, nickname: message.fromJID)
                 } else {
@@ -68,6 +68,7 @@ struct MessageBubbleView: View {
                         sendState: row.sendState,
                         fileGroup: row.fileGroup,
                         showsRunTime: row.showsRunTime,
+                        replyQuote: row.replyQuote,
                         linkPreview: row.linkPreview,
                         stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
                         retryTransfer: row.canRetry ? { Task { await windowState.retryTransfer(id: message.id) } } : nil,
@@ -75,16 +76,11 @@ struct MessageBubbleView: View {
                         reactions: row.reactions,
                         reactionActions: reactionActions,
                         keepsReactionRoom: row.listsAllReactions,
-                        listAllReactions: listAllReactions,
-                        header: {
-                            if let replyQuote = row.replyQuote {
-                                ReplyQuoteView(senderName: replyQuote.senderName, bodyPreview: replyQuote.previewText)
-                            }
-                        }
+                        listAllReactions: listAllReactions
                     )
                 }
 
-                if !message.isOutgoing { Spacer(minLength: 60) }
+                if !message.isOutgoing { MessageRowSpacer() }
             }
             .accessibilityElement(children: combinesAccessibility ? .combine : .contain)
             // Selectable text is not static text to assistive tech, so the combined element says that it is.

@@ -81,6 +81,20 @@ struct MessageHoverBarOverlayTests {
         #expect(isOutgoing ? bar.maxX <= message.minX : bar.minX >= message.maxX)
     }
 
+    /// The other side's messages begin at their avatars, and the user's own end with their bubbles, both a row's padding
+    /// away from the window's edge.
+    @Test(arguments: [(false, nil), (true, nil), (true, ChatMessage.SendState.unconfirmed)])
+    func `the bar beside the widest message ends no nearer to the window's edge than other messages do`(
+        isOutgoing: Bool, sendState: ChatMessage.SendState?
+    ) async throws {
+        let message = try await draw(Self.long, isOutgoing: isOutgoing, sendState: sendState, showsBar: false).difference()
+        let rowPadding: CGFloat = 16
+
+        let freeSide = isOutgoing ? message.minX - rowPadding : Self.width - rowPadding - message.maxX
+
+        #expect(freeSide >= MessageHoverBar.gap + MessageHoverBar.widestWidth)
+    }
+
     /// Where the bar is on `content`, drawn at the top left of a window.
     private func barFrame(on content: some View, isTile: Bool, isOutgoing: Bool = false) async throws -> CGRect {
         let fixture = try await ChatWindowFixture.make()

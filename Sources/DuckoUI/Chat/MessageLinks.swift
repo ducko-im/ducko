@@ -61,9 +61,9 @@ enum MessageLinks {
     /// link was all there was, and `text` itself when the link has to stay.
     ///
     /// Only the first previewable link goes, since that is the one a message is previewed by. Beside other text it has
-    /// to be a spelled-out address at the start or end, set apart by white space. Anywhere else, or written as
-    /// `example.com`, it may be part of a sentence. An imported link also stays when its label says anything but its
-    /// address.
+    /// to be a spelled-out address on the first or last line, with that line to itself. Anywhere else it may be part of a
+    /// sentence, which would be left hanging, and `example.com` may be a name rather than a link. An imported link also
+    /// stays when its label says anything but its address.
     static func hidingLink(to previewedURL: String, in text: AttributedString) -> AttributedString {
         let previewedLink = text.runs[\.link].first { link, _ in link?.isPreviewable == true }
         guard let (link, range) = previewedLink, link?.absoluteString == previewedURL else { return text }
@@ -76,10 +76,10 @@ enum MessageLinks {
         if isFirst, isLast { return AttributedString() }
 
         guard ["http://", "https://"].contains(where: label.lowercased().hasPrefix) else { return text }
-        if isFirst, scalars[range.upperBound].properties.isWhitespace {
+        if isFirst, scalars[range.upperBound...].first(where: { !$0.isSpaceWithinLine })?.isLineBreak == true {
             return trimmingWhitespace(range.upperBound ..< text.endIndex, in: text)
         }
-        if isLast, scalars[scalars.index(before: range.lowerBound)].properties.isWhitespace {
+        if isLast, scalars[..<range.lowerBound].last(where: { !$0.isSpaceWithinLine })?.isLineBreak == true {
             return trimmingWhitespace(text.startIndex ..< range.lowerBound, in: text)
         }
         return text
@@ -99,5 +99,15 @@ enum MessageLinks {
         guard let first = scalars.firstIndex(where: { !$0.properties.isWhitespace }),
               let last = scalars.lastIndex(where: { !$0.properties.isWhitespace }) else { return AttributedString() }
         return AttributedString(text[first ..< scalars.index(after: last)])
+    }
+}
+
+private extension Unicode.Scalar {
+    var isLineBreak: Bool {
+        Character(self).isNewline
+    }
+
+    var isSpaceWithinLine: Bool {
+        properties.isWhitespace && !isLineBreak
     }
 }

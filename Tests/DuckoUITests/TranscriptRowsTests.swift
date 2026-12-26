@@ -318,6 +318,20 @@ struct TranscriptRowsTests {
         #expect(alone.message.htmlBody == "&gt; the original<br><em>the reply</em>")
     }
 
+    @Test func `a quoted reply is quoted with its own words alone`() {
+        var quoted = message(at: 0, body: "> the original\nthe answer")
+        quoted.replyFallbackRange = 0 ..< 15
+        var reply = message(at: 10, body: "the reply")
+        reply.replyToID = quoted.stanzaID
+
+        guard case let .message(row) = rows([quoted, reply])[1].kind else {
+            Issue.record("Expected a message row")
+            return
+        }
+
+        #expect(row.replyQuote?.previewText == "the answer")
+    }
+
     /// A 1:1 chat stores both messages under the contact's address, a room's private chat under the occupant's nickname.
     @Test(arguments: [
         ("bob@example.com", "bob@example.com/phone", false), ("bob@example.com", "alice@example.com", true),

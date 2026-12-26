@@ -78,16 +78,17 @@ struct MessageLinksTests {
         (page, ""),
         (" \n\(page)\u{A0}", ""),
         ("example.com/a", ""),
-        ("see \(page)", "see"),
-        ("https://example.org/open?file=aesgcm://upload.example.com/a.jpg and \(page)", "https://example.org/open?file=aesgcm://upload.example.com/a.jpg and"),
-        ("\(page) is nice ", "is nice"),
-        ("  see\r\n\r\n\(page)\r\n", "see"),
-        ("\(page)\u{A0}\u{1F469}\u{200D}\u{1F467} e\u{301}", "\u{1F469}\u{200D}\u{1F467} e\u{301}"),
-        ("HTTPS://example.com/A%20b?q=\u{E4} there", "there"),
-        ("\(page) and https://example.org/b", "and https://example.org/b"),
-        ("mail bob@example.com or see \(page)", "mail bob@example.com or see")
+        ("see\n\(page)", "see"),
+        ("https://example.org/open?file=aesgcm://upload.example.com/a.jpg and\n\(page)", "https://example.org/open?file=aesgcm://upload.example.com/a.jpg and"),
+        ("\(page)\nis nice ", "is nice"),
+        ("  see \r\n\r\n \(page) \r\n", "see"),
+        ("see\u{2028}\(page)", "see"),
+        ("\(page)\u{A0}\n\u{1F469}\u{200D}\u{1F467} e\u{301}", "\u{1F469}\u{200D}\u{1F467} e\u{301}"),
+        ("HTTPS://example.com/A%20b?q=\u{E4}\nthere", "there"),
+        ("\(page)\nand https://example.org/b", "and https://example.org/b"),
+        ("mail bob@example.com or see\n\(page)", "mail bob@example.com or see")
     ])
-    func `a previewed link goes from the start or end of a text, and the rest is trimmed`(body: String, rest: String) throws {
+    func `a previewed link goes from a line of its own at the start or end of a text, and the rest is trimmed`(body: String, rest: String) throws {
         let text = MessageLinks.linked(body)
         let previewedLink = text.runs.compactMap(\.link).first(where: \.isPreviewable)
         let previewed = try #require(previewedLink).absoluteString
@@ -96,17 +97,24 @@ struct MessageLinksTests {
     }
 
     @Test(arguments: [
+        "see \(page)",
+        "see: \(page)\n",
+        "\(page) is nice",
+        "first line\nsee \(page)",
+        "\(page) is nice\nlast line",
+        "see\n\(page)\nfor lunch",
         "see \(page) for lunch",
         "see \(page).",
         "(\(page))",
         "see:\(page)",
         "\(page), nice",
         "see example.com/a",
+        "see\nexample.com/a",
         "example.com/a is nice",
         "https://example.org/b and \(page)",
         "no link"
     ])
-    func `a link within a text, touched by punctuation, without its scheme, or after another one stays`(body: String) throws {
+    func `a link that shares its line, or is within a text, without its scheme, or after another one stays`(body: String) throws {
         let text = MessageLinks.linked(body)
         let isBare = body.contains("example.com") && !body.contains(Self.page)
         let previewed = isBare ? try #require(text.runs.compactMap(\.link).first).absoluteString : Self.page
@@ -133,8 +141,8 @@ struct MessageLinksTests {
 
     @Test(arguments: [
         ("<p><a href=\"\(page)\">\(page)</a></p>", ""),
-        ("<p><a href=\"\(page)\">\(page)</a> today</p>", "today"),
-        ("<p>see <a href=\"\(page)\">\(page)</a></p>", "see")
+        ("<p><a href=\"\(page)\">\(page)</a><br>today</p>", "today"),
+        ("<p>see<br><a href=\"\(page)\">\(page)</a></p>", "see")
     ])
     func `an imported link whose label is its address goes`(html: String, rest: String) throws {
         let text = try Self.importedText(html)
@@ -152,7 +160,7 @@ struct MessageLinksTests {
 
     @Test
     func `a link leaves a styled text with its styling`() throws {
-        let body = try #require(ShownMessageBody(html: "<p>a <strong>fine</strong> page \(Self.page)</p>"))
+        let body = try #require(ShownMessageBody(html: "<p>a <strong>fine</strong> page<br>\(Self.page)</p>"))
 
         guard case let .styled(segments) = try #require(body.hidingLink(to: Self.page)), case let .text(rest) = try #require(segments.first) else {
             Issue.record("Expected styled text")

@@ -8,22 +8,59 @@ import Testing
 @MainActor
 struct MessageContentLayoutTests {
     @Test func `a reply takes the height its quote and text ask for, whatever height it is offered`() {
-        let message = ChatMessage(
-            id: UUID(), conversationID: UUID(), fromJID: "bob@example.com",
-            body: String(repeating: "A reply long enough to wrap onto several lines. ", count: 4),
-            timestamp: Date(timeIntervalSince1970: 1_700_000_000), isOutgoing: true, isDelivered: true, isEdited: false, type: "chat"
-        )
-        let content = MessageContentView(
-            message: message, isGroupchatIncoming: false, actionSenderName: "",
-            loadsIncomingImagesOnSight: false, transferStatus: nil, sendState: nil,
-            header: { ReplyQuoteView(senderName: "alice@example.com", bodyPreview: "Two lines\nof quoted text") }
-        )
-        let controller = NSHostingController(rootView: content)
+        let body = String(repeating: "A reply long enough to wrap onto several lines. ", count: 4)
+        let controller = NSHostingController(rootView: Self.reply(body))
 
         let offeredLittle = controller.sizeThatFits(in: CGSize(width: 400, height: 60)).height
         let offeredMuch = controller.sizeThatFits(in: CGSize(width: 400, height: 2000)).height
 
         #expect(offeredLittle == offeredMuch)
+    }
+
+    private static let quote = TranscriptRow.ReplyQuote(senderName: "alice@example.com", previewText: "Two lines\nof quoted text")
+
+    private static func reply(_ body: String, linkPreview: LinkPreview? = nil, quotes: Bool = true) -> MessageContentView {
+        bubble(message(body), replyQuote: quotes ? quote : nil, linkPreview: linkPreview)
+    }
+
+    @Test(arguments: ["Hi", String(repeating: "A reply long enough to wrap onto several lines. ", count: 4)])
+    func `a reply's bubble grows by its quote and is wide enough for it`(body: String) {
+        let quote = Self.size(of: ReplyQuoteView(quote: Self.quote, isOnSentBubble: true), width: 376)
+        let plain = Self.size(of: Self.reply(body, quotes: false), width: 400)
+
+        let reply = Self.size(of: Self.reply(body), width: 400)
+
+        #expect(abs(reply.height - (plain.height + quote.height + BubbleCornerLayout.quoteSpacing)) < 0.5)
+        #expect(abs(reply.width - max(plain.width, quote.width + 2 * BubbleChrome.horizontalPadding)) < 0.5)
+    }
+
+    /// A titled preview stands for the link, which leaves nothing else to show the quote above.
+    @Test func `a reply that is only its previewed link still shows its quote`() {
+        let height = { (quotes: Bool) in
+            Self.size(of: Self.reply(Self.pageURL, linkPreview: Self.linkPreview(), quotes: quotes), width: 400).height
+        }
+        let quote = Self.size(of: ReplyQuoteView(quote: Self.quote, isOnSentBubble: true), width: 376)
+
+        #expect(height(true) > height(false) + quote.height)
+    }
+
+    /// Without text of its own, such a reply has only its time below the file, which goes to the trailing side.
+    @Test func `a quote above a file starts at the leading side, with no text below the file either`() async throws {
+        let fixture = try await ChatWindowFixture.make()
+        var message = Self.message(Self.pageURL)
+        message.attachments = [Attachment(id: UUID(), url: "https://example.com/notes-from-the-lake.pdf", mimeType: "application/pdf", fileSize: 1000)]
+        let drawn = { (senderName: String) in
+            let quote = TranscriptRow.ReplyQuote(senderName: senderName, previewText: "Hi")
+            let bubble = Self.bubble(message, replyQuote: quote, linkPreview: Self.linkPreview())
+            return try NSBitmapImageRep(cgImage: image(of: bubble.frame(width: 400).environment(fixture.environment).environment(RemoteImageConsent())))
+        }
+        let (first, second) = try (drawn("Ann"), drawn("Eve"))
+
+        let nameStart = try #require((0 ..< first.pixelsWide).first { x in
+            (0 ..< first.pixelsHigh).contains { first.colorAt(x: x, y: $0) != second.colorAt(x: x, y: $0) }
+        })
+
+        #expect(nameStart < first.pixelsWide / 2)
     }
 
     /// A highlight only recolors text. A row that changed height with it would shift the rows below each time a search
@@ -176,11 +213,12 @@ struct MessageContentLayoutTests {
     }
 
     private static func bubble(
-        _ message: ChatMessage, sendState: ChatMessage.SendState? = nil, linkPreview: LinkPreview?, highlight: String? = nil
-    ) -> MessageContentView<EmptyView> {
+        _ message: ChatMessage, sendState: ChatMessage.SendState? = nil, replyQuote: TranscriptRow.ReplyQuote? = nil,
+        linkPreview: LinkPreview?, highlight: String? = nil
+    ) -> MessageContentView {
         MessageContentView(
             message: message, isGroupchatIncoming: false, actionSenderName: "", loadsIncomingImagesOnSight: false,
-            transferStatus: nil, sendState: sendState, linkPreview: linkPreview, highlight: highlight, header: { EmptyView() }
+            transferStatus: nil, sendState: sendState, replyQuote: replyQuote, linkPreview: linkPreview, highlight: highlight
         )
     }
 

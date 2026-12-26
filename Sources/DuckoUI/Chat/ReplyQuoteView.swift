@@ -1,27 +1,23 @@
 import SwiftUI
 
+/// The message a reply answers, beside a line that tells it apart from the reply's own text.
 struct ReplyQuoteView: View {
-    let senderName: String
-    let bodyPreview: String
+    let quote: TranscriptRow.ReplyQuote
+    /// Whether it stands on the accent color of a sent message's bubble.
+    let isOnSentBubble: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 1)
-                .fill(Palette.accent)
-                .frame(width: 3)
-
+        QuoteBarStack(bar: Palette.replyQuoteLine(isOutgoing: isOnSentBubble), spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(senderName)
+                Text(quote.senderName)
                     .font(.caption2)
                     .bold()
 
-                Text(bodyPreview)
+                Text(quote.previewText)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.bubbleSecondaryText(isOutgoing: isOnSentBubble))
                     .lineLimit(2)
             }
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 8)
     }
 }

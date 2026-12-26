@@ -38,7 +38,7 @@ struct ReceivingFileRow: View {
                 stopTransfer: file.canStop ? { Task { await windowState.cancelTransfer(id: id) } } : nil
             )
 
-            Spacer(minLength: 60)
+            MessageRowSpacer()
         }
         .containerAccessibilityIdentifier("receiving-file-row")
     }

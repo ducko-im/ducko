@@ -61,6 +61,14 @@ struct PaletteContrastTests {
         #expect(text.contrast(with: tint.rgb.composited(over: fill, alpha: tint.alpha)) >= 4.5)
     }
 
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func `the line beside the quote in a sent reply stands out on its bubble`(appearance: NSAppearance.Name) throws {
+        let fill = try Self.resolve(Palette.bubble(isOutgoing: true), in: appearance).rgb
+        let line = try Self.resolve(Palette.replyQuoteLine(isOutgoing: true), in: appearance).rgb
+
+        #expect(line.contrast(with: fill) >= 3)
+    }
+
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua], [true, false])
     func `a reaction's count is readable on its chip`(appearance: NSAppearance.Name, isOwn: Bool) throws {
         let fill = try Self.resolve(Palette.reactionFill(isOwn: isOwn), in: appearance).rgb

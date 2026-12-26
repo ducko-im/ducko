@@ -9,7 +9,7 @@ struct ReplyComposeBar: View {
             composeRow(
                 icon: "arrowshape.turn.up.left",
                 label: replyLabel(for: replyingTo),
-                preview: replyingTo.previewText
+                preview: replyingTo.hidingReplyFallback().previewText
             )
         }
     }

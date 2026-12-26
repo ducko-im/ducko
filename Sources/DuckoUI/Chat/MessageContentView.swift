@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Shared message bubble content used by both MessageBubbleView and TranscriptBubbleView.
 /// Renders groupchat sender label, retracted/content bubble, and the time and marks inside the bubble.
-struct MessageContentView<Header: View>: View {
+struct MessageContentView: View {
     let message: ChatMessage
     let isGroupchatIncoming: Bool
     let actionSenderName: String
@@ -15,6 +15,7 @@ struct MessageContentView<Header: View>: View {
     var fileGroup: MessagePosition?
     /// Whether the message shows the time of its run of files.
     var showsRunTime = false
+    var replyQuote: TranscriptRow.ReplyQuote?
     var linkPreview: LinkPreview?
     /// Stop, Retry and Remove for the transfer `transferStatus` reports on. The History window has none to give.
     var stopTransfer: (() -> Void)?
@@ -29,7 +30,6 @@ struct MessageContentView<Header: View>: View {
     /// where they were.
     var keepsReactionRoom = false
     var listAllReactions: (CGRect) -> Void = { _ in }
-    @ViewBuilder let header: Header
 
     /// The width of every file's bubble: an image at its largest, inside the bubble's padding. One width lets a run of
     /// files read as one bubble.
@@ -72,6 +72,11 @@ struct MessageContentView<Header: View>: View {
         !reactions.isEmpty || keepsReactionRoom
     }
 
+    /// Inside the reply's bubble, or above an image drawn without one.
+    private var quoteView: ReplyQuoteView? {
+        replyQuote.map { ReplyQuoteView(quote: $0, isOnSentBubble: message.isOutgoing && !isBareImage) }
+    }
+
     private var metadata: MessageMetadataView {
         MessageMetadataView(message: message, sendState: sendState, style: .bubble(isOutgoing: message.isOutgoing))
     }
@@ -99,7 +104,9 @@ struct MessageContentView<Header: View>: View {
                         at: .bubbleEdge
                     )
                 } else {
-                    header
+                    if isBareImage {
+                        quoteView
+                    }
 
                     withReactions(contentBubble.messageHoverAnchor(keepsImage: isBareImage), at: .bubbleEdge)
                 }
@@ -108,7 +115,7 @@ struct MessageContentView<Header: View>: View {
             .alignmentGuide(VerticalAlignment.center) { ($0.height - overhang) / 2 }
         }
         // The row around this stack hands it the row's height, which the stack would share out among its parts by how
-        // much each can give: a reply quote's bar takes what a long text is then cut short by.
+        // much each can give.
         .fixedSize(horizontal: false, vertical: true)
         // A file's bubble takes its full width before the row's spacer takes the rest.
         .layoutPriority(isFileBubble ? 1 : 0)
@@ -159,6 +166,8 @@ struct MessageContentView<Header: View>: View {
 
     private var fileBubble: some View {
         VStack(alignment: .leading, spacing: 4) {
+            quoteView
+
             ForEach(message.attachments) { attachment in
                 withReactions(attachmentView(attachment), at: .image)
             }
@@ -179,7 +188,7 @@ struct MessageContentView<Header: View>: View {
         Group {
             let shownBody = bodyBesidePreview
             if let linkPreview {
-                let isPreviewAlone = shownBody == nil && message.attachments.isEmpty && transferStatus == nil
+                let isPreviewAlone = shownBody == nil && message.attachments.isEmpty && transferStatus == nil && replyQuote == nil
                 LinkPreviewLayout {
                     LinkPreviewCard(
                         preview: linkPreview, isOutgoing: message.isOutgoing, metadata: isPreviewAlone ? metadata : nil
@@ -201,26 +210,42 @@ struct MessageContentView<Header: View>: View {
         .foregroundStyle(Palette.bubbleText(isOutgoing: message.isOutgoing))
     }
 
-    /// The attachments, then the text with the time and marks in its corner. A message without text, such as a reply
-    /// that was all quote, still has its time and marks.
+    /// The quote and the attachments, then the text with the time and marks in its corner. A message without text, such as
+    /// a reply that was all quote, still has its time and marks.
     private func textBubbleContent(_ shownBody: ShownMessageBody?, minWidth: CGFloat) -> some View {
-        VStack(alignment: shownBody == nil ? .trailing : .leading, spacing: 4) {
-            ForEach(message.attachments) { attachment in
-                attachmentView(attachment)
+        // Without attachments between them, the quote shares the corner layout with the text or the time, so the time
+        // reaches the corner of a bubble that the quote makes wider than its text.
+        let cornerQuote = message.attachments.isEmpty ? quoteView : nil
+        return VStack(alignment: shownBody == nil ? .trailing : .leading, spacing: 4) {
+            if !message.attachments.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    quoteView
+
+                    ForEach(message.attachments) { attachment in
+                        attachmentView(attachment)
+                    }
+                }
             }
 
             if let shownBody {
                 if let text = singleText(of: shownBody), let probedText = singleText(of: shownBody.joiningLastWords) {
-                    BubbleCornerLayout(besideLastLine: true, minWidth: minWidth) {
+                    BubbleCornerLayout(besideLastLine: true, hasQuote: cornerQuote != nil, minWidth: minWidth) {
+                        cornerQuote
                         probe(probedText)
                         selectable(text)
                         metadata
                     }
                 } else {
-                    BubbleCornerLayout(besideLastLine: false, minWidth: minWidth) {
+                    BubbleCornerLayout(besideLastLine: false, hasQuote: cornerQuote != nil, minWidth: minWidth) {
+                        cornerQuote
                         bodyView(shownBody)
                         metadata
                     }
+                }
+            } else if let cornerQuote {
+                BubbleCornerLayout(besideLastLine: false, minWidth: minWidth) {
+                    cornerQuote
+                    metadata
                 }
             } else {
                 metadata
@@ -317,41 +342,6 @@ struct MessageContentView<Header: View>: View {
 
     private var retractedAccessibilityLabel: String? {
         message.retractedAt.map { "This message was retracted \($0.formatted(.relative(presentation: .named)))" }
-    }
-}
-
-extension MessageContentView where Header == EmptyView {
-    init(
-        message: ChatMessage,
-        isGroupchatIncoming: Bool,
-        actionSenderName: String,
-        loadsIncomingImagesOnSight: Bool,
-        transferStatus: TransferStatus?,
-        sendState: ChatMessage.SendState?,
-        fileGroup: MessagePosition? = nil,
-        stopTransfer: (() -> Void)? = nil,
-        retryTransfer: (() -> Void)? = nil,
-        removeTransfer: (() -> Void)? = nil,
-        highlight: String? = nil,
-        reactions: [TranscriptRow.Reaction] = [],
-        listAllReactions: @escaping (CGRect) -> Void = { _ in }
-    ) {
-        self.init(
-            message: message,
-            isGroupchatIncoming: isGroupchatIncoming,
-            actionSenderName: actionSenderName,
-            loadsIncomingImagesOnSight: loadsIncomingImagesOnSight,
-            transferStatus: transferStatus,
-            sendState: sendState,
-            fileGroup: fileGroup,
-            stopTransfer: stopTransfer,
-            retryTransfer: retryTransfer,
-            removeTransfer: removeTransfer,
-            highlight: highlight,
-            reactions: reactions,
-            listAllReactions: listAllReactions,
-            header: { EmptyView() }
-        )
     }
 }
 

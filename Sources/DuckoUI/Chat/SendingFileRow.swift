@@ -26,7 +26,7 @@ struct SendingFileRow: View {
 
     var body: some View {
         HStack(alignment: .bottom) {
-            Spacer(minLength: 60)
+            MessageRowSpacer()
 
             MessageContentView(
                 message: placeholder,

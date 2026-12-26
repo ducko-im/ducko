@@ -75,8 +75,6 @@ struct MessageHoverBarOverlay: ViewModifier {
     @Binding var offer: ReactionOffer?
     let pickReaction: () -> Void
 
-    /// The space between the bubble and the bar.
-    private static let gap: CGFloat = 6
     /// The space around the bar in a tile's corner.
     private static let tileInset: CGFloat = 4
 
@@ -141,11 +139,10 @@ struct MessageHoverBarOverlay: ViewModifier {
         guard let anchor = anchors.bubble else { return .zero }
         let bubble = geometry[anchor]
         let width = MessageHoverBar.width(of: content)
-        // The widest bubble leaves the bar a little less than its full gap.
         let x = if message.isOutgoing {
-            max(0, (anchors.mark.map { geometry[$0].minX } ?? bubble.minX) - Self.gap - width)
+            (anchors.mark.map { geometry[$0].minX } ?? bubble.minX) - MessageHoverBar.gap - width
         } else {
-            min(geometry.size.width - width, bubble.maxX + Self.gap)
+            bubble.maxX + MessageHoverBar.gap
         }
         return CGSize(width: x, height: bubble.midY - MessageHoverBar.buttonSize / 2)
     }

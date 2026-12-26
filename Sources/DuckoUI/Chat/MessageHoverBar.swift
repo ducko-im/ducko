@@ -13,10 +13,18 @@ struct MessageHoverBar: View {
     let pickReaction: () -> Void
 
     nonisolated static let buttonSize: CGFloat = 24
+    /// The space between the bar and the bubble, or the problem mark beside the bubble.
+    nonisolated static let gap: CGFloat = 6
+
+    static let widestWidth = width(buttonCount: MessageBarContent.buttonActions.count)
+
+    static func width(of content: MessageBarContent) -> CGFloat {
+        width(buttonCount: content.buttons.count)
+    }
 
     /// The buttons and "…".
-    static func width(of content: MessageBarContent) -> CGFloat {
-        CGFloat(content.buttons.count + 1) * buttonSize
+    private static func width(buttonCount: Int) -> CGFloat {
+        CGFloat(buttonCount + 1) * buttonSize
     }
 
     /// Where the button is that opens the reaction picker: React, or "…" where that holds it.

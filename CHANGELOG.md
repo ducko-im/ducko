@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Show a reply's quote inside its bubble instead of above it
+
+### Fixed
+
+- Keep a link that has a preview in the message's text when it shares its line with other text, so that the sentence around it stays whole
+- Quote only a reply's own words when someone answers it, without the message it quoted itself
+- Keep the buttons beside a wide message in line with the other messages instead of close to the window's edge
+
 ## [0.24.0] - 2026-12-26
 
 ### Added
