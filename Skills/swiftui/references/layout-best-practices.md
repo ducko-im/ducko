@@ -323,7 +323,7 @@ let gaps = CGFloat(max(0, count - 1)) * spacing
 let itemWidth = (width - gaps) / CGFloat(count)
 ```
 
-Keep the flexible `Spacer`/trailing control in an OUTER `HStack(spacing: 0)` and the items in an INNER `HStack(spacing: spacing)`, so the spacer/control don't add stray gaps the math didn't budget.
+Keep the flexible `Spacer`/trailing control in an OUTER `HStack(spacing: 0)` and the items in an INNER `HStack(spacing: spacing)`, so the spacer/control don't add stray gaps the math didn't budget. An `HStack` with a nonzero `spacing` also adds it on each side of a `Spacer`, while one without an explicit `spacing` adds none there, so include any gap you need in the `Spacer`'s `minLength`.
 
 **Wrap width-driven layout in `GeometryReader` to decouple it from the window's minimum size.** Fixed-width children inside a plain `HStack` make the stack's minimum width grow with child count — which forces a macOS window wider and blocks it from shrinking. A `GeometryReader` takes the offered width and proposes no minimum of its own, so the bar lays out within whatever the window gives without pinning or growing it. Constrain its greedy height with `.frame(height:)`. This is the exception to the "avoid `GeometryReader`" guidance above — a single, non-nested reader is the right tool here precisely because `containerRelativeFrame()` sizes to the container but doesn't shield the window's minimum-width computation from fixed-width children.
 

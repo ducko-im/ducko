@@ -227,7 +227,7 @@ Rules for the content:
 - A room invitation shows its banner in Contacts. Append one `<message from='…' to='{ME}'>` line carrying `<x xmlns='jabber:x:conference' jid='<room address>'/>` after the last relaunch, since a pending invitation is not kept across one.
 - A file offer shows its banner in the chat window. Append one `<iq type='set' from='…' to='{ME}' id='…'>` line carrying `<query xmlns='jabber:iq:oob'><url>…</url></query>` after the last relaunch, since a pending offer is not kept across one.
 - Each injected stanza takes one line, so write a line break in an injected body as `&#10;`. In an injected body, `` ``` `` fences on lines of their own, before and after the code, make a code block. A seeded message shows them as plain text.
-- A message takes `replyTo`, naming another message's `id`, for a reply quote, and `retracted: true` for the retraction notice. For file cards it takes `attachments`, a list of objects with `id` (a UUID string), `url`, and optionally `fileName`, `fileSize` and `mimeType`. The seeder writes them into the transcript, where a line that fails to decode is dropped without an error.
+- A message takes `replyTo`, naming another message's `id`, for a reply quote, `reactions` (see [content.json](#contentjson)), and `retracted: true` for the retraction notice. For file cards it takes `attachments`, a list of objects with `id` (a UUID string), `url`, and optionally `fileName`, `fileSize` and `mimeType`. The seeder writes them into the transcript, where a line that fails to decode is dropped without an error.
 - An attachment object with `"savedOrigin":"locallySaved"` and a `file:` address as its `url` is shown as a file saved on this Mac. When its `mimeType` starts with `image/` and no file exists at that address, the chat shows the missing-image placeholder with the file's name.
 - A contact's `status` may hold `\n` for a status message with line breaks.
 - A second account added after Step 3.3's `UPDATE`, with that step's `DUCKO_PROFILE=$PROFILE "$BIN/DuckoCLI" account add` line and `<jid> --password demo --host 127.0.0.1 --port <unused port> --no-connect`, keeps Connect on Launch off and stays offline. The Contacts header then shows the identity switcher and a status such as `Available · 1 Offline`.
@@ -272,11 +272,11 @@ Marketing shots are landscape desktop scenes: windows arranged on a wallpaper, c
 
 The ducko.im website recreates the Contacts window, the chat window and the Dock badge, and overlays reference PNGs of the real app on them until they match. The website owns which states exist (`reference/states.json` in `ducko-im/ducko-im.github.io`). This skill owns how to reach each one and capture it, and `content.json` owns what each state shows. The website builds its fixtures from the `content.json` states, so a change of content belongs here.
 
-`scripts/reference.py` runs the whole manifest unattended. It switches the system appearance, empties the Dock while capturing it, brings windows to the front, moves the pointer and replaces the clipboard, so run it in the Lume VM (the `/lume-vm` skill), never on a Mac someone is using. Run every `vm.sh` call below outside the sandbox. The snippets assume a checkout folder named `ducko`; in another checkout, replace `ducko` in `/Volumes/My Shared Files/ducko` with that folder's name.
+`scripts/reference.py` runs the whole manifest unattended. It switches the system appearance, turns keyboard navigation off, empties the Dock while capturing it, brings windows to the front, moves the pointer and replaces the clipboard, so run it in the Lume VM (the `/lume-vm` skill), never on a Mac someone is using. Run every `vm.sh` call below outside the sandbox. The snippets assume a checkout folder named `ducko`; in another checkout, replace `ducko` in `/Volumes/My Shared Files/ducko` with that folder's name.
 
 ### R1: Tell the User
 
-Tell the user that R3 needs the VM to itself for up to about six and a half minutes, measured with 35 states in two appearances, plus the setup in R2.
+Tell the user that R3 needs the VM to itself for about five minutes, measured with 43 states in two appearances, plus the setup in R2.
 
 ### R2: Set Up the Work Folder
 
@@ -340,14 +340,17 @@ After a rebuild of the copy from changed sources, or a change of `content.json`,
 
 ### R4: Check the Captures
 
-Copy `out` to the host (`zsh Skills/lume-vm/scripts/vm.sh pull /Users/lume/work/out <host folder>`) and read every PNG. Accessibility asserts your own status, the badges and typing on tabs, in view or not, and on contact and room rows, the tab overflow control, the input text, the edited message's editor, the selected row, collapsed groups, the empty chat, the key window, the first tab's last message, the last outgoing message's delivery mark and the Dock badge. Only the PNGs show the rest:
+Copy `out` to the host (`zsh Skills/lume-vm/scripts/vm.sh pull /Users/lume/work/out <host folder>`) and read every PNG. Accessibility asserts your own status, the badges and typing on tabs, in view or not, and on contact and room rows, the tab overflow control, the input text, the edited message's editor, the reply bar, the buttons beside a message, the selected row, collapsed groups, the empty chat, the key window, the first tab's last message, the last outgoing message's delivery mark and the Dock badge. Only the PNGs show the rest:
 
 - hover effects: the status picker's fill, the traffic lights' glyphs, Marco's tab close button
 - the accent selection in `contacts-selected-key`, `chat-text-selected-key` and `chat-text-selected-outgoing`, and the unemphasized one in `contacts-selected-inactive` and `chat-text-selected-inactive`
 - the "Edited" label inside the edited bubble's corner
 - in `chat-editing`, the edit bubble's accent outline and size, and the other messages dimmed around it
 - in `chat-tabs`, the first tab and Pond Club's badge in full view, and the tabs fading out at the trailing edge, where the bar scrolls on
-- no hover effect in any state that names none
+- the reactions at the bubbles' lower edge, the own ones in the accent color, and the "+N" in `chat-room-reactions`
+- the quotes inside the bubbles in `chat-replies`
+- in each `.menu.png`, the whole menu or popover the state names, without a focus ring: the status menu, the message's menu, the emoji picker with the own reaction marked, and the list of all seven reactions
+- no hover effect in any state that names none, apart from the buttons beside the message in the menu PNGs of `chat-context-menu` and `chat-reaction-picker`, where React is highlighted too
 
 Rerun anything in `skipped` with `--ids`.
 
@@ -366,18 +369,20 @@ Move `out` into the website's `reference/captures/`. Then stop the stub (`pkill 
 | `account` | `jid`, `name`, `password` |
 | `contacts` | `localpart`, `name`, `group`, `resource`, `show` (null for available, `away`, `xa`, `dnd`, `offline`), `status` |
 | `rooms` | `key`, `jid`, `name`, `subject`, own `nickname`, `occupants` with `nick`, `affiliation`, `role` |
-| `conversations` | Variants keyed by name: `peer` (a contact's local part or a room's key), `kind` (`chat` or `room`), `messages` with a fixed uppercase `id`, `stanzaID`, `from` (`me`, `peer` or a nickname), `time`, `body`, outgoing `status` (`sent`, which is the default, `delivered` or `read`), and optional `date`, `editedSecondsAgo`, `replyTo`, `retracted` and `attachments` |
+| `conversations` | Variants keyed by name: `peer` (a contact's local part or a room's key), `kind` (`chat` or `room`), `messages` with a fixed uppercase `id`, `stanzaID`, `from` (`me`, `peer` or a nickname), `time`, `body`, outgoing `status` (`sent`, which is the default, `delivered` or `read`), and optional `date`, `editedSecondsAgo`, `replyTo`, `reactions` (one entry per person: `from`, named as in a message, and all their `emojis`), `retracted` and `attachments` |
 | `states` | One entry per manifest id; unset fields take their defaults |
 
-A state's fields: `key` (the window that is key, by default the manifest's window), `tabs` (conversation variants, the first selected; default `["lena"]`), `overflow` (true when the tabs don't all fit the bar), `lastOutgoingStatus`, `closeAllTabs`, `rooms` (room keys to keep), `unread` (unread counts by conversation variant, such as `{"marco": 3}`), `collapsedGroups`, `selectedContact`, `ownStatus` (`available`, `away`, `xa`, `dnd`, `offline`), `typing` (contacts), `input` (draft text), `editing` (a message id), `hover` (`{"statusPicker": true}`, `{"trafficLights": true}` for the minimize button of the manifest's window, or `{"tab": <variant>}` for a tab in full view), `menu` (`"status"` or `{"message": <id>}`) and `select` (`{"message": <id>, "range": [start, end]}`, UTF-16 offsets with `end` exclusive into a plain message (no `/me` line or reply quote) of the first tab's one-to-one chat, within the first line of an incoming body or an outgoing body that fits on one line without wrapping, starting and ending on a non-space character, dragged with the pointer and checked by copying it). A manifest id without an entry is skipped as "no content entry".
+A state's fields: `key` (the window that is key, by default the manifest's window), `tabs` (conversation variants, the first selected; default `["lena"]`), `overflow` (true when the tabs don't all fit the bar), `lastOutgoingStatus`, `closeAllTabs`, `rooms` (room keys to keep), `unread` (unread counts by conversation variant, such as `{"marco": 3}`), `collapsedGroups`, `selectedContact`, `ownStatus` (`available`, `away`, `xa`, `dnd`, `offline`), `typing` (contacts), `input` (draft text), `editing` (a message id), `replying` (the id of the message a reply is being written to), `hover` (`{"statusPicker": true}`, `{"trafficLights": true}` for the minimize button of the manifest's window, `{"tab": <variant>}` for a tab in full view, or `{"message": <id>}` for a message with the buttons beside it), `menu` (`"status"`, `{"message": <id>}` for the context menu of a plain one-line message in a one-to-one chat, `{"picker": <id>}` for the emoji to react with, or `{"reactions": <id>}` for the list behind "+N" of the only message that has one) and `select` (`{"message": <id>, "range": [start, end]}`, UTF-16 offsets with `end` exclusive into a plain message (no `/me` line, reply quote or reactions) of the first tab's one-to-one chat, within the first line of an incoming body or an outgoing body that fits on one line without wrapping, starting and ending on a non-space character, dragged with the pointer and checked by copying it). A manifest id without an entry is skipped as "no content entry".
+
+The last outgoing message of the first tab must have neither `replyTo` nor `reactions`, since its delivery mark is read from the value of its bubble, which then starts with the quote or is missing.
 
 Tabs past the bar's width are scrolled out of view. Their badge and typing are checked too, but no PNG shows them. For a capture that is to show a tab's badge or typing, pick a tab in full view. Contact rows show unread counts and typing too, and room rows unread counts, with or without a tab. They are checked as well unless the contact's group is collapsed.
 
 ### capture.json
 
-`macOS` (`productVersion`, `buildVersion`), `ducko` (the copy's `version`, `commit`, `dirty` and `sourceDigest`), `displayScale`, `capturedAt`, `appearanceMethod` (`system`), `environment` (interface style and its automatic switching, accent and highlight color, wallpaper tinting, reduce transparency and increase contrast, each null when unset), `content` (`version`, `sha256` of the `content.json` beside it), `captures[]` and `skipped[]` (`id`, `appearance`, `reason`). A capture has `id`, `appearance`, `window`, `file` and `size` in points. Its `layers[]` holds an open menu: `kind: "menu"`, `file`, `offset` from the window's top-left and `size`, in points. A Dock capture adds `tileSize` and `iconRect`, the 128-point icon's rect within the crop.
+`macOS` (`productVersion`, `buildVersion`), `ducko` (the copy's `version`, `commit`, `dirty` and `sourceDigest`), `displayScale`, `capturedAt`, `appearanceMethod` (`system`), `environment` (interface style and its automatic switching, accent and highlight color, wallpaper tinting, reduce transparency and increase contrast, each null when unset), `content` (`version`, `sha256` of the `content.json` beside it), `captures[]` and `skipped[]` (`id`, `appearance`, `reason`). A capture has `id`, `appearance`, `window`, `file` and `size` in points. Its `layers[]` holds an open menu or popover: `kind: "menu"`, `file`, `offset` from the window's top-left and `size`, in points. A Dock capture adds `tileSize` and `iconRect`, the 128-point icon's rect within the crop.
 
-Window PNGs hold the window alone, with transparent corners and no shadow, at the display's scale, tagged with the display's color profile. An open menu is drawn into its window's surface, so no capture holds it alone. The window PNG is taken just before the menu opens. The menu PNG is cut, at the menu's bounds, from a capture of the window with the menu open. Where a menu overhangs its window, its glass shows the VM's plain wallpaper. The Dock PNG is the Dock item's frame rounded outward to whole points, with the Dock set to 128-point tiles and emptied of everything but running apps while capturing. The run restores the Dock's settings afterwards.
+Window PNGs hold the window alone, with transparent corners and no shadow, at the display's scale, tagged with the display's color profile. An open menu or popover is drawn into its window's surface, so no capture holds it alone. The window PNG is taken just before it opens. The menu PNG is the window with it open, as wide and tall as both together. Where a menu overhangs its window, its glass shows the VM's plain wallpaper. The Dock PNG is the Dock item's frame rounded outward to whole points, with the Dock set to 128-point tiles and emptied of everything but running apps while capturing. The run restores the Dock's settings afterwards.
 
 ### Appearance, Caret and Reproducibility
 
@@ -385,11 +390,13 @@ The run sets the system appearance for each pass through System Events and confi
 
 The copy launches with `-NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 0`, which holds a focused field's caret on: five captures 0.3 s apart matched exactly with them, and differed by the caret without them.
 
+The run also turns the system's keyboard navigation off and sets it back afterwards. It is on in the VM, where it draws a focus ring on a popover's first button. The app ignores `-AppleKeyboardUIMode` as a launch argument.
+
 Run `swift scripts/compare.swift <a.png> <b.png> [diff.png]` to compare two runs. It prints the pixels differing by more than 2 in any channel and the largest difference. Given `diff.png`, it draws those pixels in red. Two runs of the same build, content and settings differ only in text anti-aliasing.
 
 ### Adding a State
 
-Add the id to the website's manifest and an entry to `content.json`'s `states`, built from the fields above. When the state needs a mechanism the run lacks, add a `drive.swift` command for it, a live step and a check in `reference.py` (through Accessibility, or a readback such as `select`'s copy where Accessibility can't see the result), and the PNG-only signal to R4. The website's fixtures read only a message's `id`, `from`, `time`, `body`, `status` and `editedSecondsAgo`, so a state that uses `date`, `replyTo`, `retracted` or `attachments` also needs the website to draw them.
+Add the id to the website's manifest and an entry to `content.json`'s `states`, built from the fields above. When the state needs a mechanism the run lacks, add a `drive.swift` command for it, a live step and a check in `reference.py` (through Accessibility, or a readback such as `select`'s copy where Accessibility can't see the result), and the PNG-only signal to R4. The website's fixtures read only a message's `id`, `from`, `time`, `body`, `status`, `editedSecondsAgo`, `replyTo` and `reactions`, so a state that uses `date`, `retracted` or `attachments` also needs the website to draw them.
 
 ### Driving a State by Hand
 
@@ -416,4 +423,4 @@ except R.Skip as skip:
 pid = work.process.pid
 ```
 
-Then use `work.drive(pid, …)` and capture a window by the id `work.windows(pid)` lists with `screencapture -x -o -l <id>`, and call `stop()` at the end. The app shows the VM's current appearance; the appearance argument only names the files. Overrides in `spec` change the state, and a spec its assertions no longer match raises `Skip` after launch. To change the store or defaults beyond the state's fields, do it in the `work.launch` wrapper, which runs after the state's setup: a `room@conference/nick` tab written to `chatSavedTabs` there opens a private chat within a room.
+Then use `work.drive(pid, …)` and capture a window by the id `work.windows(pid)` lists with `screencapture -x -o -l <id>`, and call `stop()` at the end. The app shows the VM's current appearance; the appearance argument only names the files. Keyboard navigation stays as the VM has it, so a popover's first button shows a focus ring. Overrides in `spec` change the state, and a spec its assertions no longer match raises `Skip` after launch. To change the store or defaults beyond the state's fields, do it in the `work.launch` wrapper, which runs after the state's setup: a `room@conference/nick` tab written to `chatSavedTabs` there opens a private chat within a room.

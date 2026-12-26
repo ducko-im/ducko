@@ -56,6 +56,15 @@ def sender(message):
     return message["from"]
 
 
+def reactor(name):
+    if name == "me":
+        return {"isOwn": True, "address": content["account"]["jid"]}
+    if name == "peer":
+        return {"isOwn": False, "address": peer}
+    # The app tells a room's occupants apart by their ids, not by their nicknames.
+    return {"isOwn": False, "address": name, "identity": {"occupantID": "demo-%s" % name.lower()}}
+
+
 def moment_of(message):
     day = message.get("date", presentation["date"])
     return datetime.datetime.fromisoformat("%sT%s" % (day, message["time"])).replace(tzinfo=zone)
@@ -98,6 +107,12 @@ for message in messages:
         edited = now - datetime.timedelta(seconds=message["editedSecondsAgo"])
         lines.append({
             "action": "edit", "body": message["body"], "targetMessageID": message["id"], "timestamp": iso(edited), "type": "amend",
+        })
+    # Each person's emoji are one amendment, and the app shows them in the order the amendments stand in.
+    for reaction in message.get("reactions", []):
+        lines.append({
+            "action": "react", "targetMessageID": message["id"], "timestamp": iso(moment_of(message)), "type": "amend",
+            "reaction": {"reactor": reactor(reaction["from"]), "emojis": reaction["emojis"], "timestamp": iso(moment_of(message))},
         })
     # Retracted at the message's own time, so the relative time its accessibility label reads changes monthly rather
     # than by the minute.

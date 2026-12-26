@@ -23,16 +23,16 @@ import AppKit
 //   drive <pid> select-text <identifier> <incoming|outgoing> <body> <start> <end>   drag across those UTF-16 offsets of
 //                                              a one-to-one message's body, copy, and print what the pasteboard got
 //   drive hover <x> <y>                        move the real pointer there with posted mouse events
-//   drive click <x> <y>                        post a left click there, to whatever lies under it
+//   drive <pid> text-middle <identifier> <incoming|outgoing> <body>   the middle of a one-line message's text: x y
+//   drive click|right-click <x> <y>            post a click there, to whatever lies under it
 //   drive pointer | pointer-restore <x> <y> | parking | scale | appearance
 //   drive dock <title>                         a Dock item's frame in points and its badge: x y w h badge
-//   drive crop <in.png> <out.png> <x> <y> <w> <h>   cut a rectangle in pixels, from the top left
 func fail(_ message: String, code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(code)
 }
 
-let usage = "usage: drive <pid> <command> [arguments], or drive hover|click|pointer|pointer-restore|parking|scale|appearance|dock|crop"
+let usage = "usage: drive <pid> <command> [arguments], or drive hover|click|right-click|pointer|pointer-restore|parking|scale|appearance|dock"
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
@@ -118,13 +118,14 @@ case "hover":
     }
     print("hovered", Int(target.x), Int(target.y))
     exit(0)
-case "click":
+case "click", "right-click":
     guard arguments.count == 3 else { fail(usage, code: 2) }
     let target = CGPoint(x: number(arguments[1]), y: number(arguments[2]))
     postMouseMoved(to: target)
     usleep(50000)
-    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: target, mouseButton: .left)?.post(tap: .cghidEventTap)
+    let isLeft = arguments[0] == "click"
+    for type in isLeft ? [CGEventType.leftMouseDown, .leftMouseUp] : [.rightMouseDown, .rightMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: target, mouseButton: isLeft ? .left : .right)?.post(tap: .cghidEventTap)
         usleep(80000)
     }
     print("clicked", Int(target.x), Int(target.y))
@@ -160,20 +161,6 @@ case "dock":
     let item = first(in: element) { role($0) == "AXDockItem" && attribute($0, kAXTitleAttribute) as? String == arguments[1] }
     guard let item, let rect = frame(item) else { fail("no Dock item: \(arguments[1])") }
     print(rect.minX, rect.minY, rect.width, rect.height, attribute(item, "AXStatusLabel") as? String ?? "-")
-    exit(0)
-case "crop":
-    // sips crops the center instead when both offsets are 0, so a layer at the capture's top left is cut here.
-    guard arguments.count == 7 else { fail(usage, code: 2) }
-    let rect = CGRect(x: number(arguments[3]), y: number(arguments[4]), width: number(arguments[5]), height: number(arguments[6]))
-    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: arguments[1]) as CFURL, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-          let cropped = image.cropping(to: rect), cropped.width == Int(rect.width), cropped.height == Int(rect.height),
-          let destination = CGImageDestinationCreateWithURL(URL(fileURLWithPath: arguments[2]) as CFURL, "public.png" as CFString, 1, nil) else {
-        fail("cannot crop \(arguments[1]) to \(rect)")
-    }
-    CGImageDestinationAddImage(destination, cropped, CGImageSourceCopyPropertiesAtIndex(source, 0, nil))
-    guard CGImageDestinationFinalize(destination) else { fail("cannot write \(arguments[2])") }
-    print("cropped", cropped.width, cropped.height)
     exit(0)
 default:
     break
@@ -224,6 +211,28 @@ func activate() {
 func argument() -> String {
     guard arguments.count == 1 else { fail(usage, code: 2) }
     return arguments[0]
+}
+
+func bodyWidth(_ text: String) -> Double {
+    NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).size().width
+}
+
+// Where the first line of a one-to-one message's text starts, and that line's middle height. The bubble's character
+// bounds all answer with its whole frame, so this comes from the layout and the body's default 13-point system font. An
+// incoming element starts at MessageBubbleView's avatar (AvatarView.defaultSize) and HStack spacing, then BubbleChrome's
+// padding. An outgoing one is the bubble alone, so its text starts at the padding.
+func textStart(of id: String, side: String, body: String) -> CGPoint {
+    let element = require(id)
+    guard let rect = frame(element) else { fail("no frame: \(id)") }
+    guard let value = attribute(element, kAXValueAttribute) as? String else { fail("no value: \(id)") }
+    // The combined element's value is "<body>, [Edited <how long ago>, ]<time>…".
+    guard value.hasPrefix(body) else { fail("\(id) does not show that body") }
+    let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    let textTop = 12 * 0.67
+    return CGPoint(
+        x: side == "incoming" ? rect.minX + 32 + 8 + 12 : rect.minX + 12,
+        y: rect.minY + textTop + (font.ascender - font.descender + font.leading) / 2
+    )
 }
 
 switch command {
@@ -379,30 +388,20 @@ case "type":
         usleep(10000)
     }
     print("typed", text.count)
+case "text-middle":
+    guard arguments.count == 3, ["incoming", "outgoing"].contains(arguments[1]) else { fail(usage, code: 2) }
+    let origin = textStart(of: arguments[0], side: arguments[1], body: arguments[2])
+    print(origin.x + bodyWidth(arguments[2]) / 2, origin.y)
 case "select-text":
     guard arguments.count == 5, ["incoming", "outgoing"].contains(arguments[1]), let start = Int(arguments[3]),
           let end = Int(arguments[4]), start < end else { fail(usage, code: 2) }
-    let element = require(arguments[0])
     let body = arguments[2] as NSString
     guard end <= body.length else { fail("range past the body: \(body.length)") }
-    guard let rect = frame(element) else { fail("no frame: \(arguments[0])") }
-    guard let value = attribute(element, kAXValueAttribute) as? String else { fail("no value: \(arguments[0])") }
-    // The combined element's value is "<body>, [Edited <how long ago>, ]<time>…".
-    guard value.hasPrefix(arguments[2]) else { fail("\(arguments[0]) does not show that body") }
-    // The bubble's character bounds all answer with its whole frame, so the drag is placed from the layout and the
-    // body's default 13-point system font. An incoming element starts at MessageBubbleView's avatar
-    // (AvatarView.defaultSize) and HStack spacing, then BubbleChrome's padding. An outgoing one is the bubble alone,
-    // so its text starts at the padding.
-    let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-    func width(_ text: String) -> Double {
-        NSAttributedString(string: text, attributes: [.font: font]).size().width
-    }
-    let textLeft = arguments[1] == "incoming" ? rect.minX + 32 + 8 + 12 : rect.minX + 12
-    let textTop = 12 * 0.67
+    let origin = textStart(of: arguments[0], side: arguments[1], body: arguments[2])
+    let y = origin.y
     func x(_ offset: Int) -> Double {
-        textLeft + width(body.substring(to: offset))
+        origin.x + bodyWidth(body.substring(to: offset))
     }
-    let y = rect.minY + textTop + (font.ascender - font.descender + font.leading) / 2
     activate()
     let from = CGPoint(x: x(start), y: y), to = CGPoint(x: x(end), y: y)
     postMouseMoved(to: from)

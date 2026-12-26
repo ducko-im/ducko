@@ -11,9 +11,10 @@ Usage: python3 reference.py build-info <work>
   run          captures every manifest state that content.json describes, in each appearance the manifest lists
                for it, into <out>/<id>.<appearance>.png (+ .menu.png), <out>/capture.json and <out>/content.json
 
-The stub must be running on <work>/content.json. The run switches the system appearance, empties the Dock while
-capturing it, moves the real pointer, brings the demo windows to the front and replaces the clipboard, so it belongs in
-the Lume VM. The appearance, the Dock and the pointer go back to how they were when the run ends.
+The stub must be running on <work>/content.json. The run switches the system appearance, turns keyboard navigation off,
+empties the Dock while capturing it, moves the real pointer, brings the demo windows to the front and replaces the
+clipboard, so it belongs in the Lume VM. The appearance, keyboard navigation, the Dock and the pointer go back to how
+they were when the run ends.
 """
 import argparse
 import datetime
@@ -43,13 +44,14 @@ SOURCE_PATHS = ["Sources", "Package.swift", "Package.resolved"]
 APPEARANCE_METHOD = "system"
 # Holds the insertion caret on, so a focused field looks the same in every capture.
 CARET_ARGUMENTS = ["-NSTextInsertionPointBlinkPeriodOn", "100000000", "-NSTextInsertionPointBlinkPeriodOff", "0"]
+# The system's keyboard navigation, which an app reads past its launch arguments.
+KEYBOARD_NAVIGATION = "AppleKeyboardUIMode"
 STATUS_TITLES = {"available": "Available", "away": "Away", "xa": "Extended Away", "dnd": "Do Not Disturb", "offline": "Offline"}
 DEFAULTS = {
     "tabs": ["lena"], "overflow": False, "lastOutgoingStatus": None, "closeAllTabs": False, "rooms": [], "unread": {}, "collapsedGroups": [],
-    "selectedContact": None, "ownStatus": "available", "typing": [], "input": None, "editing": None, "hover": None, "menu": None,
-    "select": None,
+    "selectedContact": None, "ownStatus": "available", "typing": [], "input": None, "editing": None, "replying": None,
+    "hover": None, "menu": None, "select": None,
 }
-MENU_LAYER = 101
 DOCK_TILE_SIZE = 128
 STATE_ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 APPEARANCES = ("light", "dark")
@@ -443,7 +445,11 @@ class Run:
         appearances = []
         for state in self.states:
             appearances += [a for a in state["appearances"] if a not in appearances]
+        keyboard_navigation = defaults_value("-g", KEYBOARD_NAVIGATION)
         try:
+            # Off, as on a new Mac. The VM has it on, which draws a focus ring on a popover's first button.
+            if not self.set_keyboard_navigation(0):
+                fail("keyboard navigation could not be turned off")
             for appearance in appearances:
                 self.set_appearance(appearance)
                 for state in self.states:
@@ -451,11 +457,17 @@ class Run:
                         self.capture_one(state, appearance)
         finally:
             self.work.stop()
+            if not self.set_keyboard_navigation(keyboard_navigation):
+                self.work.log("keyboard navigation could not be set back to %s" % keyboard_navigation)
             self.set_appearance(self.original_appearance)
             self.work.drive("pointer-restore", *self.pointer)
             self.write()
         skipped = [s for s in self.capture["skipped"] if not self.ids or s["id"] in self.ids]
         print("%d captures, %d skipped; see %s" % (len(self.capture["captures"]), len(skipped), os.path.join(self.out, "capture.json")))
+
+    def set_keyboard_navigation(self, value):
+        change = ["delete", "-g", KEYBOARD_NAVIGATION] if value is None else ["write", "-g", KEYBOARD_NAVIGATION, "-int", str(value)]
+        return subprocess.run(["defaults", *change], capture_output=True).returncode == 0
 
     def set_appearance(self, appearance):
         script = 'tell application "System Events" to tell appearance preferences to set dark mode to %s' % str(appearance == "dark").lower()
@@ -494,7 +506,7 @@ class Run:
             self.work.log("%s: captured" % stem)
             return
         self.work.stop()
-        for suffix in [".png", ".menu.png", ".composite.png"]:
+        for suffix in [".png", ".menu.png"]:
             for folder in [self.out, self.work.path]:
                 path = os.path.join(folder, stem + suffix)
                 if os.path.exists(path):
@@ -577,6 +589,9 @@ class Run:
         if spec["editing"]:
             work.drive(pid, "show-menu", "message-bubble-%s" % spec["editing"])
             work.drive(pid, "pick", "Edit")
+        if spec["replying"]:
+            work.drive(pid, "show-menu", "message-bubble-%s" % spec["replying"])
+            work.drive(pid, "pick", "Reply")
         if spec["select"]:
             selection = spec["select"]
             conversation = conversations[spec["tabs"][0]]
@@ -605,10 +620,11 @@ class Run:
                 target = ["window-button", state["window"], "minimize"]
             elif hover.get("statusPicker"):
                 target = ["frame", "status-picker"]
+            elif hover.get("message"):
+                target = ["frame", "message-bubble-%s" % hover["message"]]
             else:
                 target = ["frame", "chat-tab-%s" % peer_jid(content, conversations[hover["tab"]])]
-            x, y, w, h = map(float, work.drive(pid, *target).split())
-            work.drive("hover", x + w / 2, y + h / 2)
+            self.point_at(pid, *target)
 
         self.step = "assert"
         for name, check, seconds in self.assertions(pid, spec, tab_jids):
@@ -622,7 +638,7 @@ class Run:
         work.log("%s: window %s frame %s" % (stem, state["window"], window_frame))
         menu = spec["menu"]
         if menu:
-            anchor = "status-picker" if menu == "status" else "message-bubble-%s" % menu["message"]
+            anchor = "status-picker" if menu == "status" else "message-bubble-%s" % next(iter(menu.values()))
             work.log("%s: anchor %s frame %s" % (stem, anchor, work.drive(pid, "frame", anchor)))
 
         self.step = "capture"
@@ -638,38 +654,61 @@ class Run:
             "size": {"width": w, "height": h}, "layers": [],
         }
 
-        # An open menu draws into its window's surface, so no capture holds it alone. Its layer is cut from a capture of
-        # the window with the menu open.
+        # An open menu or popover draws into its window's surface, so no capture holds it alone. Its layer is the window
+        # with it open, which also shows what the window draws only then, such as the buttons beside the message.
         if menu:
             self.step = "menu"
-            if menu == "status":
-                work.drive(pid, "press", "status-picker")
-            else:
-                work.drive(pid, "show-menu", "message-bubble-%s" % menu["message"])
-            if not wait_until(lambda: any(r["layer"] == MENU_LAYER and r["onscreen"] for r in work.windows(pid)), 5):
-                raise Skip("no layer-%d window" % MENU_LAYER)
+            before = {r["id"] for r in work.windows(pid) if r["onscreen"]}
+
+            def opened():
+                return next((r for r in work.windows(pid) if r["onscreen"] and r["id"] not in before), None)
+
+            self.open_menu(pid, menu, conversations[spec["tabs"][0]])
+            if not wait_until(lambda: opened() is not None, 5):
+                raise Skip("nothing opened")
             time.sleep(1)
-            menu_row = next((r for r in work.windows(pid) if r["layer"] == MENU_LAYER and r["onscreen"]), None)
+            menu_row = opened()
             if not menu_row:
                 raise Skip("the menu closed")
             mx, my, mw, mh = menu_row["frame"]
             ux, uy = min(x, mx), min(y, my)
             union = (ux, uy, max(x + w, mx + mw) - ux, max(y + h, my + mh) - uy)
-            composite = stem + ".composite.png"
-            self.screenshot(window_options, union, composite)
             files.append(stem + ".menu.png")
-            scale = self.scale
-            work.drive("crop", os.path.join(work.path, composite), os.path.join(work.path, files[1]),
-                       round((mx - ux) * scale), round((my - uy) * scale), round(mw * scale), round(mh * scale))
-            os.remove(os.path.join(work.path, composite))
+            self.screenshot(window_options, union, files[1])
             entry["layers"].append({
-                "kind": "menu", "file": files[1], "offset": {"x": mx - x, "y": my - y}, "size": {"width": mw, "height": mh},
+                "kind": "menu", "file": files[1], "offset": {"x": ux - x, "y": uy - y}, "size": {"width": union[2], "height": union[3]},
             })
 
         for name in files:
             shutil.move(os.path.join(work.path, name), os.path.join(self.out, name))
         work.stop()
         return entry
+
+    def open_menu(self, pid, menu, conversation):
+        """Opens what a state's `menu` names. The pointer ends in the menu bar, so it highlights nothing."""
+        work = self.work
+        if menu == "status":
+            work.drive(pid, "press", "status-picker")
+            return
+        if "message" in menu:
+            # A right-click opens the menu at the pointer, while AXShowMenu opens it somewhere else in the row.
+            message = next(m for m in conversation["messages"] if m["id"] == menu["message"])
+            side = "outgoing" if message["from"] == "me" else "incoming"
+            bubble = "message-bubble-%s" % message["id"]
+            work.drive("right-click", *work.drive(pid, "text-middle", bubble, side, message["body"]).split())
+        elif "picker" in menu:
+            self.point_at(pid, "frame", "message-bubble-%s" % menu["picker"])
+            if not wait_until(lambda: self.quiet(pid, "exists", "message-hover-react") == "true", 5):
+                raise Skip("no React button at the message")
+            self.point_at(pid, "frame", "message-hover-react", clicks=True)
+        else:
+            work.drive(pid, "press", "message-reactions-more")
+        work.drive("hover", *self.parking)
+
+    def point_at(self, pid, *target, clicks=False):
+        """Moves the pointer to the middle of the frame that `drive` prints for `target`, and clicks there with `clicks`."""
+        x, y, w, h = map(float, self.work.drive(pid, *target).split())
+        self.work.drive("click" if clicks else "hover", x + w / 2, y + h / 2)
 
     def set_dock(self, captured):
         """Sets the Dock to DOCK_TILE_SIZE tiles, or back to the operator's own settings.
@@ -802,6 +841,10 @@ class Run:
             checks.append(("message-field holds the input", lambda: self.quiet(pid, "value", "message-field") == spec["input"], 5))
         if spec["editing"]:
             checks.append(("message-edit-field shown", lambda: self.quiet(pid, "exists", "message-edit-field") == "true", 5))
+        if spec["replying"]:
+            checks.append(("reply-compose-bar shown", lambda: self.quiet(pid, "exists", "reply-compose-bar") == "true", 5))
+        if (spec["hover"] or {}).get("message"):
+            checks.append(("message-hover-more shown", lambda: self.quiet(pid, "exists", "message-hover-more") == "true", 5))
         if spec["selectedContact"]:
             row = "contact-row-%s" % contact_jid(content, spec["selectedContact"])
             checks.append(("%s selected" % row, lambda: self.quiet(pid, "selected", row) == "true", 5))

@@ -114,6 +114,50 @@
         { "id": "A794F77F-B6FE-451F-955E-59ADB93A5376", "stanzaID": "demo-2", "from": "Marco", "time": "13:41:30", "body": "No bread! Peas are better for ducks." },
         { "id": "6D7F6D85-D1A7-4A0D-9D01-6A933E96FE8F", "stanzaID": "demo-3", "from": "Priya", "time": "13:42:12", "body": "Oats work too 🌾" }
       ]
+    },
+    "lena-reactions": {
+      "peer": "lena",
+      "kind": "chat",
+      "messages": [
+        {
+          "id": "1D41CE6C-38F0-49E1-9C9B-73D250F13765", "stanzaID": "demo-1", "from": "peer", "time": "14:03:40", "body": "Meeting at the pond at six. Are you in? 🦆",
+          "reactions": [{ "from": "me", "emojis": ["👍"] }]
+        },
+        {
+          "id": "8B63B439-0F43-423D-A60B-1B41D660062A", "stanzaID": "demo-2", "from": "me", "time": "14:05:12", "body": "Sounds good! I'll bring coffee ☕️", "status": "read",
+          "reactions": [{ "from": "peer", "emojis": ["❤️"] }]
+        },
+        {
+          "id": "1A908D76-D97C-4AD5-A768-399C9AE44989", "stanzaID": "demo-3", "from": "peer", "time": "14:05:48", "body": "Perfect. Jonas is bringing snacks.",
+          "reactions": [{ "from": "peer", "emojis": ["😋"] }, { "from": "me", "emojis": ["😋", "🎉"] }]
+        },
+        { "id": "D8AC3BD8-9682-40BB-ABB9-5EA600F08565", "stanzaID": "demo-4", "from": "me", "time": "14:07:05", "body": "See you there!", "status": "sent" }
+      ]
+    },
+    "lena-replies": {
+      "peer": "lena",
+      "kind": "chat",
+      "messages": [
+        { "id": "D533A9EF-685F-45E6-9120-36A90C72ACB7", "stanzaID": "demo-1", "from": "peer", "time": "14:03:40", "body": "Meeting at the pond at six. Are you in? 🦆" },
+        { "id": "ECFB48E1-8893-448D-8148-88B89CF03CA8", "stanzaID": "demo-2", "from": "me", "time": "14:05:12", "body": "Count me in!", "status": "read", "replyTo": "D533A9EF-685F-45E6-9120-36A90C72ACB7" },
+        { "id": "A31C4960-67BE-49F5-92DA-DAB104DE57D9", "stanzaID": "demo-3", "from": "peer", "time": "14:05:48", "body": "Perfect. Jonas is bringing snacks.", "replyTo": "ECFB48E1-8893-448D-8148-88B89CF03CA8" },
+        { "id": "3766FCE4-440F-4E5F-89C6-6E2F92F0A4A0", "stanzaID": "demo-4", "from": "me", "time": "14:07:05", "body": "See you there!", "status": "sent" }
+      ]
+    },
+    "pondclub-reactions": {
+      "peer": "pondclub",
+      "kind": "room",
+      "messages": [
+        { "id": "4FD543B4-6767-4C60-B6DE-F9A1B1375E44", "stanzaID": "demo-1", "from": "Lena", "time": "13:40:05", "body": "Who's bringing bread on Saturday?" },
+        {
+          "id": "980A1C23-B158-43DF-B650-B3CC3577065C", "stanzaID": "demo-2", "from": "Marco", "time": "13:41:30", "body": "No bread! Peas are better for ducks.",
+          "reactions": [{ "from": "Lena", "emojis": ["👍", "🦆", "😂"] }, { "from": "Priya", "emojis": ["👍", "💚", "👏"] }, { "from": "me", "emojis": ["👍", "🎉", "🤝"] }]
+        },
+        {
+          "id": "DA69B6D5-547E-4A00-8319-C68E1B0AE0B2", "stanzaID": "demo-3", "from": "Priya", "time": "13:42:12", "body": "Oats work too 🌾",
+          "reactions": [{ "from": "Marco", "emojis": ["👀"] }]
+        }
+      ]
     }
   },
   "states": {
@@ -151,6 +195,14 @@
     "chat-context-menu": { "menu": { "message": "DFDEEC2D-F214-4EC0-B9DA-28C3A3C666E2" } },
     "chat-editing": { "editing": "DFDEEC2D-F214-4EC0-B9DA-28C3A3C666E2" },
     "chat-offline": { "ownStatus": "offline" },
+    "chat-reactions": { "tabs": ["lena-reactions"] },
+    "chat-room-reactions": { "tabs": ["pondclub-reactions"], "rooms": ["pondclub"] },
+    "chat-reactions-list": { "tabs": ["pondclub-reactions"], "rooms": ["pondclub"], "menu": { "reactions": "980A1C23-B158-43DF-B650-B3CC3577065C" } },
+    "chat-hover-bar": { "hover": { "message": "77F4A4F0-D4CF-4BB0-83F4-732151064E23" } },
+    "chat-hover-bar-outgoing": { "hover": { "message": "507D1303-3020-44E8-ADCB-23F97C550EAD" } },
+    "chat-reaction-picker": { "tabs": ["lena-reactions"], "menu": { "picker": "1D41CE6C-38F0-49E1-9C9B-73D250F13765" } },
+    "chat-replying": { "replying": "77F4A4F0-D4CF-4BB0-83F4-732151064E23" },
+    "chat-replies": { "tabs": ["lena-replies"] },
     "dock-badge": { "key": "chat", "unread": { "marco": 3 } }
   }
 }
