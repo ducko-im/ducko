@@ -27,7 +27,8 @@ if len(sys.argv) == 2:
 listener = socket.socket()
 listener.bind(('127.0.0.1', 0))
 listener.listen(1)
-listener.settimeout(8)
+# Long enough for a test that starts a second peer before it connects to this one, also on a loaded machine.
+listener.settimeout(60)
 _, metadata = identity_metadata(root)
 print(json.dumps(dict(metadata, port=listener.getsockname()[1])), flush=True)
 opening = b"<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'>"
