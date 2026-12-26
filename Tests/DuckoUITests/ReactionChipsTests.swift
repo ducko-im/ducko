@@ -215,11 +215,12 @@ struct ImageFooterLayoutTests {
         #expect(time.maxX <= 118.5 && time.maxY <= 118.5)
     }
 
-    /// The narrowest chat window has tiles of about this width.
+    /// The narrowest chat window has tiles of about this width. An odd width puts the tile on a half point where a point is
+    /// one pixel.
     @Test func `one emoji with a count shares the line with a plain time in the narrowest window too`() throws {
         let both = frames(people: [2], message: image(isOutgoing: false, isEncrypted: false), tileWidth: 101)
 
-        #expect(try #require(both.chips).maxY == 97)
+        #expect(try abs(#require(both.chips).maxY - 97) < 1)
     }
 
     @Test func `one emoji with a count too wide for the line goes behind "+1" and stays level with the time`() throws {
