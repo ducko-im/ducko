@@ -384,6 +384,9 @@ struct ContactListTableView: NSViewRepresentable {
             guard generation == resizeGeneration else { return }
             let heldLayoutWidth = layoutWidth != 0
             endResize()
+            // The table takes its rows' new height at once, and then grows with the window as well, which leaves empty space to
+            // scroll into. Tiling takes that second growth back.
+            tableView?.tile()
             if heldLayoutWidth { refreshPersistingCells(newRows: rows) }
         }
 

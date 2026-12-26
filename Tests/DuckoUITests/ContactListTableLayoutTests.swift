@@ -102,7 +102,7 @@ struct ContactListTableLayoutTests {
         #expect(list.table.rect(ofRow: 1).height == list.table.rect(ofRow: 0).height)
     }
 
-    @Test(.enabled(if: NSScreen.main != nil && CGDisplayIsAsleep(CGMainDisplayID()) == 0, "Window animations need a display that is awake")) func `the window stays free to grow until the last of two overlapping resizes ends`() async throws {
+    @Test(.animatesWindows) func `the window stays free to grow until the last of two overlapping resizes ends`() async throws {
         let room = try room("lobby")
         let list = try list(showing: [room])
         let gate = try #require(list.window.delegate as? ContactListResizeGate)
@@ -112,15 +112,33 @@ struct ContactListTableLayoutTests {
         #expect(gate.allowProgrammaticResize)
         try list.change(to: [first] + (0 ..< 4).map { try contact("contact\($0)") } + [room])
 
-        let deadline = ContinuousClock.now + .seconds(10)
-        while gate.allowProgrammaticResize, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(!gate.allowProgrammaticResize)
+        try await eventually { !gate.allowProgrammaticResize }
         #expect(list.host.frame.height == list.table.rect(ofRow: 5).maxY)
         // What the table takes for visible is what shows again.
         list.window.setContentSize(NSSize(width: list.host.frame.width, height: 80))
         list.window.layoutIfNeeded()
         #expect(list.table.visibleRect.height == 80)
+    }
+
+    @Test(.animatesWindows) func `a list that grew with its window has nothing to scroll`() async throws {
+        let first = try contact("alice")
+        let list = try list(showing: [first])
+        let gate = try #require(list.window.delegate as? ContactListResizeGate)
+        let clipView = try #require(list.table.superview)
+
+        // A list that has already grown once is likelier to grow too far.
+        for count in [2, 5] {
+            try list.change(to: [first] + (0 ..< count).map { try contact("contact\($0)") })
+            try await eventually { !gate.allowProgrammaticResize }
+            list.window.layoutIfNeeded()
+            #expect(clipView.bounds.height == list.table.rect(ofRow: count).maxY)
+            #expect(list.table.frame.height == clipView.bounds.height)
+        }
+    }
+}
+
+private extension Trait where Self == ConditionTrait {
+    static var animatesWindows: Self {
+        .enabled(if: NSScreen.main != nil && CGDisplayIsAsleep(CGMainDisplayID()) == 0, "Window animations need a display that is awake")
     }
 }
