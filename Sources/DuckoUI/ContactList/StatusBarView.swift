@@ -64,8 +64,7 @@ struct StatusBarView: View {
                     } label: {
                         MenuStatusRow(
                             status: environment.presenceService.displayedPresence(for: account.id).status,
-                            label: account.displayTitle,
-                            mark: .none
+                            label: account.displayTitle
                         )
                     }
                 }
@@ -120,14 +119,10 @@ struct StatusBarView: View {
             Divider()
             ForEach(PresenceService.PresenceStatus.selectableCases, id: \.self) { status in
                 ForEach(preferences.savedMessages(for: status), id: \.self) { message in
-                    Button {
+                    MenuStatusToggle(
+                        status: status, label: message, mark: StatusSummary.mark(for: status, message: message, presences: presences)
+                    ) {
                         environment.applyGlobalStatus(status, message: message)
-                    } label: {
-                        MenuStatusRow(
-                            status: status,
-                            label: message,
-                            mark: StatusSummary.mark(for: status, message: message, presences: presences)
-                        )
                     }
                 }
             }

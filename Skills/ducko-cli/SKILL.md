@@ -97,6 +97,7 @@ REPL mode. Connects once, then accepts commands on stdin:
 - `/unblock <jid>` — unblock exactly that entry, as `blocklist remove` does
 - `/blocklist` — fetch and show the block list, as `blocklist list` does
 - `/avatar [jid]` — view avatar info (own if no JID, contact's if given)
+- `/avatar remove` — remove your own avatar, as `avatar remove` does
 - `/profile` — view own vCard profile
 - `/connection-info` — show TLS connection info (protocol, cipher, certificate)
 - `/encrypt <jid> on|off` — toggle OMEMO encryption for a conversation. `off` also keeps a contact's encrypted message from switching it back on.
@@ -406,6 +407,14 @@ Publish own avatar from an image file, converted to PNG and scaled down to at mo
 ducko avatar set photo.png
 ```
 
+### `avatar remove`
+
+Remove own avatar from PEP and the vCard, as My Profile does. Prints `Avatar removed.` (JSON: `action: remove_avatar`), also when there was none. When the server keeps the picture in the vCard, contacts can still see it, and the command exits 1 with `Error: The server kept the picture in your profile, so contacts can still see it`. When only the picture data may have stayed on the server, the avatar is removed all the same, and the command exits 1 with `Error: Your picture was removed, but the server kept a copy of it`.
+
+```
+ducko avatar remove
+```
+
 ### `account register --server <domain> --username <user> --password <pw> [--email <email>] [--host <host>] [--port <port>]`
 
 Register a new account on a server via XEP-0077 In-Band Registration. Fetches the server's form first and registers on the same connection, then saves the account locally and signs in. With `--host`, and `--port` when given, every connection goes through that endpoint. As in `account add`, a bare `--port` without `--host` is rejected, and `--port` must be between 1 and 65535. When the form asks for more than username, password and email, or for an email `--email` did not give, the command prints it. It does the same with a fresh form when the server refuses the registration. It then prompts for the form's fields as `/submit-registration` does, with the given values filled in. When stdin is not a terminal, the command can submit the form without printing it or prompting, and then reads nothing piped on stdin. It does so only when the form, with the flags' and the server's values, already holds every required value and does not send the user to a web page, and the server has refused nothing yet. `openfire.ducko.test`'s form is one such case. A refusal of that submission ends the command with the error. A form that only names a web page is printed, and the command exits 1. The new account starts with PLAIN allowed, since the registration already gave the server the password over TLS. A sign-in that verifies a SCRAM server signature turns it off (see `account set`).
@@ -652,7 +661,7 @@ A send that skips any recipient device, the contact's or the account's own, such
 
 `interactive` and `room join` print an `omemo_setup` record for each setup attempt's outcome, with `account`, `status` (`complete`, `incomplete` or `refused`) and, for `refused`, the server's `condition`. Other commands print none.
 
-A confirmation or single answer is a `command_result` record: an `action`, its fields and the human `message`. For example `{"action":"block","jid":"carol@example.com","message":"Blocked carol@example.com.","type":"command_result"}`. The actions are `block`, `unblock`, `add_bookmark`, `remove_bookmark`, `save_avatar` and `publish_avatar` (with `hash` and `size`, and `save_avatar` adding `path` and `mime_type`), and `register_account`.
+A confirmation or single answer is a `command_result` record: an `action`, its fields and the human `message`. For example `{"action":"block","jid":"carol@example.com","message":"Blocked carol@example.com.","type":"command_result"}`. The actions are `block`, `unblock`, `add_bookmark`, `remove_bookmark`, `save_avatar` and `publish_avatar` (with `hash` and `size`, and `save_avatar` adding `path` and `mime_type`), `remove_avatar`, and `register_account`.
 
 `interactive` adds `unregister_account` (with `result`: `cancelled`, or `unregistered` with `history_deleted`), `submit_registration`, `change_password`, `send_file_directly`, `accept_transfer`, `decline_transfer`, `cancel_transfer`, `retry_transfer` (with `offer_id`), `decline_call` (with `call_id` and `from`), `save_encrypted_file` (with `path`), `react` (with `original_id`, `emoji`, `added`, and `encrypted`, which is `"true"` when the reaction went out encrypted), `retract`, `edit`, `get_preference` and `set_preference` (with `key` and `enabled`), `set_encryption`, `set_pinned` (with `pinned`), `set_muted` (with `muted`), `move_pin` (with `direction`: `up` or `down`), `share_status` (with `jid` and `result`: `approved`, `pre_approval_sent`, `already_shared` or `already_pre_approved`), `ask_to_see` (with `jid`), `retry_omemo_setup` (with `account`), `send_presence`, `approve_subscription`, `deny_subscription`, `leave_room`, `remove_room` (with `room` and `history_deleted`), `destroy_room`, `current_room`, `grant_voice`, `revoke_voice`, `kick`, `submit_room_config`, `set_affiliation` (with `room`, `jid` and `affiliation`), `moderate`, `send_private_message`, `own_avatar` and `avatar`. There, `help` prints one `{"text":"...","type":"help"}` record, and `/affiliations` prints an `affiliation_group` record (`affiliation`, `count`) before one `affiliation` record (`jid`, `affiliation`, `nickname`) per entry, for each affiliation it lists. `/transfers` prints one `transfer` record per transfer, with `file_name`, `file_size`, `file_size_bytes`, `direction`, `method`, `state` and `account`, and `sid` and `offer_id` once set. `state` is a token such as `transferring`, and `progress`, `bytes_per_second`, `seconds_remaining`, `url`, `reason` or `path` come in fields of their own.
 

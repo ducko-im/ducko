@@ -68,7 +68,7 @@ extension ChatService {
     /// The contact or occupant a chat state from `sender` comes from. An occupant writes from the room's address, with
     /// their nickname as the resource.
     func chatStatePeer(_ sender: JID, accountID: UUID) -> ChatRecipient {
-        if case let .full(occupant) = sender, isOpenRoom(occupant.bareJID, accountID: accountID) {
+        if case let .full(occupant) = sender, isRoom(occupant.bareJID, accountID: accountID) {
             return .occupant(occupant)
         }
         return .contact(sender.bareJID)
@@ -93,11 +93,7 @@ extension ChatService {
         if let occupantNickname {
             return FullJID(bareJID: jid, resourcePart: occupantNickname).map(ChatRecipient.occupant)
         }
-        return isOpenRoom(jid, accountID: accountID) ? .room(jid) : .contact(jid)
-    }
-
-    private func isOpenRoom(_ jid: BareJID, accountID: UUID) -> Bool {
-        openConversations.contains { $0.jid == jid && $0.type == .groupchat && $0.accountID == accountID }
+        return isRoom(jid, accountID: accountID) ? .room(jid) : .contact(jid)
     }
 
     /// Sends `state` to `recipient` unless it is the last state sent there. Once chat states no longer go there, the

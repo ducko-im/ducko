@@ -24,7 +24,7 @@ extension DuckoIntegrationTests.CLILayer {
         }
 
         @Test(.timeLimit(.minutes(2)))
-        @MainActor func `avatar set publishes an image that avatar get round-trips`() async throws {
+        @MainActor func `avatar set publishes an image that avatar get round-trips and avatar remove takes away`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice])
 
@@ -89,6 +89,7 @@ extension DuckoIntegrationTests.CLILayer {
                     #expect(sha1Hex(Array(savedData)) == String(publishedHash))
 
                     try await expectJSONSave(cli: cli)
+                    try await expectRemoval(cli: cli)
                 }
             }
         }
@@ -105,6 +106,14 @@ extension DuckoIntegrationTests.CLILayer {
             #expect(saved.count == 1, Comment(rawValue: json.stdout))
             #expect(saved.first?["action"] == "save_avatar")
             #expect(saved.first?["path"] == jsonPath.path)
+        }
+
+        @MainActor private func expectRemoval(cli: CLIProcess) async throws {
+            let removed = try await cli.run(["avatar", "remove"])
+            #expect(removed.exitCode == 0, Comment(rawValue: removed.stderr))
+            #expect(removed.stdout.contains("Avatar removed."))
+            let fetched = try await cli.run(["avatar", "get", TestCredentials.alice.jid])
+            #expect(fetched.stdout.contains("No avatar found"))
         }
     }
 }

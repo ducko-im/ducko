@@ -367,6 +367,21 @@ struct TranscriptRowsTests {
         #expect(row.replyQuote?.previewText == "the answer")
     }
 
+    /// A retraction empties the message, so its text would leave the quote blank.
+    @Test func `a reply to a retracted message says so in its quote`() {
+        var quoted = message(at: 0, body: "")
+        quoted.isRetracted = true
+        var reply = message(at: 10, body: "the reply")
+        reply.replyToID = quoted.stanzaID
+
+        guard case let .message(row) = rows([quoted, reply])[1].kind else {
+            Issue.record("Expected a message row")
+            return
+        }
+
+        #expect(row.replyQuote?.previewText == "This message was retracted")
+    }
+
     /// A 1:1 chat stores both messages under the contact's address, a room's private chat under the occupant's nickname.
     @Test(arguments: [
         ("bob@example.com", "bob@example.com/phone", false), ("bob@example.com", "alice@example.com", true),

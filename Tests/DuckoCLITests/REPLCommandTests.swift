@@ -219,7 +219,7 @@ Commands:
   /calls                   List open calls
   /decline-call [id]       Decline an incoming call
   /rooms [service]         Discover available rooms
-  /avatar [jid]            View avatar info (own or contact's)
+  /avatar [jid|remove]     View avatar info (own or contact's), or remove your own
   /connection-info         Show TLS connection info
   /encrypt <jid> on|off    Toggle OMEMO encryption for a conversation
   /pin <jid> on|off|up|down  Pin or unpin a contact or room, or move a pin one place

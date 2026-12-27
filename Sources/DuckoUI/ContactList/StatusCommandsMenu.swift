@@ -27,10 +27,8 @@ public struct StatusCommandsMenu: View {
         Group {
             StatusMenuSections {
                 ForEach(PresenceService.PresenceStatus.allCases, id: \.self) { status in
-                    Button {
+                    MenuStatusToggle(status: status, label: status.displayName, mark: StatusSummary.mark(for: status, presences: presences)) {
                         apply(status)
-                    } label: {
-                        MenuStatusRow(status: status, label: status.displayName, mark: StatusSummary.mark(for: status, presences: presences))
                     }
                     .keyboardShortcut(status == .available ? KeyboardShortcut("y", modifiers: [.command, .shift]) : nil)
                     .accessibilityIdentifier("status-menu-\(status.rawValue)")

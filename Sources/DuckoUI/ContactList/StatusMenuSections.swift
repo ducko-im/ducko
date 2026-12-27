@@ -28,10 +28,8 @@ struct GlobalStatusRows: View {
 
     var body: some View {
         ForEach(PresenceService.PresenceStatus.allCases, id: \.self) { status in
-            Button {
+            MenuStatusToggle(status: status, label: status.displayName, mark: StatusSummary.mark(for: status, presences: presences)) {
                 environment.applyGlobalStatus(status, message: nil)
-            } label: {
-                MenuStatusRow(status: status, label: status.displayName, mark: StatusSummary.mark(for: status, presences: presences))
             }
         }
     }
@@ -47,14 +45,12 @@ private struct AccountStatusMenu: View {
             let displayed = environment.presenceService.displayedPresence(for: account.id).status
             Menu {
                 ForEach(PresenceService.PresenceStatus.allCases, id: \.self) { status in
-                    Button {
+                    MenuStatusToggle(status: status, label: status.displayName, mark: status == displayed ? .checked : .none) {
                         environment.applyAccountStatus(status, accountID: account.id)
-                    } label: {
-                        MenuStatusRow(status: status, label: status.displayName, mark: status == displayed ? .checked : .none)
                     }
                 }
             } label: {
-                MenuStatusRow(status: displayed, label: account.displayTitle, mark: .none)
+                MenuStatusRow(status: displayed, label: account.displayTitle)
             }
         }
     }

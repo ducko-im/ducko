@@ -142,6 +142,9 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     /// What a message that `mayNotHaveBeenSent` is marked with.
     public static let unconfirmedNotice = "This message may not have been sent"
 
+    /// What a retracted message shows in place of its text.
+    public static let retractedNotice = "This message was retracted"
+
     /// What an undecryptable message shows in place of its text.
     public var undecryptableNotice: String {
         (undecryptableReason ?? .decryptionFailed).text

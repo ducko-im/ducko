@@ -62,6 +62,16 @@ func handleAvatarREPLCommand(_ arguments: String, context: REPLContext) async {
         return
     }
 
+    if arguments == "remove" {
+        do {
+            try await context.environment.avatarService.removeAvatar(accountID: context.accountID)
+            print(context.formatter.formatCommandResult(.avatarRemoved))
+        } catch {
+            print(context.formatter.formatError(error))
+        }
+        return
+    }
+
     guard let jid = BareJID.parse(arguments) else {
         print(context.formatter.formatError(CLIError.invalidJID(arguments)))
         return

@@ -133,7 +133,7 @@ struct REPLCommand {
             case .calls: ["  /calls                   List open calls"]
             case .declineCall: ["  /decline-call [id]       Decline an incoming call"]
             case .rooms: ["  /rooms [service]         Discover available rooms"]
-            case .avatar: ["  /avatar [jid]            View avatar info (own or contact's)"]
+            case .avatar: ["  /avatar [jid|remove]     View avatar info (own or contact's), or remove your own"]
             case .connectionInfo: ["  /connection-info         Show TLS connection info"]
             case .encrypt: ["  /encrypt <jid> on|off    Toggle OMEMO encryption for a conversation"]
             case .pin: ["  /pin <jid> on|off|up|down  Pin or unpin a contact or room, or move a pin one place"]

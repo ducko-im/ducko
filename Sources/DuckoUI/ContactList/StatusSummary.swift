@@ -20,16 +20,16 @@ enum StatusSummary {
     }
 
     /// Checked when every enabled account shows `status`, mixed when only some do.
-    static func mark(for status: PresenceService.PresenceStatus, presences: Presences) -> MenuStatusRow.Mark {
+    static func mark(for status: PresenceService.PresenceStatus, presences: Presences) -> MenuStatusToggle.Mark {
         mark(matching: presences.count { $0.status == status }, of: presences.count)
     }
 
     /// Checked when every enabled account shows `status` with `message`, mixed when only some do.
-    static func mark(for status: PresenceService.PresenceStatus, message: String, presences: Presences) -> MenuStatusRow.Mark {
+    static func mark(for status: PresenceService.PresenceStatus, message: String, presences: Presences) -> MenuStatusToggle.Mark {
         mark(matching: presences.count { $0.status == status && $0.message == message }, of: presences.count)
     }
 
-    private static func mark(matching count: Int, of total: Int) -> MenuStatusRow.Mark {
+    private static func mark(matching count: Int, of total: Int) -> MenuStatusToggle.Mark {
         if count == 0 { return .none }
         return count == total ? .checked : .mixed
     }

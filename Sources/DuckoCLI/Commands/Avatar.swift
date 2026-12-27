@@ -9,7 +9,7 @@ extension DuckoCLI {
         static let configuration = CommandConfiguration(
             commandName: "avatar",
             abstract: "Manage user avatars",
-            subcommands: [Get.self, Set.self]
+            subcommands: [Get.self, Set.self, Remove.self]
         )
 
         struct Get: AsyncParsableCommand {
@@ -77,6 +77,26 @@ extension DuckoCLI {
                     let avatar = try await env.avatarService.publishAvatar(imageData: imageData, accountID: selectedAccount.id)
 
                     print(formatter.formatCommandResult(.avatarPublished(hash: avatar.hash, size: avatar.data.count)))
+                }
+            }
+        }
+
+        struct Remove: AsyncParsableCommand {
+            static let configuration = CommandConfiguration(
+                abstract: "Remove own avatar"
+            )
+
+            @OptionGroup var global: GlobalOptions
+
+            @OptionGroup var accountOption: AccountOption
+
+            func run() async throws {
+                let formatter = global.formatter
+
+                try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
+                    try await env.avatarService.removeAvatar(accountID: selectedAccount.id)
+
+                    print(formatter.formatCommandResult(.avatarRemoved))
                 }
             }
         }

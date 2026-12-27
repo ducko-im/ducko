@@ -236,7 +236,7 @@ struct AccountServiceBrowserSignInTests {
         }
         // Every failure revokes the candidate once. After a failed afterConnect, the candidate is already the committed
         // grant.
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
         #expect(try await harness.store.fetchAccounts().isEmpty)
         #expect(harness.service.accounts.isEmpty)
@@ -252,7 +252,7 @@ struct AccountServiceBrowserSignInTests {
             _ = try await harness.service.addBrowserAccount(address: browserJID.description)
         }
         #expect(try await base.fetchAccounts().isEmpty)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
 
         persistence.failsRelink.withLock { $0 = false }
@@ -320,7 +320,7 @@ struct AccountServiceBrowserSignInTests {
         await candidateClient?.disconnect()
         try await Task.sleep(for: .milliseconds(100))
         #expect(await harness.factory.requests.count == 2)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try await harness.store.fetchAccounts().isEmpty)
     }
 
@@ -341,7 +341,7 @@ struct AccountServiceBrowserSignInTests {
         #expect(pendingAtTeardown.first == false)
         try await Task.sleep(for: .milliseconds(100))
         #expect(await factory.requests.count == 2)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try await harness.store.fetchAccounts().isEmpty)
     }
 
@@ -398,7 +398,7 @@ struct AccountServiceBrowserSignInTests {
         #expect(harness.provider.refreshedTokens.isEmpty)
         #expect(harness.service.browserSignInNeeded == [id])
         #expect(hookCalls == 0)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         #expect(await harness.factory.bearerTokens == [candidateAccess])
     }
@@ -416,7 +416,7 @@ struct AccountServiceBrowserSignInTests {
         try await eventually { harness.isConnected(id) }
         #expect(await factory.bearerTokens == [storedAccess, candidateAccess, storedAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         await harness.service.disconnect(accountID: id)
     }
 
@@ -432,7 +432,7 @@ struct AccountServiceBrowserSignInTests {
         #expect(await !candidateTransport.isConnected)
         #expect(harness.service.client(for: id) == nil)
         #expect(!harness.isConnected(id))
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
     }
 
@@ -465,7 +465,7 @@ struct AccountServiceBrowserSignInTests {
         await release.signal()
 
         await #expect(throws: CancellationError.self) { try await signingIn.value }
-        #expect(harness.provider.revokedTokens == [storedRefresh, candidateRefresh])
+        #expect(harness.provider.revokedTokens == [storedRefresh, storedAccess, candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
         #expect(await harness.factory.bearerTokens.isEmpty)
     }
@@ -486,7 +486,7 @@ struct AccountServiceBrowserSignInTests {
 
         await #expect(throws: CancellationError.self) { try await signingIn.value }
         try await Task.sleep(for: .milliseconds(100))
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(await harness.factory.bearerTokens == [storedAccess])
         guard case .disconnected = harness.service.connectionStates[id] else {
             Issue.record("Expected the account to stay disconnected, got \(String(describing: harness.service.connectionStates[id]))")
@@ -688,8 +688,8 @@ struct AccountServiceBrowserSignInTests {
 
         try await harness.service.deleteAccount(id)
 
-        #expect(harness.provider.revokedTokens == [storedRefresh])
-        #expect(storedAtRevocation.withLock { $0 } == [true])
+        #expect(harness.provider.revokedTokens == [storedRefresh, storedAccess])
+        #expect(storedAtRevocation.withLock { $0 } == [true, true])
         #expect(try harness.storedGrant == nil)
         #expect(harness.service.browserSignInNeeded.isEmpty)
     }
@@ -709,7 +709,7 @@ struct AccountServiceBrowserSignInTests {
 
         try await harness.service.deleteAccount(id)
 
-        #expect(reportedAtRevocation.withLock { $0 } == [[id]])
+        #expect(reportedAtRevocation.withLock { $0 } == [[id], [id]])
         #expect(reported.withLock { $0 } == [id])
     }
 

@@ -63,8 +63,8 @@ extension OMEMOModule {
         return isStarted
     }
 
-    /// Waits while an attempt runs and no identity is installed, so an encryption or reset started meanwhile uses the
-    /// identity the attempt installs. Returns at once otherwise.
+    /// Waits while an attempt runs and no identity is installed, so an encryption, a reset or the reading of an archived
+    /// message started meanwhile uses the identity the attempt installs. Returns at once otherwise.
     package func awaitIdentityIfSettingUp() async {
         while state.withLock({ $0.ownIdentity == nil && $0.attemptInFlight }) {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in

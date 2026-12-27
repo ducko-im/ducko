@@ -420,7 +420,7 @@ extension AccountService {
         }
     }
 
-    /// Revokes the grant's refresh token, else its access token, waiting a bounded time. A failure is only logged.
+    /// Revokes the grant's tokens, waiting a bounded time. A failure is only logged.
     private func revoke(_ grant: SSOGrant) async {
         let tokenClient = ssoTokenClient
         await runBounded(within: revocationDeadline) {

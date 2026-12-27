@@ -31,7 +31,7 @@ struct AccountServiceBrowserSignInRollbackTests {
         #expect(isSetupFailure(error), Comment(rawValue: "\(error)"))
         try await eventually { harness.isConnected(id) }
         #expect(await harness.factory.bearerTokens == [storedAccess, candidateAccess, storedAccess])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         await harness.service.disconnect(accountID: id)
     }
@@ -54,7 +54,7 @@ struct AccountServiceBrowserSignInRollbackTests {
         // Without the sign-in probe's empty token.
         let secrets = await harness.factory.secrets.filter { $0 != .bearerToken("") }
         #expect(secrets == [.password("secret"), .bearerToken(candidateAccess), .password("secret")])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
         #expect(harness.credentials.loadPassword(for: browserJID.description) == "secret")
         #expect(try await harness.store.fetchAccounts().first?.signInMethod == .password)
@@ -71,7 +71,7 @@ struct AccountServiceBrowserSignInRollbackTests {
         }))
 
         #expect(error is TestError)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
         let id = try #require(try await harness.store.fetchAccounts().first?.id)
         #expect(harness.service.client(for: id) == nil)
@@ -92,7 +92,7 @@ struct AccountServiceBrowserSignInRollbackTests {
         }))
 
         #expect(error is TestError)
-        #expect(harness.provider.revokedTokens == ["rotated-refresh"])
+        #expect(harness.provider.revokedTokens == ["rotated-refresh", "rotated-access"])
         #expect(try harness.storedGrant == nil)
     }
 
@@ -109,7 +109,7 @@ struct AccountServiceBrowserSignInRollbackTests {
         }))
 
         #expect(error is TestError)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         harness.credentials.failSecretReads(false)
         #expect(try harness.storedGrant == nil)
     }
@@ -131,7 +131,7 @@ struct AccountServiceBrowserSignInRollbackTests {
         #expect(error is TestError)
         #expect(try await harness.store.fetchAccounts().map(\.id) == [replacement.id])
         #expect(try harness.storedGrant?.refreshToken == storedRefresh)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -147,7 +147,7 @@ struct AccountServiceBrowserSignInRollbackTests {
         }))
 
         #expect(error is TestError)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
     }
 
@@ -161,7 +161,7 @@ struct AccountServiceBrowserSignInRollbackTests {
 
         try await harness.service.deleteAccount(account.id)
 
-        #expect(harness.provider.revokedTokens == [storedRefresh])
+        #expect(harness.provider.revokedTokens == [storedRefresh, storedAccess])
         #expect(try harness.storedGrant == nil)
         #expect(try await harness.store.fetchAccounts().isEmpty)
     }

@@ -48,8 +48,7 @@ $(ducko_as_resolve_account_item extraMenu accountLabel "menu-bar menu" true)
             click accountItem
             delay 0.2
             try
-                -- Match by prefix because the active row carries a trailing checkmark in its title.
-                click (first menu item of menu 1 of accountItem whose name starts with statusLabel)
+                click (first menu item of menu 1 of accountItem whose name is statusLabel)
             on error
                 key code 53
                 return "ERROR: Status " & statusLabel & " not found in the submenu for " & accountLabel

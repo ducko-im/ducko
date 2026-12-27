@@ -93,7 +93,7 @@ struct MessageContentView: View {
                 }
 
                 if message.isRetracted {
-                    noticeBubble("This message was retracted", tooltip: retractedTooltip, accessibilityLabel: retractedAccessibilityLabel)
+                    noticeBubble(ChatMessage.retractedNotice, tooltip: retractedTooltip, accessibilityLabel: retractedAccessibilityLabel)
                         .messageHoverAnchor()
                         .accessibilityIdentifier("retracted-message")
                 } else if message.isUndecryptable {
@@ -341,7 +341,7 @@ struct MessageContentView: View {
     }
 
     private var retractedAccessibilityLabel: String? {
-        message.retractedAt.map { "This message was retracted \($0.formatted(.relative(presentation: .named)))" }
+        message.retractedAt.map { "\(ChatMessage.retractedNotice) \($0.formatted(.relative(presentation: .named)))" }
     }
 }
 

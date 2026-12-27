@@ -46,6 +46,7 @@ enum CLICommandResult {
     case avatar(jid: String, hash: String, mimeType: String, size: Int)
     case avatarSaved(path: String, hash: String, mimeType: String, size: Int)
     case avatarPublished(hash: String, size: Int)
+    case avatarRemoved
     case bookmarkAdded(jid: String)
     case bookmarkRemoved(jid: String)
     case accountRegistered(jid: String)
@@ -112,6 +113,7 @@ enum CLICommandResult {
         case let .avatar(jid, hash, mimeType, size): "Avatar for \(jid):\n  Hash: \(hash)\n  Type: \(mimeType)\n  Size: \(size) bytes"
         case let .avatarSaved(path, hash, mimeType, size): "Saved avatar to \(path)\nHash: \(hash)\nType: \(mimeType)\nSize: \(size) bytes"
         case let .avatarPublished(hash, size): "Avatar published successfully.\nHash: \(hash)\nSize: \(size) bytes"
+        case .avatarRemoved: "Avatar removed."
         case let .bookmarkAdded(jid): "Added bookmark for \(jid)."
         case let .bookmarkRemoved(jid): "Removed bookmark for \(jid)."
         case let .accountRegistered(jid): "Account registered: \(jid)"

@@ -67,7 +67,7 @@ extension DuckoIntegrationTests.CLILayer {
         }
 
         @Test(.timeLimit(.minutes(2)))
-        func `deleting an account revokes its refresh token`() async throws {
+        func `deleting an account revokes its refresh token and its access token`() async throws {
             try await CLIProcess.withProcess { cli in
                 let alice = TestCredentials.alice
                 try await requireSuccess(signInThroughBrowser(cli, ["account", "add", alice.jid, "--sso", "--no-browser"], as: alice))
@@ -80,7 +80,13 @@ extension DuckoIntegrationTests.CLILayer {
                 let control = try await refresh(current, clientID: clientID, at: tokenEndpoint)
                 #expect(control.status == 200)
                 let rotated = try #require(control.json["refresh_token"] as? String)
+                let accessToken = try #require(control.json["access_token"] as? String)
+                // The provider still knows the access token from before the refresh, so the later refusal comes from the
+                // revocation too.
+                let revocationEndpoint = try #require((grant["revocation_endpoint"] as? String).flatMap(URL.init(string:)))
+                #expect(try await revoke(#require(grant["access_token"] as? String), clientID: clientID, at: revocationEndpoint) == 200)
                 grant["refresh_token"] = rotated
+                grant["access_token"] = accessToken
                 try writeGrantJSON(grant, cli, jid: alice.jid)
 
                 let deleted = try await cli.run(["account", "delete", alice.jid])
@@ -89,6 +95,7 @@ extension DuckoIntegrationTests.CLILayer {
                 let afterDelete = try await refresh(rotated, clientID: clientID, at: tokenEndpoint)
                 #expect(afterDelete.status == 400)
                 #expect(afterDelete.json["error"] as? String == "invalid_grant")
+                #expect(try await revoke(accessToken, clientID: clientID, at: revocationEndpoint) == 500)
             }
         }
 
@@ -189,14 +196,6 @@ private struct ProviderLogin {
         return (data, http)
     }
 
-    private func formPost(_ url: URL, _ fields: [(String, String)]) -> URLRequest {
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(formEncoded(fields).utf8)
-        return request
-    }
-
     private static func inputs(in html: String) -> [[String: String]] {
         html.matches(of: /<input\b[^>]*>/).map { tag in
             Dictionary(tag.output.matches(of: /([a-zA-Z_-]+)="([^"]*)"/).map { (String($0.output.1), String($0.output.2)) }) { first, _ in first }
@@ -217,15 +216,27 @@ private func formEncoded(_ fields: [(String, String)]) -> String {
         .joined(separator: "&")
 }
 
-/// Refreshes `refreshToken` at the provider directly, as Ducko's token client does.
-private func refresh(_ refreshToken: String, clientID: String, at tokenEndpoint: URL) async throws -> (status: Int, json: [String: Any]) {
-    var request = URLRequest(url: tokenEndpoint)
+private func formPost(_ url: URL, _ fields: [(String, String)]) -> URLRequest {
+    var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-    request.httpBody = Data(formEncoded([("grant_type", "refresh_token"), ("refresh_token", refreshToken), ("client_id", clientID)]).utf8)
+    request.httpBody = Data(formEncoded(fields).utf8)
+    return request
+}
+
+/// Refreshes `refreshToken` at the provider directly, as Ducko's token client does.
+private func refresh(_ refreshToken: String, clientID: String, at tokenEndpoint: URL) async throws -> (status: Int, json: [String: Any]) {
+    let request = formPost(tokenEndpoint, [("grant_type", "refresh_token"), ("refresh_token", refreshToken), ("client_id", clientID)])
     let (data, response) = try await URLSession.shared.data(for: request)
     let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     return try (#require(response as? HTTPURLResponse).statusCode, json)
+}
+
+/// Revokes `token` at the provider directly. Prosody answers 200, or 500 for a token it no longer knows.
+private func revoke(_ token: String, clientID: String, at endpoint: URL) async throws -> Int {
+    let request = formPost(endpoint, [("token", token), ("client_id", clientID)])
+    let (_, response) = try await URLSession.shared.data(for: request)
+    return try #require(response as? HTTPURLResponse).statusCode
 }
 
 // MARK: - Profile credentials file

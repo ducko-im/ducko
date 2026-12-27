@@ -52,9 +52,8 @@ on run argv
                         click (last menu item of statusMenu whose name is "Available")
                     end if
                 else
-                    -- Status rows come first, so the first match is the row rather than the toggle. Match by prefix
-                    -- because a marked row carries a trailing checkmark or dash in its title.
-                    click (first menu item of statusMenu whose name starts with statusLabel)
+                    -- Status rows come first, so the first match is the row rather than the toggle.
+                    click (first menu item of statusMenu whose name is statusLabel)
                 end if
             on error
                 return "ERROR: Status menu item for " & statusAction & " not found or disabled"

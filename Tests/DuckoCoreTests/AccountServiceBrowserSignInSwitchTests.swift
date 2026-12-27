@@ -44,7 +44,7 @@ struct AccountServiceBrowserSignInSwitchTests {
         #expect(AccountService.isCredentialsRejected(error))
         #expect(harness.provider.refreshedTokens.isEmpty)
         #expect(harness.service.browserSignInNeeded.isEmpty)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
         #expect(harness.credentials.loadPassword(for: browserJID.description) == "secret")
         #expect(try await harness.store.fetchAccounts().first?.signInMethod == .password)
@@ -67,7 +67,7 @@ struct AccountServiceBrowserSignInSwitchTests {
         #expect(harness.credentials.loadPassword(for: browserJID.description) == "secret")
         #expect(try await harness.store.fetchAccounts().first?.signInMethod == .password)
         #expect(harness.service.accounts.first?.signInMethod == .password)
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(await harness.factory.secrets == [
             .password("secret"), .bearerToken(""), .bearerToken(candidateAccess), .password("secret")
         ])
@@ -144,7 +144,7 @@ struct AccountServiceBrowserSignInSwitchTests {
         await release.signal()
 
         await #expect(throws: CancellationError.self) { try await switching.value }
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant == nil)
         #expect(await harness.factory.bearerTokens.isEmpty)
     }

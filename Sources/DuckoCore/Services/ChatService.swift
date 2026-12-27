@@ -219,10 +219,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// newer lock.
     func learnResourceLock(from: JID, accountID: UUID, sequence: UInt64) {
         // A groupchat/MUC sender (room@conference/nick) must never move the 1:1 lock. Callers route room messages
-        // elsewhere, and this guard, the groupchat-conversation check `shouldSkipRawMessage` uses, keeps it so for any
-        // caller.
+        // elsewhere, and this guard keeps it so for any caller.
         let bareJID = from.bareJID
-        if openConversations.contains(where: { $0.jid == bareJID && $0.type == .groupchat && $0.accountID == accountID }) { return }
+        if isRoom(bareJID, accountID: accountID) { return }
         if let owning = lockSequenceByPeer[accountID]?[bareJID], sequence < owning { return }
         lockSequenceByPeer[accountID, default: [:]][bareJID] = sequence
         switch from {
@@ -1745,8 +1744,13 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         if message.hasClassifiedEvent { return true }
         // A room private message without a muc#user element, handled by .mucPrivateMessageReceived
         guard message.messageType == .chat || message.messageType == .normal, let from = message.from, case .full = from else { return false }
-        let roomJID = from.bareJID
-        return openConversations.contains { $0.jid == roomJID && $0.type == .groupchat && $0.accountID == accountID }
+        return isRoom(from.bareJID, accountID: accountID)
+    }
+
+    /// Whether `jid` is a room the account is in or joining, or has a loaded chat with. `ducko room join` only visits a
+    /// room and stores it without loading it, so there only the room module knows the room.
+    func isRoom(_ jid: BareJID, accountID: UUID) -> Bool {
+        accountService?.roomModule(for: accountID)?.isInRoom(jid) == true || openConversations.room(with: jid, accountID: accountID) != nil
     }
 
     public func loadMessages(for conversationID: UUID) async -> [ChatMessage] {

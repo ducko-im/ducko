@@ -190,6 +190,28 @@ enum OMEMOServiceSetupTests {
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
 
+        /// Catch-up overtakes the setup of a new device, whose archived messages were encrypted before it existed.
+        @Test func `An archived message read on a new device waits for its setup, and is not for this device`() async throws {
+            let harness = try await EncryptedSendHarness.connect(newDevice: true)
+            await harness.transport.waitForBlockedSend()
+            let message = makeEncryptedStanza(from: .bare(peer), id: "m1", senderDeviceID: 200)
+
+            let read = Task {
+                await harness.omemoService.decryptArchivedMessage(
+                    message, sender: nil, isRoomPrivateMessage: false, allowsKeyExchange: true, accountID: harness.accountID
+                )
+            }
+            try await eventually { await harness.identityWaiters() == 1 }
+            await harness.transport.releaseBlockedSends()
+
+            let content = try #require(await read.value)
+            guard case .undecryptable(.notForThisDevice) = content else {
+                Issue.record("The message reads as \(content)")
+                return
+            }
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
         private func ownListReads(_ harness: EncryptedSendHarness) async -> Int {
             await harness.transport.sentBytes.count { EncryptedSendHarness.isOwnListRead(String(decoding: $0, as: UTF8.self)) }
         }

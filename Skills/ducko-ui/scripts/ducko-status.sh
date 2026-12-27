@@ -57,10 +57,9 @@ on run argv
             end try
             set openedMenus to openedMenus & menus
             set clicked to false
-            -- Match by prefix because a marked row carries a trailing checkmark or dash in its title.
             repeat with m in openedMenus
                 try
-                    set matches to (menu items of m whose name starts with targetLabel)
+                    set matches to (menu items of m whose name is targetLabel)
                     if (count of matches) > 0 then
                         click (item 1 of matches)
                         set clicked to true

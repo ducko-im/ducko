@@ -519,10 +519,11 @@ Observed with the macOS 27 SDK, in a view-based table that gets its row heights 
 - Check where the row views are sent right after the change. Their positions after the animation can be right without the fix in a window that is never on screen.
 - To reproduce a bug that shows only on screen without disturbing the user, order a window front with `alphaValue = 0` and `ignoresMouseEvents = true`, and sample `layer?.presentation()`.
 
-### Color of a borderless Menu
+### Color and width of a borderless Menu
 
 - A borderless `Menu` draws its label and arrow in the tint, or in the text color when none is set, and ignores the label's `foregroundStyle`. Color it with `.tint(_:)` on the menu, inside any `.sheet` or tooltip modifier so those don't inherit it.
 - Write `.menuStyle(.button).buttonStyle(.borderless)`, since `.menuStyle(.borderlessButton)` is soft-deprecated (the compiler does not warn). With `.buttonStyle(.plain)` the label keeps its own color, but the arrow is gone.
+- When the label of a borderless `Menu` is a symbol, the menu draws the bare symbol and drops an overlay or a hidden symbol that reserves width there. When the symbol changes and one is wider, reserve the width outside, with `.fixedSize().frame(minWidth:alignment:)` on the menu, where `minWidth` is the whole menu's width with the wider symbol, arrow included.
 
 ---
 

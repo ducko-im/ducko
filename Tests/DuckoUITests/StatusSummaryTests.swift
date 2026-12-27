@@ -26,11 +26,11 @@ struct StatusSummaryTests {
     }
 
     @Test(arguments: [
-        (PresenceService.PresenceStatus.available, MenuStatusRow.Mark.mixed),
+        (PresenceService.PresenceStatus.available, MenuStatusToggle.Mark.mixed),
         (.offline, .mixed),
         (.away, .none)
     ])
-    func `a status some accounts show is mixed`(status: PresenceService.PresenceStatus, expected: MenuStatusRow.Mark) {
+    func `a status some accounts show is mixed`(status: PresenceService.PresenceStatus, expected: MenuStatusToggle.Mark) {
         #expect(StatusSummary.mark(for: status, presences: Self.shown(.available, .offline)) == expected)
     }
 

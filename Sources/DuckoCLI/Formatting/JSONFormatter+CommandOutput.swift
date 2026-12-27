@@ -53,9 +53,9 @@ extension JSONFormatter {
         case let .privateMessageSent(nickname): ["action": "send_private_message", "nickname": nickname]
         case let .ownAvatar(hash): ["action": "own_avatar", "hash": hash]
         case let .avatar(jid, hash, mimeType, size): ["action": "avatar", "jid": jid, "hash": hash, "mime_type": mimeType, "size": "\(size)"]
-        case let .avatarSaved(path, hash, mimeType, size):
-            ["action": "save_avatar", "path": path, "hash": hash, "mime_type": mimeType, "size": "\(size)"]
+        case let .avatarSaved(path, hash, mimeType, size): ["action": "save_avatar", "path": path, "hash": hash, "mime_type": mimeType, "size": "\(size)"]
         case let .avatarPublished(hash, size): ["action": "publish_avatar", "hash": hash, "size": "\(size)"]
+        case .avatarRemoved: ["action": "remove_avatar"]
         case let .bookmarkAdded(jid): ["action": "add_bookmark", "jid": jid]
         case let .bookmarkRemoved(jid): ["action": "remove_bookmark", "jid": jid]
         case let .accountRegistered(jid): ["action": "register_account", "jid": jid]

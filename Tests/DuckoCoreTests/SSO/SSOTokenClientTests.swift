@@ -167,14 +167,25 @@ struct SSOTokenClientTests {
     }
 
     @Test
-    func `Revocation sends the refresh token, else the access token`() async throws {
+    func `Revocation sends the refresh token, then the access token`() async throws {
         let http = ScriptedSSOHTTPClient { _ in (200, [String: String]()) }
         let client = Self.client(http)
         try await client.revoke(SSOFixtures.grant(access: "a", refresh: "r"))
         try await client.revoke(SSOFixtures.grant(access: "a", refresh: nil))
         let fields = http.requests.map { SSOFixtures.formFields($0) }
-        #expect(fields.map { $0["token"] } == [["r"], ["a"]])
-        #expect(fields.map { $0["token_type_hint"] } == [["refresh_token"], ["access_token"]])
+        #expect(fields.map { $0["token"] } == [["r"], ["a"], ["a"]])
+        #expect(fields.map { $0["token_type_hint"] } == [["refresh_token"], ["access_token"], ["access_token"]])
         #expect(http.requests.allSatisfy { $0.url == URL(string: "https://auth.example.com/oauth2/revoke") })
+    }
+
+    @Test
+    func `A refused refresh token doesn't keep the access token from being revoked`() async {
+        let http = ScriptedSSOHTTPClient { request in
+            SSOFixtures.formFields(request)["token"] == ["r"] ? (503, [String: String]()) : (200, [String: String]())
+        }
+        await #expect(throws: SSOError.providerUnreachable) {
+            try await Self.client(http).revoke(SSOFixtures.grant(access: "a", refresh: "r"))
+        }
+        #expect(http.requests.map { SSOFixtures.formFields($0)["token"] } == [["r"], ["a"]])
     }
 }

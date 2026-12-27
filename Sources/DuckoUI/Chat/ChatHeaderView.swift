@@ -239,6 +239,9 @@ struct ChatHeaderView: View {
             .menuStyle(.button)
             .buttonStyle(.borderless)
             .fixedSize()
+            // As wide as the menu is with the open lock, the wider symbol, so that switching encryption moves no button
+            // beside it. Room reserved around the symbol in the label has no effect, because the menu draws the bare symbol.
+            .frame(minWidth: 36, alignment: .leading)
             // A borderless menu draws its label in the tint and ignores a foreground style.
             .tint(conversation.encryptionEnabled ? Color.green : .secondary)
             .tooltip("Encryption")

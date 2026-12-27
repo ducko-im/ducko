@@ -15,10 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep your IP address from people outside your contacts when you call or answer them, unless you agree to a direct connection
 - Show missed calls and how long calls lasted in the chat, in step with your other devices
 - Add `/calls` and `/decline-call` to `ducko interactive`, and show calls in the CLI's history
+- Remove your own photo with `ducko avatar remove`, or `/avatar remove` in `ducko interactive`
 
 ### Changed
 
 - Show a reply's quote inside its bubble instead of above it
+- Mark the current status with the system's checkmark in the status menus, so that VoiceOver can read which one is set
 
 ### Fixed
 
@@ -31,6 +33,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Take a chat's notifications out of Notification Center once you have read it, here or on another device
 - Stop counting a message as unread once it was deleted, and take its notification back
 - Take a file offer's notification back once you have answered the offer or it has ended
+- Say in a reply's quote that the quoted message was retracted, instead of leaving the quote empty
+- Keep the buttons in a chat's header in place when you switch encryption on or off
+- Say that older encrypted messages were not encrypted for this device when you first sign in on a new Mac, instead of that they could not be decrypted
+- Sign Ducko out completely at your sign-in provider when you remove an account that signs in with the browser
+- Keep a room's private message out of the room's own history when it arrives during `ducko room join`
 
 ## [0.24.0] - 2026-12-26
 

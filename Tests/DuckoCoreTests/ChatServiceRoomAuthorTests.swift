@@ -206,6 +206,22 @@ enum ChatServiceRoomAuthorTests {
     }
 
     @MainActor
+    struct RawPrivateMessage {
+        /// `ducko room join` stores the room without loading it, so only the room's module knows it.
+        @Test
+        func `A private message without a muc#user element is left to its own event in a room whose chat is not loaded`() async throws {
+            let harness = try await JoinedRoom.join(features: [], revealsJIDs: false)
+            #expect(harness.chatService.openConversations.isEmpty)
+
+            let message = roomStanza(from: "bob", id: "m1", body: "psst", occupantID: nil, type: .chat)
+            await harness.chatService.handleEvent(.messageReceived(message), accountID: harness.accountID)
+
+            #expect(await harness.transcripts.messages.isEmpty)
+            await harness.disconnect()
+        }
+    }
+
+    @MainActor
     struct OccupantIDRoomWithoutStanzaIDs {
         enum Delivery: CaseIterable {
             case room, privateMessage, privateCarbon

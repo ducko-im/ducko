@@ -26,7 +26,7 @@ Use this file to find component-specific guidance. Each entry lists when to use 
 - Matched transitions: `matched-transitions.md` — Use for smooth source-to-destination animations.
 - Deep links and URL routing: `deeplinks.md` — Use for in-app navigation from URLs.
 - Title menus: `title-menus.md` — Use for filter or context menus in the navigation title.
-- Menu bar commands: `menu-bar.md` — Use when adding or customizing macOS/iPadOS menu bar commands, or when a macOS `Menu` item needs a colored dot, an image or a checkmark.
+- Menu bar commands: `menu-bar.md` — Use when adding or customizing macOS/iPadOS menu bar commands, or when a macOS `Menu` item needs a colored dot, an image or a checkmark, or a test has to read or pick one.
 - Loading & placeholders: `loading-placeholders.md` — Use for redacted skeletons, empty states, and loading UX.
 - Lightweight clients: `lightweight-clients.md` — Use for small, closure-based API clients injected into stores.
 - Async state and task lifecycle: `async-state.md` — Use for `.task`/`.task(id:)`, cancellation, and debounced async work.

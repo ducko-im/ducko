@@ -19,10 +19,4 @@ struct SSOGrantTests {
         let description = String(describing: SSOFixtures.grant(access: "sentinel-access", refresh: "sentinel-refresh"))
         #expect(!description.contains("sentinel"))
     }
-
-    @Test
-    func `The longest-lived token is revoked`() {
-        #expect(SSOFixtures.grant(access: "a", refresh: "r").revocableToken == ("r", "refresh_token"))
-        #expect(SSOFixtures.grant(access: "a", refresh: nil).revocableToken == ("a", "access_token"))
-    }
 }

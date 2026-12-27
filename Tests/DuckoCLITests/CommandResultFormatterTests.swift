@@ -107,6 +107,7 @@ struct CommandResultFormatterTests {
                     ["action": "save_avatar", "path": "/tmp/a.png", "hash": "abc", "mime_type": "image/png", "size": "42"]),
         Expectation(.avatarPublished(hash: "abc", size: 42), "Avatar published successfully.\nHash: abc\nSize: 42 bytes",
                     ["action": "publish_avatar", "hash": "abc", "size": "42"]),
+        Expectation(.avatarRemoved, "Avatar removed.", ["action": "remove_avatar"]),
         Expectation(.bookmarkAdded(jid: "r@muc.example.com"), "Added bookmark for r@muc.example.com.", ["action": "add_bookmark", "jid": "r@muc.example.com"]),
         Expectation(.bookmarkRemoved(jid: "r@muc.example.com"), "Removed bookmark for r@muc.example.com.", ["action": "remove_bookmark", "jid": "r@muc.example.com"]),
         Expectation(.accountRegistered(jid: "bob@example.com"), "Account registered: bob@example.com", ["action": "register_account", "jid": "bob@example.com"])

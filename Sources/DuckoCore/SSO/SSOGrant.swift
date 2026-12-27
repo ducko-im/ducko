@@ -24,9 +24,11 @@ struct SSOGrant: Codable, Sendable, Equatable {
         case refreshToken = "refresh_token"
     }
 
-    /// The token that ends the most when revoked: the refresh token, else the access token.
-    var revocableToken: (token: String, hint: String) {
-        if let refreshToken { (refreshToken, "refresh_token") } else { (accessToken, "access_token") }
+    /// The tokens to revoke, the longest-lived first. A provider may keep the access token valid when only the refresh
+    /// token is revoked, as Prosody does.
+    var revocableTokens: [(token: String, hint: String)] {
+        guard let refreshToken else { return [(accessToken, "access_token")] }
+        return [(refreshToken, "refresh_token"), (accessToken, "access_token")]
     }
 }
 

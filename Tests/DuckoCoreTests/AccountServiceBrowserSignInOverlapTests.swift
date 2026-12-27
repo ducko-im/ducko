@@ -34,7 +34,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         case .browser:
             #expect(try harness.storedGrant?.refreshToken == storedRefresh)
         }
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(await harness.factory.bearerTokens.isEmpty)
     }
 
@@ -55,12 +55,14 @@ struct AccountServiceBrowserSignInOverlapTests {
         let signingIn = Task { try await harness.service.signInWithBrowser(accountID: id) }
         await revoking.wait()
         await harness.service.disconnect(accountID: id)
+        // Once for each of the grant's tokens.
+        await revoked.signal()
         await revoked.signal()
 
         #expect(try await boundedFailure(of: signingIn) != nil)
         try await Task.sleep(for: .milliseconds(100))
         #expect(await factory.bearerTokens == [storedAccess, candidateAccess])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         guard case .disconnected = harness.service.connectionStates[id] else {
             Issue.record("Expected the account to stay disconnected, got \(String(describing: harness.service.connectionStates[id]))")
@@ -88,7 +90,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         #expect(await session.isConnected)
         #expect(harness.isConnected(id))
         #expect(await harness.factory.bearerTokens == [candidateAccess, storedAccess])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         await harness.service.disconnect(accountID: id)
     }
@@ -132,7 +134,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         let error = try #require(await boundedFailure(of: signingIn))
         #expect(error is CancellationError)
         #expect(harness.isConnected(id))
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         await harness.service.disconnect(accountID: id)
     }
@@ -162,7 +164,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         #expect(error is CancellationError)
         try await Task.sleep(for: .milliseconds(100))
         #expect(await harness.factory.bearerTokens == [storedAccess, candidateAccess])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         guard case .disconnected = harness.service.connectionStates[id] else {
             Issue.record("Expected the account to stay disconnected, got \(String(describing: harness.service.connectionStates[id]))")
@@ -192,7 +194,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         #expect(!(error is CancellationError), Comment(rawValue: "\(error)"))
         try await eventually { harness.isConnected(id) }
         #expect(await harness.factory.bearerTokens == [storedAccess, candidateAccess, storedAccess])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         await harness.service.disconnect(accountID: id)
     }
@@ -219,7 +221,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         try await secondSigningIn.value
         try await eventually { harness.isConnected(id) }
         #expect(await harness.factory.bearerTokens == [candidateAccess, "second-access"])
-        #expect(provider.revokedTokens == [candidateRefresh])
+        #expect(provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.refreshToken == "second-refresh")
         await harness.service.disconnect(accountID: id)
     }
@@ -242,7 +244,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         let error = try #require(await boundedFailure(of: signingIn))
         #expect(error is CancellationError)
         #expect(await harness.factory.bearerTokens == [storedAccess])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         guard case .disconnected = harness.service.connectionStates[id] else {
             Issue.record("Expected the account to stay disconnected, got \(String(describing: harness.service.connectionStates[id]))")
@@ -268,6 +270,8 @@ struct AccountServiceBrowserSignInOverlapTests {
         await revoking.wait()
         try await harness.service.connect(accountID: id)
         try await eventually { harness.isConnected(id) }
+        // Once for each of the grant's tokens.
+        await revoked.signal()
         await revoked.signal()
 
         // The operation lost the account to that connect, so it reports a cancellation rather than its rejection.
@@ -299,7 +303,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         #expect(error is CancellationError)
         try await Task.sleep(for: .milliseconds(100))
         #expect(await harness.factory.bearerTokens == [storedAccess])
-        #expect(harness.provider.revokedTokens == [candidateRefresh])
+        #expect(harness.provider.revokedTokens == [candidateRefresh, candidateAccess])
         #expect(try harness.storedGrant?.accessToken == storedAccess)
         #expect(!harness.isConnected(id))
     }
@@ -380,7 +384,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         try await connecting.value
         try await eventually { harness.isConnected(id) }
         #expect(await harness.factory.bearerTokens == [refreshedAccess])
-        #expect(provider.revokedTokens == [candidateRefresh])
+        #expect(provider.revokedTokens == [candidateRefresh, candidateAccess])
         await harness.service.disconnect(accountID: id)
     }
 
@@ -411,7 +415,7 @@ struct AccountServiceBrowserSignInOverlapTests {
         }
         #expect(try await harness.store.fetchAccounts().map(\.id) == [other.id])
         #expect(try harness.storedGrant?.refreshToken == storedRefresh)
-        #expect(harness.provider.revokedTokens == (method == .browser ? [candidateRefresh] : []))
+        #expect(harness.provider.revokedTokens == (method == .browser ? [candidateRefresh, candidateAccess] : []))
         #expect(await harness.factory.bearerTokens.isEmpty)
     }
 

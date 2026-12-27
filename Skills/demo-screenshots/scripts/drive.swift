@@ -16,7 +16,7 @@ import AppKit
 //   drive <pid> window-button <scene> <close|minimize|zoom>   that traffic light's frame; fails while something covers it
 //   drive <pid> select-row|selected <identifier>
 //   drive <pid> press|show-menu <identifier>   perform AXPress or AXShowMenu on the element, e.g. to open its menu
-//   drive <pid> pick <title>                   press the open menu's item with that title, ignoring its checkmark
+//   drive <pid> pick <title>                   press the open menu's item with exactly that title
 //   drive <pid> action <identifier> <name>     perform the element's named action, e.g. "Close Tab"
 //   drive <pid> type <text> [--focused]        type into the focused message field, or with --focused into whatever
 //                                              field has the keyboard, such as a search field
@@ -332,11 +332,8 @@ case "press", "show-menu":
     print(command == "press" ? "pressed" : "shown")
 case "pick":
     let title = argument()
-    // A status row carries its checkmark as U+FFFC, stripped so the marked row still matches. The comparison is
-    // exact, so "Away" does not match "Extended Away".
     func matches(_ element: AXUIElement) -> Bool {
-        guard role(element) == kAXMenuItemRole, let itemTitle = attribute(element, kAXTitleAttribute) as? String else { return false }
-        return itemTitle.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines) == title
+        role(element) == kAXMenuItemRole && attribute(element, kAXTitleAttribute) as? String == title
     }
     var item: AXUIElement?
     _ = waitUntil {

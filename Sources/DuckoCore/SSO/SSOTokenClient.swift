@@ -42,11 +42,23 @@ struct SSOTokenClient {
         return refreshed
     }
 
-    /// Revokes the grant's longest-lived token where the provider lists a revocation endpoint.
+    /// Revokes the grant's tokens where the provider lists a revocation endpoint. A token that cannot be revoked does not
+    /// keep the next one from being tried, and the first failure is thrown at the end.
     func revoke(_ grant: SSOGrant) async throws {
         guard let endpoint = grant.revocationEndpoint else { return }
-        let (token, hint) = grant.revocableToken
-        let request = URLRequest.formPost(to: endpoint, [("token", token), ("token_type_hint", hint), ("client_id", grant.clientID)])
+        var firstFailure: (any Error)?
+        for (token, hint) in grant.revocableTokens {
+            do {
+                try await revoke(token, hint: hint, clientID: grant.clientID, at: endpoint)
+            } catch {
+                firstFailure = firstFailure ?? error
+            }
+        }
+        if let firstFailure { throw firstFailure }
+    }
+
+    private func revoke(_ token: String, hint: String, clientID: String, at endpoint: URL) async throws {
+        let request = URLRequest.formPost(to: endpoint, [("token", token), ("token_type_hint", hint), ("client_id", clientID)])
         let (_, response) = try await http.send(request)
         guard response.statusCode == 200 else {
             throw response.isTemporaryRefusal ? SSOError.providerUnreachable : SSOError.malformedResponse
