@@ -1,9 +1,9 @@
 """Local XMPP stub for Ducko demo screenshots.
 
 Plays the server for one made-up account on 127.0.0.1: plaintext stream, SASL PLAIN
-(any password), resource bind, a fixed roster, presence for the made-up contacts, and
-answers to joins of the made-up rooms. Every other IQ gets a harmless canned
-answer. Nothing leaves this machine.
+(any password), resource bind, a fixed roster, presence for the made-up contacts, whose
+apps say that they take calls, and answers to joins of the made-up rooms. Every other IQ
+gets a harmless canned answer. Nothing leaves this machine.
 
 Usage: python3 stub.py <port> <workdir> [content.json]
   [content.json]         the made-up account, contacts and rooms; defaults to the skill's
@@ -43,6 +43,14 @@ JOINED = os.path.join(WORKDIR, "joined")
 MUC_NS = "http://jabber.org/protocol/muc"
 MAM_NS = "urn:xmpp:mam:2"
 RSM_NS = "http://jabber.org/protocol/rsm"
+# What a contact's app has to list for the chat header to offer a call.
+CALL_FEATURES = [
+    "urn:xmpp:jingle:1",
+    "urn:xmpp:jingle:apps:rtp:1",
+    "urn:xmpp:jingle:apps:rtp:audio",
+    "urn:xmpp:jingle:apps:dtls:0",
+    "urn:xmpp:jingle:transports:ice-udp:1",
+]
 
 Archived = namedtuple("Archived", "uid stamp stanza")
 
@@ -139,6 +147,9 @@ class Session:
             for c in self.contacts
         )
         return "<query xmlns='jabber:iq:roster'>%s</query>" % items
+
+    def online_sessions(self):
+        return {"%s@%s/%s" % (c["localpart"], self.domain, c["resource"]) for c in self.contacts if c["show"] != "offline"}
 
     def send_presences(self):
         for c in self.contacts:
@@ -288,6 +299,12 @@ class Session:
                     iq,
                     "<query xmlns='http://jabber.org/protocol/disco#info'>"
                     "<identity category='account' type='registered'/>%s</query>" % archive,
+                )
+            if to in self.online_sessions():
+                return self.result(
+                    iq,
+                    "<query xmlns='http://jabber.org/protocol/disco#info'><identity category='client' type='pc'/>%s</query>"
+                    % "".join("<feature var='%s'/>" % feature for feature in CALL_FEATURES),
                 )
             return self.error(iq)
         if space == "http://jabber.org/protocol/disco#items":

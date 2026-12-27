@@ -801,6 +801,12 @@ class Run:
                 checks.append(("%s reads %r" % (chip, expected),
                                lambda chip=chip, expected=expected: self.quiet(pid, "value", chip) == expected,
                                10 if expected == "Typing" else 5))
+            # The phone appears only once the contact's app has said that it takes calls.
+            peer = conversations[spec["tabs"][0]]
+            takes_calls = (peer["kind"] == "chat" and spec["ownStatus"] != "offline"
+                           and contact(content, peer["peer"])["show"] != "offline")
+            checks.append(("call-button %s" % ("shown" if takes_calls else "absent"),
+                           lambda: self.quiet(pid, "exists", "call-button") == ("true" if takes_calls else "false"), 5))
         # Contact and room rows read the same as a tab, whether or not the conversation has one. A collapsed group
         # shows no rows.
         collapsed = {c["localpart"] for c in content["contacts"] if c["group"] in spec["collapsedGroups"]}
