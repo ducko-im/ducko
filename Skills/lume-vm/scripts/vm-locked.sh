@@ -5,8 +5,8 @@
 #
 # usage: vm-locked.sh <subcommand> <checkout> -- <command> [args]
 #
-# The command's output goes to <lock>.log, which this wrapper relays, so the command keeps running, and keeps the
-# lock, when the SSH session that started it ends. The host sees the relayed output only once the command ends.
+# The command's output goes to <lock>.log, so the command keeps running, and keeps the lock, when the SSH session that
+# started it ends. This wrapper prints the log once the command has ended.
 set -eu
 LOCK=${DUCKO_VM_LOCK:-/Users/lume/.ducko-vm-lock}
 (( $# >= 4 )) && [[ $3 == -- ]] || { print -r -- "usage: vm-locked.sh <subcommand> <checkout> -- <command> [args]" >&2; exit 2; }
@@ -19,13 +19,8 @@ print -r -- "$2 ($1) since $(date "+%Y-%m-%d %H:%M:%S")" >"$3.holder"
 log=$3.log
 shift 3
 : >"$log"
-"$@" >>"$log" 2>&1 &
-command=$!
-tail -n +1 -f "$log" &
-reader=$!
-wait $command && code=0 || code=$?
-sleep 0.5
-kill $reader 2>/dev/null || true
+"$@" >>"$log" 2>&1 && code=0 || code=$?
+cat "$log"
 (( code == 75 )) && code=1
 exit $code'
 /usr/bin/lockf -k -s -t 0 "$LOCK" /bin/zsh -c "$locked" vm-locked "$subcommand" "$checkout" "$LOCK" "$@" && exit 0 || code=$?

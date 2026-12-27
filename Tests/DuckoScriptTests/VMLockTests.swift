@@ -48,6 +48,19 @@ struct VMLockTests {
         }
     }
 
+    /// On a busy Mac, the program that prints the output can start only after the command has ended.
+    @Test func `output is relayed in full when the relay starts late`() throws {
+        let stubs = ["cat": "#!/bin/sh\nsleep 1\nexec /bin/cat \"$@\"\n", "tail": "#!/bin/sh\nsleep 1\nexec /usr/bin/tail \"$@\"\n"]
+        try ScriptRunner.withStubs(stubs) { bin in
+            try withLock { lock in
+                let result = try lock.run("itest", "/this/checkout", ["/bin/sh", "-c", "echo first; echo last"], path: "\(bin.path):/usr/bin:/bin")
+
+                #expect(result.exitCode == 0, "\(result.stderr)")
+                #expect(result.stdout == "first\nlast\n")
+            }
+        }
+    }
+
     private struct Holder {
         /// Leads a process group of its own, so `-wrapper` signals the whole holder.
         let wrapper: pid_t
@@ -62,8 +75,8 @@ struct VMLockTests {
             ["PATH": "/usr/bin:/bin", "DUCKO_VM_LOCK": directory.appendingPathComponent("lock").path]
         }
 
-        func run(_ subcommand: String, _ checkout: String, _ command: [String]) throws -> ScriptResult {
-            try ScriptRunner.zsh([script, subcommand, checkout, "--"] + command, environment: environment)
+        func run(_ subcommand: String, _ checkout: String, _ command: [String], path: String = "/usr/bin:/bin") throws -> ScriptResult {
+            try ScriptRunner.zsh([script, subcommand, checkout, "--"] + command, environment: environment.merging(["PATH": path]) { $1 })
         }
 
         /// Starts a holder in a process group of its own whose command records its PID and then sleeps, and returns

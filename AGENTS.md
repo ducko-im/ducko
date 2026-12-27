@@ -43,6 +43,7 @@ swift build
 swift build --build-tests            # compile test targets without running them
 swift test --filter CustomStatusTests   # iterate on one suite or target
 timeout -s INT -k 30 900 swift test  # full gate
+./Scripts/test_bundles.sh            # build, then run the unit tests in parallel processes, each serial; also takes targets
 swift run DuckoApp                   # run GUI
 swift run DuckoCLI                   # run CLI
 ```

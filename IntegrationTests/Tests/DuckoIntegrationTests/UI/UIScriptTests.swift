@@ -14,8 +14,8 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && AppAccessor.noTestCopyRunning,
             "Ducko.app missing, AX trust not granted, or a DuckoUITest copy is running"
         ))
-        @MainActor func `import script reports when no app is running`() throws {
-            let result = try Self.runImportScript()
+        @MainActor func `import script reports when no app is running`() async throws {
+            let result = try await Self.runImportScript()
             #expect(result.exitCode != 0)
 
             // The `DuckoUITest is not running` message comes from the osascript
@@ -37,21 +37,24 @@ extension DuckoIntegrationTests.UILayer {
         /// Spawns `Skills/ducko-ui/scripts/ducko-import.sh` under `/bin/bash` and
         /// returns its exit code and stderr. A local `Process` spawn — the
         /// `ScriptRunner` lives in the main package's `DuckoScriptTests`
-        /// target, which is not a product and so cannot be imported here.
-        private static func runImportScript() throws -> (exitCode: Int32, stderr: String) {
+        /// target, which is not a product and so cannot be imported here. The
+        /// script's stderr goes to a file, because a child that outlives it could
+        /// keep a pipe open and block reading it past the wait's bound.
+        private static func runImportScript() async throws -> (exitCode: Int32, stderr: String) {
             let script = AppAccessor.scriptsDirectory.appending(path: "ducko-import.sh")
 
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
             process.arguments = [script.path]
-            let stderrPipe = Pipe()
-            process.standardError = stderrPipe
+            let stderrURL = FileManager.default.temporaryDirectory.appending(path: "ducko-import-stderr-\(UUID().uuidString)")
+            try Data().write(to: stderrURL)
+            defer { try? FileManager.default.removeItem(at: stderrURL) }
+            process.standardError = try FileHandle(forWritingTo: stderrURL)
             process.standardOutput = FileHandle.nullDevice
 
             try process.run()
-            let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            return (process.terminationStatus, String(decoding: stderrData, as: UTF8.self))
+            try await CLIProcess.requireExit(of: process, within: .seconds(30))
+            return try (process.terminationStatus, String(contentsOf: stderrURL, encoding: .utf8))
         }
     }
 }

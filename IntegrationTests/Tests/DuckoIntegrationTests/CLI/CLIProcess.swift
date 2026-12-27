@@ -361,6 +361,14 @@ actor CLIProcess {
         _ = await waitForProcessExit(process, timeout: .seconds(2))
     }
 
+    /// Waits for `process` to exit, and kills it and throws once `timeout` has passed.
+    nonisolated static func requireExit(of process: Process, within timeout: Duration) async throws {
+        guard await waitForProcessExit(process, timeout: timeout) else {
+            await killProcess(process)
+            throw TestHarnessError.timeout
+        }
+    }
+
     /// Redacts the value following `--password` so timeout warning logs do not
     /// leak test credentials. CLAUDE.md privacy policy bars passwords in
     /// `warning`-level logs.

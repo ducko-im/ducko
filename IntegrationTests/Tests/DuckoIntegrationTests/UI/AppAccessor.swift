@@ -873,12 +873,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         // The layer gate already let this run drive the GUI here, so the script's own gate is told the same.
         command.environment = environment.merging(["DUCKO_PID": String(pid), "DUCKO_UI_HOST": "1"]) { _, value in value }
         try command.run()
-        let deadline = ContinuousClock.now + .seconds(10)
-        while command.isRunning, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        if command.isRunning { command.terminate() }
-        command.waitUntilExit()
+        try await CLIProcess.requireExit(of: command, within: .seconds(10))
         return command.terminationStatus
     }
 

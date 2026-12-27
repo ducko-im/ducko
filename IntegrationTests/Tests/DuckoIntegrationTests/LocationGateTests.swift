@@ -7,7 +7,7 @@ import Testing
 /// `.enabled(if: TestCredentials.isAvailable)` trait.
 enum LocationGateTests {
     struct Agreement {
-        @Test func `mayDriveGUI agrees with the scripts' location gate`() throws {
+        @Test func `mayDriveGUI agrees with the scripts' location gate`() async throws {
             let gate = Process()
             gate.executableURL = URL(fileURLWithPath: "/bin/bash")
             gate.arguments = [
@@ -17,7 +17,7 @@ enum LocationGateTests {
             gate.standardError = FileHandle.nullDevice
 
             try gate.run()
-            gate.waitUntilExit()
+            try await CLIProcess.requireExit(of: gate, within: .seconds(10))
 
             // The gate passes with 0 and refuses with 1. Any other status means it never ran.
             try #require([0, 1].contains(gate.terminationStatus))
