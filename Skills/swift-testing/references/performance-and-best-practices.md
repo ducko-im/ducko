@@ -184,6 +184,14 @@ Add TODO context and remove once dependencies are isolated.
 
 Reproduce a suspected flake before fixing it, and confirm the fix the same way: `swift test --filter <test or suite> --maximum-repetitions <N> --repeat-until fail`. SwiftPM has no `--repetitions` flag. A rare race may need thousands of repetitions, so count a fix only when far more repetitions pass than it took to reproduce the failure.
 
+Code that queues a side effect and then changes its state can show the new state before the effect goes out. A test that waits for the state and then checks the effect at once therefore fails now and then under load. Wait for both in one polled condition, such as with DuckoTestSupport's `eventually`. To find the tests that expect such an effect too early, make the race near certain:
+
+1. In an async part of the test double, add an `await Task.sleep` of a few dozen milliseconds before it records the effect. A blocking sleep can hold up the test as well and hide the race.
+2. Run every suite that uses the double, and fix each test that checks too early.
+3. Run them again with the sleep, where one pass is enough for a test that failed with it. Then remove the sleep and run them once more.
+
+The sleep does not expose a test that expects no effect, or one that waits for the effect and then checks the state, so find those by reading. A suite that takes a fixed number of turns without work for the end of all work can fail only because the sleep outlasts them. Leave such a suite as it is and don't count that failure.
+
 ## 9) Measure before changing waits
 
 - Measure per-test wall time from the runner's own `passed after N seconds` lines before changing any wait; rank suites by that, not by grepping for `Task.sleep`. Swift Testing runs tests in parallel by default, so a suspicious duration includes sibling contention; confirm it on a serialized run (`swift test --no-parallel`).

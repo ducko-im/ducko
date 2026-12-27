@@ -69,12 +69,18 @@ Once it passes, run the live suites against every Lume VM test server, Openfire 
 zsh Skills/lume-vm/scripts/vm.sh itest --server all
 ```
 
-When they fail, name the failing tests and use `AskUserQuestion` to offer:
+When they fail, rerun only the suites with a failure, which starts from freshly reset accounts:
+
+```bash
+zsh Skills/lume-vm/scripts/vm.sh itest --server all --filter '<SuiteA>|<SuiteB>'
+```
+
+Then name the failing tests and what the rerun showed for each, and use `AskUserQuestion` to offer, even when the rerun passed:
 
 - **Fix forward first** — fix the failure on `main`, push, and run this step again on the new commit
-- **Release anyway** — tag the recorded candidate despite the failure
+- **Release anyway** — continue with the recorded candidate despite the failure
 
-Step 6 tags exactly the recorded candidate. When a fix adds a commit, whether here or after Step 6's dry run, run this step again on that commit before tagging it.
+Step 6 tags exactly the recorded candidate. When a fix adds a commit, whether here or in Step 6, run this step again on that commit before tagging it.
 
 ## Step 6: Tag and trigger the release
 
@@ -94,7 +100,24 @@ gh run watch <run-id> --exit-status
 
 If the dry run fails, fix the cause on `main`, push, run Step 5 on the fix, and dispatch again. Tag only after a dry run passes. A passing dry run uploads its artifacts for inspection.
 
-Tag the candidate Step 5 recorded (the changelog commit, or a later fix) and push the tag — this is what starts CI:
+Before tagging, wait for `ci.yml` to pass on the candidate too, since a published version cannot be taken back:
+
+```bash
+gh run list --workflow ci.yml --commit <candidate>   # needs the full commit hash
+gh run watch <run-id> --exit-status
+```
+
+When a later push to `main` cancelled that run, rerun it with `gh run rerun <run-id>`. Wait for the newer commit's run to finish first, since a rerun on `main` can cancel it in turn.
+
+When a job failed there, find out whether the app is at fault, name the failure, and use `AskUserQuestion` to offer:
+
+- **Rerun CI** — only when the app is not at fault: rerun the failed job on the same commit and tag once it passes. When a test was at fault, fix it on `main` after the release
+- **Fix forward first** — fix the failure on `main`, push, and run Step 5 again on the new commit
+- **Release anyway** — tag the recorded candidate despite the failure
+
+In any run of this skill, a job that never gets a runner shows as `cancelled` after about 15 minutes, with the annotation "The job was not acquired by Runner of type hosted even after multiple attempts" in plain `gh run view <run-id>`. None of its steps ran, so rerun it with `gh run rerun <run-id> --failed` without asking, for the release run of a pushed tag as well. Once the Release is published, rerun only that job, as Step 7 describes. After six attempts without a runner, use `AskUserQuestion` to offer going on with the reruns or releasing by hand with [references/local-release.md](references/local-release.md).
+
+Tag the candidate Step 5 recorded (the changelog commit, or a later fix) and push the tag — this is what starts the release:
 
 ```bash
 git tag -a X.Y.Z -m "X.Y.Z" <candidate>
@@ -111,7 +134,7 @@ gh release view X.Y.Z   # verify the Release and its assets
 gh run list --commit "$(git rev-parse X.Y.Z^{commit})"   # every workflow on the tagged commit
 ```
 
-`ci.yml` runs on the tagged commit from its push to `main`, separately from `release.yml`, so a passing release run does not cover it. Report the release as done only once both have passed, waiting on an unfinished run with `gh run watch <run-id> --exit-status`. When the CI run failed, name the failure and fix it on `main`.
+Report the release as done only once every run on the tagged commit has passed, waiting on an unfinished one with `gh run watch <run-id> --exit-status`. The one exception is a CI failure the user chose to release despite: name it in the report and fix it on `main`.
 
 When only the `Rebuild ducko.im` step failed, the release is already published, so don't re-run the release. That step authenticates with `SITE_DISPATCH_TOKEN`, a fine-grained token with Actions: Read and write on `ducko-im/ducko-im.github.io`. When it has expired, first have the user renew it and set it with `gh secret set SITE_DISPATCH_TOKEN --env release`. Whatever the cause, ask for the rebuild by hand:
 
@@ -133,4 +156,4 @@ To bump the cask by hand, set `version` in `Casks/ducko.rb` to `X.Y.Z` and `sha2
 - Reserve each `X.Y.Z` for one set of artifacts — re-tagging a published version reuses the Release and appcast URLs for different content.
 - The Sparkle EdDSA private key lives in the login Keychain under `generate_keys --account ducko` and is backed up in 1Password. `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account ducko -p` must print the `SUPublicEDKey` in `Scripts/package_app.sh`. GitHub cannot show the `SPARKLE_PRIVATE_KEY` secret, so when its contents are in doubt, re-set it from that key (`generate_keys --account ducko -x <file>`, then `gh secret set SPARKLE_PRIVATE_KEY --env release < <file>` and delete the file) rather than generating a new pair. A mismatched pair still publishes a release, but every later update fails signature verification for its users.
 - If CI is unavailable, see [references/local-release.md](references/local-release.md) for the manual release procedure.
-- When a published version's changelog section changes, update its GitHub Release body to match. First check that `gh release view <tag> --json body --jq .body` still equals the old section, then run `gh release edit <tag> --notes-file <file>`, where the file holds the new section without its `## [X.Y.Z]` heading and link references, as `release.yml` extracts it. Commit a changelog-only edit with `[ci skip]` in the subject, but never a commit that will be tagged, such as `Prepare release X.Y.Z` or a fix after it, since Step 7 needs `ci.yml` to run on the tagged commit.
+- When a published version's changelog section changes, update its GitHub Release body to match. First check that `gh release view <tag> --json body --jq .body` still equals the old section, then run `gh release edit <tag> --notes-file <file>`, where the file holds the new section without its `## [X.Y.Z]` heading and link references, as `release.yml` extracts it. Commit a changelog-only edit with `[ci skip]` in the subject, but never a commit that will be tagged, such as `Prepare release X.Y.Z` or a fix after it, since Step 6 needs `ci.yml` to run on the candidate.
