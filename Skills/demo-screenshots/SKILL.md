@@ -305,7 +305,8 @@ The old folder stays beside it with its `out` captures. Then run items 1, 2 and 
    zsh Skills/lume-vm/scripts/vm.sh gui 'cd /Users/lume/work; S="/Volumes/My Shared Files/ducko/Skills/demo-screenshots"
    cp "$S/content.json" content.json && mkdir -p avatars && swift "$S/scripts/avatars.swift" avatars >/dev/null
    nohup python3 "$S/scripts/stub.py" 5299 /Users/lume/work /Users/lume/work/content.json >stub.out 2>&1 &
-   sleep 1; STORE="$HOME/Library/Application Support/Ducko-Dev-demo-screenshots"; CLI=DuckoDemo.app/Contents/Resources/ducko
+   for i in {1..60}; do lsof -tiTCP:5299 -sTCP:LISTEN >/dev/null && break; sleep 0.5; done
+   STORE="$HOME/Library/Application Support/Ducko-Dev-demo-screenshots"; CLI=DuckoDemo.app/Contents/Resources/ducko
    DUCKO_PROFILE=demo-screenshots $CLI account add tobias@pond.example --password demo --host 127.0.0.1 --port 5299 --no-connect
    sqlite3 "$STORE/default.store" "UPDATE ZACCOUNTRECORD SET ZREQUIRETLS=0, ZALLOWSPLAIN=1, ZCONNECTONLAUNCH=1, ZDISPLAYNAME='"'"'Tobias'"'"';"
    DUCKO_PROFILE=demo-screenshots $CLI roster list | head -1'
