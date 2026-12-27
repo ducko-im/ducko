@@ -14,7 +14,7 @@
 
 See the [README](../README.md) for prerequisites, building, running, testing, and code style setup. Full conventions live in [`AGENTS.md`](../AGENTS.md) (Module Boundaries, Code Conventions). At a glance:
 
-- Module boundaries are strict and enforced at build time.
+- Module boundaries are strict. The build does not catch every forbidden import, so `./Scripts/lint.sh` checks for them too.
 - Pure Swift — no `@objc`, no NSObject subclasses, except where a framework leaves no other hook (`AGENTS.md` lists the cases).
 - Swift Testing (`@Test`, `#expect`, `#require`), not XCTest.
 - All types must be `Sendable`; use actors for mutable shared state.

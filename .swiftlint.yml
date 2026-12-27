@@ -52,6 +52,59 @@ custom_rules:
     included: "Sources/.*\\.swift"
     regex: '\bProgressView\s*\([^)\n]*\bvalue\s*:'
     message: "A determinate ProgressView hangs the app while an accessibility client watches the window. Use ProgressBar (Sources/DuckoUI/Shared/ProgressBar.swift)."
+  # The module boundaries. SwiftPM can compile an import of a module that is only reachable through another target, so
+  # the build does not catch every forbidden one.
+  duckoxmpp_module_imports:
+    name: DuckoXMPP Module Imports
+    included: "Sources/DuckoXMPP/.*\\.swift"
+    regex: '\bimport\s+(?:\w+\s+)?(?:Ducko(?:Core|Data|Media|UI|App|CLI|TestSupport))\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "DuckoXMPP is a standalone XMPP library. Move what needs another Ducko module to DuckoCore."
+  # Foundation's XMLElement clashes with DuckoXMPP's own. The files left out need Foundation and use no XMLElement.
+  duckoxmpp_foundation_import:
+    name: DuckoXMPP Foundation Import
+    included: "Sources/DuckoXMPP/.*\\.swift"
+    excluded:
+      - "Sources/DuckoXMPP/(?:.*/)?TLSCertificate\\.swift"
+      - "Sources/DuckoXMPP/(?:.*/)?NIOReceiveHandler\\.swift"
+      - "Sources/DuckoXMPP/(?:.*/)?NIOCertificateVerification\\.swift"
+      - "Sources/DuckoXMPP/(?:.*/)?TLSInfo\\.swift"
+      - "Sources/DuckoXMPP/(?:.*/)?PRECIS\\.swift"
+      - "Sources/DuckoXMPP/(?:.*/)?IDNA\\.swift"
+    regex: '\bimport\s+(?:\w+\s+)?Foundation\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "DuckoXMPP does not import Foundation, whose XMLElement clashes with its own. Use the standard library instead."
+  duckocore_module_imports:
+    name: DuckoCore Module Imports
+    included: "Sources/DuckoCore/.*\\.swift"
+    regex: '\bimport\s+(?:\w+\s+)?(?:Ducko(?:Data|Media|UI))\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "DuckoCore does not know its consumers. Declare a protocol in DuckoCore that the other module implements."
+  duckoui_module_imports:
+    name: DuckoUI Module Imports
+    included: "Sources/DuckoUI/.*\\.swift"
+    regex: '\bimport\s+(?:\w+\s+)?(?:Ducko(?:Data|Media|XMPP))\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "DuckoUI only knows DuckoCore. Add a bridge type or method there for what the view needs."
+  duckocli_module_imports:
+    name: DuckoCLI Module Imports
+    included: "Sources/DuckoCLI/.*\\.swift"
+    regex: '\bimport\s+(?:\w+\s+)?(?:DuckoMedia|DuckoUI|Sparkle)\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "DuckoCLI runs without the app. Move what both need to DuckoCore."
+  # A flag of a command, such as `var includeHistory = false`, is what the user sets, so properties pass.
+  include_history_default:
+    name: Include History Default
+    regex: '(?<!var )(?<!let )\bincludeHistory(?:\s+\w+)?\s*:\s*Bool\s*='
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Deleting chat history is opt-in, so the parameter has no default. Ask the user or require a flag."
+  # A suite given by a file's path lives in that file, which the test deletes with its folder.
+  named_defaults_suite:
+    name: Named UserDefaults Suite
+    included: "Tests/.*\\.swift"
+    regex: 'UserDefaults\s*\(\s*suiteName\s*:(?![^\n]*\.path\b)'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "The preferences daemon writes a named suite back to ~/Library/Preferences after it is removed. Use PreferencesFixture."
   no_file_line_citations:
     name: No File:Line Citations
     regex: '\b[\w+-]+\.(swift|sh|md):\d+'
@@ -65,3 +118,15 @@ custom_rules:
     regex: '@unchecked\b'
     match_kinds: [attribute.builtin]
     message: "Make the type checked Sendable: use an actor, value types, a lock-held state (Mutex/OSAllocatedUnfairLock), or `sending`."
+  sigpipe_ignored_in_tests:
+    name: SIGPIPE Ignored in Tests
+    included: "Tests/.*\\.swift"
+    regex: '\bsignal\s*\(\s*SIGPIPE\s*,\s*SIG_IGN\s*\)'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Ignoring SIGPIPE hides the crash a send on a reset socket causes in the app. Set F_SETNOSIGPIPE on the pipe's write end, as ThrowawayProfile does."
+  xctest_import:
+    name: XCTest Import
+    included: "Tests/.*\\.swift"
+    regex: '\bimport\s+(?:\w+\s+)?XCTest\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Use Swift Testing (import Testing)."
