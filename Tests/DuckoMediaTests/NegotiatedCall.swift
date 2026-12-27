@@ -245,10 +245,18 @@ struct NegotiatedCall {
         }
     }
 
-    /// The credentials of the paths that the media takes now, or none unless both sides have one.
+    /// The credentials of all paths over which both sides reach each other.
     func pathCredentials() async throws -> Set<String> {
-        let paths = try await (caller.media.session.paths(), callee.media.session.paths())
-        return paths.0.isEmpty || paths.1.isEmpty ? [] : Set((paths.0 + paths.1).flatMap { [$0.own, $0.peer] })
+        try await Set(paths().flatMap { [$0.own, $0.peer] })
+    }
+
+    /// Whether both sides reach each other over a path that has none of `credentials`.
+    func hasPath(without credentials: Set<String>) async throws -> Bool {
+        try await paths().contains { credentials.isDisjoint(with: [$0.own, $0.peer]) }
+    }
+
+    private func paths() async throws -> Set<MediaPath> {
+        try await caller.media.session.paths(sharedWith: callee.media.session)
     }
 
     func expectNoTrouble(sourceLocation: SourceLocation = #_sourceLocation) {

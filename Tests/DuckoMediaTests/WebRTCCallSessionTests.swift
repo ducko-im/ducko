@@ -199,11 +199,10 @@ struct WebRTCCallSessionTests {
         try await call.connect()
         let server = ExternalServicesModule.Service(type: .stun, host: "127.0.0.1", port: 9, transport: .udp, credentials: nil)
 
-        try await call.connect(restartingICE: true, calleeServers: [#require(CallICEServer(server))])
+        let path = try await call.connect(restartingICE: true, calleeServers: [#require(CallICEServer(server))])
 
-        let ufrag = try await call.callee.session.paths().first?.own
         let offer = try await JingleCallDescription(offer: call.callee.session.makeOffer(restartingICE: false), author: .responder)
-        #expect(try offer.ownCredentials().ufrag == ufrag)
+        #expect(try offer.ownCredentials().ufrag == path.peer)
         call.close()
     }
 

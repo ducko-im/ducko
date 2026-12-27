@@ -133,10 +133,7 @@ struct CallVideoTests {
         restarting.negotiation.restartICE()
         try await soon("Nobody restarted") { restarting.actions.dropFirst(actions).contains("transport-info") }
         callee.held = []
-        try await soon("The media still takes the old path") {
-            let credentials = try await call.pathCredentials()
-            return !credentials.isEmpty && credentials.isDisjoint(with: before)
-        }
+        try await soon("The sides do not reach each other over a new path") { try await call.hasPath(without: before) }
         if !isCrossing {
             try await call.expectTone()
             #expect(callee.seen == nil)

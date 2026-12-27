@@ -45,7 +45,8 @@ final class ProgramAudio: SyntheticAudio {
     }
 }
 
-/// One side of a call with the real engine. It uses the loopback interface only, so that no test touches the network.
+/// One side of a call with the real engine. The other side, where a test has one, is on this Mac as well. A server a test
+/// names must be on this Mac too, because the engine contacts it once it has made a description.
 final class CallSide: Sendable {
     let audio = ProgramAudio()
     let session: WebRTCCallSession
@@ -98,29 +99,39 @@ final class CallSide: Sendable {
     }
 }
 
-/// A path the media takes, by the credentials of its two ends.
+/// A path the media can take, by the credentials of its two ends.
 struct MediaPath: Hashable {
     let own: String
     let peer: String
+
+    /// The same path as the other side sees it.
+    var reversed: MediaPath {
+        MediaPath(own: peer, peer: own)
+    }
 }
 
 extension WebRTCCallSession {
-    /// The path of each connection there is, one for all contents in a bundle.
-    func paths() async throws -> [MediaPath] {
+    /// The paths on which the peer replied to a connectivity check. The media can stay on an older one after a restart of ICE,
+    /// for as long as that works.
+    func paths() async throws -> Set<MediaPath> {
         let peer = try peer
         return await withCheckedContinuation { continuation in
             peer.statistics { report in
                 func credentials(_ candidate: String, of pair: RTCStatistics) -> String? {
                     (pair.values[candidate] as? String).flatMap { report.statistics[$0]?.values["usernameFragment"] as? String }
                 }
-                let transports = report.statistics.values.filter { $0.type == "transport" }
-                continuation.resume(returning: transports.compactMap { transport in
-                    guard let pair = (transport.values["selectedCandidatePairId"] as? String).flatMap({ report.statistics[$0] }),
-                          let own = credentials("localCandidateId", of: pair), let peer = credentials("remoteCandidateId", of: pair) else { return nil }
+                let pairs = report.statistics.values.filter { $0.type == "candidate-pair" && ($0.values["responsesReceived"] as? Int ?? 0) > 0 }
+                continuation.resume(returning: Set(pairs.compactMap { pair in
+                    guard let own = credentials("localCandidateId", of: pair), let peer = credentials("remoteCandidateId", of: pair) else { return nil }
                     return MediaPath(own: own, peer: peer)
-                })
+                }))
             }
         }
+    }
+
+    /// The paths over which this side and `other` reach each other, as this side sees them.
+    func paths(sharedWith other: WebRTCCallSession) async throws -> Set<MediaPath> {
+        try await paths().intersection(other.paths().map(\.reversed))
     }
 
     /// The passwords of the servers in use.
@@ -150,9 +161,10 @@ struct LoopbackCall {
         callee.session.close()
     }
 
-    /// Agrees on the media, or on new credentials, and carries the candidates until the media takes the path they lead to. The
-    /// callee gets `servers` before it answers, if there are any.
-    func connect(restartingICE: Bool = false, calleeServers servers: [CallICEServer] = []) async throws {
+    /// Agrees on the media, or on new credentials, carries the candidates found by then, and waits until both sides reach each
+    /// other over the path they lead to. The callee gets `servers` before it answers, if there are any. Returns the path as the caller sees it.
+    @discardableResult
+    func connect(restartingICE: Bool = false, calleeServers servers: [CallICEServer] = []) async throws -> MediaPath {
         let own = try await JingleCallDescription(offer: caller.session.makeOffer(restartingICE: restartingICE), author: .initiator)
         let offer = try carried(own)
         try await callee.session.apply(offer: offer.sdp(accepted: nil))
@@ -171,10 +183,10 @@ struct LoopbackCall {
         }
         // A side that was connected before still is, over the old path.
         let path = try MediaPath(own: own.ownCredentials().ufrag, peer: ownAnswer.ownCredentials().ufrag)
-        try await soon("The media takes another path") {
-            let paths = try await (caller.session.paths(), callee.session.paths())
-            return paths.0 == [path] && paths.1 == [MediaPath(own: path.peer, peer: path.own)]
+        try await soon("The sides do not reach each other over the new path") {
+            try await caller.session.paths(sharedWith: callee.session).contains(path)
         }
+        return path
     }
 
     /// The description as the other side reads it.
