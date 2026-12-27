@@ -40,11 +40,10 @@ final class ToneAudio: SyntheticAudio {
 
 /// Runs the engine's audio from a clock, without hardware.
 final class SyntheticVoiceUnit: VoiceIOUnit {
-    private static let defaultSampleRate = 48000.0
+    private static let sampleRate = VoiceIOFormat.engineSampleRate
     private static let period = 0.01
 
     private let audio: any SyntheticAudio
-    private var sampleRate = defaultSampleRate
     private var io: RealtimeIO?
     private var clock: Clock?
 
@@ -58,19 +57,18 @@ final class SyntheticVoiceUnit: VoiceIOUnit {
 
     func prepare() {}
 
-    func configure(for route: AudioRoute?) -> VoiceIOFormat {
-        sampleRate = route?.input.sampleRate ?? Self.defaultSampleRate
-        return VoiceIOFormat(sampleRate: sampleRate, bufferDuration: Self.period, inputLatency: 0, outputLatency: 0)
+    func configure(for _: AudioRoute?) -> VoiceIOFormat {
+        VoiceIOFormat(sampleRate: Self.sampleRate, bufferDuration: Self.period, inputLatency: 0, outputLatency: 0)
     }
 
     func start(_ io: RealtimeIO) {
         guard clock == nil else { return }
-        io.open(sampleRate: sampleRate)
+        io.open(sampleRate: Self.sampleRate)
         self.io = io
         let clock = Clock()
         self.clock = clock
-        let thread = Thread { [audio, sampleRate] in
-            Self.run(io, audio: audio, sampleRate: sampleRate, clock: clock)
+        let thread = Thread { [audio] in
+            Self.run(io, audio: audio, clock: clock)
             clock.hasEnded.signal()
         }
         thread.qualityOfService = .userInteractive
@@ -85,7 +83,7 @@ final class SyntheticVoiceUnit: VoiceIOUnit {
         self.clock = nil
     }
 
-    private static func run(_ io: RealtimeIO, audio: any SyntheticAudio, sampleRate: Double, clock: Clock) {
+    private static func run(_ io: RealtimeIO, audio: any SyntheticAudio, clock: Clock) {
         let samples = UnsafeMutableBufferPointer<Int16>.allocate(capacity: Int(sampleRate * period))
         defer { samples.deallocate() }
         let frames = UInt32(samples.count)

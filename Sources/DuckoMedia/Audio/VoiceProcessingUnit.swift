@@ -9,14 +9,14 @@ private let log = Logger(label: "im.ducko.media.audio")
 final class VoiceProcessingUnit: VoiceIOUnit {
     private static let outputBus: AudioUnitElement = 0
     private static let inputBus: AudioUnitElement = 1
-    private static let fallbackSampleRate = 48000.0
+    /// The unit converts between this and what the devices run at. Its own default is 44.1 kHz for any device.
+    private static let sampleRate = VoiceIOFormat.engineSampleRate
     private static let fallbackBufferFrames: UInt32 = 512
     /// The first tries can fail while another app changes the same device.
     private static let initializationAttempts = 5
 
     private var callbacks: Callbacks?
     private var isInitialized = false
-    private var sampleRate = fallbackSampleRate
 
     deinit {
         stop()
@@ -41,17 +41,17 @@ final class VoiceProcessingUnit: VoiceIOUnit {
         }
         try set(kAudioOutputUnitProperty_CurrentDevice, bus: Self.inputBus, route.input.id, "Choosing the microphone")
         try set(kAudioOutputUnitProperty_CurrentDevice, bus: Self.outputBus, route.output.id, "Choosing the speaker")
-        sampleRate = try setStreamFormats()
+        try setStreamFormats()
         try setCallbacks()
         try initialize(unit)
         isInitialized = true
         logFormats(route)
-        return format(sampleRate: sampleRate, route: route)
+        return format(for: route)
     }
 
     func start(_ io: RealtimeIO) throws(VoiceIOError) {
         guard let callbacks else { return }
-        io.open(sampleRate: sampleRate)
+        io.open(sampleRate: Self.sampleRate)
         callbacks.io = io
         try check(AudioOutputUnitStart(callbacks.unit), "Starting the audio")
     }
@@ -83,13 +83,10 @@ final class VoiceProcessingUnit: VoiceIOUnit {
         return created
     }
 
-    /// Voice processing converts both directions to the input device's rate, so asking for more gains nothing.
-    private func setStreamFormats() throws(VoiceIOError) -> Double {
-        let reported = streamFormat(kAudioUnitScope_Output, bus: Self.inputBus)?.mSampleRate ?? 0
-        let sampleRate = reported > 0 ? reported : Self.fallbackSampleRate
+    private func setStreamFormats() throws(VoiceIOError) {
         let bytes = UInt32(MemoryLayout<Int16>.size)
         let format = AudioStreamBasicDescription(
-            mSampleRate: sampleRate, mFormatID: kAudioFormatLinearPCM,
+            mSampleRate: Self.sampleRate, mFormatID: kAudioFormatLinearPCM,
             mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, mBytesPerPacket: bytes,
             mFramesPerPacket: 1, mBytesPerFrame: bytes, mChannelsPerFrame: 1,
             mBitsPerChannel: bytes * 8, mReserved: 0
@@ -102,7 +99,6 @@ final class VoiceProcessingUnit: VoiceIOUnit {
             kAudioUnitProperty_StreamFormat, scope: kAudioUnitScope_Input, bus: Self.outputBus, format,
             "Setting the speaker's format"
         )
-        return sampleRate
     }
 
     private func setCallbacks() throws(VoiceIOError) {
@@ -137,7 +133,7 @@ final class VoiceProcessingUnit: VoiceIOUnit {
         try check(status, "Starting the voice processing")
     }
 
-    private func format(sampleRate: Double, route: AudioRoute) -> VoiceIOFormat {
+    private func format(for route: AudioRoute) -> VoiceIOFormat {
         var frames: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         if let unit = callbacks?.unit {
@@ -145,9 +141,9 @@ final class VoiceProcessingUnit: VoiceIOUnit {
                 unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, Self.outputBus, &frames, &size
             )
         }
-        let deviceRate = route.output.sampleRate > 0 ? route.output.sampleRate : sampleRate
+        let deviceRate = route.output.sampleRate > 0 ? route.output.sampleRate : Self.sampleRate
         return VoiceIOFormat(
-            sampleRate: sampleRate,
+            sampleRate: Self.sampleRate,
             bufferDuration: Double(frames > 0 ? frames : Self.fallbackBufferFrames) / deviceRate,
             inputLatency: latency(of: route.input, scope: kAudioObjectPropertyScopeInput),
             outputLatency: latency(of: route.output, scope: kAudioObjectPropertyScopeOutput)
@@ -166,7 +162,7 @@ final class VoiceProcessingUnit: VoiceIOUnit {
         let hardware = streamFormat(kAudioUnitScope_Input, bus: Self.inputBus)
         log.debug("""
         Audio set up with \(route.input.name) (\(route.input.sampleRate) Hz, \(hardware?.mChannelsPerFrame ?? 0) channels) and \(route.output.name) \
-        (\(route.output.sampleRate) Hz) at \(sampleRate) Hz
+        (\(route.output.sampleRate) Hz) at \(Self.sampleRate) Hz
         """)
     }
 

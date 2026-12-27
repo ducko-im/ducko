@@ -14,6 +14,9 @@ protocol VoiceIOUnit: AnyObject {
 
 /// What the engine has to know about the unit. The unit runs both directions at one rate, in mono.
 struct VoiceIOFormat {
+    /// What Opus and the engine work at.
+    static let engineSampleRate = 48000.0
+
     var sampleRate: Double
     /// Never zero, because the engine ignores a format without a buffer length.
     var bufferDuration: Double

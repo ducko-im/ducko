@@ -33,7 +33,7 @@ final class VoiceAudioDevice: NSObject, RTCAudioDevice, Sendable {
     private struct State {
         var delegate: (any RTCAudioDeviceDelegate)?
         var io: RealtimeIO?
-        var format = VoiceIOFormat(sampleRate: 48000, bufferDuration: 0.01, inputLatency: 0, outputLatency: 0)
+        var format = VoiceIOFormat(sampleRate: VoiceIOFormat.engineSampleRate, bufferDuration: 0.01, inputLatency: 0, outputLatency: 0)
         var isPlayoutInitialized = false
         var isRecordingInitialized = false
         var hasEnded = false
