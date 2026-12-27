@@ -167,7 +167,7 @@ extension ChatService {
                 }
                 await moveReadPosition(to: message, in: conversation.id, isReadHere: true)
             } else if handling.counts, handling.source != .catchUp {
-                await count(message, in: conversation.id, publishes: handling.source == .live)
+                await updateUnreadCount(in: conversation.id, publishes: handling.source == .live) { $0.countUnread(message) }
             }
             if let serverID = message.serverID, positionReadElsewhere(in: conversation)?.stanzaID == serverID {
                 await moveReadPosition(to: message, in: conversation.id, isReadHere: false)
@@ -224,15 +224,16 @@ extension ChatService {
         return false
     }
 
-    private func count(_ message: ChatMessage, in conversationID: UUID, publishes: Bool) async {
+    /// Makes `change` to the conversation's unread count, which shows at once when it `publishes`.
+    func updateUnreadCount(in conversationID: UUID, publishes: Bool, _ change: @Sendable (inout Conversation) -> Void) async {
         do {
-            let updated = try await store.updateConversation(conversationID) { $0.countUnread(message) }
+            let updated = try await store.updateConversation(conversationID, change)
             if publishes, let updated {
                 updateCachedConversation(updated)
             }
         } catch {
-            log.warning("Could not count an unread message")
-            log.debug("Could not count an unread message in conversation \(conversationID): \(error)")
+            log.warning("Could not update an unread count")
+            log.debug("Could not update the unread count of conversation \(conversationID): \(error)")
         }
     }
 

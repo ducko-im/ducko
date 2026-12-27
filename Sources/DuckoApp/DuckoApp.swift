@@ -19,7 +19,7 @@ struct DuckoApp: App {
     @State private var statusBarPreferences: StatusBarPreferences
     @State private var contactList = ContactListWindowState()
     @State private var updateManager = UpdateManager()
-    @State private var notificationManager = NotificationManager()
+    @State private var notificationManager: NotificationManager
     @State private var dockStatusIcon: DockStatusIcon
     @State private var callMenuBar: CallMenuBarModel
     @State private var ringingPanel: RingingPanel
@@ -53,6 +53,7 @@ struct DuckoApp: App {
             self.dockStatusIcon = DockStatusIcon(
                 environment: env, preferences: statusBarPreferences, helpers: Bundle.main.bundleURL.appending(path: "Contents/Helpers")
             )
+            self.notificationManager = NotificationManager(environment: env)
             self.callMenuBar = CallMenuBarModel(environment: env)
             self.ringingPanel = RingingPanel(model: IncomingCallModel(environment: env))
             self.callSounds = CallSounds(calls: env.callService)
@@ -620,9 +621,7 @@ struct DuckoApp: App {
             openChatQuietly(withJIDString: notice.chatAddress, accountID: accountID)
         }
         guard attention.notifies else { return }
-        notificationManager.postMessageNotification(
-            from: notice.senderName, body: notice.body, jidString: notice.chatAddress, accountID: notice.accountID, avatarData: nil
-        )
+        notificationManager.post(notice)
         notificationManager.bounceDockIcon()
     }
 

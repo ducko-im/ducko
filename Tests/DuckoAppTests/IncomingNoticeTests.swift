@@ -44,9 +44,9 @@ struct IncomingNoticeTests {
         let occupantChat = Self.conversation(displayName: "Nick", occupantNickname: "Nick")
         let notice = Self.messageNotice(in: occupantChat)
 
-        #expect(notice == IncomingNotice(
-            senderName: "Nick", body: "hi", chatAddress: "friend@example.com/Nick", accountID: occupantChat.accountID
-        ))
+        #expect(notice.senderName == "Nick")
+        #expect(notice.chatAddress == "friend@example.com/Nick")
+        #expect(notice.accountID == occupantChat.accountID)
         #expect(Self.messageNotice(in: Self.conversation()).chatAddress == "friend@example.com")
         #expect(Self.messageNotice(in: Self.conversation(type: .groupchat)).chatAddress == "friend@example.com")
     }
@@ -78,7 +78,7 @@ struct IncomingNoticeTests {
         let named = Self.conversation(displayName: "Friend at work")
 
         #expect(Self.offerNotice(in: named, contact: Self.contact) == IncomingNotice(
-            senderName: "Best Friend", body: "Wants to send you pond.pdf", chatAddress: "friend@example.com",
+            subject: .fileOffer(id: "1"), senderName: "Best Friend", body: "Wants to send you pond.pdf", chatAddress: "friend@example.com",
             accountID: Self.offerAccountID
         ))
         #expect(Self.offerNotice(in: Self.conversation(), contact: Self.contact).senderName == "Best Friend")

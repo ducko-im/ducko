@@ -65,7 +65,7 @@ public extension ChatService {
         }
 
         try await mucModule.moderateMessage(room: conversation.jid, stanzaID: serverID, reason: reason)
-        try await recordModeration(of: serverID, in: conversation.id)
+        try await recordModeration(of: serverID, in: conversation, accountID: accountID)
     }
 
     /// Adds `emoji` to the user's reactions to `message` in `conversation` (XEP-0444), or removes it when they have it

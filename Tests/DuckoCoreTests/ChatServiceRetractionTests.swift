@@ -185,6 +185,80 @@ enum ChatServiceRetractionTests {
         }
     }
 
+    /// A chat of three messages from someone else.
+    @MainActor
+    struct UnreadCount {
+        private let store = makeStore()
+        private let transcripts = makeTranscripts()
+        private let service: ChatService
+
+        init() {
+            self.service = makeChatService(store: store, transcripts: transcripts)
+        }
+
+        /// The last `unread` messages count, and the ones before them are read when there is a read position, else history
+        /// that never counted.
+        private func seed(_ kind: ConversationKind, unread: Int, hasReadPosition: Bool = true) async throws -> [ChatMessage] {
+            var conversation = kind.conversation(accountID: testAccountID)
+            conversation.unreadCount = unread
+            let messages = (1 ... 3).map { index in
+                var message = kind.message(in: conversation, stanzaID: "m\(index)", serverID: "srv-\(index)", body: "Spam", isOutgoing: false)
+                message.timestamp = Date(timeIntervalSince1970: 1_700_000_000 + Double(index) * 60)
+                return message
+            }
+            if hasReadPosition, let read = messages.dropLast(unread).last {
+                conversation.readPosition = ReadPosition(messageID: read.id, timestamp: read.timestamp)
+            }
+            for message in messages {
+                await transcripts.addMessage(message)
+            }
+            await store.addConversation(conversation)
+            try await service.loadConversations(for: testAccountID)
+            return messages
+        }
+
+        /// Has the message `index`, counted from 1, taken back by the contact, or in a room by a moderator.
+        private func retract(_ index: Int, in kind: ConversationKind) async throws {
+            let event: XMPPEvent = if kind == .room {
+                .messageModerated(originalID: "srv-\(index)", moderator: "admin", room: roomJID, reason: nil)
+            } else {
+                try .messageRetracted(originalID: "m\(index)", from: #require(JID.parse("\(contactJID)/phone")), messageType: .chat)
+            }
+            await service.handleEvent(event, accountID: testAccountID)
+        }
+
+        private var count: Int? {
+            service.openConversations.first?.unreadCount
+        }
+
+        @Test(arguments: [ConversationKind.contact, .room])
+        func `an unread message that is retracted no longer counts, however often the retraction comes`(kind: ConversationKind) async throws {
+            let messages = try await seed(kind, unread: 2)
+            var settled: [SettledMessages] = []
+            service.onMessagesSettled = { settled.append($0) }
+
+            try await retract(2, in: kind)
+            try await retract(2, in: kind)
+
+            #expect(count == 1)
+            #expect(await service.unreadStart(in: messages[0].conversationID)?.messageID == messages[2].id)
+            #expect(settled == [.retracted(messageID: messages[1].id)])
+            #expect(await transcripts.amendments.count == 1)
+        }
+
+        @Test(arguments: [true, false])
+        func `a retracted message that never counted, or was read, leaves the count`(hasReadPosition: Bool) async throws {
+            let messages = try await seed(.contact, unread: 1, hasReadPosition: hasReadPosition)
+
+            try await retract(1, in: .contact)
+            #expect(count == 1)
+            #expect(await service.unreadStart(in: messages[0].conversationID)?.messageID == messages[2].id)
+
+            try await retract(3, in: .contact)
+            #expect(count == 0)
+        }
+    }
+
     struct OutgoingGuard {
         @Test(arguments: ConversationKind.allCases)
         @MainActor

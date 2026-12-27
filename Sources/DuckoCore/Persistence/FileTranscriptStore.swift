@@ -555,7 +555,7 @@ public actor FileTranscriptStore: TranscriptStore {
             // would re-introduce the stanza ID collision risk this field
             // exists to prevent. Amendments without a UUID still resolve via
             // stanzaID/serverID: chat markers in a room or a private chat with one
-            // of its occupants, moderation, and the receipts, markers and errors
+            // of its occupants, and the moderations, receipts, markers and errors
             // stored before those named the message.
             let targetID: UUID? = if let uuid = amendment.targetMessageID {
                 messages[uuid] != nil ? uuid : nil

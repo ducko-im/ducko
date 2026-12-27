@@ -73,8 +73,8 @@ extension ChatService {
         var waitingAmendments: [(amendment: MessageAmendment, conversation: Conversation)] = []
         /// Whether each room with a private chat among the entries advertises occupant ids, asked for once.
         var occupantIDSupport: [BareJID: Bool?] = [:]
-        /// Whether it stored anything, so the account's conversations changed.
-        var hasStored = false
+        /// Whether it stored or amended anything, so the account's conversations changed.
+        var hasChanges = false
         /// Whether the archive answered with a page.
         var hasPage = false
         /// The messages about calls, which are settled together once the archive was read.
@@ -262,7 +262,7 @@ extension ChatService {
         if let session = await catchUpSession(accountID: accountID) {
             do {
                 let conversations = try await store.fetchConversations(for: accountID)
-                // With what a command counted while the app was offline, since a catch-up that stores nothing publishes
+                // With what a command counted while the app was offline, since a catch-up that changes nothing publishes
                 // nothing.
                 setConversations(conversations, for: accountID)
                 let rooms = conversations.filter { $0.type == .groupchat && deferredRoomCatchUps[accountID]?.contains($0.id) != true }
@@ -342,15 +342,18 @@ extension ChatService {
     /// once more what waited for its message to be stored, has the calls among its entries settled, then publishes the
     /// account's conversations with what was counted, and shows what was stored.
     private func endCatchUp(on archive: ArchiveID, isRead: Bool, findings: CatchUpFindings, session: CatchUpSession) async {
+        var findings = findings
         let accountID = session.accountID
         for waiting in findings.waitingAmendments.sorted(by: { $0.amendment.timestamp < $1.amendment.timestamp }) {
-            _ = await apply(waiting.amendment, in: waiting.conversation, accountID: accountID)
+            if case .applied = await apply(waiting.amendment, in: waiting.conversation, accountID: accountID, publishesCount: false) {
+                findings.hasChanges = true
+            }
         }
         if case .account = archive, catchUpProgress[accountID]?.id == session.progressID {
             let coverage: CallService.ArchiveCoverage = isRead ? .complete : findings.hasNoArchive ? .noArchive : .incomplete
             await onCallArchiveRead?(findings.callMessages, coverage, accountID)
         }
-        if findings.hasStored || !findings.callMessages.isEmpty {
+        if findings.hasChanges || !findings.callMessages.isEmpty {
             await applyPositionsReadElsewhere(accountID: accountID) { Self.archive(of: $0) == archive }
             await republishConversations(for: accountID)
         }
@@ -636,10 +639,12 @@ extension ChatService {
     ) async throws {
         switch try await storeArchivedEntry(entry, in: conversation, read: read, accountJID: session.accountJID, accountID: session.accountID) {
         case .stored, .filledIn:
-            findings.hasStored = true
+            findings.hasChanges = true
         case let .amendment(amendment):
-            if case .messageNotFound = await apply(amendment, in: conversation, accountID: session.accountID) {
-                findings.waitingAmendments.append((amendment, conversation))
+            switch await apply(amendment, in: conversation, accountID: session.accountID, publishesCount: false) {
+            case .applied: findings.hasChanges = true
+            case .ignored: break
+            case .messageNotFound: findings.waitingAmendments.append((amendment, conversation))
             }
         case .nothing:
             break

@@ -36,6 +36,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// (corrections, retractions, reactions, markers), which don't bump `lastMessageDate`.
     public private(set) var messagesRevisions: [UUID: Int] = [:]
     public var onIncomingMessage: ((ChatMessage, Conversation) -> Void)?
+    /// Messages that no longer need attention, whether or not they were announced through `onIncomingMessage`.
+    public var onMessagesSettled: ((SettledMessages) -> Void)?
     /// A join that created a room, which stays locked until its configuration is submitted. Called once per creating
     /// join, unless a leave or the end of the session cleared the mark before the join was stored.
     public var onRoomCreated: ((_ roomJID: String, _ accountID: UUID) -> Void)?

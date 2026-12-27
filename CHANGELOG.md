@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep the buttons beside a wide message in line with the other messages instead of close to the window's edge
 - Keep Contacts from scrolling past its last row into empty space
 - Stop a rare crash when a control that had the keyboard is gone by the time it gets it back
+- Take a chat's notifications out of Notification Center once you have read it, here or on another device
+- Stop counting a message as unread once it was deleted, and take its notification back
+- Take a file offer's notification back once you have answered the offer or it has ended
 
 ## [0.24.0] - 2026-12-26
 

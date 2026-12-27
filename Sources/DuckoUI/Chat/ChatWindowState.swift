@@ -463,8 +463,8 @@ public final class ChatWindowState {
     /// read.
     @ObservationIgnored private var answeredMessages: Set<UUID> = []
 
-    /// Takes the line away once the user read the new messages on another device, and goes to the newest one unless the
-    /// user scrolled meanwhile.
+    /// Takes the line away once the new messages were read on another device or retracted, and goes to the newest one unless
+    /// the user scrolled meanwhile.
     func newMessagesWereReadElsewhere() {
         newMessagesDismissals += 1
         newMessagesStart = nil

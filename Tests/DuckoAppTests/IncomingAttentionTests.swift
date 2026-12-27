@@ -41,6 +41,17 @@ struct IncomingAttentionTests {
         #expect(attention == IncomingAttention(opensChatQuietly: true, notifies: false))
     }
 
+    /// The Mac was asleep while the user read on their phone, and takes in the messages and the position together.
+    @Test func `a message another device already read up to opens the chat but posts no notification`() {
+        var conversation = Self.makeConversation()
+        let message = Self.makeMessage(in: conversation)
+        conversation.readPosition = ReadPosition(messageID: message.id, timestamp: message.timestamp)
+
+        let attention = IncomingAttention.forMessage(message, in: conversation, isFromRosterContact: true, isInView: false)
+
+        #expect(attention == IncomingAttention(opensChatQuietly: true, notifies: false))
+    }
+
     @Test func `a stranger's message notifies without opening a chat`() {
         let conversation = Self.makeConversation()
 
@@ -98,6 +109,16 @@ struct IncomingAttentionTests {
         message.call = CallRecord(callID: "call", outcome: .missed)
 
         #expect(IncomingAttention.forMessage(message, in: conversation, isFromRosterContact: true, isInView: isInView) == expected)
+    }
+
+    /// The chat was in view when the call rang, which put the read position on it, and no longer when it ended.
+    @Test func `a missed call at the read position still notifies`() {
+        var conversation = Self.makeConversation()
+        var message = Self.makeMessage(in: conversation)
+        message.call = CallRecord(callID: "call", outcome: .missed)
+        conversation.readPosition = ReadPosition(messageID: message.id, timestamp: message.timestamp)
+
+        #expect(IncomingAttention.forMessage(message, in: conversation, isFromRosterContact: true, isInView: false).notifies)
     }
 
     @Test func `a roster contact's file offer opens their chat quietly and notifies, with or without a chat yet`() {

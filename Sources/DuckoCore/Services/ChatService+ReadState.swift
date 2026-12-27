@@ -4,7 +4,7 @@ import Logging
 
 private let log = Logger(label: "im.ducko.core.chat")
 
-/// The messages arriving in one chat, the reactions stored in it and the moves of its read position, handled one after
+/// The messages arriving in one chat, the reactions and retractions stored in it and the moves of its read position, handled one after
 /// another.
 struct ConversationQueue {
     /// Tells this queue apart from one put in its place after the account was deleted.
@@ -18,9 +18,9 @@ struct ConversationQueue {
 
 /// The messages that arrive in a chat, its unread count and its read position are handled in one queue per chat, so a
 /// message is never looked up and stored while another copy of it is, and the count follows the messages stored.
-/// Reactions are stored in it too, the user's own included. Messages this device sends, and corrections and retractions,
-/// are stored outside it. Only the entry points queue. An operation never waits for another one of its chat, nor for the
-/// network.
+/// Reactions are stored in it too, the user's own included. So are the retractions that arrive, from another of the user's
+/// devices too, and a moderator's. Messages this device sends, the retractions it sends, and corrections are stored outside
+/// it. Only the entry points queue. An operation never waits for another one of its chat, nor for the network.
 extension ChatService {
     // MARK: - Queue
 
@@ -73,16 +73,18 @@ extension ChatService {
         guard let accountID = openConversations.first(where: { $0.id == conversationID })?.accountID else { return nil }
         // On the queue, so no message is stored and counted between reading the count and the messages.
         let lookUp = enqueueOperation(in: conversationID, accountID: accountID) { [self] in
-            await storedUnreadStart(in: conversationID, accountID: accountID)
+            // As stored, since catch-up publishes its counts only when it ends.
+            try await messagesSinceUnreadStart(of: storedConversation(id: conversationID, accountID: accountID))
         }
-        return await (try? lookUp.value) ?? nil
+        guard let messages = try? await lookUp.value, let start = messages.last else { return nil }
+        return (start.id, messages.count)
     }
 
-    private func storedUnreadStart(in conversationID: UUID, accountID: UUID) async -> (messageID: UUID, messageCount: Int)? {
-        // As stored, since catch-up publishes its counts only when it ends.
-        guard let conversation = try? await storedConversation(id: conversationID, accountID: accountID), conversation.unreadCount > 0 else { return nil }
+    /// The stored messages from the newest back to the first unread one, which comes last. Empty when nothing is unread.
+    private func messagesSinceUnreadStart(of conversation: Conversation) async -> [ChatMessage] {
+        guard conversation.unreadCount > 0 else { return [] }
         let position = conversation.readPosition
-        let rows = await newestMessages(in: conversationID) { rows, isWhole in
+        let rows = await newestMessages(in: conversation.id, readingFirst: max(20, conversation.unreadCount)) { rows, isWhole in
             // The count can be higher than what is unread, since a notice filled in later counts twice.
             let later = rows.prefix { row in
                 position.map { row.id != $0.messageID && row.timestamp.wholeSeconds >= $0.timestamp.wholeSeconds } ?? true
@@ -93,8 +95,30 @@ extension ChatService {
             if later.count < rows.count { return received.last ?? later.count }
             return isWhole ? received.last : nil
         }
-        guard let rows, let start = rows.last, conversation.countsAsUnread(start) else { return nil }
-        return (start.id, rows.count)
+        guard let rows, let start = rows.last, conversation.countsAsUnread(start) else { return [] }
+        return rows
+    }
+
+    /// Stores `amendment`, which retracts `message`, and no longer counts the message when it was unread. Called within the
+    /// conversation's queue. The count shows at once unless `publishesCount` is false, for a catch-up that publishes its
+    /// counts when it ends.
+    func storeRetraction(
+        _ amendment: TranscriptAmendment, of message: ChatMessage, in conversationID: UUID, accountID: UUID, publishesCount: Bool
+    ) async throws {
+        // A room repeats its retractions on join, as does an archive that is read again.
+        guard !message.isRetracted || amendment.isFromUntrustedDevice == true else { return }
+        var unread: [ChatMessage] = []
+        if let conversation = try? await storedConversation(id: conversationID, accountID: accountID), conversation.countsAsUnread(message) {
+            unread = await messagesSinceUnreadStart(of: conversation).filter(\.countsWhenReceived)
+        }
+        try await transcripts.appendAmendment(amendment, conversationID: conversationID)
+        if unread.contains(where: { $0.id == message.id }) {
+            let remaining = unread.count - 1
+            // Not one less, since the count can be higher than what is unread.
+            await updateUnreadCount(in: conversationID, publishes: publishesCount) { $0.unreadCount = min($0.unreadCount, remaining) }
+        }
+        await messagesChanged(in: conversationID)
+        onMessagesSettled?(.retracted(messageID: message.id))
     }
 
     /// Moves the read position to the newest of `loaded`, the messages a chat came into view with, oldest first, without
@@ -106,6 +130,7 @@ extension ChatService {
             } else if try await transcripts.fetchMessages(for: conversationID, before: nil, limit: 1).isEmpty,
                       let updated = try await store.updateConversation(conversationID, { $0.unreadCount = 0 }) {
                 updateCachedConversation(updated)
+                onMessagesSettled?(.read(conversationID: conversationID, later: []))
             }
         }
     }
@@ -131,6 +156,7 @@ extension ChatService {
             }
             guard let updated, updated.readPosition == position else { return }
             updateCachedConversation(updated)
+            onMessagesSettled?(.read(conversationID: conversationID, later: laterIDs))
             if isReadHere, let accountID = updated.accountID {
                 onReadHere?(conversationID, accountID)
             }
@@ -149,8 +175,10 @@ extension ChatService {
     /// The stored messages from the newest back to the one at the index `last` picks, which comes last. Nil when it picks
     /// none. `last` is given the messages in that order and whether they are all the chat has, and again from the newest
     /// when more had to be read. What is looked for is mostly among the newest few.
-    private func newestMessages(in conversationID: UUID, backTo last: (_ rows: [ChatMessage], _ isWhole: Bool) -> Int?) async -> [ChatMessage]? {
-        var limit = 20
+    private func newestMessages(
+        in conversationID: UUID, readingFirst firstLimit: Int = 20, backTo last: (_ rows: [ChatMessage], _ isWhole: Bool) -> Int?
+    ) async -> [ChatMessage]? {
+        var limit = firstLimit
         while let rows = try? await transcripts.fetchMessages(for: conversationID, before: nil, limit: limit) {
             let isWhole = rows.count < limit
             if let index = last(rows, isWhole) { return Array(rows[...index]) }

@@ -310,6 +310,45 @@ struct ReadStateServiceTests {
         await harness.close()
     }
 
+    @Test func `a retraction that arrives while its message is stored but not counted leaves it uncounted`() async throws {
+        let harness = try await ReadStateHarness(ScriptedReadStateServer())
+        try await harness.connect()
+        try await harness.awaitCatchUp()
+        let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+        await harness.store.installConversationWriteGate(entered: entered, release: release)
+        await harness.receive("S4", at: 4)
+        try #require(try await boundedOutcome { await entered.wait() } != nil)
+
+        await harness.transport.simulateReceive("""
+        <message from='\(contact)/phone' to='\(testJIDString)/ducko' type='chat' id='r1'>\
+        <retract xmlns='urn:xmpp:message-retract:1' id='m-S4'/></message>
+        """)
+        await leaveTimeForUnwantedWork()
+        await release.signal()
+
+        try await eventually { await harness.transcripts.amendments.count == 1 }
+        #expect(await harness.unreadCount() == 3)
+        await harness.close()
+    }
+
+    @Test func `a chat read here or on another device settles its messages up to the read position`() async throws {
+        let harness = try await ReadStateHarness(ScriptedReadStateServer())
+        try await harness.connect()
+        try await harness.awaitCatchUp()
+        var settled: [SettledMessages] = []
+        harness.environment.chatService.onMessagesSettled = { settled.append($0) }
+        let later = await Set(harness.transcripts.messages.filter { $0.serverID != "S1" }.map(\.id))
+
+        await harness.notify(position("S1"))
+        try await eventually { await harness.unreadCount() == 2 }
+        #expect(settled == [.read(conversationID: harness.chatID, later: later)])
+
+        await harness.select()
+        try await eventually { await harness.unreadCount() == 0 }
+        #expect(settled.last == .read(conversationID: harness.chatID, later: []))
+        await harness.close()
+    }
+
     /// The node was read before the notification went out, so the notification is the later one.
     @Test func `a notification handled before the node's answer wins over it`() async throws {
         var script = ScriptedReadStateServer.Script()

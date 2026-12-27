@@ -292,7 +292,7 @@ enum FileTranscriptStoreTests {
                 let msg = makeMessage(serverID: "mam-123", body: "moderated")
                 try await store.appendMessage(msg)
 
-                // Amendment targets serverID only (moderation path)
+                // Amendment targets serverID only, as a moderation stored before those named the message does
                 try await store.appendAmendment(TranscriptAmendment(
                     action: .retract, targetServerID: "mam-123", timestamp: Date()
                 ), conversationID: testConversationID)

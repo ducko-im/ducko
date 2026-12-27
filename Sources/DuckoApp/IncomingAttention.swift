@@ -10,14 +10,15 @@ struct IncomingAttention: Equatable {
 
     /// Only a roster contact's message in a chat with them alone opens that chat: a stranger, a room and a room's
     /// occupant do not. `isInView` says the user is looking at the chat, which needs no notification. The user's own
-    /// message from another device needs none either.
+    /// message from another device needs none either. Neither does the message at the read position, which the user read on
+    /// another device before it was announced here. A call is no such message: the position can be on it since it rang.
     static func forMessage(
         _ message: ChatMessage, in conversation: Conversation, isFromRosterContact: Bool, isInView: Bool
     ) -> IncomingAttention {
         guard !conversation.isMuted else { return IncomingAttention() }
         return IncomingAttention(
             opensChatQuietly: !message.isOutgoing && conversation.isDirectChat && isFromRosterContact,
-            notifies: !message.isOutgoing && !isInView
+            notifies: !message.isOutgoing && !isInView && (message.call != nil || conversation.readPosition?.messageID != message.id)
         )
     }
 

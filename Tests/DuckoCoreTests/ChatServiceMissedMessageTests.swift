@@ -201,6 +201,41 @@ struct ChatServiceMissedMessageTests {
         await harness.disconnect()
     }
 
+    /// The page stores nothing new, and the badge would otherwise keep a message that is gone.
+    @Test func `a catch-up that reads only a retraction publishes the lower count`() async throws {
+        let harness = try await connect { store, transcripts, accountID in
+            var conversation = chat(with: contactJID, accountID: accountID, lastMessageAt: "2026-03-01T09:00:00Z")
+            conversation.unreadCount = 1
+            try await store.upsertConversation(conversation)
+            await transcripts.addMessage(ChatMessage(
+                id: UUID(), conversationID: conversation.id, stanzaID: "m1", fromJID: contactJID.description, body: "oops",
+                timestamp: date("2026-03-01T09:00:00Z"), isOutgoing: false, isDelivered: false, isEdited: false, type: "chat"
+            ))
+        }
+        try await harness.chatService.loadConversations(for: harness.accountID)
+        #expect(publishedUnreadCount(harness) == 1)
+
+        _ = try await harness.catchUp(pages: [[entry("r1", "<retract xmlns='urn:xmpp:message-retract:1' id='m1'/>")]])
+
+        #expect(publishedUnreadCount(harness) == 0)
+        await harness.disconnect()
+    }
+
+    /// The archive can list the retraction ahead of its message. The retraction is then tried again at the end.
+    @Test(arguments: [false, true])
+    func `a missed message that was retracted meanwhile does not count`(retractionComesFirst: Bool) async throws {
+        let harness = try await connect { store, _, accountID in
+            try await store.upsertConversation(chat(with: contactJID, accountID: accountID, lastMessageAt: "2026-03-01T09:00:00Z"))
+        }
+        let retraction = entry("r1", at: "2026-03-01T10:02:00Z", "<retract xmlns='urn:xmpp:message-retract:1' id='m1'/>")
+        let messages = [entry("m1"), entry("m2", at: "2026-03-01T10:01:00Z")]
+
+        _ = try await harness.catchUp(pages: [retractionComesFirst ? [retraction] + messages : messages + [retraction]])
+
+        #expect(publishedUnreadCount(harness) == 1)
+        await harness.disconnect()
+    }
+
     @Test func `a page that fails after another still publishes what that one counted`() async throws {
         let harness = try await connect { store, _, accountID in
             try await store.upsertConversation(chat(with: contactJID, accountID: accountID, lastMessageAt: "2026-03-01T09:00:00Z"))

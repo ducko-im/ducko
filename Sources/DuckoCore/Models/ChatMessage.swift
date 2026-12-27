@@ -113,9 +113,9 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.call = call
     }
 
-    /// Whether this message is one a user has to read: received, and not a call that needs no attention.
+    /// Whether this message is one a user has to read: received, not retracted, and not a call that needs no attention.
     public var countsWhenReceived: Bool {
-        !isOutgoing && call?.isMissed != false
+        !isOutgoing && !isRetracted && call?.isMissed != false
     }
 
     /// How far an outgoing message is known to have come.

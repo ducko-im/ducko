@@ -107,7 +107,7 @@ enum AmendmentOutcome {
     /// that one or of one sent from here, its sender cannot be told apart, or its message is retracted.
     case ignored
     /// The message it names is not stored or could not be read, or for a correction or retraction, is not one its sender
-    /// may change. Also a reaction that could not be stored. Reading an archive tries it again once more of the archive is
+    /// may change. Also a reaction, retraction or moderation that could not be stored. Reading an archive tries it again once more of the archive is
     /// stored. One that came live or in a carbon is dropped.
     case messageNotFound
 }
@@ -131,8 +131,11 @@ extension ChatService {
         return (waiting, amendedIDs)
     }
 
-    /// Applies `amendment` in `conversation`. Not called from the conversation's queue, which a reaction waits for.
-    func apply(_ amendment: MessageAmendment, in conversation: Conversation, accountID: UUID) async -> AmendmentOutcome {
+    /// Applies `amendment` in `conversation`. Not called from the conversation's queue, which retractions, moderations
+    /// and reactions wait for.
+    func apply(
+        _ amendment: MessageAmendment, in conversation: Conversation, accountID: UUID, publishesCount: Bool = true
+    ) async -> AmendmentOutcome {
         let amendedID: UUID?
         switch amendment.change {
         case let .correction(newBody, replyFallbackRange):
@@ -144,25 +147,16 @@ extension ChatService {
         case .retraction:
             amendedID = await applyRetraction(
                 originalID: amendment.originalID, by: amendment.sender, in: conversation, accountID: accountID,
-                timestamp: amendment.timestamp, isDecrypted: amendment.isDecrypted, isFromUntrustedDevice: amendment.isFromUntrustedDevice
+                timestamp: amendment.timestamp, isDecrypted: amendment.isDecrypted, isFromUntrustedDevice: amendment.isFromUntrustedDevice,
+                publishesCount: publishesCount
             )
         case .moderation:
-            amendedID = await applyModeration(amendment, in: conversation)
+            amendedID = try? await recordModeration(
+                of: amendment.originalID, in: conversation, accountID: accountID, timestamp: amendment.timestamp, publishesCount: publishesCount
+            )
         case let .reaction(emojis, message):
             return await applyReaction(amendment, emojis: emojis, carriedBy: message, in: conversation, accountID: accountID)
         }
         return amendedID.map(AmendmentOutcome.applied) ?? .messageNotFound
-    }
-
-    private func applyModeration(_ amendment: MessageAmendment, in conversation: Conversation) async -> UUID? {
-        guard let original = try? await transcripts.findMessage(serverID: amendment.originalID, conversationID: conversation.id) else {
-            return nil
-        }
-        try? await transcripts.appendAmendment(
-            TranscriptAmendment(action: .retract, targetMessageID: original.id, targetServerID: amendment.originalID, timestamp: amendment.timestamp),
-            conversationID: conversation.id
-        )
-        await messagesChanged(in: conversation.id)
-        return original.id
     }
 }

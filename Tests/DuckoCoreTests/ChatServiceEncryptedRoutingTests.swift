@@ -52,11 +52,11 @@ struct ChatServiceEncryptedRoutingTests {
         try await transcripts.fetchMessages(for: conversation.id, before: nil, limit: 50).reversed()
     }
 
-    /// An encrypted message the user sent to the contact under `stanzaID`.
-    private func ownEncryptedMessage(stanzaID: String) -> ChatMessage {
+    /// An encrypted message in the chat with the contact, sent under `stanzaID`.
+    private func encryptedMessage(stanzaID: String, isOutgoing: Bool) -> ChatMessage {
         ChatMessage(
             id: UUID(), conversationID: chat.id, stanzaID: stanzaID, fromJID: contact.description, body: "helo", timestamp: Date(),
-            isOutgoing: true, isDelivered: false, isEdited: false, type: "chat", isEncrypted: true
+            isOutgoing: isOutgoing, isDelivered: false, isEdited: false, type: "chat", isEncrypted: true
         )
     }
 
@@ -103,9 +103,23 @@ struct ChatServiceEncryptedRoutingTests {
         #expect(isRetraction ? stored.isRetracted : stored.body == "hello")
     }
 
+    @Test func `an encrypted retraction takes its message out of the unread count`() async throws {
+        await transcripts.addMessage(encryptedMessage(stanzaID: "m1", isOutgoing: false))
+        try await store.updateConversation(chat.id) { $0.unreadCount = 1 }
+        try await chatService.loadConversations(for: accountID)
+        let stanza = encryptedStanza(from: "\(contact)/desktop", to: "\(testJIDString)/phone", id: "r1")
+
+        await chatService.receiveEncryptedMessage(
+            stanza, content: EncryptedContent(encryptedOutcome(of: stanza, body: "retracted", elements: [amendment(of: "m1", isRetraction: true)])),
+            origin: .carbon(isOutgoing: false, sentTime: Date()), accountID: accountID
+        )
+
+        #expect(chatService.openConversations.first { $0.id == chat.id }?.unreadCount == 0)
+    }
+
     @Test(arguments: [true, false])
     func `an applied encrypted correction or retraction is reported as the event a plaintext one comes in`(isRetraction: Bool) async throws {
-        await transcripts.addMessage(ownEncryptedMessage(stanzaID: "m1"))
+        await transcripts.addMessage(encryptedMessage(stanzaID: "m1", isOutgoing: true))
         let reported = EventLog()
         chatService.onDecryptedAmendment = { event, _, _ in reported.events.append(event) }
         let stanza = encryptedStanza(from: "\(testJIDString)/phone", to: contact.description, id: "c5")
@@ -143,7 +157,7 @@ struct ChatServiceEncryptedRoutingTests {
     }
 
     @Test func `an encrypted carbon's correction is dated by the carbon`() async throws {
-        await transcripts.addMessage(ownEncryptedMessage(stanzaID: "m1"))
+        await transcripts.addMessage(encryptedMessage(stanzaID: "m1", isOutgoing: true))
         let stanza = encryptedStanza(from: "\(testJIDString)/phone", to: contact.description, id: "c6")
         let sentTime = try #require(Date(xmppTimestamp: "2026-03-01T10:00:00Z"))
 

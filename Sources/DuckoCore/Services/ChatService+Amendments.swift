@@ -34,7 +34,7 @@ extension ChatService {
     func handleMessageModerated(originalID: String, room: BareJID, accountID: UUID) async {
         guard let conversation = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
         else { return }
-        try? await recordModeration(of: originalID, in: conversation.id)
+        _ = try? await recordModeration(of: originalID, in: conversation, accountID: accountID)
     }
 
     /// Applies a correction from `sender`, made at `timestamp`, in `conversation`, and returns the id of the message it
@@ -76,37 +76,45 @@ extension ChatService {
         return original.id
     }
 
-    /// Applies a retraction from `sender`, made at `timestamp`, in `conversation`, and returns the id of the message it
-    /// retracted. A room's retraction names the message by the stanza-id the room assigned to it (XEP-0424 §5.1). An
-    /// encrypted message takes only a retraction that `isDecrypted`, so one sent in the clear never removes it. One that
-    /// `isFromUntrustedDevice` marks the message as from such a device.
+    /// Applies a retraction from `sender`, made at `timestamp`, in one operation of `conversation`'s queue, and returns the
+    /// id of the message it retracted. A room's retraction names the message by the stanza-id the room assigned to it
+    /// (XEP-0424 §5.1). An encrypted message takes only a retraction that `isDecrypted`, so one sent in the clear never
+    /// removes it. One that `isFromUntrustedDevice` marks the message as from such a device.
     @discardableResult
     func applyRetraction(
         originalID: String, by sender: AmendmentSender, in conversation: Conversation, accountID: UUID, timestamp: Date = Date(),
-        isDecrypted: Bool = false, isFromUntrustedDevice: Bool = false
+        isDecrypted: Bool = false, isFromUntrustedDevice: Bool = false, publishesCount: Bool = true
     ) async -> UUID? {
-        let candidates: [ChatMessage] = if conversation.type == .groupchat {
-            await [try? transcripts.findMessage(serverID: originalID, conversationID: conversation.id)].compactMap(\.self)
-        } else {
-            await (try? transcripts.findMessages(stanzaID: originalID, conversationID: conversation.id)) ?? []
-        }
-        guard let original = await amendmentTarget(among: candidates, by: sender, in: conversation, isRetraction: true, accountID: accountID) else {
-            return nil
-        }
-        guard !original.isEncrypted || isDecrypted else {
-            log.warning("Rejected an unencrypted retraction of an encrypted message")
-            return nil
-        }
+        let operation = enqueueOperation(in: conversation.id, accountID: accountID) { [self] () -> UUID? in
+            let candidates: [ChatMessage] = if conversation.type == .groupchat {
+                try await [transcripts.findMessage(serverID: originalID, conversationID: conversation.id)].compactMap(\.self)
+            } else {
+                try await transcripts.findMessages(stanzaID: originalID, conversationID: conversation.id)
+            }
+            guard let original = await amendmentTarget(among: candidates, by: sender, in: conversation, isRetraction: true, accountID: accountID) else {
+                return nil
+            }
+            guard !original.isEncrypted || isDecrypted else {
+                log.warning("Rejected an unencrypted retraction of an encrypted message")
+                return nil
+            }
 
-        try? await transcripts.appendAmendment(
-            TranscriptAmendment(
-                action: .retract, targetMessageID: original.id, targetStanzaID: original.stanzaID, timestamp: timestamp,
-                isFromUntrustedDevice: isFromUntrustedDevice ? true : nil
-            ),
-            conversationID: conversation.id
-        )
-        await messagesChanged(in: conversation.id)
-        return original.id
+            try await storeRetraction(
+                TranscriptAmendment(
+                    action: .retract, targetMessageID: original.id, targetStanzaID: original.stanzaID, timestamp: timestamp,
+                    isFromUntrustedDevice: isFromUntrustedDevice ? true : nil
+                ),
+                of: original, in: conversation.id, accountID: accountID, publishesCount: publishesCount
+            )
+            return original.id
+        }
+        do {
+            return try await operation.value ?? nil
+        } catch {
+            log.warning("Could not apply a retraction")
+            log.debug("Could not apply a retraction of message \(originalID): \(error)")
+            return nil
+        }
     }
 
     /// The conversation a correction, retraction or reaction of `messageType` in the chat with `peer` amends. A `groupchat` one

@@ -1,5 +1,8 @@
 import DuckoXMPP
 import Foundation
+import Logging
+
+private let log = Logger(label: "im.ducko.core.chat")
 
 /// Retracting the user's own messages (XEP-0424) in a 1:1 chat or a room. A retraction to a contact is a content
 /// message, so it carries `<active/>` where chat states go (XEP-0085).
@@ -58,12 +61,26 @@ extension ChatService {
         await messagesChanged(in: conversationID)
     }
 
-    /// Stores the message the room assigned the stanza-id `serverID` to as removed by a moderator (XEP-0425).
-    func recordModeration(of serverID: String, in conversationID: UUID) async throws {
-        try await transcripts.appendAmendment(
-            TranscriptAmendment(action: .retract, targetServerID: serverID, timestamp: Date()),
-            conversationID: conversationID
-        )
-        await messagesChanged(in: conversationID)
+    /// Stores that a moderator removed a message at `timestamp` (XEP-0425), in one operation of the room's queue. The message
+    /// is the one the room `conversation` assigned the stanza-id `serverID` to. Returns its id, or nil when it is not stored.
+    @discardableResult
+    func recordModeration(
+        of serverID: String, in conversation: Conversation, accountID: UUID, timestamp: Date = Date(), publishesCount: Bool = true
+    ) async throws -> UUID? {
+        let operation = enqueueOperation(in: conversation.id, accountID: accountID) { [self] () -> UUID? in
+            guard let original = try await transcripts.findMessage(serverID: serverID, conversationID: conversation.id) else { return nil }
+            try await storeRetraction(
+                TranscriptAmendment(action: .retract, targetMessageID: original.id, targetServerID: serverID, timestamp: timestamp),
+                of: original, in: conversation.id, accountID: accountID, publishesCount: publishesCount
+            )
+            return original.id
+        }
+        do {
+            return try await operation.value ?? nil
+        } catch {
+            log.warning("Could not apply a moderation")
+            log.debug("Could not apply the moderation of message \(serverID): \(error)")
+            throw error
+        }
     }
 }
