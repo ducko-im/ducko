@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Sign Ducko out completely at your sign-in provider when you remove an account that signs in with the browser
 - Keep a room's private message out of the room's own history when it arrives during `ducko room join`
 - Keep addresses that a server names in its errors out of the logs, unless you turn on debug logging
+- Let Esc close the reaction picker or the list of all reactions first, before it cancels a reply or an edit or ends a search
 
 ## [0.24.0] - 2026-12-26
 

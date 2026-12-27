@@ -58,6 +58,7 @@ private struct TranscriptViewerContent: View {
         .onChange(of: state.searchFieldFocusRequests) {
             isSearchFieldFocused = true
         }
+        .closesPopoversOnEsc()
         .focusedSceneValue(\.transcriptViewerState, state)
     }
 }

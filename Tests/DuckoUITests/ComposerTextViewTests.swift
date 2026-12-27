@@ -81,21 +81,14 @@ struct ComposerTextViewTests {
             textView.breakUndoCoalescing()
         }
 
-        private func keyEvent(_ keyCode: Int, characters: String, modifiers: NSEvent.ModifierFlags) throws -> NSEvent {
-            try #require(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: UInt16(keyCode)
-            ))
-        }
-
         func press(_ keyCode: Int, characters: String = "\r", modifiers: NSEvent.ModifierFlags = []) throws {
-            try textView.keyDown(with: keyEvent(keyCode, characters: characters, modifiers: modifiers))
+            try textView.keyDown(with: .keyDown(keyCode, characters: characters, modifiers: modifiers, in: window))
         }
 
         /// Offers a key equivalent to the window's views, as AppKit does before the menu bar sees it, and returns
         /// whether a view took it.
         func pressShortcut(_ keyCode: Int, characters: String, modifiers: NSEvent.ModifierFlags) throws -> Bool {
-            try window.performKeyEquivalent(with: keyEvent(keyCode, characters: characters, modifiers: modifiers))
+            try window.performKeyEquivalent(with: .keyDown(keyCode, characters: characters, modifiers: modifiers, in: window))
         }
     }
 

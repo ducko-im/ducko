@@ -52,6 +52,7 @@ public struct ChatContainerView: View {
                 requestSearchField: { searchFieldFocusRequest += 1 }
             )
         }
+        .closesPopoversOnEsc()
         .navigationTitle(container.selectedState?.displayName ?? "Chat")
         .focusedSceneValue(\.chatWindowState, container.selectedState)
         .onChange(of: observedLastMessageDate) {
