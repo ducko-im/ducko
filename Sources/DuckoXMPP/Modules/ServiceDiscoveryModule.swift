@@ -134,7 +134,8 @@ public final class ServiceDiscoveryModule: XMPPModule, Sendable {
                     self.state.withLock { $0.accountInfo = info }
                     return info
                 } catch {
-                    log.warning("The account's service discovery failed: \(error)")
+                    log.warning("The account's service discovery failed")
+                    log.debug("The account's service discovery failed: \(error)")
                     self.state.withLock { $0.accountInfoQuery = nil }
                     return nil
                 }

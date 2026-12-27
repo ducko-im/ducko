@@ -667,7 +667,8 @@ public final class ChatWindowState {
             try await environment.chatService.retractMessage(message, in: conversation, accountID: accountID)
             await refreshMessages()
         } catch {
-            log.warning("Failed to retract message: \(error)")
+            log.warning("Failed to retract message")
+            log.debug("Failed to retract message: \(error)")
         }
     }
 
@@ -681,7 +682,8 @@ public final class ChatWindowState {
             try await environment.chatService.moderateMessage(serverID: serverID, in: conversation, reason: reason, accountID: accountID)
             await refreshMessages()
         } catch {
-            log.warning("Failed to moderate message: \(error)")
+            log.warning("Failed to moderate message")
+            log.debug("Failed to moderate message: \(error)")
         }
     }
 
@@ -719,7 +721,8 @@ public final class ChatWindowState {
             // The next scroll to the top asks again.
             isLoadingOlder = false
         } catch {
-            log.warning("Failed to load older messages: \(error)")
+            log.warning("Failed to load older messages")
+            log.debug("Failed to load older messages: \(error)")
             lastLoadHistoryError = error.localizedDescription
             isLoadingOlder = false
             // No refresh here, though an earlier answer of the server may have stored entries that are not shown yet:

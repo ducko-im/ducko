@@ -215,7 +215,8 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
         do {
             try await establish()
         } catch {
-            log.error("Connection failed: \(error)")
+            log.error("Connection failed")
+            log.debug("Connection failed: \(error)")
             state = .disconnected
             settleInitialPresenceReadiness(open: true)
             settleSessionReadiness(.closed)
@@ -261,7 +262,8 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
             // A browser sign-in's empty-token probe, which the server refuses by design to name its sign-in provider.
             log.debug("Handshake of a browser sign-in probe ended: \(error)")
         } else {
-            log.error("Handshake failed: \(error)")
+            log.error("Handshake failed")
+            log.debug("Handshake failed: \(error)")
         }
         if disconnectInFlight {
             await disconnect()
@@ -446,7 +448,8 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
                 try await requestTLS(reader: reader)
             } catch {
                 if isForced {
-                    log.error("Forced STARTTLS rejected: \(error)")
+                    log.error("Forced STARTTLS rejected")
+                    log.debug("Forced STARTTLS rejected: \(error)")
                     throw XMPPClientError.tlsRequired
                 }
                 throw error

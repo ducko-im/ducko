@@ -159,7 +159,8 @@ extension AvatarService {
             try await requireConnection(of: client, accountID: accountID) { try await vcardModule.publishVCard(updated) }
             return true
         } catch where Self.isRefusal(error) {
-            log.warning("Failed to update vCard photo: \(error.localizedDescription)")
+            log.warning("Failed to update vCard photo")
+            log.debug("Failed to update vCard photo: \(error.localizedDescription)")
             return false
         }
     }
@@ -329,7 +330,8 @@ extension AvatarService {
             sendsPresence = receiveOwnVCard(vcard, since: mark, presenceModule: presenceModule, accountID: accountID)
         } catch {
             guard isCurrent() else { return }
-            log.warning("Failed to fetch own vCard: \(error.localizedDescription)")
+            log.warning("Failed to fetch own vCard")
+            log.debug("Failed to fetch own vCard: \(error.localizedDescription)")
             ownAvatarSessions[accountID]?.receiveFailure(since: mark)
             sendsPresence = hasUnsentPresence(accountID: accountID)
         }

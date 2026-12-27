@@ -701,7 +701,8 @@ public final class FileTransferService {
                 )
                 updateTransferState(id: rowID, state: .received(fileURL: fileURL))
             } catch {
-                log.warning("Jingle receive failed for sid \(sid): \(error)")
+                log.warning("Jingle receive failed for sid \(sid)")
+                log.debug("Jingle receive failed for sid \(sid): \(error)")
                 guard !isLocallyEnded(rowID) else { return }
                 recordJingleTransferFailure(error, id: rowID)
                 // A session's own end comes with its failure event, which notes it. Anything else, such as a save that

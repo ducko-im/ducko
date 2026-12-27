@@ -185,8 +185,8 @@ public final class CapsModule: XMPPModule, Sendable {
                 // Settled in the terminal handler, which every outcome passes through once.
                 _ = try await context.sendIQ(iq) { settle(try? $0.get()) }
             } catch {
-                log.warning("Disco#info query failed: \(error)")
-                log.debug("The failed disco#info query was to \(jid)")
+                log.warning("Disco#info query failed")
+                log.debug("The failed disco#info query was to \(jid): \(error)")
             }
         }
     }

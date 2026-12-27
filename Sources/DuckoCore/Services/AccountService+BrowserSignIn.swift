@@ -427,7 +427,8 @@ extension AccountService {
             do {
                 try await tokenClient.revoke(grant)
             } catch {
-                log.warning("Could not revoke a browser sign-in grant: \(error.localizedDescription)")
+                log.warning("Could not revoke a browser sign-in grant")
+                log.debug("Could not revoke a browser sign-in grant: \(error.localizedDescription)")
             }
         }
     }

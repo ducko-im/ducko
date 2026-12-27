@@ -260,8 +260,8 @@ final class RoomService {
                 try await leaveRoom(jid: key.room, accountID: accountID, forget: false)
                 pendingLeaves.remove(key)
             } catch {
-                log.warning("Failed to complete a pending room leave: \(error)")
-                log.debug("The room that could not be left is \(key.room)")
+                log.warning("Failed to complete a pending room leave")
+                log.debug("The room that could not be left is \(key.room): \(error)")
             }
         }
     }
@@ -277,8 +277,8 @@ final class RoomService {
             do {
                 try await joinRoom(jid: conversation.jid, nickname: nickname, accountID: accountID)
             } catch {
-                log.warning("Failed to rejoin a room: \(error)")
-                log.debug("The room that could not be rejoined is \(conversation.jid)")
+                log.warning("Failed to rejoin a room")
+                log.debug("The room that could not be rejoined is \(conversation.jid): \(error)")
             }
         }
     }
@@ -646,8 +646,8 @@ final class RoomService {
                 // The room was left, or joined anew, while the rejoin waited, and that stands.
                 return
             } catch {
-                log.warning("MUC self-ping rejoin failed: \(error)")
-                log.debug("The room that could not be rejoined is \(room)")
+                log.warning("MUC self-ping rejoin failed")
+                log.debug("The room that could not be rejoined is \(room): \(error)")
             }
         case .nickChanged:
             break

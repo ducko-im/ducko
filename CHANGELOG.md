@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Say that older encrypted messages were not encrypted for this device when you first sign in on a new Mac, instead of that they could not be decrypted
 - Sign Ducko out completely at your sign-in provider when you remove an account that signs in with the browser
 - Keep a room's private message out of the room's own history when it arrives during `ducko room join`
+- Keep addresses that a server names in its errors out of the logs, unless you turn on debug logging
 
 ## [0.24.0] - 2026-12-26
 

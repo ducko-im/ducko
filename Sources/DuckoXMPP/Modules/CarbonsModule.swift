@@ -49,7 +49,8 @@ public final class CarbonsModule: XMPPModule, Sendable {
             _ = try await context.sendIQ(iq)
             log.info("Message Carbons enabled")
         } catch {
-            log.warning("Failed to enable Message Carbons: \(error)")
+            log.warning("Failed to enable Message Carbons")
+            log.debug("Failed to enable Message Carbons: \(error)")
         }
     }
 

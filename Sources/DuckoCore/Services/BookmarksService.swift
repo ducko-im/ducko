@@ -167,7 +167,8 @@ public final class BookmarksService {
             await autojoinRooms((bookmarksByAccount[accountID] ?? []).map(\.jidString), accountID: accountID)
             return true
         } catch {
-            log.warning("Failed to load bookmarks: \(error.localizedDescription)")
+            log.warning("Failed to load bookmarks")
+            log.debug("Failed to load bookmarks: \(error.localizedDescription)")
             return false
         }
     }
@@ -505,8 +506,8 @@ public final class BookmarksService {
             try await chatService?.joinRoom(jid: jid, nickname: nickname, password: bookmark.password, accountID: accountID)
         } catch {
             guard Self.isLostToConnection(error), !trackedRooms(accountID: accountID).contains(jid) else {
-                log.warning("Failed to auto-join a bookmarked room: \(error)")
-                log.debug("The bookmarked room that could not be joined is \(jid)")
+                log.warning("Failed to auto-join a bookmarked room")
+                log.debug("The bookmarked room that could not be joined is \(jid): \(error)")
                 return
             }
             // The account's state lags a client that is tearing down, so the same client waits for the resume. A pass
@@ -606,7 +607,8 @@ public final class BookmarksService {
                 guard accountService?.connectedClient(for: accountID) === client else { throw BookmarksError.notConnected(accountID) }
             } catch {
                 deferReadBack(jidString, retracted: retracted, accountID: accountID, queueID: queueID)
-                log.warning("Failed to read back a bookmark: \(error.localizedDescription)")
+                log.warning("Failed to read back a bookmark")
+                log.debug("Failed to read back a bookmark: \(error.localizedDescription)")
                 return
             }
             guard isCurrentQueue(queueID, of: jidString, accountID: accountID) else { return }

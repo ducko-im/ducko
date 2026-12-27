@@ -45,7 +45,8 @@ public final class BlockingModule: XMPPModule, Sendable {
             do {
                 try await handleConnect()
             } catch {
-                log.warning("Failed to reload the block list after a resume: \(error)")
+                log.warning("Failed to reload the block list after a resume")
+                log.debug("Failed to reload the block list after a resume: \(error)")
             }
         }
     }

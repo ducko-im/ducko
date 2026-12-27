@@ -209,7 +209,8 @@ public final class StreamManagementModule: XMPPModule, StanzaInterceptor, Sendab
             }
         } catch {
             state.withLock { $0.countsOutgoing = false }
-            log.warning("Stream Management enable failed: \(error)")
+            log.warning("Stream Management enable failed")
+            log.debug("Stream Management enable failed: \(error)")
         }
     }
 

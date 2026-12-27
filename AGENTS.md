@@ -97,7 +97,7 @@ Logger labels use dot notation: `Logger(label: "im.ducko.xmpp.client")` — last
 
 `LoggingConfiguration.bootstrap()` is called once at launch (DuckoApp.init / CLIBootstrap.setUp). File log verbosity is controlled by the `advancedLogLevel` UserDefaults key (UI: Preferences > Advanced > Log Level) — "default" → info, "debug" → debug, "verbose" → trace.
 
-**Privacy policy**: error/warning/info/notice must never contain sensitive data (passwords, tokens, keys). Only debug/trace may contain JIDs, stanza fragments, SDP and network addresses. That includes interpolated WebRTC errors, which can quote a call's SDP. Ultra-sensitive data is never logged.
+**Privacy policy**: error/warning/info/notice must never contain sensitive data (passwords, tokens, keys). Only debug/trace may contain JIDs, stanza fragments, SDP and network addresses. That includes interpolated WebRTC errors, which can quote a call's SDP. It also includes any error from a request that the server or a contact answers, since it can carry their text: log a plain warning, then the error in a debug line. An error that only this Mac's code throws, such as from a plain stanza send, the store or the Keychain, stays in the warning. Ultra-sensitive data is never logged.
 
 **Export**: `ducko logs` CLI subcommand, Help > Export Logs… in GUI.
 

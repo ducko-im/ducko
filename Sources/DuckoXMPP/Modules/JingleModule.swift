@@ -1274,7 +1274,8 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
                 do {
                     try await sendIBBClose(ibbSID: target.ibbSID, peer: target.peer, context: context)
                 } catch {
-                    log.warning("Failed to close a broken IBB stream: \(error)")
+                    log.warning("Failed to close a broken IBB stream")
+                    log.debug("Failed to close a broken IBB stream: \(error)")
                 }
             }
         }
