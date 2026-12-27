@@ -26,6 +26,12 @@ final class CallSide {
     private(set) var screen: ScriptedScreen?
     /// What this side sent since the call was set up, in short, see `summary(of:)`.
     private(set) var sent: [String] = []
+    /// The last of `sent` that is not an answer. A peer that is a `CallSide` too can say something at any time, and the answer
+    /// to it then comes last.
+    var lastSaid: String? {
+        sent.last { $0 != "result" }
+    }
+
     private var sentIDs: [String?] = []
     private var sentStanzas: [DuckoXMPP.XMLElement] = []
 

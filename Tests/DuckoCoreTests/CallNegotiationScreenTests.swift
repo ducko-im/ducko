@@ -81,7 +81,7 @@ enum CallNegotiationScreenTests {
 
             callee.share()
 
-            try await eventually { callee.isSharing && callee.sent.last == "unmute 1" }
+            try await eventually { callee.isSharing && callee.lastSaid == "unmute 1" }
             #expect(callee.contentActions == ["content-accept 1"])
             #expect(caller.media.videos == ["1"])
             #expect(caller.isSharing)
@@ -246,16 +246,16 @@ enum CallNegotiationScreenTests {
             let (caller, callee) = try await CallSide.connected()
 
             caller.share()
-            try await eventually { caller.isSharing && caller.sent.last == "unmute 1" }
+            try await eventually { caller.isSharing && caller.lastSaid == "unmute 1" }
             callee.media.receiveFrame()
             try await eventually { callee.peerScreen != nil }
             #expect(callee.peerPicture == nil)
             caller.stopSharing()
 
             #expect(caller.media.sharedScreen == nil)
-            try await eventually { caller.sent.last == "mute 1" && callee.peerScreen == nil }
+            try await eventually { caller.lastSaid == "mute 1" && callee.peerScreen == nil }
             caller.turnCameraOn()
-            try await eventually { caller.isShowing && caller.sent.last == "unmute 1" }
+            try await eventually { caller.isShowing && caller.lastSaid == "unmute 1" }
             #expect(caller.contentActions == ["content-add 1"])
             expectNoTrouble(caller, callee)
         }
@@ -457,7 +457,7 @@ enum CallNegotiationScreenTests {
             caller.stopSharing()
 
             #expect(caller.media.sharedScreen == nil)
-            try await eventually { caller.sent.last == "mute 1" }
+            try await eventually { caller.lastSaid == "mute 1" }
             await hold.signal()
             expectNoTrouble(caller, callee)
         }

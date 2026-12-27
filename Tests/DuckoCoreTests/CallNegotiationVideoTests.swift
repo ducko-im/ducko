@@ -45,7 +45,7 @@ enum CallNegotiationVideoTests {
             try await eventually { first.isShowing && second.sent.contains("mute 1") }
             #expect(second.media.shownCamera == nil)
             second.turnCameraOn()
-            try await eventually { second.isShowing && second.sent.last == "unmute 1" }
+            try await eventually { second.isShowing && second.lastSaid == "unmute 1" }
 
             #expect(first.sent.filter { $0 != "result" } == ["content-add 1", "unmute 1"])
             #expect(second.sent.filter { $0 != "result" } == ["content-accept 1", "mute 1", "unmute 1"])
