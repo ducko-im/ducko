@@ -22,6 +22,11 @@ jobs:
   release:
     name: Build, Sign, Notarize & Publish
     runs-on: xcode-27
+    # Holds the release secrets. Only runs on main or a version tag can use it, so a run on another
+    # branch can't read them.
+    environment: &release_environment
+      name: release
+      deployment: false
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     permissions:
@@ -40,9 +45,8 @@ jobs:
 
       - name: Verify ref is reachable from main
         run: |
-          # Only sign+notarize commits already merged to main. Applies to both tag
-          # pushes and `workflow_dispatch` so a manual run cannot route signing
-          # secrets through code on an arbitrary side branch.
+          # Only sign+notarize commits already merged to main. The release environment
+          # refuses runs on other branches, but a version tag can point at an unmerged commit.
           git fetch origin main
           if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
             echo "Commit ${GITHUB_SHA} is not an ancestor of origin/main." >&2
@@ -240,6 +244,7 @@ jobs:
     # re-run on its own. Its own job keeps the tap's deploy key away from the release steps.
     if: ${{ !cancelled() && needs.release.outputs.published == 'true' }}
     runs-on: ubuntu-latest
+    environment: *release_environment
     permissions:
       contents: read
     steps:
