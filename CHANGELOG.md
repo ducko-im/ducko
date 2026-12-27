@@ -6,13 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-27
+
 ### Added
 
 - Call people from their chat or Contacts and answer their calls, also with those who use Conversations or Dino (XEP-0353)
 - Turn on your camera during a call, after a preview that only you see
 - Share a display or a window during a call, with a frame around what the other person sees
-- Mute, switch microphone, speaker and camera, share and hang up from the menu bar while you work in other apps
-- Keep your IP address from people outside your contacts when you call or answer them, unless you agree to a direct connection
+- Mute, switch devices, share and hang up from the menu bar while you work in other apps
+- Hide your IP address in calls with people outside your contacts, unless you agree to a direct connection
 - Show missed calls and how long calls lasted in the chat, in step with your other devices
 - Add `/calls` and `/decline-call` to `ducko interactive`, and show calls in the CLI's history
 - Remove your own photo with `ducko avatar remove`, or `/avatar remove` in `ducko interactive`
@@ -20,26 +22,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Show a reply's quote inside its bubble instead of above it
-- Mark the current status with the system's checkmark in the status menus, so that VoiceOver can read which one is set
+- Mark the current status with the system's checkmark in menus, so that VoiceOver can read it
 
 ### Fixed
 
-- Keep a link that has a preview in the message's text when it shares its line with other text, so that the sentence around it stays whole
+- Keep a previewed link in the message's text when it is part of a sentence
 - Quote only a reply's own words when someone answers it, without the message it quoted itself
 - Show the reply bar and the search bar in the same color as the rest of the window in Dark Mode
-- Keep the buttons beside a wide message in line with the other messages instead of close to the window's edge
+- Keep the buttons beside a wide message in line with the other messages, not at the window's edge
 - Keep Contacts from scrolling past its last row into empty space
-- Stop a rare crash when a control that had the keyboard is gone by the time it gets it back
+- Stop a rare crash when the keyboard focus returns to a control that is gone
 - Take a chat's notifications out of Notification Center once you have read it, here or on another device
 - Stop counting a message as unread once it was deleted, and take its notification back
 - Take a file offer's notification back once you have answered the offer or it has ended
 - Say in a reply's quote that the quoted message was retracted, instead of leaving the quote empty
 - Keep the buttons in a chat's header in place when you switch encryption on or off
-- Say that older encrypted messages were not encrypted for this device when you first sign in on a new Mac, instead of that they could not be decrypted
-- Sign Ducko out completely at your sign-in provider when you remove an account that signs in with the browser
+- Say on a new Mac that older encrypted messages were not encrypted for this device, not that decryption failed
+- Sign out completely at your sign-in provider when you remove an account that signs in with the browser
 - Keep a room's private message out of the room's own history when it arrives during `ducko room join`
 - Keep addresses that a server names in its errors out of the logs, unless you turn on debug logging
-- Let Esc close the reaction picker or the list of all reactions first, before it cancels a reply or an edit or ends a search
+- Let Esc close an open reaction picker or list before it cancels a reply, an edit or a search
 
 ## [0.24.0] - 2026-12-26
 
@@ -903,7 +905,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.24.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.25.0...HEAD
+[0.25.0]: https://github.com/ducko-im/ducko/compare/0.24.0...0.25.0
 [0.24.0]: https://github.com/ducko-im/ducko/compare/0.23.0...0.24.0
 [0.23.0]: https://github.com/ducko-im/ducko/compare/0.22.0...0.23.0
 [0.22.0]: https://github.com/ducko-im/ducko/compare/0.21.0...0.22.0
