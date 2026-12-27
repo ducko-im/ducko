@@ -5,7 +5,8 @@ import AppKit
 /// not resume it.
 @MainActor
 public struct KeyboardFocus {
-    private let responder: NSResponder?
+    /// Weak, because a SwiftUI control's responder kept past its control crashes once asked anything.
+    private weak var responder: NSResponder?
     /// The selection in the text field being typed in, which starting to edit it again would otherwise replace with
     /// the whole text.
     private let selection: NSRange?
@@ -25,8 +26,8 @@ public struct KeyboardFocus {
     public func restore(in window: NSWindow) {
         // One that has left the window or been switched off since is passed over: asked to give it the keyboard, the
         // window would take the keyboard from whatever has it now and keep it for itself.
-        guard let responder, responder !== window, responder.acceptsFirstResponder,
-              (responder as? NSView).map({ $0.window === window }) ?? true else { return }
+        guard let responder, responder !== window, (responder as? NSView).map({ $0.window === window }) ?? true,
+              responder.acceptsFirstResponder else { return }
         if let field = responder as? NSTextField {
             guard field.currentEditor() == nil, window.makeFirstResponder(field) else { return }
             if let selection, let editor = field.currentEditor() {

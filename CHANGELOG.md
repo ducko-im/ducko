@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show the reply bar and the search bar in the same color as the rest of the window in Dark Mode
 - Keep the buttons beside a wide message in line with the other messages instead of close to the window's edge
 - Keep Contacts from scrolling past its last row into empty space
+- Stop a rare crash when a control that had the keyboard is gone by the time it gets it back
 
 ## [0.24.0] - 2026-12-26
 

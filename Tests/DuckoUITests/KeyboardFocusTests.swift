@@ -57,6 +57,48 @@ struct KeyboardFocusTests {
         #expect(fixture.other.currentEditor() != nil)
     }
 
+    /// A SwiftUI control's responder reads its control when asked, and crashes once that is gone.
+    private final class ControlView: NSView {
+        var isControlGone = false
+        var wasAskedInVain = false
+
+        override var acceptsFirstResponder: Bool {
+            if isControlGone { wasAskedInVain = true }
+            return true
+        }
+    }
+
+    @Test func `a control that is gone is not asked anything`() throws {
+        let fixture = try Self.makeFixture()
+        let control = ControlView(frame: NSRect(x: 220, y: 20, width: 20, height: 20))
+        fixture.window.contentView?.addSubview(control)
+        try #require(fixture.window.makeFirstResponder(control))
+        let focus = KeyboardFocus(in: fixture.window)
+        control.removeFromSuperview()
+        control.isControlGone = true
+
+        focus.restore(in: fixture.window)
+
+        #expect(!control.wasAskedInVain)
+    }
+
+    @Test func `what had the keyboard is not kept alive`() throws {
+        let fixture = try Self.makeFixture()
+        weak var control: ControlView?
+        let focus = try autoreleasepool {
+            let view = ControlView(frame: NSRect(x: 220, y: 20, width: 20, height: 20))
+            control = view
+            fixture.window.contentView?.addSubview(view)
+            try #require(fixture.window.makeFirstResponder(view))
+            let focus = KeyboardFocus(in: fixture.window)
+            view.removeFromSuperview()
+            return focus
+        }
+
+        #expect(control == nil)
+        focus.restore(in: fixture.window)
+    }
+
     @Test func `a cursor past the end of text shortened since stays at its end`() throws {
         let fixture = try Self.makeFixture()
         fixture.field.currentEditor()?.selectedRange = NSRange(location: 3, length: 2)
