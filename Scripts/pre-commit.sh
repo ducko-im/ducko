@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Ducko pre-commit check, run by the hook that install-hooks.sh installs.
 # A commit that stages no lint input can't change lint's verdict, so it skips lint. Swift files under Skills/ are
-# not linted. The C headers and module maps count because Periphery's build compiles the CLibxml2 and CDnssd shims.
+# not linted. The C headers and module maps count because Periphery's build compiles the system library targets.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

@@ -361,7 +361,7 @@ public final class BookmarksService {
              .mucSelfPingFailed, .roomJoinRefused,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .blockListLoaded, .contactBlocked, .contactUnblocked,

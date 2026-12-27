@@ -398,6 +398,7 @@ struct FormatterEventContractTests {
             .pepItemsPublished(from: peer, node: "node", items: []),
             .pepItemsRetracted(from: peer, node: "node", itemIDs: ["id"]),
             .vcardAvatarHashReceived(from: .bare(peer), hash: "hash"),
+            .callSessionChanged(.ended(sid: "call", .byPeer(nil))),
             .blockListLoaded([.bare(peer), .full(device)]), .contactBlocked(.full(device)), .contactUnblocked(.bare(peer)),
             .mucSelfPingFailed(room: peer, reason: .notJoined),
             .omemoSessionAdvanced(jid: peer, deviceID: 12),
@@ -456,6 +457,78 @@ struct FormatterEventContractTests {
         }
         try expectMessage(
             { $0.formatEvent(event, accountID: accountID) }, json: json, human: human, color: color, sentAt: Date(timeIntervalSince1970: 946_684_800)
+        )
+    }
+
+    /// A message about a call, as it arrives and as each format tells of it.
+    struct CallCase: Sendable, CustomTestStringConvertible {
+        enum Origin {
+            case incoming, carbonReceived, carbonSent
+        }
+
+        let action: CallMessage.Action
+        let origin: Origin
+        let text: String
+        let json: [String: String]
+
+        init(_ action: CallMessage.Action, _ origin: Origin, _ text: String, _ json: [String: String]) {
+            self.action = action
+            self.origin = origin
+            self.text = text
+            self.json = json
+        }
+
+        var testDescription: String {
+            "\(action) \(origin)"
+        }
+    }
+
+    private static let callCases: [CallCase] = [
+        .init(.propose([.audio]), .incoming, "Incoming audio call (id: c1) — /decline-call to decline", ["type": "call_proposed", "media": "audio"]),
+        .init(.propose([.audio, .video]), .carbonReceived, "Incoming video call (id: c1) — /decline-call to decline [carbon]", ["type": "call_proposed", "media": "audio,video"]),
+        .init(.propose([.audio]), .carbonSent, "Calling from another device (audio) (id: c1) [carbon]", ["type": "call_proposed", "media": "audio"]),
+        .init(.ringing, .carbonReceived, "Ringing (id: c1) [carbon]", ["type": "call_ringing"]),
+        .init(.ringing, .carbonSent, "Ringing on another device (id: c1) [carbon]", ["type": "call_ringing"]),
+        .init(.proceed, .carbonReceived, "Answered (id: c1) [carbon]", ["type": "call_answered"]),
+        .init(.proceed, .carbonSent, "Answered on another device (id: c1) [carbon]", ["type": "call_answered"]),
+        .init(.reject(nil), .carbonReceived, "Declined (id: c1) [carbon]", ["type": "call_declined"]),
+        .init(.reject(CallEndReason(.busy, text: "In a\nmeeting")), .carbonReceived, "Busy: In a meeting (id: c1) [carbon]",
+              ["type": "call_declined", "reason": "busy", "reason_text": "In a\nmeeting"]),
+        .init(.reject(CallEndReason(.decline)), .carbonSent, "Declined on another device (id: c1) [carbon]", ["type": "call_declined", "reason": "decline"]),
+        .init(.reject(CallEndReason(.busy)), .carbonSent, "Busy on another device (id: c1) [carbon]", ["type": "call_declined", "reason": "busy"]),
+        .init(.reject(CallEndReason(.expired), isTieBreak: true), .carbonSent, "Merged with the call the other way (id: c1) [carbon]",
+              ["type": "call_declined", "reason": "expired", "tie_break": "true"]),
+        .init(.reject(CallEndReason(.expired)), .carbonReceived, "Replaced by a newer call (id: c1) [carbon]", ["type": "call_declined", "reason": "expired"]),
+        .init(.retract(CallEndReason(.cancel)), .incoming, "Stopped calling (id: c1)", ["type": "call_cancelled", "reason": "cancel"]),
+        .init(.retract(CallEndReason(.cancel)), .carbonSent, "Cancelled on another device (id: c1) [carbon]", ["type": "call_cancelled", "reason": "cancel"]),
+        .init(.retract(CallEndReason(.expired), isTieBreak: true), .incoming, "Merged with the call the other way (id: c1)",
+              ["type": "call_cancelled", "reason": "expired", "tie_break": "true"]),
+        .init(.finish(CallEndReason(.success)), .carbonReceived, "Call ended (id: c1) [carbon]", ["type": "call_ended", "reason": "success"]),
+        .init(.finish(CallEndReason(.success)), .carbonSent, "Call ended on another device (id: c1) [carbon]", ["type": "call_ended", "reason": "success"])
+    ]
+
+    @Test(arguments: callCases)
+    func `a message about a call tells what happened on which side`(callCase: CallCase) throws {
+        let stamp = "2000-01-01T00:00:00Z"
+        let user = try #require(BareJID.parse("me@example.com"))
+        let isOutgoing = callCase.origin == .carbonSent
+        var message = CallMessage(id: "c1", action: callCase.action).message(to: .bare(isOutgoing ? peer : user), stanzaID: "s1")
+        message.from = .bare(isOutgoing ? user : peer)
+        // Text for clients that know no calls, which none of the formats repeats.
+        message.body = "Call"
+        message.element.addChild(DuckoXMPP.XMLElement(name: "delay", namespace: XMPPNamespaces.delay, attributes: ["from": "example.com", "stamp": stamp]))
+        let event: XMPPEvent = switch callCase.origin {
+        case .incoming: .messageReceived(message)
+        case .carbonReceived: .messageCarbonReceived(ForwardedMessage(message: message, timestamp: stamp))
+        case .carbonSent: .messageCarbonSent(ForwardedMessage(message: message, timestamp: stamp))
+        }
+        var json = callCase.json.merging(["call_id": "c1", isOutgoing ? "to" : "from": peer.description, "account": accountID.uuidString]) { $1 }
+        json["direction"] = isOutgoing ? "outgoing" : "incoming"
+        if callCase.origin != .incoming { json["carbon"] = "true" }
+
+        try expectMessage(
+            { $0.formatEvent(event, accountID: accountID) }, json: json, human: "\(isOutgoing ? "->" : "<-") \(peer): \(callCase.text)",
+            color: isOutgoing ? "36" : "32", sentAt: Date(timeIntervalSince1970: 946_684_800)
         )
     }
 

@@ -73,6 +73,7 @@ public struct ChatContainerView: View {
             container.isWindowFocused = false
             container.isWindowOpen = false
         }
+        .callQuestionAlert(for: container.stateWithCallQuestion)
         .sheet(isPresented: $container.isShowingNewChat) {
             NewChatSheet { jidString, accountID in
                 container.open(jidString, accountID: accountID)

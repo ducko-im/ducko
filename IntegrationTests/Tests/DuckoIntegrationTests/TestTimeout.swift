@@ -18,6 +18,10 @@ enum TestTimeout {
     /// Jingle file transfer end-to-end completion.
     static let fileTransfer: Duration = .seconds(30)
 
+    /// A step of a call that waits for the other device, a relay or the media engine. Longer than the 30 seconds that a call
+    /// itself allows for finding a path to the peer.
+    static let call: Duration = .seconds(45)
+
     /// OMEMO session establishment (device list fetch + bundle fetch + key exchange).
     static let omemoSession: Duration = .seconds(20)
 

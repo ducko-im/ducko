@@ -77,6 +77,10 @@ extension ChatService {
         var hasStored = false
         /// Whether the archive answered with a page.
         var hasPage = false
+        /// The messages about calls, which are settled together once the archive was read.
+        var callMessages: [ArchivedMessage] = []
+        /// Whether the server keeps no archive.
+        var hasNoArchive = false
     }
 
     /// What came of storing one archive page.
@@ -270,6 +274,10 @@ extension ChatService {
                 log.debug("Could not read which archives to catch up on: \(error)")
             }
         }
+        let isAccountArchiveEnded = if case .ended = catchUpProgress[accountID]?.archives[.account] { true } else { false }
+        if !isAccountArchiveEnded, catchUpProgress[accountID]?.id == progressID {
+            await onCallArchiveRead?([], .incomplete, accountID)
+        }
         guard catchUpProgress[accountID]?.id == progressID else { return }
         // A session that ended left out the rest, which a resumed stream doesn't read either.
         endWaiting(progressID: progressID, accountID: accountID) { archive in
@@ -331,14 +339,18 @@ extension ChatService {
     }
 
     /// Ends the catch-up on `archive`, however far it got, and lets its start go when it was read to its end, `isRead`: tries
-    /// once more what waited for its message to be stored, then publishes the account's conversations with what was counted,
-    /// and shows what was stored.
+    /// once more what waited for its message to be stored, has the calls among its entries settled, then publishes the
+    /// account's conversations with what was counted, and shows what was stored.
     private func endCatchUp(on archive: ArchiveID, isRead: Bool, findings: CatchUpFindings, session: CatchUpSession) async {
         let accountID = session.accountID
         for waiting in findings.waitingAmendments.sorted(by: { $0.amendment.timestamp < $1.amendment.timestamp }) {
             _ = await apply(waiting.amendment, in: waiting.conversation, accountID: accountID)
         }
-        if findings.hasStored {
+        if case .account = archive, catchUpProgress[accountID]?.id == session.progressID {
+            let coverage: CallService.ArchiveCoverage = isRead ? .complete : findings.hasNoArchive ? .noArchive : .incomplete
+            await onCallArchiveRead?(findings.callMessages, coverage, accountID)
+        }
+        if findings.hasStored || !findings.callMessages.isEmpty {
             await applyPositionsReadElsewhere(accountID: accountID) { Self.archive(of: $0) == archive }
             await republishConversations(for: accountID)
         }
@@ -387,7 +399,8 @@ extension ChatService {
     private func catchUpOnChats(from start: Date?, among conversations: [Conversation], session: CatchUpSession) async {
         var findings = CatchUpFindings()
         var isRead = false
-        if case .readable = await archiveReadiness(ofRoom: nil, accountID: session.accountID) {
+        switch await archiveReadiness(ofRoom: nil, accountID: session.accountID) {
+        case .readable:
             let countsSince = start ?? firstStart(ofRoom: nil, accountID: session.accountID)
             do {
                 isRead = try await readArchive(of: nil, from: start, session: session) { page in
@@ -397,6 +410,10 @@ extension ChatService {
                 log.warning("Could not catch up on the account's archive")
                 log.debug("Could not catch up on the account's archive: \(error.localizedDescription)")
             }
+        case .notArchived:
+            findings.hasNoArchive = true
+        case .featuresUnknown, .ownOccupantIDUnknown:
+            break
         }
         await endCatchUp(on: .account, isRead: isRead, findings: findings, session: session)
     }
@@ -566,6 +583,10 @@ extension ChatService {
         var filedIn: Set<UUID> = []
         let outcome = await ingestPage(page, session: session) { entry in
             let message = entry.forwarded.message
+            guard !Self.isAboutCall(message, among: conversations) else {
+                findings.callMessages.append(entry)
+                return
+            }
             var read = ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true, countsSince: countsSince)
             if message.carriesOMEMOPayload {
                 read.decrypted[entry.messageID] = await decryptedAccountArchiveEntry(

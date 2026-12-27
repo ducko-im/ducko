@@ -1,8 +1,8 @@
-import DuckoCore
 import DuckoTestSupport
 import DuckoXMPP
 import Foundation
 import Testing
+@testable import DuckoCore
 @testable import DuckoUI
 
 /// Showing where a chat's new messages start.
@@ -48,7 +48,7 @@ struct ChatNewMessagesTests {
 
     /// A chat of `count` received messages, the last `unread` of them unread, in the tab of a focused chat window.
     private static func make(count: Int, unread: Int) async throws -> Fixture {
-        let chat = try await ChatWindowFixture.make(loads: false)
+        let chat = try await ChatWindowFixture.make(callEngine: SilentCallEngine(), loads: false)
         let messages = (0 ..< count).map { message(in: chat, at: TimeInterval($0)) }
         for message in messages {
             try await chat.transcripts.appendMessage(message)
@@ -322,6 +322,21 @@ struct ChatNewMessagesTests {
         try await eventually { state.newMessagesStart == missed.id }
         #expect(state.messages.last?.id == missed.id)
         #expect(!fixture.isActive)
+    }
+
+    /// The call's row and its controls are at the newest message.
+    @Test(arguments: [true, false])
+    func `a call that is placed takes the line away and goes to the newest message, one that is refused does not`(isPlaced: Bool) async throws {
+        let fixture = try await Self.make(count: 5, unread: 2)
+        let list = try await open(fixture)
+        let state = try fixture.state
+        try await eventually { state.newMessagesStart != nil }
+        fixture.chat.environment.callService.accounts = StrangerCallAccounts()
+
+        await state.placeCall(allowsDirectConnection: isPlaced)
+
+        #expect((state.newMessagesStart == nil) == isPlaced)
+        #expect((list.takenRequests.last == .newest) == isPlaced)
     }
 
     @Test func `sending a message takes the line away`() async throws {

@@ -27,7 +27,7 @@ private final class HeightsFixture {
         heights.prepare(width: width)
         if !heights.isMeasured(row) {
             measureCount += 1
-            let content = TranscriptRowView(row: row, context: context, environment: environment, remoteImageConsent: consent)
+            let content = TranscriptRowView(row: row, context: context, environment: environment, remoteImageConsent: consent, callVideo: nil)
             _ = heights.record(measurer.height(of: content, width: width), for: row)
         }
         return heights.height(of: row.id)

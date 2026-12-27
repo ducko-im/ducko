@@ -157,6 +157,25 @@ enum TestCredentials {
         (env("DUCKO_TEST_PUBLIC_ROOM") ?? "", env("DUCKO_TEST_PUBLIC_ROOM_NAME") ?? "")
     }
 
+    /// Gate for the tests that need a server whose TURN relay they can take away and bring back.
+    static var isRelayAvailable: Bool {
+        isSet("DUCKO_TEST_RELAY_COMMAND")
+    }
+
+    static let relayUnavailable = skipReason("DUCKO_TEST_RELAY_COMMAND")
+
+    /// Gate for the tests that need two accounts on a server that offers no TURN relay. Neither account may be in the
+    /// other's contacts.
+    static var isServerWithoutRelayAvailable: Bool {
+        isSet("DUCKO_TEST_ERIN_JID")
+            && isSet("DUCKO_TEST_ERIN_PASSWORD")
+            && isSet("DUCKO_TEST_FRANK_JID")
+            && isSet("DUCKO_TEST_FRANK_PASSWORD")
+            && noRelayPort != nil
+    }
+
+    static let serverWithoutRelayUnavailable = skipReason("Erin, Frank and DUCKO_TEST_NO_RELAY_PORT")
+
     /// Opt-in gate for `SASLUpgradeTests`, which needs an account on a server that offers the XEP-0480 upgrade to
     /// SCRAM-SHA-256, and a command that makes it offer the upgrade again.
     static var isSASLUpgradeTestingEnabled: Bool {
@@ -196,6 +215,25 @@ enum TestCredentials {
 
     static var dave: Credential {
         credential(jidVar: "DUCKO_TEST_DAVE_JID", passwordVar: "DUCKO_TEST_DAVE_PASSWORD", label: "dave")
+    }
+
+    static var erin: Credential {
+        credential(jidVar: "DUCKO_TEST_ERIN_JID", passwordVar: "DUCKO_TEST_ERIN_PASSWORD", label: "erin")
+    }
+
+    static var frank: Credential {
+        credential(jidVar: "DUCKO_TEST_FRANK_JID", passwordVar: "DUCKO_TEST_FRANK_PASSWORD", label: "frank")
+    }
+
+    /// The client port of Erin's and Frank's server.
+    static var noRelayPort: UInt16? {
+        env("DUCKO_TEST_NO_RELAY_PORT").flatMap { UInt16($0) }
+    }
+
+    /// The shell command that, given `stop` or `start`, takes the test server's TURN relay away or brings it back. The
+    /// server goes on offering it meanwhile.
+    static var relayCommand: String {
+        env("DUCKO_TEST_RELAY_COMMAND") ?? ""
     }
 
     static var saslUpgrade: Credential {

@@ -146,6 +146,41 @@ struct TranscriptRowsTests {
         #expect(changed(history(sending), history(sent)) == [2])
     }
 
+    @Test func `a call's row keeps its place and id from calling to its end, and changes alone`() {
+        var messages = (0 ..< 5).map { message(at: TimeInterval($0 * 10)) }
+        messages[2].call = CallRecord(callID: "call")
+        let id = messages[2].id
+        let calling = rows(messages, chat: TranscriptRows.Details(callStatuses: [id: .calling]))
+        let running = rows(messages, chat: TranscriptRows.Details(callStatuses: [id: .running(since: start)]))
+        messages[2].call?.outcome = .answered
+        messages[2].call?.length = 754
+        let ended = rows(messages)
+
+        #expect(calling.map(\.id) == messages.map(\.id))
+        #expect(running.map(\.id) == messages.map(\.id))
+        #expect(ended.map(\.id) == messages.map(\.id))
+        #expect(changed(calling, running) == [2])
+        #expect(changed(running, ended) == [2])
+        #expect([calling, running, ended].map { shownCall(in: $0[2])?.status } == [.calling, .running(since: start), nil])
+    }
+
+    @Test func `a call that just ended tells how before its message does, which has the last word`() {
+        var call = message(at: 0)
+        call.call = CallRecord(callID: "call", outcome: .answered)
+        let known = CallRecord(callID: "call", outcome: .answered, length: 754)
+        let chat = TranscriptRows.Details(lastEndedCall: (call.id, known))
+
+        #expect(shownCall(in: rows([call], chat: chat)[0])?.record == known)
+
+        call.call?.outcome = .answeredElsewhere
+        #expect(shownCall(in: rows([call], chat: chat)[0])?.record?.outcome == .answeredElsewhere)
+    }
+
+    private func shownCall(in row: TranscriptRow) -> (record: CallRecord?, status: CallStatus?)? {
+        guard case let .message(message) = row.kind else { return nil }
+        return (message.message.call, message.callStatus)
+    }
+
     @Test func `a search result changes exactly its message's row`() {
         let messages = (0 ..< 5).map { message(at: TimeInterval($0 * 10)) }
         var chat = TranscriptRows.Details()

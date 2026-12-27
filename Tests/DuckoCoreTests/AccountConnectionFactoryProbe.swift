@@ -42,7 +42,7 @@ actor AccountConnectionFactoryProbe: XMPPClientFactory {
         self.allowsPLAIN = allowsPLAIN
     }
 
-    func makeClient(account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, omemoService: OMEMOService?) async -> (XMPPClient, StreamManagementModule) {
+    func makeClient(account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, services: ClientServices) async -> (XMPPClient, StreamManagementModule) {
         let index = requestCount
         requestCount += 1
         let transport = index < transports.count ? transports[index] : MockTransport(connectError: Failure.connect)

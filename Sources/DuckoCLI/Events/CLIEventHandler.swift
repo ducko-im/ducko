@@ -19,7 +19,7 @@ actor CLIEventHandler {
         switch event {
         case let .messageReceived(message):
             if message.hasClassifiedEvent { return }
-            rings = true
+            rings = ringsBell(for: message)
         case let .roomMessageReceived(message, _), let .mucPrivateMessageReceived(message, _):
             // An encrypted one prints and rings once stored, with its text or its notice.
             if message.isEncrypted { return }
@@ -27,7 +27,7 @@ actor CLIEventHandler {
         case let .messageCarbonSent(forwarded), let .messageCarbonReceived(forwarded):
             // A retraction or reaction prints and rings nothing, and an encrypted one prints and rings once stored.
             if !printsFromEvent(carbon: forwarded.message) { return }
-            rings = true
+            rings = ringsBell(for: forwarded.message)
         case .roomInviteReceived,
              .jingleFileTransferReceived,
              .oobIQOfferReceived:
@@ -55,7 +55,7 @@ actor CLIEventHandler {
              .roomOccupantNickChanged, .roomSubjectChanged, .roomDestroyed,
              .mucSelfPingFailed,
              .jingleFileTransferProgress, .jingleFileTransferCompleted, .jingleFileTransferFailed,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .blockListLoaded, .contactBlocked, .contactUnblocked,
              .omemoDeviceListReceived, .omemoSessionEstablished, .omemoSessionAdvanced,
              // An encrypted message is presented once it is stored (`handleEncryptedMessage`), so a copy already
@@ -83,6 +83,11 @@ actor CLIEventHandler {
         if let output = formatter.formatTypingIndicator(from: from, state: state) {
             print(output)
         }
+    }
+
+    /// A message about a call rings nothing, since the call itself does where it can be taken.
+    private func ringsBell(for message: XMPPMessage) -> Bool {
+        CallMessage(message) == nil
     }
 
     private func ringBell() {

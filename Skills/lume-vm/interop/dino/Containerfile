@@ -1,0 +1,24 @@
+# Dino with a virtual screen, microphone, speaker and camera, for dino.sh. The base image and the packages are pinned to
+# one day, so the version stays the one the recorded call fixtures name.
+FROM docker.io/library/debian@sha256:75caeb419a66a03c96b56e96b4b8a56ced08d5238523bd98164faac37e0ef662 AS base
+RUN sed -i 's|^URIs:.*|URIs: http://snapshot.debian.org/archive/debian/20261218T000000Z|; /^Signed-By/i Check-Valid-Until: no' \
+        /etc/apt/sources.list.d/debian.sources \
+    && printf 'Acquire::Retries "5";\nAPT::Install-Recommends "0";\n' > /etc/apt/apt.conf.d/90ducko
+
+FROM base AS camera
+RUN apt-get update && apt-get install -y gcc libc6-dev pkgconf libpipewire-0.3-dev
+COPY peer/camera.c /camera.c
+RUN gcc -O2 -Wall -Wno-missing-field-initializers -o /camera /camera.c $(pkgconf --cflags --libs libpipewire-0.3)
+
+FROM base
+RUN apt-get update && apt-get install -y \
+        dino-im=0.5.1-1+b1 ca-certificates libglib2.0-bin glib-networking \
+        xvfb xauth openbox x11-utils xdotool scrot adwaita-icon-theme fonts-dejavu-core \
+        dbus dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 sqlite3 \
+        pipewire pipewire-pulse wireplumber pulseaudio-utils pipewire-bin libspa-0.2-modules \
+        gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+        gstreamer1.0-pulseaudio gstreamer1.0-pipewire gstreamer1.0-x \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=camera /camera /opt/peer/camera
+COPY peer/ /opt/peer/
+CMD ["bash", "/opt/peer/entrypoint.sh"]

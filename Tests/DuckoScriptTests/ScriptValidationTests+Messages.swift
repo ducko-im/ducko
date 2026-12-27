@@ -1,6 +1,6 @@
 import Testing
 
-/// The checks of the scripts that send a message and act on one.
+/// The checks of the scripts that send a message, act on one, and work a call.
 extension ScriptValidationTests {
     /// A blank message would empty the composer, and any message that then arrives would pass for it. The script runs
     /// without a locale here, as it does over a bare SSH session.
@@ -40,5 +40,18 @@ extension ScriptValidationTests {
         #expect(captured.result.stdout == "Menu opened: Copy\n")
         #expect(captured.swiftArguments.first?.hasSuffix("/ducko-hover-action.swift") == true)
         #expect(Array(captured.swiftArguments.dropFirst()) == ["4242", "more", scriptSpecialArgument])
+    }
+
+    @Test(arguments: [
+        ("ducko-call.sh", ["bob@example.com"]), ("ducko-call-answer.sh", []), ("ducko-call-answer.sh", ["ignore"]),
+        ("ducko-call-answer.sh", ["decline", "--direct"]), ("ducko-call-answer.sh", ["accept", "bob@example.com"]),
+        ("ducko-call-camera.sh", []), ("ducko-call-camera.sh", ["choose"]), ("ducko-call-camera.sh", ["off", "System Default"]),
+        ("ducko-call-share.sh", []), ("ducko-call-share.sh", ["off", "--replace-camera"]), ("ducko-call-share.sh", ["show"])
+    ] as [(String, [String])])
+    func `the call scripts reject anything but their action and agreement`(_ script: String, _ arguments: [String]) throws {
+        let captured = try ScriptRunner.capture(script, arguments: arguments)
+        #expect(captured.result.exitCode == 1)
+        #expect(captured.result.stderr.contains("Usage:"))
+        #expect(captured.sources.isEmpty)
     }
 }

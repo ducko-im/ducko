@@ -25,7 +25,7 @@ public actor FileTranscriptStore: TranscriptStore {
     /// nowhere, as an archive sync does for every new message, does not read the whole history each time.
     private var readFiles: [UUID: [String: ReadFile]] = [:]
 
-    /// The stanza and server IDs a date file held when it was `size` bytes long. Files are only ever appended to, also by
+    /// The stanza, server and call IDs a date file held when it was `size` bytes long. Files are only ever appended to, also by
     /// another process, so one that still has that size holds the same.
     private struct ReadFile {
         let size: Int
@@ -117,9 +117,7 @@ public actor FileTranscriptStore: TranscriptStore {
         let fileURL = transcriptFileURL(conversationID: conversationID, dateString: dateString)
         let record = TranscriptRecord.from(amendment)
         try appendRecord(record, to: fileURL, conversationID: conversationID)
-        if amendment.action == .serverIDAssigned {
-            Self.indexNewestDay(amendment.serverID, in: &serverIndex[conversationID, default: [:]], dateString: dateString)
-        }
+        Self.indexNewestDay(amendment.serverID, in: &serverIndex[conversationID, default: [:]], dateString: dateString)
     }
 
     public func appendNote(_ note: TimelineNote) async throws {
@@ -209,7 +207,7 @@ public actor FileTranscriptStore: TranscriptStore {
     /// Returns true when `assignment` records the server ID a server-ID-only amendment targets.
     private func amendmentMatches(_ amendment: TranscriptAmendment, assignment: TranscriptRecord.AmendmentEntry) -> Bool {
         guard amendment.targetMessageID == nil, amendment.targetStanzaID == nil,
-              let srvid = amendment.targetServerID, assignment.action == .serverIDAssigned
+              let srvid = amendment.targetServerID
         else { return false }
         return assignment.serverID == srvid
     }
@@ -337,6 +335,10 @@ public actor FileTranscriptStore: TranscriptStore {
         } != nil
     }
 
+    public func findCall(_ callID: String, conversationID: UUID) async throws -> ChatMessage? {
+        try findMessage(in: conversationID, withID: callID) { $0.call?.has(callID: callID) == true }
+    }
+
     /// The message stored under `stanzaID` that also satisfies `predicate`. The stanza index holds one day per stanzaID,
     /// so a miss there falls through to the per-file scan.
     private func lookupMessage(
@@ -437,7 +439,7 @@ public actor FileTranscriptStore: TranscriptStore {
     }
 
     /// Walks date files newest-first and returns the first message matching the predicate. With `id`, the predicate
-    /// must match only messages with that stanza or server ID, since files known not to hold it are skipped.
+    /// must match only messages with that stanza, server or call ID, since files known not to hold it are skipped.
     private func findMessage(
         in conversationID: UUID, withID id: String? = nil, where predicate: (ChatMessage) -> Bool
     ) throws -> ChatMessage? {
@@ -451,8 +453,8 @@ public actor FileTranscriptStore: TranscriptStore {
         return nil
     }
 
-    /// Lists date files for a conversation, sorted newest first. With the stanza or server ID `id`, it leaves out the files
-    /// known not to hold it.
+    /// Lists date files for a conversation, sorted newest first. With the stanza, server or call ID `id`, it leaves out the
+    /// files known not to hold it.
     private func listDateFiles(for conversationID: UUID, thatCanHold id: String? = nil) throws -> [(dateString: String, url: URL)] {
         let dir = conversationDirectory(for: conversationID)
         guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
@@ -501,7 +503,7 @@ public actor FileTranscriptStore: TranscriptStore {
         applyAmendments(amendments, to: &accumulator.messages, stanzaToID: accumulator.stanzaToID, serverToID: &accumulator.serverToID)
         let messages = accumulator.order.compactMap { accumulator.messages[$0] }
         readFiles[conversationID, default: [:]][dateString] = ReadFile(
-            size: data.count, ids: Set(messages.lazy.flatMap { [$0.stanzaID, $0.serverID] }.compactMap(\.self))
+            size: data.count, ids: Set(messages.lazy.flatMap { [$0.stanzaID, $0.serverID].compactMap(\.self) + ($0.call?.callIDs ?? []) })
         )
         return messages
     }

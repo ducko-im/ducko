@@ -44,6 +44,27 @@ public enum XMPPNamespaces {
     public static let jingleS5B = "urn:xmpp:jingle:transports:s5b:1"
     public static let jingleIBB = "urn:xmpp:jingle:transports:ibb:1"
     public static let jingleErrors = "urn:xmpp:jingle:errors:1"
+    public static let jingleMessage = "urn:xmpp:jingle-message:0"
+    public static let jingleRTP = "urn:xmpp:jingle:apps:rtp:1"
+    /// The feature that says a client takes audio in an RTP session.
+    public static let jingleRTPAudio = "urn:xmpp:jingle:apps:rtp:audio"
+    public static let jingleRTPVideo = "urn:xmpp:jingle:apps:rtp:video"
+    public static let jingleRTPInfo = "urn:xmpp:jingle:apps:rtp:info:1"
+    public static let jingleRTPErrors = "urn:xmpp:jingle:apps:rtp:errors:1"
+    public static let jingleRTCPFeedback = "urn:xmpp:jingle:apps:rtp:rtcp-fb:0"
+    public static let jingleRTPHeaderExtensions = "urn:xmpp:jingle:apps:rtp:rtp-hdrext:0"
+    public static let jingleRTPSources = "urn:xmpp:jingle:apps:rtp:ssma:0"
+    public static let jingleContentCategory = "urn:xmpp:jingle:apps:category:0"
+    /// Tells that an app shows a camera and a screen of the other side next to each other. No extension has a feature for that.
+    public static let twoVideos = "https://ducko.im/protocol/two-videos"
+    public static let jingleDTLS = "urn:xmpp:jingle:apps:dtls:0"
+    public static let jingleGrouping = "urn:xmpp:jingle:apps:grouping:0"
+    public static let jingleICEUDP = "urn:xmpp:jingle:transports:ice-udp:1"
+    /// SDP grouping (RFC 5888), the feature XEP-0338 is advertised with.
+    public static let sdpGrouping = "urn:ietf:rfc:5888"
+    /// SDP source attributes (RFC 5576), the feature XEP-0339 is advertised with.
+    public static let sdpSourceAttributes = "urn:ietf:rfc:5576"
+    public static let externalServices = "urn:xmpp:extdisco:2"
     public static let bytestreams = "http://jabber.org/protocol/bytestreams"
     public static let ibb = "http://jabber.org/protocol/ibb"
     public static let blocking = "urn:xmpp:blocking"

@@ -124,10 +124,10 @@ public struct Conversation: Sendable, Identifiable {
         }
     }
 
-    /// Whether `message` is one the user has not read: received, and sent in a later second than the read position or
-    /// another message of the same one. Messages of one second cannot be ordered by their timestamps.
+    /// Whether `message` is one the user has not read: one that `countsWhenReceived`, and sent in a later second than the
+    /// read position or another message of the same one. Messages of one second cannot be ordered by their timestamps.
     public func countsAsUnread(_ message: ChatMessage) -> Bool {
-        guard !message.isOutgoing else { return false }
+        guard message.countsWhenReceived else { return false }
         guard let readPosition else { return true }
         let (sent, read) = (message.timestamp.wholeSeconds, readPosition.timestamp.wholeSeconds)
         return sent == read ? message.id != readPosition.messageID : sent > read

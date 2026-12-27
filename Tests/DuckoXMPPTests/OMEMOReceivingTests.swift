@@ -132,6 +132,20 @@ struct OMEMOReceivingTests {
         #expect(decrypted.message.element.child(named: "addresses", namespace: XMPPNamespaces.addresses) == nil)
     }
 
+    /// A call message counts only in the clear, so the sender cannot place a call through a message this side shows.
+    @Test func `a call message inside the envelope is dropped`() async throws {
+        let bob = try #require(JID.parse("bob@example.com"))
+        let proposal = CallMessage(id: "call-1", action: .propose([.audio])).message(to: bob, stanzaID: "m1")
+        let element = try #require(proposal.element.child(named: "propose"))
+        let message = try await parties.aliceSends([bodyElement("hi"), element], id: "m1")
+
+        try parties.bob.handleMessage(message)
+
+        let decrypted = try #require(parties.bobRecorder.decryptedEvents.first)
+        #expect(decrypted.message.body == "hi")
+        #expect(CallMessage(decrypted.message) == nil)
+    }
+
     @Test func `a room's private message decrypts with the session of the occupant's real address`() async throws {
         let room = try #require(BareJID.parse("room@conference.example.com"))
         try await parties.bobJoins(room, aliceRevealed: true)

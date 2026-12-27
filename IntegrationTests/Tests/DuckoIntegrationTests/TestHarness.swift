@@ -30,10 +30,11 @@ final class TestHarness {
 
     // MARK: - Lifecycle
 
-    /// Runs `body` with a fresh harness, awaiting teardown on both success and failure paths.
-    static func withHarness(_ body: (TestHarness) async throws -> Void) async throws {
+    /// Runs `body` with a fresh harness, awaiting teardown on both success and failure paths. Its accounts take calls
+    /// only with a `callEngine`.
+    static func withHarness(callEngine: (any CallMediaEngine)? = nil, _ body: (TestHarness) async throws -> Void) async throws {
         let router = EventRouter()
-        let bundle = try TestEnvironmentFactory.makeEnvironment { event, accountID in
+        let bundle = try TestEnvironmentFactory.makeEnvironment(callEngine: callEngine) { event, accountID in
             MainActor.assumeIsolated {
                 router.dispatch(event, accountID: accountID)
             }
@@ -212,10 +213,11 @@ final class TestHarness {
     }
 
     /// ``buildStandaloneClient``, also returning the full JID the server bound the session to, which may differ from
-    /// the requested resource.
+    /// the requested resource. With a `port` it connects there on the account's domain instead of resolving that.
     func buildStandaloneSession(
         for credential: TestCredentials.Credential,
         resource: String,
+        port: UInt16? = nil,
         modules: [any XMPPModule] = [],
         interceptors: [any StanzaInterceptor] = [],
         timeout: Duration = TestTimeout.connect
@@ -234,7 +236,11 @@ final class TestHarness {
         let client = await builder.build()
 
         addCleanup { await client.disconnect() }
-        try await client.connect()
+        if let port {
+            try await client.connect(host: jid.domainPart, port: port)
+        } else {
+            try await client.connect()
+        }
 
         let bound = try await Self.waitForRawEvent(in: client.events, timeout: timeout) { event -> FullJID? in
             if case let .connected(bound) = event { return bound }

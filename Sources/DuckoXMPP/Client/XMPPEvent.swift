@@ -69,6 +69,9 @@ public enum XMPPEvent: Sendable {
     case jingleFileTransferProgress(sid: String, offerID: String, bytesTransferred: Int64, totalBytes: Int64, bytesPerSecond: Double?)
     case jingleChecksumReceived(sid: String, checksum: JingleChecksumInfo)
 
+    /// Calls (XEP-0167). The messages of XEP-0353 arrive as `messageReceived` and the carbon events.
+    case callSessionChanged(CallSessionEvent)
+
     // PEP (XEP-0163)
     case pepItemsPublished(from: BareJID, node: String, items: [PEPItem])
     case pepItemsRetracted(from: BareJID, node: String, itemIDs: [String])

@@ -8,7 +8,7 @@ import Testing
 struct RosterCompletionTests {
     @Test(arguments: ["timeout", "cancel", "replacement"])
     func `suspended command save cannot delay its terminal outcome or replace a new session`(ending: String) async throws {
-        let clock = RosterTestClock()
+        let clock = ManualClock()
         let fixture = RosterCommandFixture(clock: clock)
         try await fixture.connect()
         let entered = AsyncSemaphore()
@@ -53,7 +53,7 @@ struct RosterCompletionTests {
 
     @Test(arguments: ["timeout", "cancel", "disconnect", "no-query", "mismatch"])
     func `confirmed removal has a truthful partial outcome`(failure: String) async throws {
-        let clock = RosterTestClock()
+        let clock = ManualClock()
         let fixture = RosterCommandFixture(clock: clock)
         try await fixture.connect()
         let command = Task { try await fixture.roster.removeContact(jidString: "bob@example.com", accountID: fixture.accountID) }
@@ -94,7 +94,7 @@ struct RosterCompletionTests {
 
     @Test
     func `finite list still accepts an identified snapshot after five seconds`() async throws {
-        let clock = RosterTestClock()
+        let clock = ManualClock()
         let fixture = RosterCommandFixture(clock: clock)
         try await fixture.connect()
         var completed = false

@@ -454,6 +454,32 @@ on pickRoomRow(matchingRows, priorRows, isJid, pastDeadline)
     if (count of distinctRows) > 1 then return "ambiguous"
     return "none"
 end pickRoomRow
+
+-- What barItem in the menu bar reads when it is the running call's, such as "Call with Bob, Connecting…", else "".
+on callItemLabel(barItem)
+    tell application "System Events"
+        repeat with attributeName in {"AXTitle", "AXDescription"}
+            try
+                set labelText to value of attribute (contents of attributeName) of barItem
+                if labelText starts with "Call with " then return labelText
+            end try
+        end repeat
+    end tell
+    return ""
+end callItemLabel
+
+-- callItemLabel of the call's item in the menu bar, or "" while there is none.
+on runningCallLabel()
+    tell application "System Events" to tell process "DuckoUITest"
+        try
+            repeat with barItem in menu bar items of menu bar 2
+                set labelText to my callItemLabel(contents of barItem)
+                if labelText is not "" then return labelText
+            end repeat
+        end try
+    end tell
+    return ""
+end runningCallLabel
 EOF
 }
 

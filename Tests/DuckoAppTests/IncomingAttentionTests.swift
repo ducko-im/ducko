@@ -87,6 +87,19 @@ struct IncomingAttentionTests {
         #expect(attention == IncomingAttention())
     }
 
+    @Test(arguments: [
+        (false, false, IncomingAttention(opensChatQuietly: true, notifies: true)),
+        (false, true, IncomingAttention(opensChatQuietly: true, notifies: false)),
+        (true, false, IncomingAttention())
+    ])
+    func `a missed call notifies like a message, except in a muted chat or one in view`(isMuted: Bool, isInView: Bool, expected: IncomingAttention) {
+        let conversation = Self.makeConversation(isMuted: isMuted)
+        var message = Self.makeMessage(in: conversation)
+        message.call = CallRecord(callID: "call", outcome: .missed)
+
+        #expect(IncomingAttention.forMessage(message, in: conversation, isFromRosterContact: true, isInView: isInView) == expected)
+    }
+
     @Test func `a roster contact's file offer opens their chat quietly and notifies, with or without a chat yet`() {
         let expected = IncomingAttention(opensChatQuietly: true, notifies: true)
 

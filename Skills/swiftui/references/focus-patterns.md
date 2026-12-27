@@ -346,3 +346,4 @@ The responder-chain route, `NSApp.sendAction` with `insertNewlineIgnoringFieldEd
 - `.accessibilityIdentifier` on a `TextField` lands on SwiftUI's accessibility proxy, not on the AppKit field, so AppKit code cannot find the field by identifier.
 - A dead key's `NSEvent` has empty `characters` and `charactersIgnoringModifiers`. Classify keys by `keyCode`.
 - Verify dead keys and IME with the real input system. Offscreen probes never compose them.
+- When AppKit code remembers the first responder to give the keyboard back later, hold it `weak`. A strong reference keeps the responder of a SwiftUI control alive after the control is gone, and asking it anything then crashes with "Attempted to read an unowned reference". Before asking a view anything, `acceptsFirstResponder` included, check that it is still in the window, as `KeyboardFocus` (`Sources/DuckoUI/Shared/KeyboardFocus.swift`) does.

@@ -52,6 +52,36 @@ struct PaletteContrastTests {
         #expect(text.contrast(with: fill) >= 4.5)
     }
 
+    @Test(arguments: CallMenuBarItem.Tint.allCases, [NSAppearance.Name.aqua, .darkAqua])
+    func `the call's white text is readable on its menu bar item`(tint: CallMenuBarItem.Tint, appearance: NSAppearance.Name) throws {
+        let fill = try Self.resolve(tint.fill, in: appearance).rgb
+
+        #expect(RGB(red: 1, green: 1, blue: 1).contrast(with: fill) >= 4.5)
+    }
+
+    @Test(arguments: [true, false])
+    func `what the button of a muted microphone shows is readable on its fill`(isOnDark: Bool) throws {
+        let fill = try Self.resolve(Palette.callMutedFill(isOnDark: isOnDark), in: .aqua).rgb
+        let mark = try Self.resolve(Palette.callMutedMark(isOnDark: isOnDark), in: .aqua).rgb
+
+        #expect(mark.contrast(with: fill) >= 4.5)
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua], [true, false])
+    func `trouble with a call is readable on its bubble`(appearance: NSAppearance.Name, isOutgoing: Bool) throws {
+        let fill = try Self.resolve(Palette.bubble(isOutgoing: isOutgoing), in: appearance).rgb
+        let text = try Self.resolve(Palette.callWarningText(isOutgoing: isOutgoing), in: appearance).rgb
+
+        #expect(text.contrast(with: fill) >= 4.5)
+    }
+
+    @Test func `words over a moving picture are readable also when it is white`() throws {
+        let white = RGB(red: 1, green: 1, blue: 1)
+        let shade = try Self.resolve(Palette.pictureCaptionShade, in: .aqua)
+
+        #expect(white.contrast(with: shade.rgb.composited(over: white, alpha: shade.alpha)) >= 4.5)
+    }
+
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func `a sent message's code is readable on its tint`(appearance: NSAppearance.Name) throws {
         let fill = try Self.resolve(Palette.bubble(isOutgoing: true), in: appearance).rgb

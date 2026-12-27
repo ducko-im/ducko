@@ -15,6 +15,7 @@ enum CLICommandResult {
     case transferDeclined(offerID: String)
     case transferCanceled(fileName: String)
     case transferRetried(offerID: String, fileName: String, jid: String)
+    case callDeclined(callID: String, from: String)
     case encryptedFileSaved(path: String)
     case reactionToggled(id: String, emoji: String, added: Bool, encryption: ChatService.ReactionEncryption)
     case messageRetracted(id: String)
@@ -67,6 +68,7 @@ enum CLICommandResult {
         case let .transferDeclined(offerID): "Declined file transfer: \(offerID)"
         case let .transferCanceled(fileName): "Canceled file transfer: \(fileName)"
         case let .transferRetried(_, fileName, jid): "Sending \(fileName) to \(jid) directly again. Use /transfers to check progress."
+        case let .callDeclined(_, caller): "Declined the call from \(caller)."
         case let .encryptedFileSaved(path): "Saved encrypted file to \(path)"
         case let .reactionToggled(id, emoji, added, encryption):
             (added ? "Added \(emoji) to message: " : "Removed \(emoji) from message: ") + (id.collapsedToOneLine ?? "")

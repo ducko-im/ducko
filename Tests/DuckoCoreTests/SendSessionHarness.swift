@@ -53,13 +53,15 @@ final class SendSessionHarness {
         environment.accountService
     }
 
-    init(transcripts: any TranscriptStore, sessions: Int = 1, encrypts: Bool = false) async throws {
+    /// With `callEngine`, the account can take calls, and the server has the contact in its roster.
+    init(transcripts: any TranscriptStore, sessions: Int = 1, encrypts: Bool = false, callEngine: (any CallMediaEngine)? = nil) async throws {
         self.transcripts = transcripts
         self.transports = (0 ..< sessions).map { _ in MockTransport() }
         self.factory = try SendSessionFactory(transports: transports, encrypts: encrypts)
         let omemoStore = MockOMEMOStore()
         self.environment = AppEnvironment(
-            store: store, transcripts: transcripts, credentialStore: MockCredentialStore(), omemoStore: omemoStore, clientFactory: factory
+            store: store, transcripts: transcripts, credentialStore: MockCredentialStore(), omemoStore: omemoStore, clientFactory: factory,
+            callEngine: callEngine
         )
         self.accountID = try await environment.accountService.createAccount(jidString: testJIDString, host: "example.com", port: 5222, requireTLS: false)
         accounts.reconnectDelay = { _ in .seconds(600) }
@@ -349,7 +351,7 @@ private actor SendSessionFactory: XMPPClientFactory {
     }
 
     func makeClient(
-        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride _: Bool?, omemoService _: OMEMOService?
+        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride _: Bool?, services: ClientServices
     ) async -> (XMPPClient, StreamManagementModule) {
         let transport = transports[modules.count]
         lastResuming = resuming
@@ -372,6 +374,16 @@ private actor SendSessionFactory: XMPPClientFactory {
             builder.withModule(pep)
             builder.withModule(omemo)
             await transport.autoReply { EncryptedSendHarness.reply(to: $0, server: server) }
+        }
+        if let callSessions = services.callSessions {
+            let calls = JingleCallModule(sessions: callSessions)
+            builder.withModule(calls)
+            builder.withModule(JingleModule(callModule: calls))
+            builder.withModule(RosterModule())
+            await transport.autoReply { stanza in
+                guard stanza.contains("jabber:iq:roster"), stanza.contains("type=\"get\""), let id = extractIQID(from: stanza) else { return nil }
+                return "<iq type='result' id='\(id)'><query xmlns='jabber:iq:roster'><item jid='\(sendContact)' subscription='both'/></query></iq>"
+            }
         }
         // A join waits for the room's features.
         await transport.answerDiscoInfo(of: sendRoom.description, features: [XMPPNamespaces.mucNonAnonymous])

@@ -29,8 +29,15 @@ on run argv
     set statusLabel to item 2 of argv
     tell application "System Events"
         tell process "DuckoUITest"
+            set extraItem to missing value
             try
-                set extraItem to menu bar item 1 of menu bar 2
+                -- A call adds an item of its own to the menu bar.
+                repeat with barItem in menu bar items of menu bar 2
+                    if (my callItemLabel(contents of barItem)) is "" then
+                        set extraItem to contents of barItem
+                        exit repeat
+                    end if
+                end repeat
                 click extraItem
                 delay 0.3
                 set extraMenu to menu 1 of extraItem

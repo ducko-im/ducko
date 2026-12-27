@@ -8,7 +8,7 @@ import Testing
 /// One chat tab's state over in-memory stores, with its account and conversation in place.
 @MainActor
 struct ChatWindowFixture {
-    static let jidString = "bob@example.com"
+    nonisolated static let jidString = "bob@example.com"
 
     let windowState: ChatWindowState
     let environment: AppEnvironment
@@ -26,6 +26,7 @@ struct ChatWindowFixture {
         type: Conversation.ConversationType = .chat,
         linkPreviewFetcher: any LinkPreviewFetcher = NoOpLinkPreviewFetcher(),
         clientFactory: any XMPPClientFactory = DefaultXMPPClientFactory(),
+        callEngine: (any CallMediaEngine)? = nil,
         requireTLS: Bool = true,
         omemoStore: (any OMEMOStore)? = nil,
         loads: Bool = true
@@ -61,7 +62,8 @@ struct ChatWindowFixture {
             credentialStore: NullCredentialStore(),
             omemoStore: omemoStore,
             linkPreviewFetcher: linkPreviewFetcher,
-            clientFactory: clientFactory
+            clientFactory: clientFactory,
+            callEngine: callEngine
         )
         try await environment.accountService.loadAccounts()
         let preferences = PreferencesFixture()

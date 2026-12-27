@@ -196,7 +196,7 @@ struct ANSIFormatter: CLIFormatter {
              .chatStateChanged, .messageAcknowledged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .blockListLoaded, .contactBlocked, .contactUnblocked, .omemoEncryptedMessageReceived, .omemoSessionAdvanced:
             nil
         }
@@ -284,7 +284,21 @@ struct ANSIFormatter: CLIFormatter {
         "\(Color.bold)--- \(group.affiliation.displayName) (\(group.participants.count)) ---\(Color.reset)"
     }
 
+    func formatCall(_ call: Call) -> String {
+        formatCallLine(openCallText(call), with: call.peerJIDString, isOutgoing: call.direction == .outgoing, at: call.startedAt)
+    }
+
+    private func formatCallNotice(_ notice: CallNotice) -> String {
+        formatCallLine(notice.text, with: notice.peer.description, isOutgoing: notice.isOutgoing, at: notice.sentAt)
+    }
+
+    private func formatCallLine(_ text: String, with peer: String, isOutgoing: Bool, at date: Date) -> String {
+        let (direction, color) = isOutgoing ? ("->", Color.cyan) : ("<-", Color.green)
+        return "\(Color.dim)[\(iso8601(date))]\(Color.reset) \(color)\(direction) \(peer): \(text)\(Color.reset)"
+    }
+
     private func formatCarbonEvent(_ forwarded: ForwardedMessage, isOutgoing: Bool) -> String? {
+        if let notice = CallNotice(carbon: forwarded, isOutgoing: isOutgoing) { return formatCallNotice(notice) }
         let jid = isOutgoing ? forwarded.message.to?.bareJID : forwarded.message.from?.bareJID
         let oob = forwarded.message.oobData
         let body = forwarded.message.body ?? oob.first?.url
@@ -305,6 +319,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     private func formatIncomingMessage(_ message: XMPPMessage) -> String? {
+        if let notice = CallNotice(message) { return formatCallNotice(notice) }
         guard let from = message.from?.bareJID else { return nil }
         let oob = message.oobData
         let body = message.body ?? oob.first?.url

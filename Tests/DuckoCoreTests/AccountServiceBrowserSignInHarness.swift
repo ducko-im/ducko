@@ -66,7 +66,7 @@ actor BrowserServerFactory: XMPPClientFactory {
     }
 
     func makeClient(
-        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, omemoService _: OMEMOService?
+        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, services _: ClientServices
     ) async -> (XMPPClient, StreamManagementModule) {
         let transport = MockTransport()
         await transport.setTLSInfo(TLSInfo(protocolVersion: "TLS 1.3", wireVersion: 0x0304, cipherSuite: nil))

@@ -27,7 +27,7 @@ private struct SignInRecorder: XMPPClientFactory {
     let destinations: Destinations
 
     func makeClient(
-        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, omemoService: OMEMOService?
+        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, services: ClientServices
     ) async -> (XMPPClient, StreamManagementModule) {
         await destinations.recordSignIn(host: account.host, port: account.port)
         var builder = XMPPClientBuilder(domain: "", username: "", secret: secret)

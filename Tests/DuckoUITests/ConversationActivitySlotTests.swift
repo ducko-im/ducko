@@ -16,6 +16,12 @@ struct ConversationActivitySlotTests {
         #expect(slot.accessibilityDescription == expected)
     }
 
+    @Test(arguments: [(0, "On a call"), (2, "2 unread messages")])
+    func `a call is named before typing and after unread messages`(unreadCount: Int, expected: String) {
+        let slot = ConversationActivitySlot(unreadCount: unreadCount, isMuted: false, isTyping: true, resting: .presence(.offline), isOnCall: true)
+        #expect(slot.accessibilityDescription == expected)
+    }
+
     @Test(arguments: [(false, ""), (true, "Typing")])
     func `a muted chat shows no unread count`(isTyping: Bool, expected: String) {
         let slot = ConversationActivitySlot(unreadCount: 3, isMuted: true, isTyping: isTyping, resting: .presence(.offline))

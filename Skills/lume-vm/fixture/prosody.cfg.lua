@@ -3,6 +3,14 @@
 
 local fixture = "/Users/lume/fixture"
 
+-- Read at every start, since the address comes from DHCP. Without one Prosody ends, and launchd starts it again.
+local function relay_address()
+	local command = Lua.assert(Lua.io.popen("/bin/zsh " .. fixture .. "/etc/relay.sh address"));
+	local address = command:read("l");
+	command:close();
+	return Lua.assert(address, "the guest has no network address for the TURN relay");
+end
+
 admins = { }
 plugin_paths = { fixture .. "/modules-enabled" }
 data_path = fixture .. "/data/prosody"
@@ -31,6 +39,7 @@ modules_enabled = {
 	"mam";
 	"register";
 	"server_contact_info";
+	"turn_external";
 
 	-- Community modules
 	"sasl2";
@@ -55,6 +64,10 @@ c2s_interfaces = { "*" }
 
 default_archive_policy = true
 archive_expires_after = "1w"
+
+-- The STUN and TURN server for calls, which turnserver.conf configures with the same secret.
+turn_external_host = relay_address()
+turn_external_secret = "ducko-fixture-relay-secret"
 
 contact_info = {
 	admin = { "xmpp:admin@ducko.test" };

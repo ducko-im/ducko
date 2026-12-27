@@ -42,6 +42,8 @@ protocol CLIFormatter: Sendable {
     func formatTransferProgress(fileName: String, fileSize: Int64, progress: Double) -> String
     func formatFileMessage(fileName: String, url: String, fileSize: Int64?) -> String
     func formatTransfer(_ transfer: FileTransferService.ActiveTransfer) -> String
+    /// An open call, on this or another of the user's devices.
+    func formatCall(_ call: Call) -> String
     func formatBookmark(_ bookmark: RoomBookmark) -> String
     /// A room the user keeps in the contact list.
     func formatListedRoom(_ conversation: Conversation) -> String
@@ -79,6 +81,7 @@ enum CLIEmptyResult {
     case omemoDevices(jid: String, accountID: UUID, isListed: Bool)
     case onlineContacts
     case transfers
+    case calls(accountID: UUID)
     case affiliations(RoomAffiliation, room: String)
     case allAffiliations(room: String)
     case roomConfig(room: String)
@@ -109,6 +112,7 @@ enum CLIEmptyResult {
             isListed ? "No known OMEMO devices for \(jid)." : "The OMEMO devices of \(jid) can't be listed right now."
         case .onlineContacts: "No contacts online."
         case .transfers: "No active transfers."
+        case .calls: "No open calls."
         case .affiliations(.outcast, _): "No banned addresses."
         case let .affiliations(affiliation, _): "No \(affiliationListName(affiliation).lowercased())."
         case .allAffiliations: "No affiliations."

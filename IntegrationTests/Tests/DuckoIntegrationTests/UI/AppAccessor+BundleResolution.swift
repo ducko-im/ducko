@@ -78,12 +78,11 @@ extension AppAccessor {
     /// integration tests launch, then removes any
     /// `~/Library/Application Support/Ducko-Dev-inttest-ui-*` directories
     /// (UI test profiles only — CLI test profiles use `Ducko-Dev-inttest-<UUID>`
-    /// and clean themselves up in `CLIProcess.tearDown`) except the one named
-    /// by `keep`. Called from `withAppAccessor` before
-    /// each new harness so a crashed prior run can't leave orphan sessions
-    /// on the test server.
+    /// and clean themselves up in `CLIProcess.tearDown`) except the ones named
+    /// by `keep`. Runs before each new harness, so a crashed prior run can't
+    /// leave orphan sessions on the test server.
     ///
-    /// `keep` excludes the active profile from the directory sweep:
+    /// `keep` excludes the active profiles from the directory sweep:
     /// `UISeededApp.withSeededApp` writes credentials to
     /// `Ducko-Dev-<profile>/credentials.json` BEFORE `withAppAccessor`
     /// runs, and an unconditional reap would wipe those creds and the app
@@ -92,7 +91,7 @@ extension AppAccessor {
     /// Bundle-URL match — not just bundle-identifier match — so a developer's
     /// installed-from-DMG `Ducko.app` (same `im.ducko` identifier) running
     /// in the user session is never touched.
-    static func reapOrphanProcessesAndProfileDirs(keep: String? = nil) async {
+    static func reapOrphanProcessesAndProfileDirs(keep: [String]) async {
         let bundleURL = appBundleURL.standardizedFileURL
         let reaped = NSRunningApplication
             .runningApplications(withBundleIdentifier: "im.ducko")
@@ -122,7 +121,7 @@ extension AppAccessor {
         let entries = (try? FileManager.default.contentsOfDirectory(
             at: appSupport, includingPropertiesForKeys: nil
         )) ?? []
-        let keepName = keep.map { "Ducko-Dev-\($0)" }
+        let keptNames = keep.map { "Ducko-Dev-\($0)" }
         // Scope to UI orphans only (`inttest-ui-<UUID>`). CLI tests use the
         // `inttest-<UUID>` prefix without the `ui-` infix and clean up their
         // own profile directories in `CLIProcess.tearDown` — wiping them from
@@ -133,7 +132,7 @@ extension AppAccessor {
         // preserved across the sweep.
         for entry in entries
             where entry.lastPathComponent.hasPrefix("Ducko-Dev-inttest-ui-")
-            && entry.lastPathComponent != keepName {
+            && !keptNames.contains(entry.lastPathComponent) {
             try? FileManager.default.removeItem(at: entry)
         }
     }

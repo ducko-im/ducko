@@ -95,6 +95,10 @@ struct ContentView: View {
 }
 ```
 
+### Buttons that must never leave the title bar
+
+A toolbar that gets too narrow moves its items into the » menu, and several buttons in one `ToolbarItem` all get the first one's label or tooltip (observed on macOS 27). For a few controls that have to stay, add an `NSTitlebarAccessoryViewController` with `layoutAttribute = .trailing` and an `NSHostingView` instead: the title is cut short before the accessory goes. Use `TitleBarAccessory` (`Sources/DuckoUI/Shared/TitleBarAccessory.swift`), which also keeps the accessory as wide as its content.
+
 ---
 
 ## Window Style

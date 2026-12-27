@@ -35,6 +35,10 @@ struct TranscriptRow: Identifiable, Equatable {
         var fileGroup: MessagePosition?
         /// Whether the row shows the time of its run of files, which one of the run's messages shows for all of them.
         var showsRunTime = false
+        /// What the call the message stands for is doing, or nil once it is over.
+        var callStatus: CallStatus?
+        /// What the row tells about the user's camera or screen in that call.
+        var callNotice: CallNotice?
     }
 
     struct SearchMatch: Equatable {

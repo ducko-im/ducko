@@ -25,19 +25,21 @@ public final class ReceiptsModule: XMPPModule, Sendable {
     /// A receipt or marker next to an OMEMO payload is outside the encryption, so only the decrypted copy's counts.
     public func handleMessage(_ message: XMPPMessage) throws {
         guard !message.carriesOMEMOPayload else { return }
-        handleReceiptsAndMarkers(in: message)
+        // A receipt would tell a caller that the user is online although the call does not ring.
+        handleReceiptsAndMarkers(in: message, answersRequest: CallMessage(message) == nil)
     }
 
     public func handleDecryptedMessage(_ message: XMPPMessage) {
-        handleReceiptsAndMarkers(in: message)
+        handleReceiptsAndMarkers(in: message, answersRequest: true)
     }
 
-    private func handleReceiptsAndMarkers(in message: XMPPMessage) {
+    private func handleReceiptsAndMarkers(in message: XMPPMessage, answersRequest: Bool) {
         guard let from = message.from else { return }
         let context = state.withLock { $0 }
 
         // XEP-0184: Incoming receipt request — auto-reply for chat messages with body
-        if message.element.child(named: "request", namespace: XMPPNamespaces.receipts) != nil,
+        if answersRequest,
+           message.element.child(named: "request", namespace: XMPPNamespaces.receipts) != nil,
            message.messageType == .chat,
            message.body != nil,
            let stanzaID = message.id {

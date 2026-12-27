@@ -18,7 +18,7 @@ final class RosterCommandFixture {
     private var seenIQIDs: Set<String> = []
     private var applications: [Task<Void, Never>] = []
 
-    init(clock: RosterTestClock? = nil) {
+    init(clock: ManualClock? = nil) {
         self.accounts = AccountService(store: store, credentialStore: MockCredentialStore(), clientFactory: MockXMPPClientFactory(transport: transport, modules: [module]))
         if let clock {
             self.roster = RosterService(store: store, synchronizationSleep: { try await clock.sleep(for: $0) }, synchronizationNow: { clock.now })

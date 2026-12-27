@@ -22,6 +22,12 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CLibxml2", path: "Sources/CLibxml2", pkgConfig: "libxml-2.0"),
         .systemLibrary(name: "CDnssd", path: "Sources/CDnssd"),
+        .systemLibrary(name: "CWebRTCAudio", path: "Sources/CWebRTCAudio"),
+        .binaryTarget(
+            name: "WebRTC",
+            url: "https://github.com/stasel/WebRTC/releases/download/159.0.0/WebRTC-M159.xcframework.zip",
+            checksum: "34c3be7fbb40818e1f56215d58998811771692c8324d4583a1237ecc6fbaffa7"
+        ),
 
         .target(name: "DuckoXMPP", dependencies: [
             "CLibxml2",
@@ -50,11 +56,18 @@ let package = Package(
         ]),
         .testTarget(name: "DuckoUITests", dependencies: ["DuckoUI", "DuckoTestSupport"]),
 
+        .target(name: "DuckoMedia", dependencies: [
+            "DuckoCore", "CWebRTCAudio", "WebRTC",
+            .product(name: "Logging", package: "swift-log")
+        ]),
+        .testTarget(name: "DuckoMediaTests", dependencies: ["DuckoMedia", "DuckoTestSupport"]),
+
         .executableTarget(
             name: "DuckoApp",
             dependencies: [
                 "DuckoCore",
                 "DuckoData",
+                "DuckoMedia",
                 "DuckoUI",
                 "DuckoXMPP",
                 "Sparkle",
@@ -81,7 +94,7 @@ let package = Package(
     ]
 )
 
-// System library targets reject swiftSettings.
-for target in package.targets where target.type != .system {
+// System library and binary targets reject swiftSettings.
+for target in package.targets where target.type != .system && target.type != .binary {
     target.swiftSettings = (target.swiftSettings ?? []) + [.treatAllWarnings(as: .error)]
 }

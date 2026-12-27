@@ -262,12 +262,12 @@ actor CLIProcess {
 
     /// Adds an account to this profile via `ducko account add` and throws on
     /// non-zero exit. Mirrors the seeding `REPLSession.start` does internally
-    /// so call sites that don't spawn a REPL share the same code path.
+    /// so call sites that don't spawn a REPL share the same code path. With a `port` the account signs in there on its
+    /// domain instead of resolving that.
     @discardableResult
-    func seedAccount(_ credential: TestCredentials.Credential) async throws -> CLIOutput {
-        let output = try await run([
-            "account", "add", credential.jid, "--password", credential.password
-        ])
+    func seedAccount(_ credential: TestCredentials.Credential, port: UInt16? = nil) async throws -> CLIOutput {
+        let endpoint = port.map { ["--host", TestCredentials.serverDomain(ofJID: credential.jid), "--port", String($0)] } ?? []
+        let output = try await run(["account", "add", credential.jid, "--password", credential.password] + endpoint)
         return try requireCleanExit(output)
     }
 

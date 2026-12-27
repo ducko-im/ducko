@@ -1,5 +1,5 @@
 --minversion 0.64.8
---exclude .build,DerivedData,Skills,Sources/CLibxml2,Sources/CDnssd,IntegrationTests/.build,Sources/DuckoXMPP/Stanzas/Normalization/UnicodeTables.generated.swift
+--exclude .build,DerivedData,Skills,Sources/CLibxml2,Sources/CDnssd,Sources/CWebRTCAudio,IntegrationTests/.build,Sources/DuckoXMPP/Stanzas/Normalization/UnicodeTables.generated.swift
 
 # Format options
 --closurevoid preserve

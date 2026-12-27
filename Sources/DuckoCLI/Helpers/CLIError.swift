@@ -28,6 +28,13 @@ enum CLIError: Error, LocalizedError {
     case noIncomingOffers
     case transferNotFound(String)
     case noDirectTransfers
+    /// No incoming call waits for an answer.
+    case noIncomingCalls
+    case callNotFound(String)
+    /// The user placed the call, on another device.
+    case callPlacedElsewhere
+    /// Several callers use the same id.
+    case ambiguousCall(String)
     /// No file sent directly has a stored failure to send it again for, or none matching the argument.
     case noFailedTransfers
     /// Several failed files match the argument, each named with its contact.
@@ -97,6 +104,14 @@ enum CLIError: Error, LocalizedError {
             "Transfer not found: \(sid)"
         case .noDirectTransfers:
             "No direct file transfers under way."
+        case .noIncomingCalls:
+            "No incoming call is waiting for an answer."
+        case let .callNotFound(callID):
+            "Call not found: \(callID). It may have ended."
+        case .callPlacedElsewhere:
+            "You placed this call on another device. End it there."
+        case let .ambiguousCall(callID):
+            "Several people are calling with the id \(callID). Use /decline-call without an id to decline the newest call."
         case .noFailedTransfers:
             "No failed direct file transfer to retry."
         case let .ambiguousFailedTransfer(candidates):

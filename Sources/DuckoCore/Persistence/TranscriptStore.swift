@@ -44,9 +44,11 @@ public protocol TranscriptStore: Sendable {
     /// this returns every match across date files so callers can disambiguate stanza ID collisions. Implementations
     /// must look in every date file that can hold the ID, not only in the one the single-valued stanza index names.
     func findMessages(stanzaID: String, conversationID: UUID) async throws -> [ChatMessage]
-    /// Locates a message by the server ID it was stored with or had recorded later by a `serverIDAssigned` amendment.
+    /// Locates a message by the server ID it was stored with or had recorded later by an amendment.
     func findMessage(serverID: String, conversationID: UUID) async throws -> ChatMessage?
     func messageExists(serverID: String, conversationID: UUID) async throws -> Bool
+    /// Locates the message that stands for the call `callID`, or for one that `callID` lost a tie-break to.
+    func findCall(_ callID: String, conversationID: UUID) async throws -> ChatMessage?
     /// XEP-0359 stanza-id values are unique only *per sender*, so callers that
     /// dedup inbound stanzas must scope the lookup by `fromJID`. Otherwise an
     /// old archived outgoing message from this account with a colliding

@@ -10,6 +10,8 @@ private let otherRoom = BareJID(localPart: "other", domainPart: "conference.exam
 private let rememberedRoom = BareJID(localPart: "remembered", domainPart: "conference.example.com")!
 /// A room whose features are never sent, so a join of it waits for them.
 private let unansweredRoom = BareJID(localPart: "unanswered", domainPart: "conference.example.com")!
+/// A contact's device that says in its presence that it takes calls.
+private let callTaker = FullJID(bareJID: BareJID(localPart: "bob", domainPart: "example.com")!, resourcePart: "phone")!
 
 @MainActor
 struct RoomResumptionTests {
@@ -730,10 +732,31 @@ struct RoomResumptionTests {
         await fixture.close()
     }
 
-    @Test
-    func `The production factory seeds the room, account and presence modules with what a resume carries`() async throws {
+    /// The server does not send the contacts' presence again on a resumed stream, so nothing would ask for it anew.
+    @Test(arguments: [true, false])
+    func `What a contact's device can do is known after a resume, and forgotten with a fresh session`(resumes: Bool) async throws {
         let fixture = RoomResumptionFixture()
         try await fixture.signIn()
+        try await fixture.receivePresenceOfCallTaker(on: fixture.transports[0])
+        try await fixture.drop(fixture.transports[0])
+
+        if resumes {
+            try await fixture.resume(on: fixture.transports[1])
+            try await eventually { fixture.takesCalls }
+        } else {
+            try await fixture.reconnectFresh(on: fixture.transports[1])
+        }
+
+        let caps = try #require(fixture.environment.accountService.capsModule(for: fixture.accountID))
+        #expect((caps.features(of: .full(callTaker)) != nil) == resumes)
+        await fixture.close()
+    }
+
+    @Test
+    func `The production factory seeds the room, account, presence and capability modules with what a resume carries`() async throws {
+        let fixture = RoomResumptionFixture()
+        try await fixture.signIn()
+        try await fixture.receivePresenceOfCallTaker(on: fixture.transports[0])
         // Another resource of the account without vCard avatar support is online.
         let presence = try #require(await fixture.environment.accountService.client(for: fixture.accountID)?.module(ofType: PresenceModule.self))
         await fixture.transports[0].simulateReceive("<presence from='\(testJIDString)/phone'/>")
@@ -745,17 +768,18 @@ struct RoomResumptionTests {
 
         let accountInfo = ServiceDiscoveryModule.InfoResult(identities: [], features: [XMPPNamespaces.stanzaID, XMPPNamespaces.mam])
         let resuming = StreamResumeContext(
-            streamManagement: carried.streamManagement, rooms: carried.rooms, accountInfo: accountInfo, presence: carried.presence
+            streamManagement: carried.streamManagement, rooms: carried.rooms, accountInfo: accountInfo, presence: carried.presence, caps: carried.caps
         )
 
         let (client, _) = await DefaultXMPPClientFactory().makeClient(
-            account: account, secret: .password("secret"), resuming: resuming, requireTLSOverride: nil, omemoService: nil
+            account: account, secret: .password("secret"), resuming: resuming, requireTLSOverride: nil, services: ClientServices()
         )
 
         let occupancy = try #require(await client.module(ofType: MUCModule.self)?.roomOccupancies[room])
         #expect(Set(occupancy.occupants.map(\.nickname)) == ["alice", "bob"])
         #expect(await client.module(ofType: ServiceDiscoveryModule.self)?.knownAccountInfo?.features == accountInfo.features)
         #expect(await client.module(ofType: PresenceModule.self)?.withholdsOwnAvatar == true)
+        #expect(await client.module(ofType: CapsModule.self)?.features(of: .full(callTaker)) != nil)
         await fixture.close()
     }
 
@@ -764,7 +788,7 @@ struct RoomResumptionTests {
     @Test
     func `The production factory's chat module tells who sent a room private chat's correction`() async throws {
         let account = try Account(id: UUID(), jid: #require(BareJID.parse(testJIDString)), isEnabled: true, connectOnLaunch: false, createdAt: Date())
-        let (client, _) = await DefaultXMPPClientFactory().makeClient(account: account, secret: .password("secret"), resuming: nil, requireTLSOverride: nil, omemoService: nil)
+        let (client, _) = await DefaultXMPPClientFactory().makeClient(account: account, secret: .password("secret"), resuming: nil, requireTLSOverride: nil, services: ClientServices())
         let muc = try #require(await client.module(ofType: MUCModule.self))
         let chat = try #require(await client.module(ofType: ChatModule.self))
         let events = OSAllocatedUnfairLock<[XMPPEvent]>(initialState: [])
@@ -960,6 +984,22 @@ private final class RoomResumptionFixture {
         try await awaitConnected(accountID, on: environment.accountService)
     }
 
+    /// Whether `callTaker` is online and known to take calls.
+    var takesCalls: Bool {
+        environment.fileTransferService.contactFeatures.takesCalls(callTaker.bareJID, accountID: accountID)
+    }
+
+    /// Lets `callTaker` come online and prove what it advertises.
+    func receivePresenceOfCallTaker(on transport: MockTransport) async throws {
+        let features = [XMPPNamespaces.jingleRTPAudio, XMPPNamespaces.jingleICEUDP, XMPPNamespaces.jingleDTLS]
+        let ver = CapsModule.generateVerificationString(identities: [], features: Set(features))
+        await transport.answerDiscoInfo(of: callTaker.description, features: features)
+        await transport.simulateReceive(
+            "<presence from='\(callTaker)'><c xmlns='\(XMPPNamespaces.caps)' hash='sha-1' node='https://peer.example' ver='\(ver)'/></presence>"
+        )
+        try await eventually { self.takesCalls }
+    }
+
     /// Cuts `transport`'s connection and waits until the dropped session's rooms are cleared.
     func drop(_ transport: MockTransport) async throws {
         await transport.simulateDisconnect()
@@ -1032,7 +1072,7 @@ private actor RoomResumeFactory: XMPPClientFactory {
         self.accountFeatures = accountFeatures
     }
 
-    func makeClient(account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, omemoService: OMEMOService?) async -> (XMPPClient, StreamManagementModule) {
+    func makeClient(account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, services: ClientServices) async -> (XMPPClient, StreamManagementModule) {
         let transport = transports[index]
         let isFirstSignIn = index == 0
         index += 1
@@ -1046,6 +1086,7 @@ private actor RoomResumeFactory: XMPPClientFactory {
         builder.withInterceptor(sm)
         builder.withModule(MUCModule(resuming: resuming?.rooms))
         builder.withModule(PresenceModule(resuming: resuming?.presence))
+        builder.withModule(CapsModule(resuming: resuming?.caps))
         if let accountFeatures {
             builder.withModule(ServiceDiscoveryModule(resuming: resuming?.accountInfo))
             if isFirstSignIn {

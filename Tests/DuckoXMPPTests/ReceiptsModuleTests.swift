@@ -93,6 +93,29 @@ enum ReceiptsModuleTests {
             await disconnectFast(client)
         }
 
+        /// A receipt would show a caller that a device is online although the call does not ring.
+        @Test
+        func `Does not auto-reply for a message that proposes a call`() async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+
+            let receiptReply = await awaitSentResponse(
+                on: mock,
+                afterReceiving: """
+                <message from='contact@example.com/res' to='user@example.com/ducko' type='chat' id='msg-5'>\
+                <body>Calling you</body>\
+                <request xmlns='urn:xmpp:receipts'/>\
+                <propose xmlns='urn:xmpp:jingle-message:0' id='call-1'><description xmlns='urn:xmpp:jingle:apps:rtp:1' media='audio'/></propose>\
+                </message>
+                """,
+                matching: { $0.contains("<received") && $0.contains("id=\"msg-5\"") },
+                timeout: .milliseconds(200)
+            )
+            #expect(receiptReply == nil)
+
+            await disconnectFast(client)
+        }
+
         /// A legacy OMEMO message encrypts only its body, so what stands next to it could be anyone's. Only what its
         /// decrypted copy keeps counts: a receipt request or a marker request.
         @Test

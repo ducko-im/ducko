@@ -552,18 +552,54 @@ enum CapsModuleTests {
             await disconnectFast(client)
         }
 
-        @Test(arguments: [true, false])
-        func `What a session advertised is forgotten when it goes offline or the connection ends`(unavailable: Bool) async throws {
+        /// The answer to the first question reaches only the module that the drop left behind.
+        @Test(arguments: ["sha-1", nil])
+        func `A question without an answer at the drop is asked again after a resume`(hash: String?) async throws {
+            let gate = AsyncSemaphore()
+            let dropped = CapsPeer.make { iq in
+                await gate.wait()
+                return CapsPeer.result(to: iq, query: Self.identityXML + "<feature var='urn:xmpp:ping'/>")
+            }
+            try dropped.receive(Self.capsPresence(from: "laptop", hash: hash))
+            try await dropped.waitFor(questions: 1, answered: false)
+
+            let resumed = CapsPeer.make(resuming: dropped.module.resumeState) { CapsPeer.result(to: $0, query: Self.identityXML + "<feature var='urn:xmpp:ping'/>") }
+            resumed.module.handleSessionEstablished(resumed: true)
+            #expect(try resumed.module.features(of: Self.peer("laptop")) == nil)
+            try resumed.receive(Self.capsPresence(from: "laptop", hash: hash))
+            try await resumed.waitFor(questions: 1)
+
+            #expect(try resumed.module.features(of: Self.peer("laptop")) == ["urn:xmpp:ping"])
+            await gate.signal()
+        }
+
+        @Test
+        func `What a session reported for a ver without a supported hash is carried over a resume, for that session alone`() async throws {
+            let answer: CapsPeer.Answer = { CapsPeer.result(to: $0, query: "<feature var='urn:xmpp:ping'/>") }
+            let dropped = CapsPeer.make(answer: answer)
+            try dropped.receive(Self.capsPresence(from: "laptop", hash: nil, ver: "unverifiable"))
+            try await dropped.waitFor(questions: 1)
+
+            let resumed = CapsPeer.make(resuming: dropped.module.resumeState, answer: answer)
+            resumed.module.handleSessionEstablished(resumed: true)
+            #expect(try resumed.module.features(of: Self.peer("laptop")) == ["urn:xmpp:ping"])
+            #expect(try resumed.module.features(of: Self.peer("phone")) == nil)
+            try resumed.receive(Self.capsPresence(from: "laptop", hash: nil, ver: "unverifiable"))
+            try resumed.receive(Self.capsPresence(from: "phone", hash: nil, ver: "unverifiable"))
+            try await resumed.waitFor(questions: 1)
+            await leaveTimeForUnwantedWork()
+
+            #expect(await resumed.questions.map(\.to?.description) == ["peer@example.com/phone"])
+        }
+
+        @Test
+        func `What a session advertised is forgotten when it goes offline`() async throws {
             let peer = CapsPeer.make { CapsPeer.result(to: $0, query: Self.identityXML + "<feature var='urn:xmpp:ping'/>") }
             try peer.receive(Self.capsPresence(from: "laptop"))
             try await peer.waitFor(questions: 1)
             try #require(try peer.module.features(of: Self.peer("laptop")) != nil)
 
-            if unavailable {
-                try peer.receive("<presence from='peer@example.com/laptop' type='unavailable'/>")
-            } else {
-                await peer.module.handleDisconnect()
-            }
+            try peer.receive("<presence from='peer@example.com/laptop' type='unavailable'/>")
 
             #expect(try peer.module.features(of: Self.peer("laptop")) == nil)
         }
@@ -704,17 +740,18 @@ enum CapsModuleTests {
 actor CapsPeer {
     typealias Answer = @Sendable (XMPPIQ) async -> Result<XMPPIQ, any Error>
 
-    let module = CapsModule()
+    let module: CapsModule
     private let answer: Answer
     private(set) var questions: [XMPPIQ] = []
     private var answers = 0
 
-    private init(answer: @escaping Answer) {
+    private init(resuming state: CapsResumeState?, answer: @escaping Answer) {
+        self.module = CapsModule(resuming: state)
         self.answer = answer
     }
 
-    static func make(answer: @escaping Answer) -> CapsPeer {
-        let peer = CapsPeer(answer: answer)
+    static func make(resuming state: CapsResumeState? = nil, answer: @escaping Answer) -> CapsPeer {
+        let peer = CapsPeer(resuming: state, answer: answer)
         peer.module.setUp(makeStubModuleContext(sendIQ: { iq, onTerminal in try await peer.ask(iq, onTerminal: onTerminal) }))
         return peer
     }

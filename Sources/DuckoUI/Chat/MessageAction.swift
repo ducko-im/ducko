@@ -17,7 +17,7 @@ enum MessageAction: CaseIterable {
         allCases.filter { action in
             switch action {
             case .copy:
-                !message.isRetracted && !message.isUndecryptable
+                !message.isRetracted && !message.isUndecryptable && message.call == nil
             case .reply:
                 canReply(to: message)
             case .react:

@@ -47,10 +47,10 @@ To set Stone back, run the same command with `/System/Library/Desktop Pictures/S
 | `sh '<cmd>'` | Run in an SSH shell, in a Background session |
 | `gui '<cmd>'` | Run in the GUI session as `lume`, in a login `zsh` started in the home folder |
 | `sync` | Copy the working tree into `/Users/lume/work/ducko`, the VM's build folder, keeping its `.build` folders and leaving out `IntegrationTests/.env.test` and `.claude/worktrees`. Refuses when the VM was started from another checkout |
-| `ui <script> [args]` | `sync`, then run a `Skills/ducko-ui/scripts` script from the build folder in the GUI session, passing `DUCKO_PROFILE` through |
-| `itest [--server prosody\|openfire\|all] [swift test args]` | `sync`, package the debug app, reset Prosody, then run `swift test --package-path IntegrationTests` in the build folder against the test servers. Every suite runs unless the arguments filter them. When the arguments select the proxy-only file transfer, a second pass runs it under `DUCKO_JINGLE_PROXY_ONLY=1`. `--server openfire` builds only DuckoCLI, resets Openfire and runs the Protocol and CLI layers against it (see Openfire). `--server all` runs the Prosody passes, then the Openfire passes, even when Prosody's failed. Exits with the first failing pass's status |
+| `ui <script> [args]` | `sync`, then run a `Skills/ducko-ui/scripts` script from the build folder in the GUI session, passing `DUCKO_PROFILE` and `DUCKO_CALL_SYNTHETIC_MEDIA` through |
+| `itest [--server prosody\|openfire\|all] [swift test args]` | `sync`, package the debug app, reset Prosody, coturn and the two call accounts on ejabberd, then run `swift test --package-path IntegrationTests` in the build folder against the test servers. Every suite runs unless the arguments filter them. When the arguments select the proxy-only file transfer, a second pass runs it under `DUCKO_JINGLE_PROXY_ONLY=1`. `--server openfire` builds only DuckoCLI, resets Openfire and runs the Protocol and CLI layers against it (see Openfire). `--server all` runs the Prosody passes, then the Openfire passes, even when Prosody's failed. Exits with the first failing pass's status |
 | `tlstest [swift test args]` | `sync`, then run `DuckoXMPPTests`' TLS matrix, then the cases that trust a root in the System keychain or follow a service record, installing that root and record for them and removing them again. A `--filter` replaces the matrix's own filter, and the other arguments go to every pass. Exits with the first failing pass's status |
-| `fixture reset [--server prosody\|openfire\|all]` | `sync`, then reset the selected test servers, Prosody by default, to their baseline |
+| `fixture reset [--server prosody\|openfire\|all]` | `sync`, then reset the selected test servers to their baseline, by default Prosody, coturn and the two call accounts on ejabberd |
 | `push <host> <guest>`, `pull <guest> <host>` | Copy a file or bundle in or out through the exchange folder |
 | `screenshot <host png>` | Capture the whole VM screen |
 | `appearance light\|dark` | Switch the system appearance |
@@ -95,19 +95,24 @@ Shares are fixed when the VM boots, so start it from the checkout whose files yo
 |---|---|
 | Prosody | Prosody 13 built from the pinned tarball against Homebrew's `lua@5.4`, with the community modules `versions.env` names. `ducko.test` (test accounts, open registration, OAuth provider at `https://ducko.test:5281`), `conference.ducko.test`, `upload.ducko.test` (HTTP upload on 5281), `proxy.ducko.test` (Proxy65), and `interop.ducko.test` with `conference.interop.ducko.test`. c2s on 5222 |
 | ejabberd | Homebrew's ejabberd, pinned, for `ejabberd.ducko.test`: c2s on 5322, the SCRAM-SHA-256 upgrade (XEP-0480), and registration for `ducko-it-*` names behind a CAPTCHA, whose page is on 5380. It hosts no rooms, since `fixture/ejabberd.yml` loads no `mod_muc`: run room tests and room-configuration probes against Prosody or Openfire |
+| coturn | The STUN and TURN server for calls, built from the pinned tarballs of coturn and its libevent: UDP 3478, relaying from UDP 40000 to 40999, on the guest's own address in the VM's network. `ducko.test` and `interop.ducko.test` offer it (XEP-0215). `ejabberd.ducko.test` offers no relay and stands for the servers without one |
 | Openfire | A pinned Openfire build on Homebrew's `openjdk@21`, with the REST API, Monitoring and HTTP File Upload plugins, for `openfire.ducko.test` and `conference.openfire.ducko.test`: c2s on 5422 (STARTTLS required), BOSH and HTTP upload on 7070 and 7443, proxy65 on 7777, and the admin console and REST API on `127.0.0.1:9090` |
 | DNS stub | `scripts/fixture-dns.py` on `127.0.0.1:53536`, which `/etc/resolver/openfire.ducko.test` points at. It answers `_xmpp-client._tcp.openfire.ducko.test` with `0 0 5422 openfire.ducko.test`, so clients reach Openfire without a host or port override |
 | Trust and names | A fixture CA, trusted only in the guest's System keychain, issues one leaf for every name. `/etc/hosts` maps the names to `127.0.0.1` in a marked block |
-| Daemons | LaunchDaemons `im.ducko.fixture.prosody`, `im.ducko.fixture.ejabberd`, `im.ducko.fixture.openfire` and `im.ducko.fixture.dns`, running as `lume`. Logs are in `/Users/lume/fixture/logs`, and Openfire's own in `/Users/lume/fixture/openfire/logs` |
-| Accounts | alice, bob, carol and dave on `ducko.test`, with the passwords in `fixture/fixture.env`. The same four on `openfire.ducko.test`, with the same passwords in `fixture/openfire.env`, which also holds Openfire's `admin` password. The persistent interop accounts are in `fixture/interop-accounts` |
+| Daemons | LaunchDaemons `im.ducko.fixture.prosody`, `im.ducko.fixture.ejabberd`, `im.ducko.fixture.coturn`, `im.ducko.fixture.openfire` and `im.ducko.fixture.dns`, running as `lume`. Logs are in `/Users/lume/fixture/logs`, and Openfire's own in `/Users/lume/fixture/openfire/logs` |
+| Accounts | alice, bob, carol and dave on `ducko.test`, and erin and frank on `ejabberd.ducko.test`, with the passwords in `fixture/fixture.env`. alice, bob, carol and dave are also on `openfire.ducko.test`, with the same passwords in `fixture/openfire.env`, which also holds Openfire's `admin` password. The persistent interop accounts are in `fixture/interop-accounts` |
 
 Edit the configs in `fixture/`, since every `provision`, `itest` and `fixture reset` replaces the guest's copies with them. Lines appended to the end of `fixture/prosody.cfg.lua` land in its last `VirtualHost` or `Component` section, not the global scope. Put a global option before the first `VirtualHost`. A second `ssl` assignment replaces the whole table rather than merging into it, so the global `ssl` block, which holds the leaf's certificate and key, overrides an earlier TLS line. Add TLS options such as `protocol` inside that block.
 
 Every `itest` and `fixture reset`, unless given `--server openfire`, deletes `ducko.test`'s data, then seeds alice ↔ bob and alice ↔ carol at `subscription=both`, dave on no roster, a vCard for alice, and the public room `lobby@conference.ducko.test`. So work that needs data to survive belongs on the interop accounts, which no reset touches. Before any test runs, a storage check confirms that baseline. A STARTTLS check also confirms that `ducko.test` advertises the `tls-exporter` channel binding and no other, so a broken exporter capture fails the live `AuthenticationTests` rather than falling back to `tls-server-end-point`. The reset, including the one `provision` ends with, refuses to start while a `DuckoUITest` copy or a DuckoCLI process runs in the VM, since either would reconnect with the fixture accounts.
 
+The same reset recreates erin and frank, who have no contacts, and starts coturn again. It then asks each server for its STUN and TURN services and sends a message through the relay with the credentials it got. On a VM last provisioned without coturn, or with another pin of it, the reset changes no data and says to run `vm provision`.
+
 `SASLUpgradeTests` runs `/Users/lume/fixture/etc/ejabberd-reset-upgrade.sh`, which leaves the upgrade account with only its SCRAM-SHA-1 credential. To offer a proof of work with ejabberd's registration CAPTCHA, run `vm gui 'zsh /Users/lume/work/ducko/Skills/lume-vm/scripts/fixture-guest.sh captcha-pow 4'`, and `captcha-pow off` afterwards.
 
-Ducko logs no stanzas. To see what it sends Prosody, turn Prosody's logging up to debug with `vm sh 'sed -i "" -e "/min = /s/info/debug/" /Users/lume/fixture/etc/prosody.cfg.lua && kill -HUP $(cat /Users/lume/fixture/data/prosody/prosody.pid)'`. Take the log's line count with `vm sh 'wc -l < /Users/lume/fixture/logs/prosody.log'`, run the steps under test, and read only the later lines with `tail -n +<count + 1>`. The next `itest`, or `fixture reset` without `--server openfire`, restores the config and restarts Prosody. A `Received[c2s]` line shows only a stanza's opening tag, so match a module's own line instead. For example, mod_mam logs each query as `Archive query by alice … with=bob@ducko.test when=…<end> rsm={max=50;before=true}`. There `before=true` is an empty `<before/>`, which asks for the newest page in range, and the `when=` end bound places that page before the messages the client holds. A page before a known archive ID shows that ID in place of `true`. `with=*` is a query without a `with` filter.
+Ducko logs no stanzas. To see every stanza Prosody's clients send (`>`) and get (`<`), whichever app they are, run `vm gui 'zsh /Users/lume/work/ducko/Skills/lume-vm/scripts/fixture-guest.sh stanza-log'` and read `/Users/lume/fixture/logs/stanzas.log`. Another run empties it, and the next reset of Prosody ends it. For a call, `grep jingle` it and leave out the lines with `urn:xmpp:mam:2`, which are old calls from the archive.
+
+To see how Prosody treats what it gets, turn its logging up to debug with `vm sh 'sed -i "" -e "/min = /s/info/debug/" /Users/lume/fixture/etc/prosody.cfg.lua && kill -HUP $(cat /Users/lume/fixture/data/prosody/prosody.pid)'`. Take the log's line count with `vm sh 'wc -l < /Users/lume/fixture/logs/prosody.log'`, run the steps under test, and read only the later lines with `tail -n +<count + 1>`. The next `itest`, or `fixture reset` without `--server openfire`, restores the config and restarts Prosody. A `Received[c2s]` line shows only a stanza's opening tag, so match a module's own line instead. For example, mod_mam logs each query as `Archive query by alice … with=bob@ducko.test when=…<end> rsm={max=50;before=true}`. There `before=true` is an empty `<before/>`, which asks for the newest page in range, and the `when=` end bound places that page before the messages the client holds. A page before a known archive ID shows that ID in place of `true`. `with=*` is a query without a `with` filter.
 
 To see what each server sends in reply, such as the photo hash it stamps into presence, write a short client with Python's `ssl` and `socket`. It connects to the domain's c2s port, completes STARTTLS with `/Users/lume/fixture/tls/ca.pem` as the CA, and signs in with SASL PLAIN. `scripts/fixture-binding.py` shows the first two steps.
 
@@ -140,7 +145,57 @@ To make Prosody answer an account's request differently, load a handler on `pros
 
 Before the UI run, prove the handler with the Python client above, signed in as an account the handler covers, since one that never fires looks like a bug in Ducko.
 
-A first `provision` downloads and builds Prosody, which takes a while. A later run rebuilds nothing whose pin is unchanged, upgrades no formula, and replaces the hosts block and the trusted CA rather than adding a second. `provision` sets Openfire up last. When that fails, as with a pin no longer downloadable, Prosody and ejabberd are still set up and reset. `provision` then ends with "Prosody and ejabberd are ready; Openfire is not" and exits non-zero.
+A first `provision` downloads and builds Prosody and coturn, which takes a while. A later run rebuilds nothing whose pin is unchanged, upgrades no formula, and replaces the hosts block and the trusted CA rather than adding a second. `provision` sets Openfire up last. When that fails, as with a pin no longer downloadable, Prosody and ejabberd are still set up and reset. `provision` then ends with "Prosody and ejabberd are ready; Openfire is not" and exits non-zero.
+
+### Calls
+
+The relay's address is the guest's IP, which `vm status` shows, because clients on the Mac cannot resolve the fixture's names. The guest gets it from DHCP, so it can change with a boot. coturn and Prosody each read it when they start (`fixture/relay.sh`), so a boot needs no step of its own. After a change while they run, a `vm fixture reset` restarts both. Both hold the secret that the relay's credentials are made with: `static-auth-secret` in `fixture/turnserver.conf` and `turn_external_secret` in `fixture/prosody.cfg.lua`.
+
+To test a relay that a server offers but that is down, run `vm gui 'zsh /Users/lume/work/ducko/Skills/lume-vm/scripts/fixture-guest.sh relay stop'`. `relay start` brings it back, and so does the next reset.
+
+Apps started with `DUCKO_CALL_SYNTHETIC_MEDIA=1` send a tone, play nothing and need no microphone or camera. They list three cameras: Synthetic Camera draws a bar that moves to the right over blue, Second Synthetic Camera over orange, and Synthetic Phone is the second one held upright, for a picture higher than wide. A dark square marks the top left corner of what the camera sees, so a picture that is turned or mirrored shows, as the user's own is.
+
+Sharing a screen presents no picker: Ducko at once shares a drawn display of 2560 by 1440 pixels, thin dark lines on pale green with a dark bar that moves down, and takes the main display as its place. With `DUCKO_CALL_SYNTHETIC_MEDIA=except-screen`, the tone and the cameras stay drawn, while sharing uses macOS's own picker and captures the real screen, which needs no permission. Two such apps that share at once need bundle IDs of their own, since macOS takes copies with one ID for the same app. `vm screenshot` does not show the frame around a shared display, unlike the frame around a shared window.
+
+Without the variable, a call that rings already raises a microphone prompt: the VM's sound device is input and output in one, and macOS asks this of any app that plays a sound on it. The prompt covers the middle of the screen, where it gets in the way of posted clicks, and each new ad-hoc build asks again. `vm ax press UserNotificationCenter "Don’t Allow"` closes it.
+
+For a call between two copies of the app that the ducko-ui scripts and `vm ax` can tell apart, run one as the `DuckoUITest` copy and the other as the packaged `Ducko.app`, which any `vm itest` without `--server openfire` leaves in the build folder. This sets up a call from alice to bob, with alice's stream going through the `/ducko-cli` skill's TCP relay so that it can be dropped:
+
+```sh
+vm fixture reset
+vm gui 'nohup /opt/homebrew/bin/python3 /Users/lume/work/ducko/Skills/ducko-cli/scripts/tcp-relay.py 5299 5298 ducko.test >/tmp/relay-5299.log 2>&1 &'
+vm gui 'DUCKO_PROFILE=call-alice /Users/lume/work/ducko/.build/debug/DuckoCLI account add alice@ducko.test --password ALICE_FIXTURE_PASSWORD --host 127.0.0.1 --port 5299'
+vm gui 'DUCKO_PROFILE=call-bob /Users/lume/work/ducko/.build/debug/DuckoCLI account add bob@ducko.test --password BOB_FIXTURE_PASSWORD'
+vm gui 'open -n --env DUCKO_PROFILE=call-bob --env DUCKO_CALL_SYNTHETIC_MEDIA=1 /Users/lume/work/ducko/Ducko.app --args -ApplePersistenceIgnoreState YES'
+DUCKO_PROFILE=call-alice DUCKO_CALL_SYNTHETIC_MEDIA=1 vm ui ducko-launch.sh
+vm ui ducko-new-chat.sh bob@ducko.test
+vm ui ducko-call.sh
+vm ax press DuckoApp Accept
+```
+
+`scripts/block-udp.sh` breaks the call's media path with a packet filter rule. It returns at once, and the rule goes by itself after the seconds it is given, whatever happens to the session that set it. A reboot removes it too. `off` removes it early, and after an interrupted check, run that first. Check each of these on a running call, with the row in alice's chat in view:
+
+```sh
+block=/Users/lume/work/ducko/Skills/lume-vm/scripts/block-udp.sh
+# The path comes back in time: the row reads "Reconnecting…", then the running time again, in the same row.
+vm gui "zsh $block 20"
+# Only new ports can help: the same, though the rule stays, once the stream has resumed and ICE has restarted.
+vm gui "zsh $block 120 \$(pgrep -x DuckoUITest) \$(pgrep -x DuckoApp); echo drop | nc 127.0.0.1 5298"
+# Nothing helps: after 30 seconds the call ends, and its row gives its length and "Connection lost".
+vm gui "zsh $block 60"
+vm gui "zsh $block off"
+# Prints nothing once the rule is gone. With -v, the rule's counters show whether it catches the call's packets.
+vm sh 'sudo -n pfctl -q -a com.apple/ducko-call -v -s rules'
+```
+
+To see whether media flows, and with which ICE credentials, capture the loopback interface, which carries what two apps in the guest send each other. The first command ends within a few seconds while a call's media flows. The second prints the pairs of credentials in use, which differ after a restart of ICE:
+
+```sh
+vm sh 'sudo -n perl -e "alarm 10; exec @ARGV" tcpdump -n -q -i lo0 -c 200 "udp and portrange 1024-65535" | tail -3'
+vm sh 'sudo -n perl -e "alarm 10; exec @ARGV" tcpdump -l -n -A -i lo0 "udp and portrange 1024-65535" 2>/dev/null | grep -a -v " IP6* " | grep -a -E -o "[A-Za-z0-9+/]{4}:[A-Za-z0-9+/]{4}" | sort | uniq -c | sort -rn | head -4'
+```
+
+Afterwards run `vm ui ducko-stop.sh` and `vm sh 'pkill -x DuckoApp; pkill -f "tcp-relay.py 5299"'`, and remove the two profiles as the `/ducko-cli` skill's Throwaway Profiles describes.
 
 ### Openfire
 
@@ -148,7 +203,7 @@ Every `vm.sh fixture reset --server openfire` (or `all`), and every Openfire pas
 
 A broken Openfire never affects Prosody or ejabberd. A plain `vm.sh itest` or `vm.sh fixture reset` leaves Openfire alone. `--server all` handles Prosody first, then reports a failed Openfire reset and exits non-zero.
 
-The Openfire passes run only the Protocol and CLI layers. `openfire.env` also skips the SSO and SASL upgrade suites, whose services only Prosody and ejabberd offer, and the two MUC moderation tests, since Openfire offers no XEP-0425. Openfire offers no subscription pre-approval either, so there the pre-approval tests check that sharing your status before a contact asks is refused. Three Openfire bugs show as known issues, and each such test fails once its bugs stop showing:
+The Openfire passes run only the Protocol and CLI layers. `openfire.env` also skips the SSO and SASL upgrade suites and the call tests about relays, whose services only Prosody and ejabberd offer, and the two MUC moderation tests, since Openfire offers no XEP-0425. Openfire offers no subscription pre-approval either, so there the pre-approval tests check that sharing your status before a contact asks is refused. Three Openfire bugs show as known issues, and each such test fails once its bugs stop showing:
 
 - Both bookmark tests in `BookmarksTests`: Openfire refuses a PEP publish to an existing node whose publish options name `pubsub#send_last_published_item`, a field its node configuration form lacks. Reported to Openfire's Jira as OF-____ (number pending). `ReadStateTests` works around the same refusal instead of recording it: on Openfire it ends after the second device's first publish, so the passes there don't check that Ducko publishes its own read position.
 - The catch-up test in `MUCMAMTests`: the Monitoring plugin archives a room message under another id than the stanza-id on its live copy, so the catch-up stores it twice. Reported to the Monitoring plugin's GitHub issues as #____ (number pending).
@@ -164,6 +219,65 @@ Clients on the Mac reach the test servers by the VM's IP, which `vm status` show
 
 - **Conversations** in the Android emulator: add an interop account, and under its server settings set the hostname to the VM's IP and the port to 5222. Accept the certificate when Conversations asks.
 - **Profanity** on the Mac: `/connect <interop jid> server <vm ip>`, then `/tls allow` (or `always`) at its certificate prompt. Nothing is added to the Mac keychain.
+
+### Calls with other apps
+
+Start Ducko as under Calls, signed in as one interop account, and the other app as another. `provision` makes the interop accounts contacts of each other, since a call rings only between contacts. To force a call through the relay, remove the contact on Ducko's side, which then gives the other side no address but the relay's. The Mac, the Android emulator and a container on the Mac reach the relay, and Ducko's own addresses in the VM too.
+
+**Evidence.** With `DUCKO_CALL_SYNTHETIC_MEDIA=1` Ducko sends 440 Hz, and its debug log says every second how loud the other side was: `Heard a second of the call, peak 8817`. A peak of 0 means that nothing arrives or that the other side is muted. A phone's silent microphone gives 2 or 3. Turn the debug log on before launching with `vm sh 'defaults write im.ducko.dev.<profile> advancedLogLevel debug'`. For the signalling, start the stanza log (Test servers).
+
+For video, `ducko-call-camera.sh` works Ducko's camera. Its picture is right in the other app when the dark square is at the top left, or for Synthetic Phone at the top right, since that camera is turned. In a self-view it is on the other side. Dino's camera has such a square at its top left, too, and shows a white one that runs to the right. The emulator's shows a face that keeps still, with a light blue square to the right above its eyes: compare it with the phone's own small picture. To see both sides add a camera at the same moment, open Ducko's preview first, then pause Prosody (Test servers) while you press both buttons.
+
+For sharing, start Ducko with `except-screen`, so that a real window of small text can be shared, and click the picker's buttons with posted clicks. Its "Share This Window" sits in the middle of each window, where a window above it takes the click, as Ducko's Video window does. The picker stays open when the call ends meanwhile. A click in it then shares nothing.
+
+- To test a shared window that closes, close one that its app lets go of. An app that keeps the window for later, as with `isReleasedWhenClosed` off, only hides it. macOS then gives no way to tell it from a minimized one, so sharing pauses with the last picture instead of ending.
+- Measure frame rates on an idle Mac and some 30 seconds after sharing began. The engine starts below 1 Mbit/s and needs that long to find out what the network takes, so a whole display that scrolls runs at 2 to 3 frames a second at first and at 29 afterwards.
+
+**Dino** 0.5.1 has no Mac build, so `interop/dino/dino.sh` runs it in a podman container with its own screen, microphone, speaker and camera. It signs in with an interop account and the certificate the VM's server shows. Podman needs the Bash sandbox off.
+
+```sh
+dino() { zsh Skills/lume-vm/interop/dino/dino.sh "$@"; }
+dino build
+dino start ivan              # beeps at 1000 Hz; --color sets its camera's picture
+dino accept                  # waits up to 60 seconds for a call; `dino.sh help` and peer/ctl.py list the rest
+dino wait && dino record 5   # says how much of what it hears is Ducko's 440 Hz
+dino call-audio iris@interop.ducko.test
+dino hangup && dino state
+dino stop                    # or `remove`, which also deletes the image and the network
+```
+
+- Dino places no call, and shows no error, while the contact has a session that no client answers for. `ducko-stop.sh` leaves such a session for ten minutes, so relaunch Ducko before starting Dino, and end the old session with `s:close()` in a Lua chunk (Test servers).
+- Dino 0.5.1 can crash when its call window closes while it is being read. It starts again by itself, without the call.
+- Dino ignores relays at private addresses, and the relay forwards only to addresses the other side named. A call from Ducko without a contact therefore ends with "Connection lost" unless the server names the relay by a host name.
+- Dino shows no difference between busy and declined, never says that it rings or is busy, and lets a call ring until someone ends it. It cannot restart ICE, so a network change ends a call with "Connection lost". A path that comes back within 30 seconds is fine.
+- Dino takes a video at once, without asking, and `dino look` tells which colour it shows and whether that moves. When Ducko's camera or screen goes off it shows the avatar. It has no H.264 or AV1 in the container and takes the first codec it knows: VP9 when Ducko's screen opened the video, and VP8 when a camera did.
+- `dino start ivan --screen 1920x1200` and `dino enlarge` make small text in a shared window readable in `dino screenshot`. While Dino shows a whole display over VP8 and sends its camera too, its buttons can take minutes to answer `ctl.py`.
+- Rarely, Dino goes on showing the last picture of an ended share when Ducko shows something again. It decodes nothing more in that call and asks for no new picture, while Ducko sends.
+- When Ducko showed its camera first, Dino 0.5.1 sends nothing after its own camera goes on, though it shows its own picture. Turning it off and on again helps. It does the same with Conversations, so it is no fault of Ducko.
+- When both add a camera within the same moment, Dino can't settle it. If Ducko placed the call, Dino sees Ducko and Ducko sees nothing. If Dino placed it, neither sees the other. That lasts for the rest of the call, and the audio goes on.
+
+**Conversations** 2.21.5 in the Android emulator needs no device of the Mac either. The cores and the memory keep its interface from freezing, and the options change no setting of the AVD:
+
+```sh
+emulator -avd <name> -no-snapshot -no-audio -no-window -camera-back emulated -camera-front none -cores 4 -memory 4096
+adb shell pm grant eu.siacs.conversations android.permission.RECORD_AUDIO    # also CAMERA and POST_NOTIFICATIONS
+adb shell am start -a android.intent.action.VIEW -d 'xmpp:iris@interop.ducko.test?message' eu.siacs.conversations
+```
+
+Read and tap its interface with `adb shell uiautomator dump` and `adb shell input tap`. A call that comes in shows Dismiss and Answer in a notification at the top, which the dump lacks while the app is in front: take those from `adb exec-out screencap -p`. `python3 Skills/lume-vm/interop/emulator-audio.py` records what the emulator plays and feeds beeps to its microphone. `adb logcat` shows Conversations' WebRTC states under `WebRTCWrapper`.
+
+- Conversations ends its ringing after 30 seconds with the same `<reject/>` it sends when its user declines or is busy, without a reason. Ducko reads one that comes after 30 seconds as no answer. A busy Conversations shows as Declined.
+- Conversations gives up after some 12 seconds when nobody rings, as when it calls someone who doesn't have it as a contact.
+- When both call each other at once and Ducko's call id wins, Conversations rings and its user still has to answer.
+- To make Conversations restart ICE itself, let its path fail while Ducko is offline: `refuse` and `drop` on the TCP relay and `block-udp.sh` on Ducko's ports, then `allow` after some 20 seconds. Without the long gap Ducko restarts first. Switching the emulator between Wi-Fi and mobile data needs no restart.
+- Conversations asks its user before it takes a video ("Switch to video call?") and then turns its own camera on too, unless both sides added one at the same moment. Its own Switch to video is under More options. During video its buttons hide: tap the picture first.
+- Conversations acknowledges `mute` and `unmute` without acting on them, and sends none when its own camera goes off. It shows black after Ducko's camera or screen went off, and Ducko's Video window stays open and black after the phone's did.
+- Conversations asks the same question for a screen, without saying that it is one. The question stays when Ducko stops sharing before the answer, and accepting it then shows black.
+- Conversations fits a picture into the phone when one is upright and the other wide. Otherwise it fills the phone and cuts off the edges: a turned phone lacks the top and bottom of a shared window, and an upright one the sides of a narrow window.
+- `adb emu rotate` turns the phone, once `adb shell settings put system accelerometer_rotation 1` is set. Ducko's Video window follows from upright to wide and back.
+- On the emulator, which has no H.264, a video that Ducko's screen opened runs with VP9, and one that a camera opened with VP8, also for a screen shown in it later. `adb logcat` gives the frame rate it draws, in the `EglRenderer: remote_video` lines.
+- A `beep` that was killed can leave its `curl` running, which keeps the microphone, and the next one then ends with "There can be only one microphone active". End it with `pkill -f EmulatorController/injectAudio`. The phone sends the beeps again from the next call on.
+- Whoever answers in Conversations or Dino names an OMEMO device in `proceed`, and between those two apps the DTLS fingerprints then travel encrypted. Ducko names and uses none, so both send it plain ones. A recording of a call between the two therefore can't stand for a call with Ducko.
 
 From the Mac, HTTP upload is out of reach: the interop host offers none, and `ducko.test`'s upload URLs name a host that resolves only in the guest, with a certificate trusted only there. Proxy65 streamhosts carry fixture names the Mac cannot resolve either, so Jingle transfers with a Mac client fall back to in-band bytestreams.
 
@@ -185,6 +299,7 @@ The VM has no baseline copy, so starting fresh means rebuilding it. That is need
 
 ## Pitfalls
 
+- lume runs the guest with the Mac's own speaker and microphone. `start` mutes the guest's sound, but an app that may use the microphone in the guest still hears the room. Leave the guest's microphone prompt unanswered or press Don't Allow. To test what an app does with access to the microphone, stop the VM and start it with `lume run` and `--audio-device null-output`, which has no microphone and stays silent.
 - `lume run --shared-dir path:ro` mangles the path (`…/ducko:ro` becomes `…/duckoo`). `vm.sh` passes `path/:ro`.
 - `screencapture -v` cannot save into the `vm-exchange` share, so record to `/tmp` in the guest and copy it out with `vm pull /tmp/<file> <host path>`. Give each take a new file name, because it leaves an existing file as it is. Pass `-V <seconds>` for the length and `-R x,y,w,h` for a region. The recorder can still hang past `-V`, so run it as `perl -e "alarm N; exec @ARGV" screencapture …` with N some 15 seconds above the length, and bound the whole call with a longer `DUCKO_VM_TIMEOUT`. When that timeout cut the call, end a leftover recorder with `vm sh 'pkill -x screencapture'` before you repeat the take. When the same `gui` command also starts another program with `&`, redirect that program's output as under Long-running processes and wait for the recorder's PID, since a bare `wait` waits for that program too. Pull the recording and split it with `ffmpeg -i take.mov -fps_mode passthrough %03d.png` to see an animation frame by frame, 60 frames a second. `defaults write -g NSWindowResizeTime 1.0` in the GUI session before launching the app slows window resizes enough to catch; delete it with `defaults delete -g NSWindowResizeTime` afterwards. Record this way before a preview whenever a change adds or alters an animation, or moves or resizes what one animates, since accessibility frames and end states miss what goes wrong in between. For a contact-list row, rename a fixture contact so its row is the widest and the change makes the window grow, while staying under the contact list's Maximum Width setting, where the window stops resizing. The fixture's short names never truncate mid-resize, and the next `fixture reset` restores them.
 - A check that reads only a window's final frame passes even when the window opens in one place and jumps to another. Watch the opening itself: run a small tool, built as under Swift tools and run through `gui`, that polls `CGWindowListCopyWindowInfo` for the app's PID every few milliseconds and prints each change of a window's bounds. An ordinary opening grows from about 98 % to full size around a fixed center, so its origin shifts by a few points too, while a jump moves the center.
@@ -213,4 +328,4 @@ The VM has no baseline copy, so starting fresh means rebuilding it. That is need
 - Openfire's tarball ships `bin/openfire.sh` without the executable bit, and the script needs `JAVA_HOME` and `OPENFIRE_HOME` set, so its daemon runs it as `/bin/sh openfire.sh` with both in its environment.
 - Openfire names its host without a port as the stream-management `location`, which means 5222, Prosody's port. So every Openfire resume first fails at the location, and Ducko then resumes through the account's usual connection. The Openfire pass of `StreamResumptionTests` covers that fallback.
 - Openfire keeps the stream-management session of a client that died without closing its stream for 10 minutes, so a killed test client's account can look online until then or until the next Openfire reset.
-- The VM cannot test losing the network: cutting its network also cuts the SSH channel `vm.sh` drives it through. For route loss, have the user toggle Wi-Fi on the Mac while a debug build runs, since turning it off also cuts the agent's session. Check a dropped connection with the `/ducko-cli` skill's relay (its `drop` command) or `StreamResumptionTests`.
+- The VM cannot test losing the network: cutting its network also cuts the SSH channel `vm.sh` drives it through. For route loss, have the user toggle Wi-Fi on the Mac while a debug build runs, since turning it off also cuts the agent's session. Check a dropped connection with the `/ducko-cli` skill's relay (its `drop` command) or `StreamResumptionTests`, and a call whose media path breaks with `scripts/block-udp.sh` (see Calls).

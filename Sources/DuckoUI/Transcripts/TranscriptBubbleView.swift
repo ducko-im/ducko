@@ -18,21 +18,26 @@ struct TranscriptBubbleView: View {
             HStack(alignment: .bottom) {
                 if message.isOutgoing { Spacer(minLength: 60) }
 
-                MessageContentView(
-                    message: message,
-                    isGroupchatIncoming: row.isGroupchat && !message.isOutgoing,
-                    actionSenderName: row.actionSenderName,
-                    loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
-                    transferStatus: row.transferStatus,
-                    sendState: row.sendState,
-                    highlight: row.searchMatch?.query,
-                    reactions: row.reactions,
-                    listAllReactions: listAllReactions
-                )
-                .contextMenu {
-                    if !message.isRetracted, !message.isUndecryptable {
-                        Button(message.bodyIsAttachmentLink ? "Copy Link" : "Copy Text") {
-                            copyToPasteboard(message.body)
+                if let call = message.call {
+                    CallMessageBubble(message: message, record: call, status: nil)
+                        .accessibilityElement(children: .combine)
+                } else {
+                    MessageContentView(
+                        message: message,
+                        isGroupchatIncoming: row.isGroupchat && !message.isOutgoing,
+                        actionSenderName: row.actionSenderName,
+                        loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
+                        transferStatus: row.transferStatus,
+                        sendState: row.sendState,
+                        highlight: row.searchMatch?.query,
+                        reactions: row.reactions,
+                        listAllReactions: listAllReactions
+                    )
+                    .contextMenu {
+                        if !message.isRetracted, !message.isUndecryptable {
+                            Button(message.bodyIsAttachmentLink ? "Copy Link" : "Copy Text") {
+                                copyToPasteboard(message.body)
+                            }
                         }
                     }
                 }

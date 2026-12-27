@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum Palette {
+public enum Palette {
     static let accent = Color(light: 0x307ABD, dark: 0x3C7BB1)
     private static let outgoingBubble = accent
     private static let incomingBubble = Color(light: 0xE5E5EA, dark: 0x38383A)
@@ -53,6 +53,51 @@ enum Palette {
 
     static func reactionText(isOwn: Bool) -> Color {
         isOwn ? Color(light: 0x1D5C94, dark: 0xC4E0F8) : Color(light: 0x444445, dark: 0xD5D5D5)
+    }
+
+    /// The dark shade behind words over a moving picture, which can be white.
+    static let pictureCaptionShade = Color.black.opacity(0.65)
+
+    /// The fills of a call's item in the menu bar and of its buttons, each dark enough for white text.
+    static let callFill = Color(light: 0x1F7F35, dark: 0x1F7F35)
+    static let callSharingFill = Color(light: 0x2B72BF, dark: 0x2B72BF)
+    static let callWarningFill = Color(light: 0xA85600, dark: 0xA85600)
+    static let hangUpFill = Color(light: 0xD92D24, dark: 0xD92D24)
+
+    /// Behind a call's control that has nothing to tell, on a sent bubble, a received one or a window.
+    static func callControlFill(isOnDark: Bool) -> Color {
+        isOnDark ? .white.opacity(0.17) : .black.opacity(0.08)
+    }
+
+    static func callControlMark(isOnDark: Bool) -> Color {
+        isOnDark ? .white : darkCallMark
+    }
+
+    /// Behind the microphone's button while the user is muted, which stands out from the others.
+    static func callMutedFill(isOnDark: Bool) -> Color {
+        isOnDark ? .white : Color(white: 0.33)
+    }
+
+    static func callMutedMark(isOnDark: Bool) -> Color {
+        isOnDark ? darkCallMark : .white
+    }
+
+    private static let darkCallMark = Color(white: 0.11)
+
+    /// Around a moving picture, and in place of one.
+    static let pictureBackground = Color(white: 0.09)
+
+    /// The line around the display or window the user shares, over whatever is on the screen.
+    public static let sharedScreenBorder = Color(light: 0x3C8FE0, dark: 0x3C8FE0)
+
+    /// A phone that stands for a running call, drawn on a window's background.
+    static let callMark = Color(light: 0x28A745, dark: 0x30D158)
+    static let missedCallMark = Color(light: 0xD92D24, dark: 0xFF6961)
+
+    /// Text that tells of trouble with a call. On a sent bubble, orange would not stand out from the fill, so it takes the
+    /// color of the bubble's text there.
+    static func callWarningText(isOutgoing: Bool) -> Color {
+        isOutgoing ? outgoingBubbleText : Color(light: 0xA04E00, dark: 0xFFA94D)
     }
 
     static func fileCard(isOutgoing: Bool) -> Color {

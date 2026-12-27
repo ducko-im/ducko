@@ -77,6 +77,9 @@ struct ChatHeaderView: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 8)
+            .task(id: windowState?.callSupportKey) {
+                await windowState?.refreshCallSupport()
+            }
 
             if isOffline {
                 disconnectedStrip
@@ -185,6 +188,12 @@ struct ChatHeaderView: View {
 
     @ViewBuilder
     private var trailingButtons: some View {
+        if let windowState {
+            CallButton(state: windowState.callButtonState) { callID in
+                Task { await windowState.placeCall(answering: callID) }
+            }
+        }
+
         if let contactInfoRef = conversation.contactInfoRef {
             Button {
                 openWindow(id: "contact-info", value: contactInfoRef)

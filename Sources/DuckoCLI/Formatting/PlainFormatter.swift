@@ -164,7 +164,7 @@ struct PlainFormatter: CLIFormatter {
              .chatStateChanged, .messageAcknowledged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .blockListLoaded, .contactBlocked, .contactUnblocked:
             nil
         case let .omemoDeviceListReceived(jid, devices, version): "OMEMO devices for \(jid) (\(omemoVersionName(version))): \(devices.map(String.init).joined(separator: ", "))"
@@ -195,7 +195,16 @@ struct PlainFormatter: CLIFormatter {
         )
     }
 
+    func formatCall(_ call: Call) -> String {
+        "[\(iso8601(call.startedAt))] \(call.direction == .outgoing ? "->" : "<-") \(call.peerJIDString): \(openCallText(call))"
+    }
+
+    private func formatCallNotice(_ notice: CallNotice) -> String {
+        "[\(iso8601(notice.sentAt))] \(notice.isOutgoing ? "->" : "<-") \(notice.peer): \(notice.text)"
+    }
+
     private func formatCarbonEvent(_ forwarded: ForwardedMessage, isOutgoing: Bool) -> String? {
+        if let notice = CallNotice(carbon: forwarded, isOutgoing: isOutgoing) { return formatCallNotice(notice) }
         let jid = isOutgoing ? forwarded.message.to?.bareJID : forwarded.message.from?.bareJID
         let oob = forwarded.message.oobData
         let body = forwarded.message.body ?? oob.first?.url
@@ -215,6 +224,7 @@ struct PlainFormatter: CLIFormatter {
     }
 
     private func formatIncomingMessage(_ message: XMPPMessage) -> String? {
+        if let notice = CallNotice(message) { return formatCallNotice(notice) }
         guard let from = message.from?.bareJID else { return nil }
         let oob = message.oobData
         let body = message.body ?? oob.first?.url

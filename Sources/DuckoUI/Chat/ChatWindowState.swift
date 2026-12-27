@@ -124,8 +124,8 @@ public final class ChatWindowState {
 
     // MARK: - Send Error
 
-    /// The error shown over the composer, of a send, a room action, a join or a file that could not be attached. It
-    /// stays until it is dismissed, or until a later send or room action clears or replaces it.
+    /// The error shown over the composer, of a send, a call, a room action, a join or a file that could not be attached. It
+    /// stays until it is dismissed, or until a later send, call or room action clears or replaces it.
     var lastSendError: String?
     /// The body of the send that a request for unencrypted messages blocked. Send Unencrypted sends it.
     var blockedSendBody: String?
@@ -136,6 +136,9 @@ public final class ChatWindowState {
     var offersSendUnencrypted: Bool { blockedSendBody != nil }
     /// What the blocked send replied to, so Send Unencrypted sends it as that reply even after the composer moved on.
     @ObservationIgnored private var blockedSendReplyTarget: ChatMessage?
+
+    /// What stands in the way of the call the user placed here, which the chat window asks about.
+    var callQuestion: CallQuestion?
 
     // MARK: - Attachments
 
@@ -449,8 +452,8 @@ public final class ChatWindowState {
         scroller.cancelNewMessages()
     }
 
-    /// Takes the line away because the user sends something, and goes to the newest message.
-    private func answerNewMessages() {
+    /// Takes the line away because the user sends something or calls, and goes to the newest message.
+    func answerNewMessages() {
         answeredMessages = Set(messages.map(\.id))
         newMessagesStart = nil
         scroller.scrollToNewest()

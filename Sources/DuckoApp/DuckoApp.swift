@@ -1,6 +1,7 @@
 import AppKit
 import DuckoCore
 import DuckoData
+import DuckoMedia
 import DuckoUI
 import Logging
 import SwiftData
@@ -20,6 +21,11 @@ struct DuckoApp: App {
     @State private var updateManager = UpdateManager()
     @State private var notificationManager = NotificationManager()
     @State private var dockStatusIcon: DockStatusIcon
+    @State private var callMenuBar: CallMenuBarModel
+    @State private var ringingPanel: RingingPanel
+    @State private var callSounds: CallSounds
+    @State private var callVideo: CallVideoModel
+    @State private var screenBorder: ScreenBorder
     @State private var importActivity = ImportActivity()
     @FocusedValue(\.chatWindowState) private var focusedChatWindowState
     @FocusedValue(\.contactListWindowState) private var focusedContactListWindowState
@@ -37,7 +43,7 @@ struct DuckoApp: App {
             let transcripts = FileTranscriptStore.makeDefault()
             let env = AppEnvironment(
                 store: store, transcripts: transcripts, omemoStore: omemoStore, linkPreviewFetcher: LPLinkPreviewFetcher(), networkPath: .system,
-                browserAuthorizer: WebAuthenticationSessionAuthorizer()
+                browserAuthorizer: WebAuthenticationSessionAuthorizer(), callEngine: WebRTCCallEngine()
             )
             self.environment = env
             let chatContainer = ChatContainerState(environment: env, defaults: PreferencesDefaults.store)
@@ -47,6 +53,11 @@ struct DuckoApp: App {
             self.dockStatusIcon = DockStatusIcon(
                 environment: env, preferences: statusBarPreferences, helpers: Bundle.main.bundleURL.appending(path: "Contents/Helpers")
             )
+            self.callMenuBar = CallMenuBarModel(environment: env)
+            self.ringingPanel = RingingPanel(model: IncomingCallModel(environment: env))
+            self.callSounds = CallSounds(calls: env.callService)
+            self.callVideo = CallVideoModel(environment: env) { AnyView(CallPictureView($0, isMirrored: $1)) }
+            self.screenBorder = ScreenBorder(environment: env)
             AppStateObserver.observe(accountService: env.accountService)
             AppDelegate.environment = env
             AppDelegate.chatContainer = chatContainer
@@ -69,6 +80,10 @@ struct DuckoApp: App {
             } else {
                 openChatWindow()
             }
+        } callHandler: { jidString, accountID in
+            chatContainer.open(jidString, accountID: accountID)
+            openChatWindow()
+            Task { await chatContainer.state(for: ConversationKey(accountID: accountID, jid: jidString))?.placeCall() }
         }
     }
 
@@ -116,6 +131,7 @@ struct DuckoApp: App {
                 .task {
                     notificationManager.requestAuthorization()
                     wireNotifications()
+                    wireCallVideo()
                 }
         }
         .defaultSize(width: 280, height: 320)
@@ -133,10 +149,26 @@ struct DuckoApp: App {
                 .environment(environment)
                 .environment(chatContainer)
                 .environment(transcriptScope)
+                .environment(callVideo)
                 .environment(\.openChat, openChatAction)
         }
         .defaultSize(width: 500, height: 450)
         .windowResizability(.contentMinSize)
+
+        Window("Video", id: CallVideoWindow.id) {
+            CallVideoWindow()
+                .environment(environment)
+                .environment(callVideo)
+        }
+        .windowToolbarStyle(.unifiedCompact)
+        .windowResizability(.contentMinSize)
+        .defaultWindowPlacement { _, _ in
+            CallWindowPlacement.initial(for: environment.callService.current)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        // It opens with a picture to show, so the Window menu doesn't offer to open it.
+        .commandsRemoved()
 
         WindowGroup("Contact Info", id: "contact-info", for: ContactInfoRef.self) { $ref in
             ContactInfoWindow(ref: $ref)
@@ -351,6 +383,8 @@ struct DuckoApp: App {
                 .accessibilityIdentifier("contact-menu-send-file")
                 .disabled(contactCommandTarget == nil)
 
+                CallCommand(environment: environment, target: contactCommandTarget, openChat: openChatAction)
+
                 Button("Remove Contact…") {
                     focusedContactListWindowState?.removeSelectedContact(in: environment)
                 }
@@ -473,6 +507,16 @@ struct DuckoApp: App {
                 .environment(statusBarPreferences)
         }
 
+        // Inserted during a call only, and then whether or not the user wants Ducko's own item.
+        MenuBarExtra(isInserted: $callMenuBar.isInserted) {
+            CallMenuBarPopover(model: callMenuBar)
+                .environment(environment)
+                .environment(callVideo)
+        } label: {
+            CallMenuBarLabel(model: callMenuBar)
+        }
+        .menuBarExtraStyle(.window)
+
         Settings {
             PreferencesView()
                 .environment(environment)
@@ -505,6 +549,21 @@ struct DuckoApp: App {
             chatContainer.open(jidString, accountID: accountID)
             openChatWindow()
         }
+    }
+
+    private func wireCallVideo() {
+        callVideo.openWindow = { isAskedFor in
+            if isAskedFor {
+                QuietWindow.stopWatching()
+                openWindow(id: CallVideoWindow.id)
+                NSApp.activate()
+            } else {
+                QuietWindow.show(identifier: CallVideoWindow.id) {
+                    openWindow(id: CallVideoWindow.id)
+                } settling: { _ in }
+            }
+        }
+        callVideo.closeWindow = { dismissWindow(id: CallVideoWindow.id) }
     }
 
     private func wireMessageAttention() {

@@ -12,6 +12,9 @@ public struct TranscriptAmendment: Sendable {
         case serverIDAssigned
         /// Records the emoji one person now has on the message.
         case react
+        /// Records what became of the call a message stands for. With `isOutgoing`, the other side's proposal won a tie-break,
+        /// and the message stands for that one, under its `serverID`.
+        case callChanged
     }
 
     public var action: Action
@@ -36,10 +39,14 @@ public struct TranscriptAmendment: Sendable {
     /// encryption.
     public var isFromUntrustedDevice: Bool?
     public var errorText: String?
-    /// The server ID a `serverIDAssigned` amendment records.
+    /// The server ID a `serverIDAssigned` amendment records, or a `callChanged` one with `isOutgoing`.
     public var serverID: String?
     /// What a `react` amendment records.
     public var reaction: MessageReaction?
+    /// What a `callChanged` amendment makes of the message's call. Its `body` tells the same in plain text.
+    public var call: CallRecord?
+    /// Whose call it is from here on, when a `callChanged` amendment changes that.
+    public var isOutgoing: Bool?
 
     public init(
         action: Action,
@@ -56,7 +63,9 @@ public struct TranscriptAmendment: Sendable {
         isFromUntrustedDevice: Bool? = nil,
         errorText: String? = nil,
         serverID: String? = nil,
-        reaction: MessageReaction? = nil
+        reaction: MessageReaction? = nil,
+        call: CallRecord? = nil,
+        isOutgoing: Bool? = nil
     ) {
         self.action = action
         self.targetMessageID = targetMessageID
@@ -73,6 +82,8 @@ public struct TranscriptAmendment: Sendable {
         self.errorText = errorText
         self.serverID = serverID
         self.reaction = reaction
+        self.call = call
+        self.isOutgoing = isOutgoing
     }
 }
 
@@ -124,6 +135,14 @@ package extension ChatMessage {
         case .react:
             guard let reaction = amendment.reaction else { return }
             apply(reaction)
+        case .callChanged:
+            guard call != nil, let changed = amendment.call else { return }
+            call = changed
+            body = amendment.body ?? ""
+            guard let isOutgoing = amendment.isOutgoing else { return }
+            self.isOutgoing = isOutgoing
+            isDelivered = !isOutgoing
+            serverID = amendment.serverID
         }
     }
 

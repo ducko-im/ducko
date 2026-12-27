@@ -138,6 +138,12 @@ public final class ChatContainerState {
         selectedKey.flatMap { states[$0] }
     }
 
+    /// The tab whose call something stands in the way of. It can be another than the selected one, since that shows only
+    /// after some seconds.
+    var stateWithCallQuestion: ChatWindowState? {
+        orderedTabs.lazy.compactMap { self.states[$0] }.first { $0.callQuestion != nil }
+    }
+
     public var hasTabs: Bool {
         !orderedTabs.isEmpty
     }

@@ -253,10 +253,11 @@ extension OMEMOModule {
 
     /// XEP-0420 has the recipient discard the elements a server acts on, which it cannot read inside the envelope:
     /// processing hints, a stanza-id, extended addressing and an encryption hint. An occupant id is the room's to
-    /// assign, so one inside the envelope is dropped too.
+    /// assign, so one inside the envelope is dropped too. A call message counts only in the clear, so it is dropped as
+    /// well.
     private static func isForbiddenInEnvelope(_ child: XMLElement) -> Bool {
         switch child.namespace {
-        case XMPPNamespaces.processingHints, XMPPNamespaces.addresses, XMPPNamespaces.eme: true
+        case XMPPNamespaces.processingHints, XMPPNamespaces.addresses, XMPPNamespaces.eme, XMPPNamespaces.jingleMessage: true
         case XMPPNamespaces.stanzaID: child.name == "stanza-id"
         case XMPPNamespaces.occupantID: child.name == "occupant-id"
         default: false

@@ -1,0 +1,4 @@
+module CWebRTCAudio [system] {
+    header "RTCAudioDevice.h"
+    export *
+}

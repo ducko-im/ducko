@@ -44,6 +44,8 @@ struct MessageMenuActionsTests {
         Kind(testDescription: "sent and failed", isOutgoing: true, change: { $0.errorText = "Refused" }, menu: [.copy, .reply, .edit, .retract]),
         Kind(testDescription: "undecryptable", change: { $0.isUndecryptable = true }, menu: []),
         Kind(testDescription: "retracted", serverID: "s1", type: "groupchat", isModerator: true, change: { $0.isRetracted = true }, menu: []),
+        Kind(testDescription: "received call", stanzaID: nil, serverID: "s1", change: { $0.call = CallRecord(callID: "c1", outcome: .missed) }, menu: []),
+        Kind(testDescription: "placed call", isOutgoing: true, stanzaID: nil, serverID: "s1", change: { $0.call = CallRecord(callID: "c1", outcome: .missed) }, menu: []),
         Kind(testDescription: "sent to a room, not echoed yet", isOutgoing: true, type: "groupchat", menu: [.copy, .edit]),
         Kind(testDescription: "sent to a room", isOutgoing: true, serverID: "s1", type: "groupchat", menu: [.copy, .reply, .react, .edit, .retract]),
         Kind(testDescription: "from an occupant", serverID: "s1", type: "groupchat", menu: [.copy, .reply, .react]),

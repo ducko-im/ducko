@@ -168,7 +168,20 @@
             <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0166.html"/>
                 <xmpp:status>complete</xmpp:status>
-                <xmpp:note xml:lang="en">File transfer sessions only</xmpp:note>
+                <xmpp:note xml:lang="en">File transfers and calls</xmpp:note>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0167.html"/>
+                <xmpp:status>partial</xmpp:status>
+                <xmpp:note xml:lang="en">Always encrypted with DTLS-SRTP; no keys in the signalling (SDES), no way to send DTMF tones, no RTCP on a port of its own, and neither hold nor a muted microphone is sent or shown</xmpp:note>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0176.html"/>
+                <xmpp:status>complete</xmpp:status>
             </xmpp:SupportedXep>
         </implements>
         <implements>
@@ -199,6 +212,13 @@
             <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0203.html"/>
                 <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0215.html"/>
+                <xmpp:status>complete</xmpp:status>
+                <xmpp:note xml:lang="en">Only STUN and TURN services, for calls</xmpp:note>
             </xmpp:SupportedXep>
         </implements>
         <implements>
@@ -268,6 +288,18 @@
         </implements>
         <implements>
             <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0293.html"/>
+                <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0294.html"/>
+                <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0297.html"/>
                 <xmpp:status>complete</xmpp:status>
             </xmpp:SupportedXep>
@@ -293,6 +325,12 @@
         </implements>
         <implements>
             <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0320.html"/>
+                <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0333.html"/>
                 <xmpp:status>partial</xmpp:status>
                 <xmpp:note xml:lang="en">In group chats and their private chats, a received marker is matched by the message's own id rather than the stanza id the group chat assigned</xmpp:note>
@@ -307,8 +345,27 @@
         </implements>
         <implements>
             <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0338.html"/>
+                <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0339.html"/>
+                <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0352.html"/>
                 <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0353.html"/>
+                <xmpp:status>partial</xmpp:status>
+                <xmpp:note xml:lang="en">When the person on the line calls again, the running call ends, but the new one rings or waits instead of being accepted by itself, and the ended call is not marked as migrated. People outside the contact list are sent no directed presence. Past eight losing proposals from one person during a call that waits for its answer, further ones get no answer</xmpp:note>
             </xmpp:SupportedXep>
         </implements>
         <implements>
@@ -493,6 +550,14 @@
                 <xmpp:version>0.1.1</xmpp:version>
                 <xmpp:status>complete</xmpp:status>
                 <xmpp:note xml:lang="en">Sign-in keeps the account signed in with OAuth refresh tokens, not FAST. Where the provider does not allow client registration, Ducko asks for a client ID set up by the server admin. Over SASL2 it is used only when the server also offers Bind 2; otherwise SASL1 is used</xmpp:note>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0507.html"/>
+                <xmpp:version>0.1.0</xmpp:version>
+                <xmpp:status>complete</xmpp:status>
+                <xmpp:note xml:lang="en">Ducko marks a shared screen as slides and a camera as speaker. A video of the other side that is not marked as slides is shown as a camera</xmpp:note>
             </xmpp:SupportedXep>
         </implements>
         <implements>

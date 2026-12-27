@@ -59,7 +59,8 @@ struct ChatTabChip: View {
             unreadCount: state?.unreadCount ?? 0,
             isMuted: state?.liveConversation?.isMuted == true,
             isTyping: kind == .direct && environment.chatService.isPartnerTyping(jidString: key.jid, accountID: key.accountID),
-            resting: resting
+            resting: resting,
+            isOnCall: kind == .direct && key.accountID.flatMap { environment.callService.currentCall(with: key.jid, accountID: $0) } != nil
         )
     }
 

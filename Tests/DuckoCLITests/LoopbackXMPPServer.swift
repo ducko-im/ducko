@@ -48,6 +48,8 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
     /// The stanzas received since stream management was turned on.
     private var handledStanzas = 0
     private(set) var sawStreamClose = false
+    /// The message stanzas received.
+    private(set) var messages: [DuckoXMPP.XMLElement] = []
 
     init(responder: Responder, mechanisms: [String] = ["PLAIN"], acknowledgement: LoopbackAcknowledgement? = nil) {
         self.responder = responder
@@ -120,6 +122,7 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
     }
 
     private func handle(_ element: DuckoXMPP.XMLElement) {
+        if element.name == "message" { messages.append(element) }
         switch element.name {
         case "enable":
             handledStanzas = 0

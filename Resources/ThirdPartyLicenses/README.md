@@ -19,4 +19,38 @@ The Ducko source repository records each Swift package's source URL and exact re
 
 SwiftNIO's CNIOAtomics target includes uSHET's `cpp_magic.h` from revision `c09e0acafd86720efe42dc15c63e0cc228244c32`. Its upstream aggregate licence is reproduced in `uSHET-LICENSE.txt`: https://github.com/18sg/uSHET/blob/c09e0acafd86720efe42dc15c63e0cc228244c32/LICENSE.
 
+## WebRTC
+
+DuckoApp embeds Google's WebRTC as the binary framework of https://github.com/stasel/WebRTC, unmodified except that it is thinned to arm64.
+
+| Release | Source revision | Branch |
+|---|---|---|
+| 159.0.0 (M159) | e4a7ca72d35873b589b3b5cb85bb016c60b2534d | branch-heads/8154 |
+
+`WebRTC/WebRTC-LICENSE.txt` is the only licence text in the release. It and `WebRTC/WebRTC-PATENTS.txt` also cover `RTCAudioDevice.h` in Ducko's `CWebRTCAudio` target, which is WebRTC's header with its macros expanded.
+
+The framework also contains the components below. They were read from the release's debug symbols for arm64. compiler-rt leaves none and is included because `tools_webrtc/libs/generate_licenses.py`, WebRTC's own list of licences, names it. Their texts, also in `WebRTC/`, come from the revisions that WebRTC revision builds with.
+
+| Component | Source | Revision |
+|---|---|---|
+| g711, g722, ooura, spl_sqrt_floor | https://webrtc.googlesource.com/src | e4a7ca72d35873b589b3b5cb85bb016c60b2534d |
+| abseil-cpp, cxx, opus, pffft, protobuf, rnnoise, utf8_range | https://chromium.googlesource.com/chromium/src/third_party | 63d42f6e6a54c9463fcb599001ca81ff2fd3dc8e |
+| boringssl, fiat | https://boringssl.googlesource.com/boringssl | 0131ae9d78e42fcc2c1811315e62410ad96d8230 |
+| compiler-rt | https://chromium.googlesource.com/external/github.com/llvm/llvm-project/compiler-rt | 2ac313c59c881f3dd14d57dafd7aced6f1727051 |
+| dav1d | https://chromium.googlesource.com/external/github.com/videolan/dav1d | 4e3ab21fbbf84a4bd283ea27f96287fcd7c228c1 |
+| libaom | https://aomedia.googlesource.com/aom | c29c09a4055894d5d73fedd09475bce19d3519b3 |
+| libcxx | https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxx | def01bd012f56d2fd8f5e2dc75dc28a846ab9cdb |
+| libcxxabi | https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libcxxabi | de3f73284c8614bb9408e45d70649f8e7933172e |
+| libsrtp | https://chromium.googlesource.com/chromium/deps/libsrtp | cd5d177bf1fde755ddb4c7f0d9ff7693f8b49e5e |
+| libvpx | https://chromium.googlesource.com/webm/libvpx | fb0a26ad923b58c3663aaa9523992cf779b1563b |
+| libyuv | https://chromium.googlesource.com/libyuv/libyuv | 1e2e3a35993609da1d89ac170b907719d555f4b3 |
+| llvm-libc | https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libc | 885e2a900ba002ef0ba7b4757da90b0f3aa309e8 |
+| perfetto | https://chromium.googlesource.com/external/github.com/google/perfetto | 904c607d152006168988b680f5ec6b45fe6a0f3e |
+| rust | https://github.com/rust-lang/rust | 96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9 |
+| sframe | https://chromium.googlesource.com/external/github.com/cisco/sframe | 6a37f061f4eda0c6594c91ecf99b5ff498c8c124 |
+
+## Updates
+
 When updating dependencies, refresh this inventory and the unmodified upstream texts from the resolved revisions. Ducko maintainers monitor SwiftNIO SSL and its bundled BoringSSL security updates; macOS updates do not replace this statically linked TLS implementation. Rebuild and run Ducko's focused transport integration tests after upgrades.
+
+They also watch for WebRTC security releases, on https://chromereleases.googleblog.com and in the `branch-heads` of WebRTC's repository, because macOS updates do not replace the embedded framework and calls feed it data from other people's devices. `Package.swift` pins the release by URL and checksum, so no dependency update moves it. When a new release is pinned, take its checksum from the release's own `Package.swift`, compare `RTCAudioDevice.h` with WebRTC's header at the new revision, and refresh the tables and texts above.

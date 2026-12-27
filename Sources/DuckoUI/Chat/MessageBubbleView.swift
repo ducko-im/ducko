@@ -15,11 +15,11 @@ struct MessageBubbleView: View {
         message.type == "groupchat" && !message.isOutgoing
     }
 
-    /// Whether the bubble is one accessibility element. Attachments, link previews, code blocks, links, reactions and the
-    /// mark beside a bubble keep theirs apart, since a combined element would hide their controls, links and reason from
-    /// assistive tech.
+    /// Whether the bubble is one accessibility element. A call's controls, attachments, link previews, code blocks, links,
+    /// reactions and the mark beside a bubble keep theirs apart, since a combined element would hide their controls, links and
+    /// reason from assistive tech.
     private var combinesAccessibility: Bool {
-        guard message.attachments.isEmpty, row.linkPreview == nil, row.reactions.isEmpty,
+        guard row.callStatus?.hasControls != true, message.attachments.isEmpty, row.linkPreview == nil, row.reactions.isEmpty,
               message.errorText == nil, row.sendState != .unconfirmed else { return false }
         guard let shownBody = message.shownBody else { return true }
         return !shownBody.containsCodeBlock && !shownBody.containsLink
@@ -58,6 +58,8 @@ struct MessageBubbleView: View {
 
                 if isEditing {
                     MessageEditBubble(windowState: windowState)
+                } else if let call = message.call {
+                    CallMessageBubble(message: message, record: call, status: row.callStatus, notice: row.callNotice)
                 } else {
                     MessageContentView(
                         message: message,

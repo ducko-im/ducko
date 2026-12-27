@@ -543,23 +543,27 @@ final class JingleInitiatorHarness: Sendable {
     static let peer = FullJID.parse("peer@example.com/res")!
 
     let module: JingleModule
+    let callModule: JingleCallModule?
     private let recorded = OSAllocatedUnfairLock(initialState: Recorded())
 
     /// - Parameters:
+    ///   - calls: The sessions of the call module beside the file transfers, or `nil` for none.
     ///   - offersDirectCandidates: Whether the module offers this host's addresses.
     ///   - failingActions: Jingle actions whose outbound send fails.
     ///   - answerIQ: Returns the payload answering an outbound IQ, or throws its error.
     ///   - sending: Runs on each outbound stanza once it is recorded, and can hold its send or fail it.
     init(
+        calls: JingleCallSessions? = nil,
         timing: JingleTiming = .init(),
         offersDirectCandidates: Bool = true,
         failingActions: Set<String> = [],
         answerIQ: @escaping @Sendable (XMLElement) async throws -> XMLElement? = { _ in nil },
         sending: @escaping @Sendable (XMLElement) async throws -> Void = { _ in }
     ) {
-        module = JingleModule(timing: timing, offersDirectCandidates: offersDirectCandidates)
+        self.callModule = calls.map(JingleCallModule.init(sessions:))
+        module = JingleModule(callModule: callModule, timing: timing, offersDirectCandidates: offersDirectCandidates)
         let recorded = recorded
-        module.setUp(ModuleContext(
+        let context = ModuleContext(
             sendStanza: { stanza, onAccepted in
                 onAccepted?()
                 recorded.withLock { $0.stanzas.append(stanza.element) }
@@ -581,7 +585,11 @@ final class JingleInitiatorHarness: Sendable {
             },
             connectedJID: { FullJID.parse("user@example.com/res") },
             domain: "example.com"
-        ))
+        )
+        module.setUp(context)
+        callModule?.setUp(context)
+        // A resumed session keeps the ones `calls` already holds.
+        callModule?.handleSessionEstablished(resumed: true)
     }
 
     func initiate(file: JingleFileDescription = JingleFileDescription(name: "test.txt", size: 3)) async throws -> String {
@@ -806,6 +814,19 @@ final class JingleInitiatorHarness: Sendable {
         #expect(try await sentStanza { $0.name == "iq" && $0.attribute("id") == "sentinel" } != nil)
         #expect(sentStanzaCount { $0.attribute("id") == id } == 1)
         return reply
+    }
+
+    /// Expects the IQ `id` to get one error of `type` holding stanza `condition` and, when given, Jingle `jingleCondition`.
+    func expectSingleError(
+        to id: String, sid: String = "sid-1", type: String = "cancel", condition: String, jingleCondition: String? = nil
+    ) async throws {
+        let reply = try #require(try await expectSingleReply(to: id, type: "error", sid: sid))
+        let error = try #require(reply.child(named: "error"))
+        #expect(error.attribute("type") == type)
+        #expect(error.child(named: condition, namespace: XMPPNamespaces.stanzas) != nil)
+        if let jingleCondition {
+            #expect(error.child(named: jingleCondition, namespace: XMPPNamespaces.jingleErrors) != nil)
+        }
     }
 
     /// Expects the IQ `id` to get one out-of-order error and nothing else.

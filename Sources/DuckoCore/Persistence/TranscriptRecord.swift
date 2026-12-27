@@ -31,6 +31,7 @@ enum TranscriptRecord: Codable {
         var replyToJID: String?
         var replyFallbackRange: Range<Int>?
         var attachments: [Attachment]
+        var call: CallRecord?
     }
 
     // MARK: - Amendment Entry
@@ -51,6 +52,8 @@ enum TranscriptRecord: Codable {
         var errorText: String?
         var serverID: String?
         var reaction: MessageReaction?
+        var call: CallRecord?
+        var isOutgoing: Bool?
     }
 
     // MARK: - Note Entry
@@ -125,7 +128,8 @@ enum TranscriptRecord: Codable {
             replyToID: message.replyToID,
             replyToJID: message.replyToJID,
             replyFallbackRange: message.replyFallbackRange,
-            attachments: message.attachments
+            attachments: message.attachments,
+            call: message.call
         ))
     }
 
@@ -145,7 +149,9 @@ enum TranscriptRecord: Codable {
             isFromUntrustedDevice: amendment.isFromUntrustedDevice,
             errorText: amendment.errorText,
             serverID: amendment.serverID,
-            reaction: amendment.reaction
+            reaction: amendment.reaction,
+            call: amendment.call,
+            isOutgoing: amendment.isOutgoing
         ))
     }
 
@@ -184,7 +190,8 @@ enum TranscriptRecord: Codable {
             isUndecryptable: isUndecryptable,
             undecryptableReason: entry.undecryptableReason,
             isFromUntrustedDevice: entry.isFromUntrustedDevice ?? false,
-            attachments: entry.attachments
+            attachments: entry.attachments,
+            call: entry.call
         )
     }
 
@@ -213,7 +220,9 @@ enum TranscriptRecord: Codable {
             isFromUntrustedDevice: entry.isFromUntrustedDevice,
             errorText: entry.errorText,
             serverID: entry.serverID,
-            reaction: entry.reaction
+            reaction: entry.reaction,
+            call: entry.call,
+            isOutgoing: entry.isOutgoing
         )
     }
 }

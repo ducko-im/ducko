@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MessageListView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(CallVideoModel.self) private var callVideo: CallVideoModel?
     let windowState: ChatWindowState
 
     var body: some View {
@@ -45,7 +46,14 @@ struct MessageListView: View {
                 isLoadingOlder: windowState.isLoadingOlder,
                 newMessagesStart: windowState.newMessagesStart,
                 editing: windowState.editingMessage.map { ($0.id, windowState.editText) },
-                listedMessageID: windowState.reactions.listedMessageID
+                listedMessageID: windowState.reactions.listedMessageID,
+                callStatuses: Dictionary(environment.callService.calls.compactMap { call in
+                    CallStatus(call).map { (call.messageID, $0) }
+                }, uniquingKeysWith: { _, last in last }),
+                callNotices: callVideo?.isWindowOpen == true ? [:] : Dictionary(environment.callService.calls.compactMap { call in
+                    CallNotice(call).map { (call.messageID, $0) }
+                }, uniquingKeysWith: { _, last in last }),
+                lastEndedCall: environment.callService.lastEnded.map { ($0.messageID, $0.record) }
             ),
             transfers: TranscriptRows.Transfers(
                 all: environment.fileTransferService.activeTransfers,

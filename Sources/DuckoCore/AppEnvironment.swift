@@ -17,8 +17,11 @@ public final class AppEnvironment {
     public let profileService: ProfileService
     public let linkPreviewService: LinkPreviewService
     public let omemoService: OMEMOService
+    public let callService: CallService
 
     let filterPipeline: MessageFilterPipeline
+    private let callAccounts: ServiceCallAccounts
+    private let callRecorder: CallRecorder
     private let onExternalEvent: (@Sendable (XMPPEvent, UUID) -> Void)?
     /// One-shot tasks not tied to an account (filter registration, test seam), each keyed by a UUID and
     /// self-removing on completion. Drained by `shutdown(within:)` so they can't race teardown.
@@ -39,6 +42,7 @@ public final class AppEnvironment {
         clientFactory: any XMPPClientFactory = DefaultXMPPClientFactory(),
         networkPath: NetworkPathSource? = nil,
         browserAuthorizer: any BrowserAuthorizer = NoOpBrowserAuthorizer(),
+        callEngine: (any CallMediaEngine)? = nil,
         onExternalEvent: (@Sendable (XMPPEvent, UUID) -> Void)? = nil
     ) {
         let resolvedCredentialStore = credentialStore ?? CredentialStoreFactory.makeDefault()
@@ -61,6 +65,7 @@ public final class AppEnvironment {
         let fileTransferService = FileTransferService(downloadsDirectory: downloadsDirectory, encryptedFileDownload: encryptedFileDownload)
         let linkPreviewService = LinkPreviewService(fetcher: linkPreviewFetcher, store: store)
         let omemoService = OMEMOService(omemoStore: omemoStore ?? NoOpOMEMOStore())
+        let callService = CallService(engine: callEngine, preferences: .shared)
 
         self.store = store
         self.transcripts = transcripts
@@ -76,6 +81,12 @@ public final class AppEnvironment {
         self.fileTransferService = fileTransferService
         self.linkPreviewService = linkPreviewService
         self.omemoService = omemoService
+        self.callService = callService
+        self.callAccounts = ServiceCallAccounts(
+            accountService: accountService, chatService: chatService, presenceService: presenceService, rosterService: rosterService,
+            contactFeatures: fileTransferService.contactFeatures, store: store
+        )
+        self.callRecorder = CallRecorder(calls: callService, chat: chatService)
         self.filterPipeline = pipeline
         self.onExternalEvent = onExternalEvent
 
@@ -115,10 +126,21 @@ public final class AppEnvironment {
         accountService.onRosterSessionEnded = { [weak rosterService] accountID, sessionID in
             rosterService?.endSession(accountID: accountID, sessionID: sessionID)
         }
-        accountService.onSessionStarting = { [weak chatService] accountID in
+        accountService.onSessionStarting = { [weak chatService, weak callAccounts] accountID in
             await chatService?.captureCatchUpStart(accountID: accountID)
+            await callAccounts?.noteRooms(accountID: accountID)
         }
+        wireCalls()
         wireTeardown()
+    }
+
+    /// Without an engine no client gets call sessions, so none takes a call or advertises that it can.
+    private func wireCalls() {
+        callService.accounts = callAccounts
+        if callService.engine != nil {
+            accountService.callSessions = { [weak callService] in callService?.sessions(for: $0) }
+        }
+        callRecorder.wire()
     }
 
     /// What a requested disconnect, a disable and a delete each drop of an account's state.
@@ -134,6 +156,7 @@ public final class AppEnvironment {
             readStateService.purgeAccount(accountID)
             avatarService.purgeAccount(accountID)
             fileTransferService.purgeAccount(accountID)
+            callService.purgeAccount(accountID)
             omemoService.clearSetupState(accountID: accountID)
         }
         accountService.onSessionClosing = { [chatService] accountID in
@@ -149,6 +172,7 @@ public final class AppEnvironment {
             rosterService.forgetAccount(accountID)
             profileService.forgetAccount(accountID)
             chatService.forgetAccount(accountID)
+            callService.forgetAccount(accountID)
             // The OMEMO seen-device cache and setup dismissals outlive a disconnect, so only a delete drops them.
             omemoService.purgeSeenDeviceClassifications(accountID: accountID)
             omemoService.forgetSetupDismissals(accountID: accountID)
@@ -167,6 +191,7 @@ public final class AppEnvironment {
             chatService.receiveCatchUpEvent(event, accountID: accountID)
             readStateService.receiveReadStateEvent(event, accountID: accountID)
             avatarService.receiveAvatarEvent(event, accountID: accountID)
+            callService.receiveCallEvent(event, accountID: accountID)
             let taskID = UUID()
             dispatchTasksByAccount[accountID, default: [:]][taskID] = Task { @MainActor [weak self] in
                 defer { self?.dispatchTasksByAccount[accountID]?[taskID] = nil }
@@ -211,6 +236,7 @@ public final class AppEnvironment {
             + rosterService.takePendingTasks()
             + readStateService.takePendingTasks()
             + avatarService.takePendingTasks()
+            + callService.takePendingTasks()
         for task in tasks {
             task.cancel()
         }

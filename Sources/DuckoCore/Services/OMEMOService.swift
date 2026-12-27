@@ -214,7 +214,7 @@ public final class OMEMOService {
              .roomDestroyed, .mucSelfPingFailed, .roomJoinRefused,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .blockListLoaded, .contactBlocked, .contactUnblocked,
              .omemoRecipientsPartial,
              .oobIQOfferReceived:

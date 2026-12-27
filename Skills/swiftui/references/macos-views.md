@@ -482,6 +482,15 @@ someNSView.addSubview(hostingView)
 - A popover closes when the view it is attached to goes away or gets a new identity, such as by `.id(…)` further out. Attach it to a container that stays while the content inside is rebuilt.
 - When a popover closes, AppKit gives the keyboard back to the view that had it before. When that view is gone by then, the window's first button gets it. Move the keyboard to a view that stays before opening the popover. `viewWillMove(toWindow:)` of the view that goes is too late, since the popover has the keyboard by then.
 
+### Popovers that turn something on (camera, microphone, playback)
+
+Observed on macOS 27:
+
+- A popover closes as soon as another window becomes key, a permission question from macOS included. Ask for the permission before presenting it, and open no window of your own while it is up.
+- Its content can stay the same view when the item of `popover(item:)` changes, as after a second click on its button. Cleanup that uses the item's id then runs under the new id, and what the old one turned on stays on. Give the part that turns things on and off `.id(item.id)`, and ignore a request while one is presented. Check that after the permission's answer, not at the click, since both clicks of a double click come before it.
+- Test the button with a double click and with an accessibility press while the popover is open, then check that closing it turned everything off.
+- The popover's glass lets a moving picture below show through, on which text is hard to read. Give the content `.presentationBackground(.windowBackground)`.
+
 ### Drag destination overrides on an NSTableView subclass
 
 - `NSTableView` implements the entered, updated, exited and conclude callbacks of `NSDraggingDestination` (`draggingEntered(_:)`, `draggingUpdated(_:)`, `draggingExited(_:)`, `concludeDragOperation(_:)`), but not `draggingEnded(_:)`. An override that calls `super.draggingEnded(_:)` crashes with "unrecognized selector" when a drag ends. Before calling `super` from an override of an optional `NSDraggingDestination` method, confirm the superclass implements it with `NSTableView.instancesRespond(to:)`.

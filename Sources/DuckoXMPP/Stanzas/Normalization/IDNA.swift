@@ -192,12 +192,12 @@ enum IDNA {
         return "[\(lowered)]"
     }
 
-    private static func isValidIPv4(_ string: String) -> Bool {
+    static func isValidIPv4(_ string: String) -> Bool {
         var address = in_addr()
         return string.withCString { inet_pton(AF_INET, $0, &address) == 1 }
     }
 
-    private static func isValidIPv6(_ string: String) -> Bool {
+    static func isValidIPv6(_ string: String) -> Bool {
         var address = in6_addr()
         return string.withCString { inet_pton(AF_INET6, $0, &address) == 1 }
     }

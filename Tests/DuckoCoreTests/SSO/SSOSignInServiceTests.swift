@@ -22,14 +22,14 @@ private struct ProbeFactory: XMPPClientFactory {
     }
 
     func makeClient(
-        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, omemoService: OMEMOService?
+        account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, services: ClientServices
     ) async -> (XMPPClient, StreamManagementModule) {
         secrets.withLock { $0.append(secret) }
         let transport = MockTransport()
         Task { await script(transport) }
         return await MockXMPPClientFactory(transport: transport, allowsPLAIN: replacingSecret == nil ? nil : true).makeClient(
             account: account, secret: replacingSecret ?? secret, resuming: resuming, requireTLSOverride: requireTLSOverride,
-            omemoService: omemoService
+            services: services
         )
     }
 }

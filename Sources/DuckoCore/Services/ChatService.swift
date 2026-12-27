@@ -47,6 +47,11 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// An account whose archives have been read as far as they can be on this connection. A room put off until its join
     /// reports again once its own catch-up ended.
     var onCatchUpEnded: ((_ accountID: UUID) -> Void)?
+    /// Called when the catch-up on the account's own archive read all it could, with the messages about calls among it. The
+    /// catch-up waits for it, so a host that writes at once has stored their rows by its end.
+    var onCallArchiveRead: ((_ callMessages: [ArchivedMessage], CallService.ArchiveCoverage, _ accountID: UUID) async -> Void)?
+    /// Called with the messages about calls among a chat's older ones, and returns the rows stored for them.
+    var onOlderCallsRead: ((_ callMessages: [ArchivedMessage], _ accountID: UUID) async -> [ChatMessage])?
     public var onHeadlineMessage: (@Sendable (XMPPMessage) -> Void)?
     /// A stored message whose session ended without proof that the server has it, and its conversation. A requested
     /// disconnect waits for it, so it must not disconnect the account itself.
@@ -1016,7 +1021,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
              .vcardAvatarHashReceived,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .blockListLoaded, .contactBlocked, .contactUnblocked,
              .omemoDeviceListReceived, .omemoEncryptedMessageReceived, .omemoSessionEstablished, .omemoSessionAdvanced, .omemoRecipientsPartial, .omemoSetupChanged,
              .oobIQOfferReceived:
@@ -1606,6 +1611,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     private func handleMessageReceived(_ xmppMessage: XMPPMessage, accountID: UUID) async {
         if await showsEncryptionNotice(for: xmppMessage, inRoom: false, accountID: accountID) || shouldSkipRawMessage(xmppMessage, accountID: accountID) { return }
+        guard !isAboutCall(xmppMessage, accountID: accountID) else { return }
 
         // Headline messages are transient (RFC 6121 §5.2.2) — surface but don't persist
         if xmppMessage.messageType == .headline {
@@ -1664,7 +1670,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     private func handleCarbon(_ forwarded: ForwardedMessage, accountID: UUID, isOutgoing: Bool) async {
-        guard forwarded.message.messageType != .groupchat, forwarded.message.messageType != .error,
+        guard forwarded.message.messageType != .groupchat, forwarded.message.messageType != .error, !isAboutCall(forwarded.message, accountID: accountID),
               let peer = isOutgoing ? forwarded.message.to : forwarded.message.from else { return }
         let jid = peer.bareJID
 

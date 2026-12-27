@@ -1,12 +1,14 @@
 #!/bin/zsh
-# Guest side of the VM test fixture: Prosody, ejabberd and Openfire under /Users/lume/fixture, trusted through a CA
-# that only this guest trusts. vm.sh runs provision, reset, itest and tlstest under vm-locked.sh. See ../SKILL.md.
+# Guest side of the VM test fixture: Prosody, ejabberd, coturn and Openfire under /Users/lume/fixture, trusted through a
+# CA that only this guest trusts. vm.sh runs provision, reset, itest and tlstest under vm-locked.sh. See ../SKILL.md.
 #
 #   provision <fixture dir>                  install, build and configure everything, then reset all; safe to re-run
 #   reset <fixture dir> [prosody|openfire|all]   redeploy the configs and recreate the servers' baseline (default: prosody)
 #   itest <tree> [--server prosody|openfire|all] [swift args]   build, reset, and run the integration suites (default: prosody)
 #   tlstest <tree> [swift args]              run DuckoXMPPTests' TLS matrix and its opt-in trust-store cases
 #   check-openfire                           confirm Openfire's baseline without resetting it
+#   relay stop|start                         take coturn away, which Prosody goes on offering, or bring it back
+#   stanza-log                               log every stanza of Prosody's clients until the next reset, or empty that log
 #   captcha-pow <1-64>|off                   set ejabberd's registration proof of work
 #
 # Work whose failure is isolated and captured, such as the Openfire reset or one server's share of itest, runs as a
@@ -26,6 +28,7 @@ export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTA
 
 PROSODY_LABEL=im.ducko.fixture.prosody
 EJABBERD_LABEL=im.ducko.fixture.ejabberd
+COTURN_LABEL=im.ducko.fixture.coturn
 OPENFIRE_LABEL=im.ducko.fixture.openfire
 DNS_LABEL=im.ducko.fixture.dns
 CA_NAME="Ducko VM Fixture CA"
@@ -102,6 +105,35 @@ build_prosody() {
     make install $flags
     cd $F
     print -r -- "$marker" >$F/prosody/.built
+}
+
+# What versions.env pins of coturn, which the installed build records.
+coturn_marker() { print -r -- "$COTURN_VERSION $COTURN_SHA256 $LIBEVENT_VERSION $LIBEVENT_SHA256"; }
+
+build_coturn() {
+    [[ -f $F/coturn/.built && $(<$F/coturn/.built) == "$(coturn_marker)" ]] && return
+    step "building coturn $COTURN_VERSION"
+    mkdir -p $F/src
+    download $LIBEVENT_URL $LIBEVENT_SHA256 $F/src/libevent-$LIBEVENT_VERSION.tar.gz
+    download $COTURN_URL $COTURN_SHA256 $F/src/coturn-$COTURN_VERSION.tar.gz
+    rm -rf $F/src/libevent-$LIBEVENT_VERSION $F/src/libevent $F/src/coturn-$COTURN_VERSION $F/coturn
+    tar -xzf $F/src/libevent-$LIBEVENT_VERSION.tar.gz -C $F/src
+    tar -xzf $F/src/coturn-$COTURN_VERSION.tar.gz -C $F/src
+    # libevent goes into coturn as a static library, so nothing else sees it.
+    cd $F/src/libevent-$LIBEVENT_VERSION
+    ./configure --prefix=$F/src/libevent --disable-shared --disable-samples --disable-libevent-regress \
+        CPPFLAGS=-I$OSSL/include LDFLAGS=-L$OSSL/lib
+    make install
+    # Without the optional parts, configure needs pkg-config only for the libraries these settings name.
+    cd $F/src/coturn-$COTURN_VERSION
+    PKGCONFIG=/usr/bin/false SSL_CFLAGS=-I$OSSL/include SSL_LIBS="-L$OSSL/lib -lssl -lcrypto" \
+        EVENT_CFLAGS=-I$F/src/libevent/include EVENT_LIBS="-L$F/src/libevent/lib -levent_openssl -levent_pthreads -levent" \
+        TURN_NO_PROMETHEUS=1 TURN_NO_SQLITE=1 TURN_NO_PQ=1 TURN_NO_MYSQL=1 TURN_NO_MONGO=1 TURN_NO_HIREDIS=1 \
+        ./configure --prefix=$F/coturn
+    make
+    make install
+    cd $F
+    coturn_marker >$F/coturn/.built
 }
 
 # Unpacks the pinned prosody-modules into $F/modules and links the modules the config loads into
@@ -231,6 +263,8 @@ install_daemons() {
 <key>EnvironmentVariables</key><dict>
 <key>HOME</key><string>$F/data/ejabberd</string>
 <key>PATH</key><string>$B/bin:$B/sbin:/usr/bin:/bin</string></dict>"
+    write_daemon $COTURN_LABEL "<key>ProgramArguments</key><array>
+<string>/bin/zsh</string><string>$F/etc/relay.sh</string><string>serve</string></array>"
 }
 
 fingerprint() { $OSSL/bin/openssl x509 -noout -fingerprint -sha256 "$@" 2>/dev/null | cut -d= -f2; }
@@ -259,6 +293,64 @@ restart_ejabberd() {
     await_tls ejabberd.ducko.test 5322 >/dev/null
     serves_fixture_leaf 5322 ejabberd.ducko.test || fail "ejabberd does not serve the current fixture leaf"
     ejabberd_config_hash >$EJABBERD_APPLIED
+}
+
+# Recreates the two accounts on the server without a relay, so that no archive or contact outlives a reset.
+create_ejabberd_accounts() {
+    source $F/etc/fixture.env
+    local name jid user host
+    for name in ERIN FRANK; do
+        jid=${(P)${:-DUCKO_TEST_${name}_JID}}
+        user=${jid%@*} host=${jid#*@}
+        if ejabberdctl registered_users $host | grep -qx $user; then ejabberdctl unregister $user $host; fi
+        ejabberdctl register $user $host ${(P)${:-DUCKO_TEST_${name}_PASSWORD}}
+    done
+}
+
+# Ends a reset on a VM that was provisioned without the coturn build versions.env pins, before it deletes anything.
+require_coturn() {
+    source $F/etc/versions.env
+    [[ -f $F/coturn/.built && $(<$F/coturn/.built) == "$(coturn_marker)" && -f /Library/LaunchDaemons/$COTURN_LABEL.plist ]] ||
+        fail "this VM has no coturn $COTURN_VERSION yet; run vm.sh provision, then try again"
+}
+
+relay_address() { zsh $F/etc/relay.sh address || fail "the guest has no network address, which the relay needs"; }
+
+# Starts coturn when it does not run, and waits until it answers.
+start_coturn() {
+    job_loaded $COTURN_LABEL || sudo -n launchctl bootstrap system /Library/LaunchDaemons/$COTURN_LABEL.plist
+    local address attempt
+    address=$(relay_address)
+    for attempt in {1..30}; do
+        $F/coturn/bin/turnutils_stunclient -t 1000 $address >/dev/null 2>&1 && return
+        sleep 1
+    done
+    fail "coturn does not answer at $address:3478; see $F/logs/$COTURN_LABEL.out"
+}
+
+# Prints the STUN and TURN services that the server of the account $1 offers, one a line.
+services() { # jid password port
+    python3 -I $SCRIPTS/fixture-services.py $1 $2 $3 $F/tls/ca.pem || fail "cannot ask ${1#*@} for its STUN and TURN services (above)"
+}
+
+# Confirms that Prosody's hosts offer coturn at its present address and that ejabberd offers nothing. Then it sends a
+# message from one relayed address to another with the credentials Prosody gave, as a call does when both ends may use
+# the relay only.
+check_relay() {
+    source $F/etc/fixture.env
+    local address account offered relay result
+    address=$(relay_address)
+    for account in "$DUCKO_TEST_ALICE_JID $DUCKO_TEST_ALICE_PASSWORD" "$(grep -m 1 -v -E '^(#|$)' $F/etc/interop-accounts)"; do
+        offered=$(services ${=account} 5222)
+        [[ $(print -r -- $offered | cut -d' ' -f1-4 | LC_ALL=C sort) == "stun udp $address 3478"$'\n'"turn udp $address 3478" ]] ||
+            fail "${${account%% *}#*@} offers '$(print -r -- $offered | cut -d' ' -f1-4 | paste -s -d, -)', not stun and turn over udp at $address 3478"
+    done
+    relay=(${=${(M)${(f)offered}:#turn *}})
+    result=$($F/coturn/bin/turnutils_uclient -y -n 1 -u $relay[5] -w $relay[6] $address 2>&1) && [[ $result == *"Total lost packets 0 "* ]] ||
+        fail "coturn relays nothing with the credentials Prosody gives: $(print -r -- $result | tail -1)"
+    offered=$(services $DUCKO_TEST_ERIN_JID $DUCKO_TEST_ERIN_PASSWORD $DUCKO_TEST_NO_RELAY_PORT)
+    [[ -z $offered ]] || fail "ejabberd.ducko.test offers STUN or TURN services, but has to stand for a server without any"
+    print -r -- "relay: $address:3478, offered by Prosody's hosts and not by ejabberd"
 }
 
 # Waits until Prosody accepts TLS on c2s and its admin shell answers.
@@ -303,7 +395,7 @@ boot_out() {
     local attempt
     for attempt in {1..30}; do job_loaded $1 || break; sleep 1; done
     if job_loaded $1; then
-        fail "$1 is still loaded 30 s after its bootout, so its data stays in place"
+        fail "$1 is still loaded 30 s after its bootout"
     fi
 }
 
@@ -315,7 +407,10 @@ reset() { # fixture-dir [prosody|openfire|all]
     check_idle
     local changed
     changed=$(deploy_configs $1)
-    if [[ $server != openfire ]]; then reset_prosody $changed; fi
+    if [[ $server != openfire ]]; then
+        require_coturn
+        reset_prosody $changed
+    fi
     [[ $server == prosody ]] && return
     local code=0
     zsh $SCRIPTS/fixture-guest.sh reset-openfire || code=$?
@@ -330,15 +425,20 @@ reset_prosody() { # what deploy_configs printed
     boot_out $PROSODY_LABEL
     local host
     for host in $RESET_HOSTS; do rm -rf "$F/data/prosody/$host"; done
+    # Also when a test left it stopped, or the guest's address changed.
+    boot_out $COTURN_LABEL
+    start_coturn
     sudo -n launchctl bootstrap system /Library/LaunchDaemons/$PROSODY_LABEL.plist
     [[ ${1-} == *ejabberd* ]] && restart_ejabberd
     await_prosody
     step "seeding"
     prosody_eval "return dofile('$F/etc/seed.lua')" || fail "seeding failed (above); Prosody is running without the baseline"
     await_tls ejabberd.ducko.test 5322 >/dev/null
+    create_ejabberd_accounts
     step "checking the baseline"
     prosody_eval "return dofile('$F/etc/check.lua')" || fail "the baseline check failed (above)"
     check_binding
+    check_relay
 }
 
 OPENFIRE_REST=http://127.0.0.1:9090/plugins/restapi/v1
@@ -537,6 +637,7 @@ create_interop_accounts() {
         prosody_eval "local um = require 'prosody.core.usermanager'; local u, h = ('$jid'):match('^(.-)@(.+)$'); return um.user_exists(u, h) or um.create_user(u, '$password', h)" >/dev/null ||
             fail "creating $jid failed"
     done <$F/etc/interop-accounts
+    prosody_eval "return dofile('$F/etc/interop-contacts.lua')" >/dev/null || fail "making the interop accounts contacts of each other failed"
 }
 
 provision() {
@@ -545,6 +646,7 @@ provision() {
     step "Homebrew formulae"
     install_formulae
     build_prosody
+    build_coturn
     install_modules
     step "certificates, trust and hosts"
     issue_certificates
@@ -776,6 +878,14 @@ tlstest() {
     return $code
 }
 
+relay() {
+    case $1 in
+    stop) boot_out $COTURN_LABEL ;;
+    start) start_coturn ;;
+    *) fail "usage: fixture-guest.sh relay stop|start" ;;
+    esac
+}
+
 captcha_pow() {
     local value
     case $1 in
@@ -787,7 +897,7 @@ captcha_pow() {
     ejabberdctl reload_config
 }
 
-(( $# )) || fail "usage: fixture-guest.sh provision|reset <fixture dir> | itest|tlstest <tree> [args] | check-openfire | captcha-pow <n>|off"
+(( $# )) || fail "usage: fixture-guest.sh provision|reset <fixture dir> | itest|tlstest <tree> [args] | check-openfire | relay stop|start | stanza-log | captcha-pow <n>|off"
 command=$1
 shift
 case $command in
@@ -802,6 +912,8 @@ check-openfire)
 itest) (( $# >= 1 )) || fail "usage: fixture-guest.sh itest <tree> [--server prosody|openfire|all] [swift test args]"; itest "$@" ;;
 itest-unit) (( $# >= 2 )) || fail "usage: fixture-guest.sh itest-unit prosody|openfire <tree> [swift test args] (internal: itest runs it)"; itest_unit "$@" ;;
 tlstest) (( $# >= 1 )) || fail "usage: fixture-guest.sh tlstest <tree> [swift test args]"; tlstest "$@" ;;
+relay) (( $# == 1 )) || fail "usage: fixture-guest.sh relay stop|start"; relay $1 ;;
+stanza-log) (( $# == 0 )) || fail "usage: fixture-guest.sh stanza-log"; prosody_eval "return dofile('$F/etc/stanza-log.lua')" ;;
 captcha-pow) (( $# == 1 )) || fail "usage: fixture-guest.sh captcha-pow <difficulty 1-64>|off"; captcha_pow $1 ;;
 *) fail "unknown command $command" ;;
 esac

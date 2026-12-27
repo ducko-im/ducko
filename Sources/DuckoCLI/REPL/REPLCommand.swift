@@ -56,6 +56,8 @@ struct REPLCommand {
         case retry = "/retry"
         case transfers = "/transfers"
         case savefile = "/savefile"
+        case calls = "/calls"
+        case declineCall = "/decline-call"
         case rooms = "/rooms"
         case avatar = "/avatar"
         case connectionInfo = "/connection-info"
@@ -128,6 +130,8 @@ struct REPLCommand {
             case .retry: ["  /retry [jid|file]        Send a failed direct file transfer again"]
             case .transfers: ["  /transfers               List active transfers"]
             case .savefile: ["  /savefile <jid>          Save the last encrypted file from a chat to Downloads"]
+            case .calls: ["  /calls                   List open calls"]
+            case .declineCall: ["  /decline-call [id]       Decline an incoming call"]
             case .rooms: ["  /rooms [service]         Discover available rooms"]
             case .avatar: ["  /avatar [jid]            View avatar info (own or contact's)"]
             case .connectionInfo: ["  /connection-info         Show TLS connection info"]
@@ -150,8 +154,8 @@ struct REPLCommand {
         fileprivate func accepts(hasArguments: Bool) -> Bool {
             switch self {
             case .send, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .reply, .react, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .directedPresence, .affiliate, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .pref: hasArguments
-            case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
-            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .rooms, .avatar: true
+            case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .calls, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
+            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .declineCall, .rooms, .avatar: true
             }
         }
     }

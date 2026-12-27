@@ -2,19 +2,6 @@ import Testing
 @testable import DuckoXMPP
 
 private extension JingleInitiatorHarness {
-    /// Expects the IQ `id` to get one error of `type` holding stanza `condition` and, when given, Jingle `jingleCondition`.
-    func expectSingleError(
-        to id: String, sid: String = "sid-1", type: String = "cancel", condition: String, jingleCondition: String? = nil
-    ) async throws {
-        let reply = try #require(try await expectSingleReply(to: id, type: "error", sid: sid))
-        let error = try #require(reply.child(named: "error"))
-        #expect(error.attribute("type") == type)
-        #expect(error.child(named: condition, namespace: XMPPNamespaces.stanzas) != nil)
-        if let jingleCondition {
-            #expect(error.child(named: jingleCondition, namespace: XMPPNamespaces.jingleErrors) != nil)
-        }
-    }
-
     /// Delivers the peer's offer for `sid-1` and switches it to IBB stream `ibb-sid` with 4096-byte blocks.
     func receiveIBBSession() throws {
         try receiveOffer(sid: "sid-1")

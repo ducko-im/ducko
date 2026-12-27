@@ -184,7 +184,7 @@ private actor RosterResumeFactory: XMPPClientFactory {
         self.transports = transports; self.gate = gate
     }
 
-    func makeClient(account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, omemoService: OMEMOService?) async -> (XMPPClient, StreamManagementModule) {
+    func makeClient(account: Account, secret: SignInSecret, resuming: StreamResumeContext?, requireTLSOverride: Bool?, services: ClientServices) async -> (XMPPClient, StreamManagementModule) {
         let transport = transports[index]
         index += 1
         let client = XMPPClient(domain: account.jid.domainPart, credentials: .init(username: account.jid.localPart ?? "", secret: secret), transport: transport, requireTLS: false, allowsPLAIN: true)

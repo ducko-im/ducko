@@ -307,7 +307,7 @@ public final class FileTransferService {
 
     weak var accountService: AccountService?
     weak var chatService: ChatService?
-    private let directTransfers = DirectTransferResolver()
+    let contactFeatures = ContactFeatureResolver()
     /// Fire-and-forget Jingle tasks that outlive the call that spawned them: receives, direct sends, and the writes that
     /// record how a transfer ended. Drained by `AppEnvironment.shutdown(within:)` so they can't race teardown; each task
     /// removes its own handle on completion via `defer`. A direct send is kept under its transfer's id.
@@ -327,16 +327,16 @@ public final class FileTransferService {
 
     func setAccountService(_ service: AccountService) {
         accountService = service
-        directTransfers.accountService = service
+        contactFeatures.accountService = service
     }
 
     func setChatService(_ service: ChatService) {
         chatService = service
-        directTransfers.chatService = service
+        contactFeatures.chatService = service
     }
 
     func setPresenceService(_ service: PresenceService) {
-        directTransfers.presenceService = service
+        contactFeatures.presenceService = service
     }
 
     // MARK: - Lifecycle
@@ -349,7 +349,7 @@ public final class FileTransferService {
     /// it while it waited for its session's failure event keeps the failure it reads, recorded here instead.
     func purgeAccount(_ accountID: UUID) {
         dropWaitingOffers(for: accountID)
-        directTransfers.forgetAccount(accountID)
+        contactFeatures.forgetAccount(accountID)
         for index in activeTransfers.indices where activeTransfers[index].accountID == accountID {
             let row = activeTransfers[index]
             if isUnfinishedDirectTransfer(row) {
@@ -451,13 +451,13 @@ public final class FileTransferService {
     /// Whether a direct transfer to the contact has a session to go to, from the answers received so far.
     public func canSendDirectly(toJIDString jidString: String, accountID: UUID) -> Bool {
         guard let jid = BareJID.parse(jidString) else { return false }
-        return directTransfers.target(for: jid, accountID: accountID) != nil
+        return contactFeatures.directTransferTarget(for: jid, accountID: accountID) != nil
     }
 
     /// Asks the contact's online sessions that have not answered yet whether they take direct transfers.
     public func refreshDirectTransferSupport(forJIDString jidString: String, accountID: UUID) async {
         guard let jid = BareJID.parse(jidString) else { return }
-        await directTransfers.refresh(for: jid, accountID: accountID)
+        await contactFeatures.refresh(for: jid, accountID: accountID)
     }
 
     // MARK: - Jingle Event Handling
@@ -480,18 +480,18 @@ public final class FileTransferService {
             // What the contacts' sessions answered is kept for as long as the sessions themselves are: through a
             // dropped connection, whose stream may resume without presence being sent again, and no further.
             if case .requested = reason {
-                directTransfers.forgetAccount(accountID)
+                contactFeatures.forgetAccount(accountID)
             }
         case .connected:
-            directTransfers.forgetAccount(accountID)
+            contactFeatures.forgetAccount(accountID)
         case let .presenceUpdated(from, presence):
             guard presence.presenceType == .unavailable else { break }
             switch from {
-            case let .full(session): directTransfers.forget(session, accountID: accountID)
+            case let .full(session): contactFeatures.forget(session, accountID: accountID)
             // Unavailable from the bare JID speaks for every session the contact had.
-            case let .bare(contact): directTransfers.forgetContact(contact, accountID: accountID)
+            case let .bare(contact): contactFeatures.forgetContact(contact, accountID: accountID)
             }
-        case .jingleChecksumReceived:
+        case .jingleChecksumReceived, .callSessionChanged:
             break
         case .streamResumed, .authenticationFailed, .plainSignInRefused,
              .messageReceived, .presenceReceived, .iqReceived,
@@ -886,9 +886,9 @@ public final class FileTransferService {
         if let peer, let named = FullJID.parse(peer) { return named }
         // A session already known to take the file is used at once: asking the rest first would hold the offer back
         // for as long as a session that has gone silent takes to time out.
-        if let known = directTransfers.target(for: jid, accountID: accountID) { return known }
-        await directTransfers.refresh(for: jid, accountID: accountID)
-        guard let target = directTransfers.target(for: jid, accountID: accountID) else {
+        if let known = contactFeatures.directTransferTarget(for: jid, accountID: accountID) { return known }
+        await contactFeatures.refresh(for: jid, accountID: accountID)
+        guard let target = contactFeatures.directTransferTarget(for: jid, accountID: accountID) else {
             throw FileTransferError.directTransferUnavailable
         }
         return target

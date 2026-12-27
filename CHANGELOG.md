@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Call people from their chat or Contacts and answer their calls, also with those who use Conversations or Dino (XEP-0353)
+- Turn on your camera during a call, after a preview that only you see
+- Share a display or a window during a call, with a frame around what the other person sees
+- Mute, switch microphone, speaker and camera, share and hang up from the menu bar while you work in other apps
+- Keep your IP address from people outside your contacts when you call or answer them, unless you agree to a direct connection
+- Show missed calls and how long calls lasted in the chat, in step with your other devices
+- Add `/calls` and `/decline-call` to `ducko interactive`, and show calls in the CLI's history
+
 ### Changed
 
 - Show a reply's quote inside its bubble instead of above it

@@ -19,6 +19,7 @@ enum TestEnvironmentFactory {
     /// Creates an isolated `AppEnvironment` plus the temp directory it owns.
     /// Callers are responsible for removing the temp directory in teardown.
     static func makeEnvironment(
+        callEngine: (any CallMediaEngine)? = nil,
         onExternalEvent: (@Sendable (XMPPEvent, UUID) -> Void)? = nil
     ) throws -> Environment {
         let tempDir = FileManager.default.temporaryDirectory
@@ -38,6 +39,7 @@ enum TestEnvironmentFactory {
                 credentialStore: credentialStore,
                 omemoStore: omemoStore,
                 downloadsDirectory: tempDir.appendingPathComponent("Downloads", isDirectory: true),
+                callEngine: callEngine,
                 onExternalEvent: onExternalEvent
             )
 

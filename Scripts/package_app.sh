@@ -47,6 +47,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key><string>${MACOS_MIN_VERSION}</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSCameraUsageDescription</key><string>Ducko uses your camera when you turn it on in a call.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Ducko uses your microphone so that people can hear you in a call.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Ducko uses your local network to connect directly to people on it for calls and file transfers.</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Tobias Hagemann. All rights reserved.</string>
     <key>SUFeedURL</key><string>https://raw.githubusercontent.com/ducko-im/ducko/main/appcast.xml</string>
     <key>SUPublicEDKey</key><string>SaoWoBwGAvFPeUCkM7sp8mWO3CdwWa/Yw78vZ5xGDHk=</string>
@@ -131,6 +134,10 @@ cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 if compgen -G "${BIN_DIR}/"*.framework >/dev/null; then
   cp -R "${BIN_DIR}/"*.framework "$APP/Contents/Frameworks/"
   chmod -R a+rX "$APP/Contents/Frameworks"
+  # WebRTC ships with an Intel slice, which would more than double its size in the app.
+  WEBRTC_BINARY="$APP/Contents/Frameworks/WebRTC.framework/Versions/A/WebRTC"
+  lipo "$WEBRTC_BINARY" -thin arm64 -output "$WEBRTC_BINARY"
+  verify_binary_arches "$WEBRTC_BINARY"
   install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/$EXEC_NAME"
 fi
 

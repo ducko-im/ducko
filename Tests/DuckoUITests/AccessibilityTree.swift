@@ -1,0 +1,57 @@
+import AppKit
+
+/// What accessibility reads in a window, also in one that is not on screen.
+@MainActor
+struct AccessibilityTree {
+    private static let attribute = "AXEnhancedUserInterface"
+    /// Tests run side by side in the one application that the attribute belongs to.
+    private static var openCount = 0
+    private let window: NSWindow
+
+    /// SwiftUI builds the tree only once an app that reads it said so.
+    init(of window: NSWindow) {
+        self.window = window
+        Self.openCount += 1
+        Self.set(true)
+    }
+
+    /// To be called once.
+    func close() {
+        Self.openCount -= 1
+        if Self.openCount == 0 { Self.set(false) }
+    }
+
+    private static func set(_ isRead: Bool) {
+        _ = NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: isRead as NSNumber, with: attribute as NSString)
+    }
+
+    func holds(_ identifier: String) -> Bool {
+        element(identifier) != nil
+    }
+
+    func value(of identifier: String) -> String? {
+        element(identifier).flatMap { read("accessibilityValue", of: $0) as? String }
+    }
+
+    func press(_ identifier: String) -> Bool {
+        guard let element = element(identifier) else { return false }
+        _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
+        return true
+    }
+
+    private func element(_ identifier: String) -> NSObject? {
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        var pending: [Any] = [window]
+        while let next = pending.popLast() as? NSObject {
+            if read("accessibilityIdentifier", of: next) as? String == identifier { return next }
+            pending += read("accessibilityChildren", of: next) as? [Any] ?? []
+        }
+        return nil
+    }
+
+    private func read(_ name: String, of element: NSObject) -> Any? {
+        let selector = NSSelectorFromString(name)
+        return element.responds(to: selector) ? element.perform(selector)?.takeUnretainedValue() : nil
+    }
+}

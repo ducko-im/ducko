@@ -25,6 +25,12 @@ enum TranscriptRows {
         var editing: (id: UUID, text: String)?
         /// The message whose reactions are all listed.
         var listedMessageID: UUID?
+        /// What the open calls are doing, by the ids of the messages that stand for them.
+        var callStatuses: [UUID: CallStatus] = [:]
+        /// What there is to tell about the user's camera or screen in them, unless the video window tells it.
+        var callNotices: [UUID: CallNotice] = [:]
+        /// How the call that ended last went, by its message's id. Its row tells that at once, before the message does.
+        var lastEndedCall: (id: UUID, record: CallRecord)?
     }
 
     /// What a chat's rows draw from its transfers.
@@ -71,8 +77,7 @@ enum TranscriptRows {
             case let .message(message):
                 let replied = message.replyToID.flatMap { messagesByReference[$0] }?.last { $0.isQuoted(by: message) }
                 rows.append(TranscriptRow(id: message.id, kind: .message(TranscriptRow.Message(
-                    // A reply's body keeps its quote only when the answered message is not found to draw as `replyQuote`.
-                    message: replied == nil ? message.showingReplyFallback() : message.hidingReplyFallback(),
+                    message: shown(message, isReplyFound: replied != nil, chat: chat),
                     position: positions[message.id] ?? MessagePosition(isFirstInGroup: true, isLastInGroup: true),
                     isGroupchat: chat.isGroupchat,
                     startsDay: isFirstOfDay,
@@ -88,7 +93,9 @@ enum TranscriptRows {
                     searchMatch: searchMatch(of: message, details: chat),
                     editText: chat.editing.flatMap { $0.id == message.id ? $0.text : nil },
                     canRetry: canRetry(message, transfer: transfersByID[message.id], isRunning: transfers.isRunning(message.id)),
-                    fileGroup: fileGroups[message.id]
+                    fileGroup: fileGroups[message.id],
+                    callStatus: chat.callStatuses[message.id],
+                    callNotice: chat.callNotices[message.id]
                 ))))
             case let .note(note):
                 rows.append(TranscriptRow(id: note.id, kind: .note(note, contactName: chat.displayName, startsDay: isFirstOfDay)))
@@ -99,6 +106,16 @@ enum TranscriptRows {
             sendingRow($0, isRunning: transfers.isRunning($0.id), startsGroup: startingGroups.contains($0.id), fileGroup: fileGroups[$0.id])
         }
         return gridImages(in: markingRunTimes(in: rows)) + transfers.receiving.map(receivingRow)
+    }
+
+    /// The message as its row draws it.
+    private static func shown(_ message: ChatMessage, isReplyFound: Bool, chat: Details) -> ChatMessage {
+        // A reply's body keeps its quote only when the answered message is not found to draw as `replyQuote`.
+        var shown = isReplyFound ? message.hidingReplyFallback() : message.showingReplyFallback()
+        if let ended = chat.lastEndedCall, ended.id == message.id, message.call?.isOpen == true {
+            shown.call = ended.record
+        }
+        return shown
     }
 
     /// Marks the message that shows each run's time: the run's last one that has settled, unless a file after it is still

@@ -152,6 +152,7 @@ ui)
     shift
     environment="DUCKO_UI_OUTPUT_DIR=${(qq)GUEST_EXCHANGE}/ducko-ui"
     [[ -n ${DUCKO_PROFILE-} ]] && environment+=" DUCKO_PROFILE=${(qq)DUCKO_PROFILE}"
+    [[ -n ${DUCKO_CALL_SYNTHETIC_MEDIA-} ]] && environment+=" DUCKO_CALL_SYNTHETIC_MEDIA=${(qq)DUCKO_CALL_SYNTHETIC_MEDIA}"
     locked gui ui "$(copy_tree) && $environment ${(qq)script} ${(j: :)${(@qq)@}}"
     ;;
 itest|tlstest) locked gui $command "$(copy_tree) && $FIXTURE $command ${(qq)GUEST_WORK} ${(j: :)${(@qq)@}}" ;;

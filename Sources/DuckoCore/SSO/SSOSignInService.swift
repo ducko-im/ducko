@@ -60,7 +60,7 @@ final class SSOSignInService {
             allowsPLAIN: false, createdAt: Date()
         )
         let (client, _) = await clientFactory.makeClient(
-            account: account, secret: .bearerToken(""), resuming: nil, requireTLSOverride: true, omemoService: nil
+            account: account, secret: .bearerToken(""), resuming: nil, requireTLSOverride: true, services: ClientServices()
         )
         do {
             try await client.connect(to: account)

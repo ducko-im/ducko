@@ -215,6 +215,10 @@ public actor MockTranscriptStore: TranscriptStore {
         }
     }
 
+    public func findCall(_ callID: String, conversationID: UUID) async throws -> ChatMessage? {
+        applyAmendments(to: messages.filter { $0.conversationID == conversationID }).first { $0.call?.has(callID: callID) == true }
+    }
+
     // MARK: - Days
 
     public func transcriptDays(for conversationID: UUID) async throws -> [Date] {

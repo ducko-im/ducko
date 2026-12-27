@@ -44,6 +44,9 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     /// them all.
     public internal(set) var reactions: [MessageReaction]
     var reactionOrder: ReactionOrder
+    /// The call this message stands for. Such a message was never sent as one, so it has no `stanzaID` and nothing can
+    /// correct, retract or answer it. Its body tells of the call in plain text.
+    public var call: CallRecord?
 
     public init(
         id: UUID,
@@ -74,7 +77,8 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         undecryptableReason: UndecryptableReason? = nil,
         isFromUntrustedDevice: Bool = false,
         attachments: [Attachment] = [],
-        reactions: [MessageReaction] = []
+        reactions: [MessageReaction] = [],
+        call: CallRecord? = nil
     ) {
         self.id = id
         self.conversationID = conversationID
@@ -106,6 +110,12 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.attachments = attachments
         self.reactions = reactions
         self.reactionOrder = ReactionOrder(reactions)
+        self.call = call
+    }
+
+    /// Whether this message is one a user has to read: received, and not a call that needs no attention.
+    public var countsWhenReceived: Bool {
+        !isOutgoing && call?.isMissed != false
     }
 
     /// How far an outgoing message is known to have come.
@@ -114,9 +124,9 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     }
 
     /// The furthest this outgoing message is known to have come, or nil when nothing proves that it reached the server.
-    /// Nil for a received message.
+    /// Nil for a received message and for a call.
     public var deliveryState: DeliveryState? {
-        guard isOutgoing else { return nil }
+        guard isOutgoing, call == nil else { return nil }
         if isDisplayed { return .read }
         if isDelivered { return .delivered }
         return isAcknowledged || serverID != nil ? .sent : nil

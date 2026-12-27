@@ -209,34 +209,6 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
             #expect(row.isDelivered == (failure == nil))
             #expect(row.errorText == failure)
         }
-
-        struct SessionChoice {
-            /// The contact's online sessions, in the order the contact shows them.
-            let online: [String]
-            let capable: [String]
-            let locked: String?
-            let expected: String?
-        }
-
-        @Test(arguments: [
-            // The session the contact last wrote from wins when it takes direct transfers.
-            SessionChoice(online: ["phone", "laptop"], capable: ["phone", "laptop"], locked: "laptop", expected: "laptop"),
-            // One that does not is passed over for the first shown session that does.
-            SessionChoice(online: ["phone", "laptop"], capable: ["phone"], locked: "laptop", expected: "phone"),
-            SessionChoice(online: ["phone", "laptop", "tablet"], capable: ["laptop", "tablet"], locked: nil, expected: "laptop"),
-            SessionChoice(online: ["phone", "laptop"], capable: [], locked: "phone", expected: nil),
-            SessionChoice(online: [], capable: [], locked: nil, expected: nil)
-        ])
-        func `A direct send goes to the session last written from, else the first shown one that takes it`(choice: SessionChoice) throws {
-            let contact = try #require(BareJID.parse("friend@example.com"))
-            let sessions = choice.online.compactMap { FullJID(bareJID: contact, resourcePart: $0) }
-
-            let chosen = DirectTransferResolver.chooseSession(among: sessions, lockedResource: choice.locked) {
-                choice.capable.contains($0.resourcePart)
-            }
-
-            #expect(chosen?.resourcePart == choice.expected)
-        }
     }
 
     /// Which of a contact's sessions a direct send goes to, through a connected client whose peer sessions answer the
@@ -248,6 +220,8 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
         private enum Answer {
             /// Takes file transfers.
             case capable
+            /// Takes calls with two videos, and no files.
+            case callable
             /// Answers without the file transfer feature.
             case incapable
             /// Answers with an error.
@@ -316,6 +290,10 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
                 case .capable?:
                     return "<iq type='result' id='\(id)' from='\(to)'><query xmlns='http://jabber.org/protocol/disco#info'>"
                         + "<feature var='urn:xmpp:jingle:1'/><feature var='urn:xmpp:jingle:apps:file-transfer:5'/></query></iq>"
+                case .callable?:
+                    return "<iq type='result' id='\(id)' from='\(to)'><query xmlns='http://jabber.org/protocol/disco#info'>"
+                        + "<feature var='urn:xmpp:jingle:apps:rtp:audio'/><feature var='urn:xmpp:jingle:transports:ice-udp:1'/>"
+                        + "<feature var='urn:xmpp:jingle:apps:dtls:0'/><feature var='https://ducko.im/protocol/two-videos'/></query></iq>"
                 case .incapable?:
                     return "<iq type='result' id='\(id)' from='\(to)'><query xmlns='http://jabber.org/protocol/disco#info'>"
                         + "<feature var='urn:xmpp:jingle:1'/></query></iq>"
@@ -376,6 +354,30 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
             await harness.refresh()
             #expect(harness.canSendDirectly)
             #expect(try await Self.offeredSession(harness) == "laptop")
+            await Self.tearDown(harness)
+        }
+
+        @Test
+        func `One question to a session tells both whether it takes files and whether it takes calls`() async throws {
+            let harness = try await Self.connect(["phone": .callable, "laptop": .capable])
+            let features = harness.service.contactFeatures
+            try await harness.deliver(from: "laptop")
+            await harness.refresh()
+            #expect(!features.takesCalls(Self.contact, accountID: harness.accountID))
+
+            // The phone is now the session the contact shows first.
+            try await harness.deliver(from: "phone", priority: 5)
+            await harness.refresh()
+
+            #expect(features.takesCalls(Self.contact, accountID: harness.accountID))
+            #expect(features.directTransferTarget(for: Self.contact, accountID: harness.accountID)?.resourcePart == "laptop")
+            #expect(await harness.questions(to: "phone") == 1)
+            #expect(await harness.questions(to: "laptop") == 1)
+            // The tablet is not online.
+            let takesTwoVideos = ["phone", "laptop", "tablet"].filter { resource in
+                FullJID(bareJID: Self.contact, resourcePart: resource).map { features.takesTwoVideos($0, accountID: harness.accountID) } == true
+            }
+            #expect(takesTwoVideos == ["phone"])
             await Self.tearDown(harness)
         }
 
@@ -654,7 +656,8 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
         func `A session whose question got no answer is asked again`() async throws {
             let harness = try await Self.connect(["laptop": .capable])
             try await harness.deliver(from: "laptop")
-            await harness.transport.failNextSend(matching: "disco#info", error: XMPPClientError.sendFailed("The connection was closed"))
+            // By its address, since the account asks its server too.
+            await harness.transport.failNextSend(matching: "to=\"\(DirectTransferTargets.contact)/laptop\"", error: XMPPClientError.sendFailed("The connection was closed"))
 
             await harness.refresh()
             // Armed: the first question never went out, and that is not taken as a no.

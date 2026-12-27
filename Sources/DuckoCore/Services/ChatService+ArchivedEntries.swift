@@ -3,8 +3,8 @@ import Foundation
 
 /// Storing what an archive returns (XEP-0313), one entry after another.
 extension ChatService {
-    /// Stores the new messages among `archived`, a page of `conversation`'s older messages, and returns them oldest first
-    /// with the archive's corrections, retractions and reactions. Their senders are told apart, and their encrypted entries stored,
+    /// Stores the new messages among `archived`, a page of `conversation`'s older messages, and returns them oldest first,
+    /// calls included, with the archive's corrections, retractions and reactions. Their senders are told apart, and their encrypted entries stored,
     /// as `read` tells.
     func convertAndDedup(
         archived: [ArchivedMessage],
@@ -13,9 +13,10 @@ extension ChatService {
         accountJID: BareJID,
         accountID: UUID
     ) async throws -> (messages: [ChatMessage], amendments: [MessageAmendment]) {
-        var newMessages: [ChatMessage] = []
+        let isAboutCall = { (entry: ArchivedMessage) in Self.isAboutCall(entry.forwarded.message, among: [conversation]) }
+        var newMessages = await olderCallRows(from: archived.filter(isAboutCall), missedSince: read.countsSince, accountID: accountID)
         var amendments: [MessageAmendment] = []
-        for entry in archived {
+        for entry in archived where !isAboutCall(entry) {
             switch try await storeArchivedEntry(entry, in: conversation, read: read, accountJID: accountJID, accountID: accountID) {
             case let .stored(message): newMessages.append(message)
             case let .amendment(amendment): amendments.append(amendment)

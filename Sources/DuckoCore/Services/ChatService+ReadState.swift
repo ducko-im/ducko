@@ -87,7 +87,7 @@ extension ChatService {
             let later = rows.prefix { row in
                 position.map { row.id != $0.messageID && row.timestamp.wholeSeconds >= $0.timestamp.wholeSeconds } ?? true
             }
-            let received = later.indices.filter { !later[$0].isOutgoing }
+            let received = later.indices.filter { later[$0].countsWhenReceived }
             if let start = received.dropFirst(conversation.unreadCount - 1).first { return start }
             // The read position was reached, and with nothing received after it, that is where to stop.
             if later.count < rows.count { return received.last ?? later.count }
@@ -111,7 +111,7 @@ extension ChatService {
     }
 
     /// Moves the read position to `target`, a stored message, unless it is at a newer one, and lowers the count to the
-    /// received messages after `target`. Called within the conversation's queue. A position already at `target` still
+    /// messages after `target` that count when received. Called within the conversation's queue. A position already at `target` still
     /// lowers a count left behind. `isReadHere` tells that the chat was looked at in this app.
     func moveReadPosition(to target: ChatMessage, in conversationID: UUID, isReadHere: Bool) async {
         if let position = openConversations.first(where: { $0.id == conversationID })?.readPosition,
@@ -121,7 +121,7 @@ extension ChatService {
         guard let rows = await newestMessages(backTo: target.id, in: conversationID), let row = rows.last else { return }
         let later = rows.dropLast()
         let laterIDs = Set(later.map(\.id))
-        let laterReceived = later.count { !$0.isOutgoing }
+        let laterReceived = later.count(where: \.countsWhenReceived)
         let position = ReadPosition(messageID: row.id, timestamp: row.timestamp)
         do {
             let updated = try await store.updateConversation(conversationID) {

@@ -22,8 +22,8 @@ extension JSONFormatter {
         case let .transferAccepted(offerID, directory): ["action": "accept_transfer", "offer_id": offerID, "directory": directory]
         case let .transferDeclined(offerID): ["action": "decline_transfer", "offer_id": offerID]
         case let .transferCanceled(fileName): ["action": "cancel_transfer", "file_name": fileName]
-        case let .transferRetried(offerID, fileName, jid):
-            ["action": "retry_transfer", "offer_id": offerID, "file_name": fileName, "jid": jid]
+        case let .transferRetried(offerID, fileName, jid): ["action": "retry_transfer", "offer_id": offerID, "file_name": fileName, "jid": jid]
+        case let .callDeclined(callID, caller): ["action": "decline_call", "call_id": callID, "from": caller]
         case let .encryptedFileSaved(path): ["action": "save_encrypted_file", "path": path]
         case let .reactionToggled(id, emoji, added, encryption):
             ["action": "react", "original_id": id, "emoji": emoji, "added": "\(added)", "encrypted": "\(encryption == .encrypted)"]

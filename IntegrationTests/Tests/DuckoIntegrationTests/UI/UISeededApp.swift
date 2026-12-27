@@ -42,4 +42,27 @@ enum UISeededApp {
             try await body(app)
         }
     }
+
+    /// Seeds each of `credentials` into a fresh `DUCKO_PROFILE` of its own and runs `body` against an app for each, side by
+    /// side, whose calls need no microphone. Two apps of one account are two of that user's devices. With a `port` the
+    /// accounts sign in there on their domain instead of resolving that.
+    static func withCallApps<T: Sendable>(
+        _ credentials: [TestCredentials.Credential], port: UInt16? = nil, _ body: sending ([AppAccessor]) async throws -> T
+    ) async throws -> T {
+        let profiles = credentials.map { "inttest-ui-\($0.label)-\(UUID().uuidString.prefix(8))" }
+        do {
+            for (profile, credential) in zip(profiles, credentials) {
+                try await CLIProcess(profile: profile).seedAccount(credential, port: port)
+            }
+            return try await AppAccessor.withCallApps(profiles: profiles) { apps in
+                try await body(apps)
+            }
+        } catch {
+            // An app removes its profile when it quits, but one that never launched does not.
+            for profile in profiles {
+                await CLIProcess.removeProfileDirectory(profile: profile)
+            }
+            throw error
+        }
+    }
 }

@@ -6,6 +6,7 @@ included:
   - Sources/DuckoXMPP
   - Sources/DuckoCore
   - Sources/DuckoData
+  - Sources/DuckoMedia
   - Sources/DuckoUI
   - Sources/DuckoApp
   - Sources/DuckoCLI

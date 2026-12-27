@@ -8,7 +8,8 @@ import Testing
 @Suite(.serialized, .enabled(if: TestCredentials.isSASLUpgradeTestingEnabled, TestCredentials.skipReason("The DUCKO_TEST_SASL_UPGRADE_* values")))
 struct SASLUpgradeTests {
     @Test func `A SCRAM-SHA-1 account is upgraded, and signs in with SCRAM-SHA-256 next`() async throws {
-        try await Self.resetServerState()
+        // Makes the server offer the upgrade again.
+        try await ShellCommand.run(TestCredentials.saslUpgradeResetCommand)
 
         // Before the upgrade the server offers only SCRAM-SHA-1, so this sign-in uses it and asks for the upgrade.
         #expect(try await Self.signIn() == "SCRAM-SHA-1-PLUS")
@@ -60,35 +61,5 @@ struct SASLUpgradeTests {
         let mechanism = client.verifiedSCRAMMechanism
         await client.disconnect()
         return mechanism
-    }
-
-    /// Runs the reset command, which makes the server offer the upgrade again. Its output goes to files, because a
-    /// child that outlives the shell, such as `ssh`, could keep a pipe open and block reading it past the wait's bound.
-    private static func resetServerState() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "ducko-sasl-upgrade-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let stdoutURL = directory.appending(path: "stdout")
-        let stderrURL = directory.appending(path: "stderr")
-        FileManager.default.createFile(atPath: stdoutURL.path(percentEncoded: false), contents: nil)
-        FileManager.default.createFile(atPath: stderrURL.path(percentEncoded: false), contents: nil)
-
-        let process = Process()
-        process.executableURL = URL(filePath: "/bin/sh")
-        process.arguments = ["-c", TestCredentials.saslUpgradeResetCommand]
-        process.standardOutput = try FileHandle(forWritingTo: stdoutURL)
-        process.standardError = try FileHandle(forWritingTo: stderrURL)
-        try process.run()
-
-        let exited = await CLIProcess.waitForProcessExit(process, timeout: .seconds(60))
-        if !exited {
-            await CLIProcess.killProcess(process)
-        }
-        let stderr = (try? String(contentsOf: stderrURL, encoding: .utf8)) ?? ""
-        try #require(exited, "The reset command did not finish within 60 seconds: \(stderr)")
-        try #require(
-            process.terminationStatus == 0,
-            "The reset command exited with status \(process.terminationStatus): \(stderr)"
-        )
     }
 }

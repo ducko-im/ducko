@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// A conversation's leading indicator on a chat tab and a contact-list row: an unread count, else a typing bubble while
-/// the contact types, else the conversation's resting indicator. A count outranks the bubble, since a waiting message
-/// says more than the next one being written. A muted chat shows no count.
+/// A conversation's leading indicator on a chat tab and a contact-list row: an unread count, else a phone during a call,
+/// else a typing bubble while the contact types, else the conversation's resting indicator. Only a tab shows the phone. A
+/// count outranks the bubble, since a waiting message says more than the next one being written. A muted chat shows no
+/// count.
 ///
 /// The slot is one fixed square whatever it shows, so a count or a typing bubble coming and going never moves the label
 /// beside it or resizes the row.
@@ -21,6 +22,7 @@ struct ConversationActivitySlot: View {
     let isMuted: Bool
     let isTyping: Bool
     let resting: Resting
+    var isOnCall = false
 
     var shownUnreadCount: Int {
         isMuted ? 0 : unreadCount
@@ -31,6 +33,7 @@ struct ConversationActivitySlot: View {
         if shownUnreadCount > 0 {
             return shownUnreadCount == 1 ? "1 unread message" : "\(shownUnreadCount) unread messages"
         }
+        if isOnCall { return "On a call" }
         return isTyping ? "Typing" : ""
     }
 
@@ -51,6 +54,10 @@ struct ConversationActivitySlot: View {
                 .foregroundStyle(.white)
                 .frame(width: Self.size, height: Self.size)
                 .background(Circle().fill(.red))
+        } else if isOnCall {
+            Image(systemName: "phone.fill")
+                .font(.callout)
+                .foregroundStyle(Palette.callMark)
         } else if isTyping {
             Image(systemName: "ellipsis.bubble.fill")
                 .font(.callout)

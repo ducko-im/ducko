@@ -5,7 +5,7 @@ A native macOS XMPP client — spiritual successor to Adium.
 ## Tech Stack
 
 - Swift 6.2, macOS 26+ on Apple Silicon (arm64), SwiftPM (no Xcode project)
-- SwiftUI, SwiftData (metadata only), Sparkle
+- SwiftUI, SwiftData (metadata only), Sparkle, WebRTC
 - Custom XMPP implementation (no libpurple, no XMPPFramework)
 - All types use Swift strict concurrency (`Sendable`, actors, structured concurrency)
 - Messages stored as append-only JSONL transcript files (`FileTranscriptStore`), not SwiftData
@@ -17,6 +17,7 @@ DuckoXMPP   # standalone XMPP library, depends on CLibxml2 + CDnssd (system libs
 DuckoCore   # depends on DuckoXMPP only
 DuckoData   # depends on DuckoCore
 DuckoUI     # depends on DuckoCore
+DuckoMedia  # depends on DuckoCore, WebRTC (binary target) + CWebRTCAudio (system lib); only DuckoApp links it
 DuckoApp    # depends on all + Sparkle
 DuckoCLI    # depends on DuckoCore, DuckoData, DuckoXMPP + swift-argument-parser
 DuckoStatusIconHelper   # standalone, no dependencies; the executable of the bundled status icon apps
@@ -24,9 +25,9 @@ DuckoStatusIconHelper   # standalone, no dependencies; the executable of the bun
 
 These boundaries are strict:
 - DuckoXMPP must never import other Ducko modules
-- DuckoCore must never import DuckoData or DuckoUI
-- DuckoUI must never import DuckoData or DuckoXMPP
-- DuckoCLI must never import DuckoUI or Sparkle
+- DuckoCore must never import DuckoData, DuckoMedia or DuckoUI
+- DuckoUI must never import DuckoData, DuckoMedia or DuckoXMPP
+- DuckoCLI must never import DuckoMedia, DuckoUI or Sparkle
 
 ## Feature Parity
 
@@ -60,7 +61,7 @@ A run that a timeout or a kill ended can leave its `swiftpm-testing-helper` idle
 
 GUI automation (smoke tests, the ducko-ui scripts, the `UILayer` integration suites) runs in the Lume VM, so the user's Mac is not disturbed. Run a ducko-ui script with `zsh Skills/lume-vm/scripts/vm.sh ui <script> [args]` and the integration suites with `vm.sh itest [swift test args]`. Both first copy the working tree into the VM. Run them on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1`. `/preview` runs on the Mac. When another session holds the VM, wait or ask the user; never fall back to the Mac.
 
-`Sources/DuckoTestSupport/` is a regular library target that hosts shared test mocks and helpers (`MockPersistenceStore`, `MockTranscriptStore`, `NullCredentialStore`, `PreferencesFixture`, `boundedOutcome`). The `DuckoXMPPTests`, `DuckoCoreTests`, `DuckoDataTests`, `DuckoUITests`, `DuckoAppTests` and `DuckoCLITests` targets depend on it via plain `import DuckoTestSupport`. Add new shared fakes here when more than one test target needs them — single-target fakes stay in the target's own folder. When a test needs more from `MockTransport` (a counter, a connect-failure timing, a held send), add a narrow opt-in hook to it rather than an `XMPPTransport` conformer that forwards to it.
+`Sources/DuckoTestSupport/` is a regular library target that hosts shared test mocks and helpers (`MockPersistenceStore`, `MockTranscriptStore`, `NullCredentialStore`, `PreferencesFixture`, `boundedOutcome`). The `DuckoXMPPTests`, `DuckoCoreTests`, `DuckoDataTests`, `DuckoMediaTests`, `DuckoUITests`, `DuckoAppTests` and `DuckoCLITests` targets depend on it via plain `import DuckoTestSupport`. Add new shared fakes here when more than one test target needs them — single-target fakes stay in the target's own folder. When a test needs more from `MockTransport` (a counter, a connect-failure timing, a held send), add a narrow opt-in hook to it rather than an `XMPPTransport` conformer that forwards to it.
 
 ### TLS integration fixtures
 
@@ -84,9 +85,9 @@ Never install fixture trust into a developer's normal keychains. Ordinary tests 
 
 Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run against live XMPP servers.
 
-Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM, packages the debug app, and resets the VM's own Prosody and ejabberd, which `vm.sh provision` sets up (see the lume-vm skill's Test servers). It then runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
+Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM, packages the debug app, and resets the VM's own Prosody, ejabberd and coturn, which `vm.sh provision` sets up (see the lume-vm skill's Test servers). It then runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
 
-The fixture turns on the opt-in suites: the destructive `account register`/`unregister` round-trip in `CLIAccountTests` (`DUCKO_TEST_REGISTRATION=1`), the XEP-0480 SCRAM upgrade in `SASLUpgradeTests` against the fixture's ejabberd, and the XEP-0493 browser sign-in in `CLISSOTests` (`DUCKO_TEST_SSO=1`), which acts as the browser against the fixture's OAuth provider. When the arguments select the proxy-only file transfer, it runs in a second pass under `DUCKO_JINGLE_PROXY_ONLY=1`. `sync`, `ui`, `itest`, `tlstest`, `fixture reset` and the test-server part of `provision` run one at a time under a guest lock. A second one exits with the holder's name.
+The fixture turns on the opt-in suites: the destructive `account register`/`unregister` round-trip in `CLIAccountTests` (`DUCKO_TEST_REGISTRATION=1`), the XEP-0480 SCRAM upgrade in `SASLUpgradeTests` against the fixture's ejabberd, and the XEP-0493 browser sign-in in `CLISSOTests` (`DUCKO_TEST_SSO=1`), which acts as the browser against the fixture's OAuth provider. It also turns on the call tests that need the fixture's TURN relay (`DUCKO_TEST_RELAY_COMMAND`) or two accounts on a server without one (`DUCKO_TEST_NO_RELAY_PORT`). When the arguments select the proxy-only file transfer, it runs in a second pass under `DUCKO_JINGLE_PROXY_ONLY=1`. `sync`, `ui`, `itest`, `tlstest`, `fixture reset` and the test-server part of `provision` run one at a time under a guest lock. A second one exits with the holder's name.
 
 The VM also runs Openfire for `openfire.ducko.test`. `itest --server openfire` resets it and runs the Protocol and CLI layers against it with `Skills/lume-vm/fixture/openfire.env` on top of `fixture.env`. `--server all` runs the Prosody passes, then the Openfire ones. Without `--server`, `itest` and `fixture reset` leave Openfire alone. See the lume-vm skill's Openfire section for its coverage and known issues.
 
@@ -95,7 +96,7 @@ zsh Skills/lume-vm/scripts/vm.sh itest
 zsh Skills/lume-vm/scripts/vm.sh itest --filter AvatarTests
 zsh Skills/lume-vm/scripts/vm.sh itest --filter "Alice connects to server"
 zsh Skills/lume-vm/scripts/vm.sh itest --server all             # Prosody, then Openfire
-zsh Skills/lume-vm/scripts/vm.sh fixture reset     # reset Prosody and ejabberd without testing
+zsh Skills/lume-vm/scripts/vm.sh fixture reset     # reset Prosody, ejabberd and coturn without testing
 zsh Skills/lume-vm/scripts/vm.sh fixture reset --server openfire
 ```
 
@@ -113,7 +114,7 @@ When IntegrationTests needs a helper from DuckoXMPP, DuckoCore or DuckoData, mak
 
 ## Packaging
 
-Ducko packages the app and embedded CLI for arm64 only. Upstream Sparkle binaries retain their supplied architecture slices.
+Ducko packages the app and embedded CLI for arm64 only. Upstream Sparkle binaries retain their supplied architecture slices, while `Scripts/package_app.sh` thins WebRTC to arm64.
 
 `version.env` is the single source of truth for app metadata (`APP_NAME`, `BUNDLE_ID`, `EXEC_NAME`, `CLI_NAME`). All scripts source it.
 
@@ -141,7 +142,7 @@ Logger labels use dot notation: `Logger(label: "im.ducko.xmpp.client")` — last
 
 `LoggingConfiguration.bootstrap()` is called once at launch (DuckoApp.init / CLIBootstrap.setUp). File log verbosity is controlled by the `advancedLogLevel` UserDefaults key (UI: Preferences > Advanced > Log Level) — "default" → info, "debug" → debug, "verbose" → trace.
 
-**Privacy policy**: error/warning/info/notice must never contain sensitive data (passwords, tokens, keys). Only debug/trace may contain JIDs, stanza fragments. Ultra-sensitive data is never logged.
+**Privacy policy**: error/warning/info/notice must never contain sensitive data (passwords, tokens, keys). Only debug/trace may contain JIDs, stanza fragments, SDP and network addresses. That includes interpolated WebRTC errors, which can quote a call's SDP. Ultra-sensitive data is never logged.
 
 **Export**: `ducko logs` CLI subcommand, Help > Export Logs… in GUI.
 
@@ -157,6 +158,8 @@ Logger labels use dot notation: `Logger(label: "im.ducko.xmpp.client")` — last
 | UserDefaults | `.standard` | `UserDefaults(suiteName: "im.ducko.dev")` |
 
 Set `DUCKO_USE_KEYCHAIN=1` to use real Keychain in debug builds.
+
+Set `DUCKO_CALL_SYNTHETIC_MEDIA=1` to run calls without audio hardware or a camera in debug builds. The app then sends a tone instead of the microphone and plays nothing. It lists three cameras that draw a picture, one of them upright like a phone, and shares a drawn screen without the system's picker. It asks for no access to any of them. With `except-screen` in place of the 1, sharing uses the system's picker and the real screen.
 
 Set `DUCKO_PROFILE=<name>` to run multiple isolated instances side by side:
 
@@ -181,7 +184,7 @@ Periphery is the commercial Periphery Pro CLI, free for open-source projects. In
 
 CI runs the scan with `Scripts/periphery.sh` in its Build & Test job, which reuses that job's build. Its Lint job sets `SKIP_PERIPHERY` for `lint.sh`. GitHub withholds secrets from fork pull requests, so CI skips the scan for them.
 
-Use `// periphery:ignore` only for real false positives: C callback parameters, properties read only through synthesized `Encodable` or `Equatable`, test properties that keep a weak reference alive, and tokens held only to keep an observation alive, such as `NSKeyValueObservation`. Wire up or delete everything else. A feature being specced but not yet wired is not a reason to ignore it.
+Use `// periphery:ignore` only for real false positives: C callback parameters, properties read only through synthesized `Encodable` or `Equatable`, test properties that keep a weak reference alive, tokens held only to keep an observation alive, such as `NSKeyValueObservation`, and objects held only because a framework refers to them weakly, such as a delegate. Wire up or delete everything else. A feature being specced but not yet wired is not a reason to ignore it.
 
 ```
 ./Scripts/format.sh            # Auto-format + autocorrect
@@ -213,9 +216,10 @@ Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, dire
 ## Code Conventions
 
 - **No Objective-C**: pure Swift, no `@objc`, no NSObject subclasses. The exceptions:
-  - NSObject subclasses conforming to AppKit/Foundation delegate protocols (e.g. `AppDelegate`, `NotificationManager`, the contact-list `Coordinator`)
+  - NSObject subclasses conforming to a system framework's delegate protocols (e.g. `AppDelegate`, `NotificationManager`, the contact-list `Coordinator`, the camera's `FrameReceiver`, the screen sharing's `SystemScreenUnit`)
   - AppKit view subclasses where an override or a hosted cell is the only hook (e.g. `HostingTableCellView`, `ContactListTableControl`, `QuickLookHostView`, `JumpButtonHost`)
   - A minimal `@objc` target/action trampoline where AppKit requires a selector (e.g. `NSMenuItem.action`, which can't take a closure)
+  - NSObject adapters for WebRTC's delegate, audio-device, renderer and codec protocols, inside `DuckoMedia` only
 - **Value types preferred**: structs and enums over classes, except where reference semantics are required (`@Observable`, `@Model`, actors)
 - **XMLElement naming**: our `XMLElement` struct (in DuckoXMPP) conflicts with Foundation's `NSXMLElement`. In DuckoXMPP files, do not `import Foundation` — use stdlib alternatives instead. In DuckoCore files (which always import Foundation), use `DuckoXMPP.XMLElement` to disambiguate.
 - **Testing**: use Swift Testing (`import Testing`, `@Test`, `#expect`, `#require`), not XCTest. Struct-based suites, parameterized tests via `@Test(arguments:)`. For preferences, use `PreferencesFixture` and never create a named `UserDefaults(suiteName:)`, because the preferences daemon writes an empty property list back to `~/Library/Preferences` seconds after the suite is removed, even when the file was deleted in between.

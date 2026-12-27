@@ -292,6 +292,8 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
 
     let state: OSAllocatedUnfairLock<State>
     let timing: JingleTiming
+    /// Takes the requests of calls, which share the Jingle namespace with file transfers.
+    let callModule: JingleCallModule?
     private let localAddresses: @Sendable () -> [NetworkInterfaces.Address]
     private let startListener: @Sendable (SOCKS5Listener) async throws -> UInt16
 
@@ -303,8 +305,9 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
 
     /// - Parameter offersDirectCandidates: When `false`, no session offers this host's addresses as candidates. A
     ///   transfer this side starts then needs the server's proxy, a candidate the peer offers, or the in-band fallback.
-    public convenience init(timing: JingleTiming = .init(), offersDirectCandidates: Bool = true) {
+    public convenience init(callModule: JingleCallModule? = nil, timing: JingleTiming = .init(), offersDirectCandidates: Bool = true) {
         self.init(
+            callModule: callModule,
             timing: timing,
             localAddresses: { offersDirectCandidates ? NetworkInterfaces.localAddresses() : [] },
             startListener: { try await $0.start() }
@@ -312,10 +315,12 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
     }
 
     init(
+        callModule: JingleCallModule? = nil,
         timing: JingleTiming = .init(),
         localAddresses: @escaping @Sendable () -> [NetworkInterfaces.Address],
         startListener: @escaping @Sendable (SOCKS5Listener) async throws -> UInt16
     ) {
+        self.callModule = callModule
         self.timing = timing
         self.localAddresses = localAddresses
         self.startListener = startListener
@@ -352,6 +357,7 @@ public final class JingleModule: XMPPModule, Sendable { // swiftlint:disable:thi
         }
 
         let (session, hasResources) = state.withLock { ($0.resources[sid]?.session, $0.resources[sid] != nil) }
+        if !hasResources, handOverToCalls(action, jingle: jingle, iq: iq, sid: sid) { return }
 
         // `XMPPClient` dispatches IQs serially, so the sender stays verified for the handler below, and the conflict check
         // keeps a live sid from being replaced.

@@ -52,6 +52,20 @@ struct BuildEnvironmentTests {
         #expect(!BuildEnvironment.computeJingleOffersDirectCandidates(proxyOnly: "1", isDebug: true))
     }
 
+    @Test func `only a debug build asked for it sends synthetic call media`() {
+        #expect(BuildEnvironment.computeUsesSyntheticCallMedia(syntheticMedia: "1", isDebug: true))
+        #expect(!BuildEnvironment.computeUsesSyntheticCallMedia(syntheticMedia: "0", isDebug: true))
+        #expect(!BuildEnvironment.computeUsesSyntheticCallMedia(syntheticMedia: nil, isDebug: true))
+        #expect(!BuildEnvironment.computeUsesSyntheticCallMedia(syntheticMedia: "1", isDebug: false))
+        #expect(!BuildEnvironment.computeUsesSyntheticCallMedia(syntheticMedia: "except-screen", isDebug: false))
+    }
+
+    @Test func `the screen can stay the real one beside a synthetic microphone and camera`() {
+        #expect(BuildEnvironment.computeUsesSyntheticCallScreen(syntheticMedia: "1", isDebug: true))
+        #expect(BuildEnvironment.computeUsesSyntheticCallMedia(syntheticMedia: "except-screen", isDebug: true))
+        #expect(!BuildEnvironment.computeUsesSyntheticCallScreen(syntheticMedia: "except-screen", isDebug: true))
+    }
+
     @Test func `live properties match the build configuration`() {
         // On a debug build the live properties should resolve to the dev path; on a release
         // build they should resolve to the production path. Either way they must agree with

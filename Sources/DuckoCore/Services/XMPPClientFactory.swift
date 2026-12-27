@@ -6,12 +6,29 @@ public struct StreamResumeContext: Sendable {
     public let rooms: MUCResumeState?
     public let accountInfo: ServiceDiscoveryModule.InfoResult?
     public let presence: PresenceResumeState?
+    public let caps: CapsResumeState?
 
-    public init(streamManagement: SMResumeState, rooms: MUCResumeState?, accountInfo: ServiceDiscoveryModule.InfoResult?, presence: PresenceResumeState?) {
+    public init(
+        streamManagement: SMResumeState, rooms: MUCResumeState?, accountInfo: ServiceDiscoveryModule.InfoResult?, presence: PresenceResumeState?,
+        caps: CapsResumeState?
+    ) {
         self.streamManagement = streamManagement
         self.rooms = rooms
         self.accountInfo = accountInfo
         self.presence = presence
+        self.caps = caps
+    }
+}
+
+/// What the modules of an account's client work with that outlives the client.
+public struct ClientServices: Sendable {
+    public let omemo: OMEMOService?
+    /// Without any, the client neither takes calls nor advertises them.
+    public let callSessions: JingleCallSessions?
+
+    public init(omemo: OMEMOService? = nil, callSessions: JingleCallSessions? = nil) {
+        self.omemo = omemo
+        self.callSessions = callSessions
     }
 }
 
@@ -21,6 +38,6 @@ public protocol XMPPClientFactory: Sendable {
         secret: SignInSecret,
         resuming: StreamResumeContext?,
         requireTLSOverride: Bool?,
-        omemoService: OMEMOService?
+        services: ClientServices
     ) async -> (XMPPClient, StreamManagementModule)
 }

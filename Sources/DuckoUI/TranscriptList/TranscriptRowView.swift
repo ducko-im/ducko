@@ -8,6 +8,7 @@ struct TranscriptRowView: View {
     let context: TranscriptRowContext
     let environment: AppEnvironment
     let remoteImageConsent: RemoteImageConsent
+    let callVideo: CallVideoModel?
     var isMeasured = false
 
     var body: some View {
@@ -20,6 +21,7 @@ struct TranscriptRowView: View {
             .environment(environment)
             .environment(remoteImageConsent)
             .environment(\.isMeasuredRow, isMeasured)
+            .environment(callVideo)
     }
 
     @ViewBuilder

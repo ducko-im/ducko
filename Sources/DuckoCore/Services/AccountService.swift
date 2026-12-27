@@ -63,6 +63,7 @@ public final class AccountService {
         var muc: MUCModule?
         var disco: ServiceDiscoveryModule?
         var presence: PresenceModule?
+        var caps: CapsModule?
         var resumeState: StreamResumeContext?
         var password: String?
         var eventTask: Task<Void, Never>?
@@ -98,6 +99,9 @@ public final class AccountService {
     var onRosterSessionEnded: ((UUID, UUID) -> Void)?
     /// Awaited on every connect and reconnect before the client is built, so before the session can deliver anything.
     var onSessionStarting: (@MainActor (UUID) async -> Void)?
+    /// The sessions that carry an account's calls from one of its clients to the next. Without any, its clients neither
+    /// take calls nor advertise them. Read each time a client is built.
+    var callSessions: ((UUID) -> JingleCallSessions?)?
     /// Fired at the start of a user-initiated `disconnect(accountID:)`, before the per-account event task is
     /// cancelled. `AppEnvironment` first cancels that account's dispatch tasks, then purges its feature caches
     /// synchronously, so stale events cannot repopulate cleared state. The contact list keeps the account's contacts,
@@ -273,6 +277,7 @@ public final class AccountService {
             connectionResources[accountID]?.muc = nil
             connectionResources[accountID]?.disco = nil
             connectionResources[accountID]?.presence = nil
+            connectionResources[accountID]?.caps = nil
             connectionResources[accountID]?.eventTask = nil
             connectionResources[accountID]?.reconnectTask = nil
             connectionResources[accountID]?.retryDue = nil
@@ -572,36 +577,6 @@ public final class AccountService {
         return connectionResources[accountID]?.client
     }
 
-    /// The room module of the client `client(for:)` returns, connected or not yet, readable without a suspension. A
-    /// resumed stream's replayed stanzas are handled before the stream counts as connected. The module already holds
-    /// what the resume carried, so it tells who sent them.
-    func roomModule(for accountID: UUID) -> MUCModule? {
-        connectionResources[accountID]?.muc
-    }
-
-    /// The room module of the client `connectedClient(for:)` returns, readable without a suspension.
-    func connectedRoomModule(for accountID: UUID) -> MUCModule? {
-        guard case .connected = connectionStates[accountID] else { return nil }
-        return connectionResources[accountID]?.muc
-    }
-
-    /// The stream management module of the client `connectedClient(for:)` returns, readable without a suspension.
-    func connectedStreamManagement(for accountID: UUID) -> StreamManagementModule? {
-        guard case .connected = connectionStates[accountID] else { return nil }
-        return connectionResources[accountID]?.streamManagement
-    }
-
-    /// The service discovery module of the client `client(for:)` returns, connected or not yet, as `roomModule(for:)`
-    /// explains.
-    func discoveryModule(for accountID: UUID) -> ServiceDiscoveryModule? {
-        connectionResources[accountID]?.disco
-    }
-
-    /// The presence module of the client `client(for:)` returns, connected or not yet, as `roomModule(for:)` explains.
-    func presenceModule(for accountID: UUID) -> PresenceModule? {
-        connectionResources[accountID]?.presence
-    }
-
     public func isConnected(_ accountID: UUID) -> Bool {
         if case .connected = connectionStates[accountID] { return true }
         return false
@@ -718,12 +693,14 @@ public final class AccountService {
         let muc = await client.module(ofType: MUCModule.self)
         let disco = await client.module(ofType: ServiceDiscoveryModule.self)
         let presence = await client.module(ofType: PresenceModule.self)
+        let caps = await client.module(ofType: CapsModule.self)
         guard !Task.isCancelled, connectionResources[accountID]?.attemptID == attemptID else { return false }
         connectionResources[accountID]?.client = client
         connectionResources[accountID]?.streamManagement = sm
         connectionResources[accountID]?.muc = muc
         connectionResources[accountID]?.disco = disco
         connectionResources[accountID]?.presence = presence
+        connectionResources[accountID]?.caps = caps
         onRosterSessionStarted?(accountID, attemptID, client)
         startEventConsumption(for: accountID, client: client)
         return true
@@ -734,7 +711,7 @@ public final class AccountService {
         guard let state = resources?.streamManagement?.resumeState else { return nil }
         return StreamResumeContext(
             streamManagement: state, rooms: resources?.muc?.resumeState, accountInfo: resources?.disco?.knownAccountInfo,
-            presence: resources?.presence?.resumeState
+            presence: resources?.presence?.resumeState, caps: resources?.caps?.resumeState
         )
     }
 
@@ -747,7 +724,7 @@ public final class AccountService {
             secret: secret,
             resuming: resuming,
             requireTLSOverride: requireTLSOverride,
-            omemoService: omemoService
+            services: ClientServices(omemo: omemoService, callSessions: callSessions?(account.id))
         )
     }
 
@@ -809,7 +786,7 @@ public final class AccountService {
              .mucSelfPingFailed, .roomJoinRefused,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .blockListLoaded, .contactBlocked, .contactUnblocked,

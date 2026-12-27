@@ -26,7 +26,7 @@ struct AllReactionsPopoverTests {
         row.listsAllReactions = fixture.windowState.listsAllReactions(on: message).wrappedValue
         return TranscriptRowView(
             row: TranscriptRow(id: message.id, kind: .message(row)), context: .chat(fixture.windowState), environment: fixture.environment,
-            remoteImageConsent: RemoteImageConsent()
+            remoteImageConsent: RemoteImageConsent(), callVideo: nil
         )
     }
 

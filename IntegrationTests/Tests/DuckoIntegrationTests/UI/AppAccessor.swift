@@ -56,9 +56,10 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     private var inAppCleanupActions: [@Sendable () async -> Void] = []
     private var postExitCleanupActions: [@Sendable () async -> Void] = []
 
-    init(profile: String) {
+    /// `settings` are environment variables the app gets besides those of its profile.
+    init(profile: String, settings: [String: String] = [:]) {
         self.profile = profile
-        self.environment = CLIProcess.profileEnvironment(profile: profile)
+        self.environment = CLIProcess.profileEnvironment(profile: profile).merging(settings) { $1 }
     }
 
     // MARK: - Lifecycle
@@ -81,7 +82,7 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
         // self-terminate when its parent dies, so explicit pre-test reap is
         // the practical option. The active profile is preserved because
         // `UISeededApp.withSeededApp` writes credentials before this point.
-        await reapOrphanProcessesAndProfileDirs(keep: resolvedProfile)
+        await reapOrphanProcessesAndProfileDirs(keep: [resolvedProfile])
 
         let accessor = AppAccessor(profile: resolvedProfile)
         do {
@@ -90,15 +91,17 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
             await accessor.terminate()
             return result
         } catch {
-            // Local-dev diagnostic gate: hold the failed app open for AX
-            // inspection (peekaboo, Accessibility Inspector). `try?` ensures
-            // swift-testing's cancel-on-timeout still reaches `terminate()`.
-            // MUST NOT be set in CI.
-            if ProcessInfo.processInfo.environment["DUCKO_HOLD_ON_FAILURE"] == "1" {
-                try? await Task.sleep(for: .seconds(60))
-            }
+            await holdOnFailure()
             await accessor.terminate()
             throw error
+        }
+    }
+
+    /// Local-dev diagnostic gate: hold the failed app open for AX inspection (peekaboo, Accessibility Inspector).
+    /// `try?` ensures swift-testing's cancel-on-timeout still reaches `terminate()`. MUST NOT be set in CI.
+    static func holdOnFailure() async {
+        if ProcessInfo.processInfo.environment["DUCKO_HOLD_ON_FAILURE"] == "1" {
+            try? await Task.sleep(for: .seconds(60))
         }
     }
 
@@ -241,6 +244,12 @@ actor AppAccessor { // swiftlint:disable:this type_body_length
     /// state is still `.connecting`/`.authenticating`.
     func waitForContactRow(_ contact: TestCredentials.Credential) async throws {
         try await waitForElement(identifier: "contact-row-\(contact.jid)", timeout: TestTimeout.connect)
+        try await waitForConnection()
+    }
+
+    /// Waits for at least one account to be connected. For an account without a contact whose row
+    /// `waitForContactRow(_:)` could wait for.
+    func waitForConnection() async throws {
         try await pollUntil(timeout: TestTimeout.connect) {
             do {
                 return try self.axDriver.readValue(identifier: "contact-list") == "connected"

@@ -4,12 +4,19 @@ import struct os.OSAllocatedUnfairLock
 
 private let log = Logger(label: "im.ducko.xmpp.caps")
 
+/// The verified capabilities a `CapsModule` knows, for the module that takes over when the stream is resumed. The server
+/// does not send the contacts' presence, and what it advertises, again (XEP-0198 §5).
+public struct CapsResumeState: Sendable {
+    fileprivate let verified: [CapsModule.CapsHash: Set<String>]
+    fileprivate let advertisements: [JID: CapsModule.Advertisement]
+}
+
 /// Implements XEP-0115 Entity Capabilities and XEP-0390 Entity Capabilities 2.0 —
 /// advertises capabilities via presence, and caches the capabilities a received hash stands for once a disco#info reply
 /// verifies it.
 public final class CapsModule: XMPPModule, Sendable {
     /// A capability hash a presence advertises, which stands for the same disco#info wherever it is seen.
-    private enum CapsHash: Hashable {
+    fileprivate enum CapsHash: Hashable {
         /// An XEP-0115 `ver` hashed with SHA-1.
         case caps(ver: String)
         /// One hash of an XEP-0390 hash set.
@@ -23,7 +30,7 @@ public final class CapsModule: XMPPModule, Sendable {
     }
 
     /// What an entity's most recent caps-bearing presence advertised.
-    private enum Advertisement {
+    fileprivate enum Advertisement {
         /// The hashes this module can check, in the order the presence lists them.
         case hashes([CapsHash])
         /// A `ver` without a hash this module can check. The features the entity reports for it hold for that entity
@@ -46,13 +53,20 @@ public final class CapsModule: XMPPModule, Sendable {
         [XMPPNamespaces.caps, XMPPNamespaces.caps2]
     }
 
+    /// A fresh session drops all that `resuming` carried (`handleSessionEstablished`).
     public init(
         identity: ServiceDiscoveryModule.Identity = .ducko,
-        node: String = "https://ducko.im"
+        node: String = "https://ducko.im",
+        resuming: CapsResumeState? = nil
     ) {
         self.identity = identity
         self.node = node
-        self.state = OSAllocatedUnfairLock(initialState: State())
+        var initial = State()
+        if let resuming {
+            initial.capsCache = resuming.verified.mapValues(CacheEntry.verified)
+            initial.advertisements = resuming.advertisements
+        }
+        self.state = OSAllocatedUnfairLock(initialState: initial)
     }
 
     public func setUp(_ context: ModuleContext) {
@@ -232,10 +246,31 @@ public final class CapsModule: XMPPModule, Sendable {
         }
     }
 
-    // MARK: - Lifecycle: Disconnect
+    /// Seeds the module of the client that resumes this stream. A question still on its way is left out, since its answer
+    /// would reach nobody there, and the next presence asks it again.
+    public var resumeState: CapsResumeState {
+        state.withLock { state in
+            CapsResumeState(
+                verified: state.capsCache.compactMapValues { entry in
+                    if case let .verified(features) = entry { features } else { nil }
+                },
+                advertisements: state.advertisements.filter { _, advertisement in
+                    if case .unverified(_, nil) = advertisement { false } else { true }
+                }
+            )
+        }
+    }
 
-    public func handleDisconnect() async {
-        state.withLock { $0.advertisements.removeAll() }
+    // MARK: - Lifecycle
+
+    /// A fresh session gets every presence anew. What a session knew stays past its end, since a resume carries it over
+    /// (`resumeState`).
+    public func handleSessionEstablished(resumed: Bool) {
+        guard !resumed else { return }
+        state.withLock { state in
+            state.capsCache.removeAll()
+            state.advertisements.removeAll()
+        }
     }
 
     // MARK: - XEP-0115 Verification String

@@ -12,7 +12,9 @@ struct JSONFormatter: CLIFormatter {
     // MARK: - CLIFormatter
 
     func formatMessage(_ message: ChatMessage, accountJID: BareJID? = nil, liveSendState: ChatService.LiveSendState? = nil) -> String {
-        encode(MessageJSON(fields: messageFields(message, accountJID: accountJID, liveSendState: liveSendState), reactions: message.reactions))
+        let fields = messageFields(message, accountJID: accountJID, liveSendState: liveSendState)
+        return message.call.map { encode(CallMessageOutput(fields: fields, call: $0)) }
+            ?? encode(MessageJSON(fields: fields, reactions: message.reactions))
     }
 
     private func messageFields(_ message: ChatMessage, accountJID: BareJID?, liveSendState: ChatService.LiveSendState?) -> [String: String] {
@@ -124,6 +126,8 @@ struct JSONFormatter: CLIFormatter {
             encode(["type": "online_contacts_empty"])
         case .transfers:
             encode(["type": "transfers_empty"])
+        case let .calls(accountID):
+            encode(["type": "calls_empty", "account": accountID.uuidString])
         case let .affiliations(affiliation, room):
             encode(["type": "affiliations_empty", "affiliation": affiliation.rawValue, "room": room])
         case let .allAffiliations(room):
@@ -283,7 +287,7 @@ struct JSONFormatter: CLIFormatter {
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
-             .jingleChecksumReceived,
+             .jingleChecksumReceived, .callSessionChanged,
              .blockListLoaded, .contactBlocked, .contactUnblocked, .omemoEncryptedMessageReceived, .omemoSessionAdvanced:
             nil
         case let .omemoDeviceListReceived(jid, devices, version): formatOMEMODeviceList(jid: jid, devices: devices, version: version, account: account)
@@ -396,6 +400,7 @@ struct JSONFormatter: CLIFormatter {
     }
 
     private func formatCarbonEvent(_ forwarded: ForwardedMessage, isOutgoing: Bool, account: String) -> String? {
+        if let notice = CallNotice(carbon: forwarded, isOutgoing: isOutgoing) { return formatCallNotice(notice, account: account) }
         let jid = isOutgoing ? forwarded.message.to?.bareJID : forwarded.message.from?.bareJID
         let oob = forwarded.message.oobData
         let body = forwarded.message.body ?? oob.first?.url
@@ -441,6 +446,7 @@ struct JSONFormatter: CLIFormatter {
     }
 
     private func formatIncomingMessage(_ message: XMPPMessage, account: String) -> String? {
+        if let notice = CallNotice(message) { return formatCallNotice(notice, account: account) }
         guard let from = message.from?.bareJID else { return nil }
         let oob = message.oobData
         let body = message.body ?? oob.first?.url
@@ -848,7 +854,7 @@ struct JSONFormatter: CLIFormatter {
     }
 
     /// ISO 8601 without fractional seconds for cleaner JSON output.
-    private func formatTimestamp(_ date: Date) -> String {
+    func formatTimestamp(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle())
     }
 }

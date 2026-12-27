@@ -33,7 +33,7 @@ public struct MockXMPPClientFactory: XMPPClientFactory {
         secret: SignInSecret,
         resuming: StreamResumeContext?,
         requireTLSOverride: Bool?,
-        omemoService: OMEMOService?
+        services: ClientServices
     ) async -> (XMPPClient, StreamManagementModule) {
         var builder = XMPPClientBuilder(
             domain: account.jid.domainPart,

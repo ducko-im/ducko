@@ -58,6 +58,13 @@ final class ContactListMenuBuilder {
         menu.addItem(item("Start Chat") {
             self.openChat(contact.jid.description, accountID: contact.accountID)
         })
+        // A device that has not told whether it takes calls answers too late for this menu, and in time for the next one.
+        Task { await environment.callService.refreshCallSupport(forJIDString: contact.jid.description, accountID: contact.accountID) }
+        if environment.callButtonState(jidString: contact.jid.description, accountID: contact.accountID) == .call {
+            menu.addItem(item("Call", identifier: "contact-context-call") {
+                self.openChat.calling(contact.jid.description, accountID: contact.accountID)
+            })
+        }
         menu.addItem(item("Get Info", identifier: "contact-context-get-info") {
             self.openWindow?(id: "contact-info", value: ContactInfoRef(accountID: contact.accountID, jid: contact.jid.description))
         })

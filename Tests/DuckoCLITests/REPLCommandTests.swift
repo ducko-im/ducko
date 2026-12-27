@@ -11,7 +11,7 @@ struct REPLCommandTests {
 
     @Test(arguments: [
         "", "send", "/send a hi", "Send a hi", "/add", "/reply", "/react", "/remove", "/group", "/group-add", "/group-remove", "/rename", "/approve", "/deny", "/share-status", "/ask-to-see", "/block", "/unblock", "/edit", "/retract", "/search", "/searchall", "/encrypt", "/pin", "/mute", "/omemo-devices", "/omemo-trust", "/omemo-untrust", "/omemo-verify", "/omemo-reset", "/pref", "/directed-presence", "/savefile", "/affiliate",
-        "/roster extra", "/who extra", "/profile extra", "/blocklist extra", "/transfers extra", "/connection-info extra", "/omemo-setup extra", "/pins extra", "/unregister-account extra", "/change-password extra", "help extra", "quit extra", "exit extra",
+        "/roster extra", "/who extra", "/profile extra", "/blocklist extra", "/transfers extra", "/calls extra", "/connection-info extra", "/omemo-setup extra", "/pins extra", "/unregister-account extra", "/change-password extra", "help extra", "quit extra", "exit extra",
         "/joiner room", "/join\troom", "send\ta hi", "/pm\nAlice hi", "/unknown"
     ])
     func `unrecognized forms stay unknown`(input: String) {
@@ -41,7 +41,7 @@ struct REPLCommandTests {
     @Test(arguments: [
         REPLCommand.Kind.status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic,
         .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline,
-        .cancel, .retry, .rooms, .avatar
+        .cancel, .retry, .declineCall, .rooms, .avatar
     ])
     func `optional arguments and operation usage errors remain recognized`(kind: REPLCommand.Kind) {
         #expect(REPLCommand(kind.rawValue).kind == kind)
@@ -216,6 +216,8 @@ Commands:
   /retry [jid|file]        Send a failed direct file transfer again
   /transfers               List active transfers
   /savefile <jid>          Save the last encrypted file from a chat to Downloads
+  /calls                   List open calls
+  /decline-call [id]       Decline an incoming call
   /rooms [service]         Discover available rooms
   /avatar [jid]            View avatar info (own or contact's)
   /connection-info         Show TLS connection info
