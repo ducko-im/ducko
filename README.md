@@ -5,7 +5,7 @@
 <h1 align="center">Ducko</h1>
 
 <p align="center">
-  A modern macOS XMPP client – spiritual successor to <a href="https://github.com/adium/adium">Adium</a>.
+  A native, open-source XMPP client for the Mac.
 </p>
 
 <p align="center">
@@ -15,8 +15,6 @@
 </p>
 
 ---
-
-Ducko carries forward the spirit of Adium: personality-driven and unapologetically Mac-native. Where Adium unified dozens of protocols through libpurple, Ducko starts focused on XMPP and builds outward from a modern Swift foundation.
 
 ## Install
 
@@ -29,6 +27,8 @@ brew install ducko-im/tap/ducko
 ```
 
 Homebrew also links the `ducko` command-line tool. Ducko updates itself. To update with `brew upgrade` instead, turn off automatic update checks in Settings ▸ General.
+
+Coming from Adium? File ▸ Import from Adium… brings over your XMPP accounts and chat logs.
 
 ## Getting Started
 
@@ -112,13 +112,13 @@ DuckoStatusIconHelper  (standalone)
 
 | Decision | Choice | Rationale |
 |----------|--------|-----------|
-| Platform | macOS 26+, Apple Silicon | Focus. Adium was Mac-only and beloved for it. |
+| Platform | macOS 26+, Apple Silicon | Focus on one platform and its current APIs |
 | Language | Swift 6.2 | Latest concurrency features, strict sendability |
 | Protocol | XMPP only (v1) | Start focused, expand later |
 | Build system | SwiftPM | No Xcode project. Clean, reproducible builds. |
 | Distribution | Direct (Sparkle) | No App Store sandbox constraints |
 | Persistence | SwiftData (metadata) + JSONL transcripts | Declarative metadata store; append-only message log keeps history portable |
-| UI | SwiftUI + separate windows | Adium-style multi-window UX |
+| UI | SwiftUI, Contacts and chats in separate windows | Contacts stay in view beside the chats, which are tabs in one window |
 | CLI | swift-argument-parser | Scriptable + interactive access alongside GUI |
 
 ## License

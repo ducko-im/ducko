@@ -1,6 +1,6 @@
 # Ducko
 
-A native macOS XMPP client — spiritual successor to Adium.
+A native, open-source XMPP client for the Mac.
 
 ## Tech Stack
 

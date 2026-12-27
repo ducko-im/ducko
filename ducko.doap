@@ -6,8 +6,8 @@
              xmlns:schema="https://schema.org/">
         <name>Ducko</name>
 
-        <shortdesc xml:lang="en">A modern macOS XMPP client – spiritual successor to Adium.</shortdesc>
-        <description xml:lang="en">Ducko is a modern, open-source XMPP client for the Mac. Instant messaging with Adium's soul.</description>
+        <shortdesc xml:lang="en">A native, open-source XMPP client for the Mac.</shortdesc>
+        <description xml:lang="en">Ducko is a native, open-source XMPP client for the Mac, with encrypted chats. Bring any XMPP account and say hi.</description>
 
         <homepage rdf:resource="https://ducko.im"/>
         <download-page rdf:resource="https://github.com/ducko-im/ducko/releases"/>
