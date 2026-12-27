@@ -295,7 +295,7 @@ The old folder stays beside it with its `out` captures. Then run items 1, 2 and 
 1. On the host, build the copy as in Step 2, leaving out the `Add :NSRequiresAquaSystemAppearance bool true` line. The run sets each appearance through the system, and `reference.py` refuses a copy pinned to light. Then start the VM and push the copy:
 
    ```bash
-   zsh Skills/lume-vm/scripts/vm.sh start
+   zsh Skills/lume-vm/scripts/vm.sh start &&
    zsh Skills/lume-vm/scripts/vm.sh push "$WORK/DuckoDemo.app" /Users/lume/work/DuckoDemo.app
    ```
 

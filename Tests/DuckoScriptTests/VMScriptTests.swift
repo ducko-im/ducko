@@ -5,6 +5,16 @@ import Testing
 /// from a stand-in checkout against a `lume` that records the guest commands
 /// instead of reaching a VM.
 struct VMScriptTests {
+    @Test(arguments: [true, false])
+    func `start calls a VM that already runs ready only when it was started from this checkout`(servesThisCheckout: Bool) throws {
+        let run = try runVM(["start"], servesThisCheckout: servesThisCheckout)
+        #expect(run.result.exitCode == (servesThisCheckout ? 0 : 1))
+        #expect(run.result.stdout.contains("ready") == servesThisCheckout)
+        #expect(run.result.stderr.contains("the VM is serving /elsewhere") == !servesThisCheckout)
+        // Muting it would change another session's guest.
+        #expect(run.guestCommands.contains { $0.contains("osascript") } == servesThisCheckout)
+    }
+
     @Test func `sync refuses a VM started from another checkout`() throws {
         let run = try runVM(["sync"], servesThisCheckout: false)
         #expect(run.result.exitCode == 1)

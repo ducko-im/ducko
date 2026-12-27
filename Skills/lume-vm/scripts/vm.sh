@@ -125,6 +125,8 @@ start)
     # Ready once the auto-login session's Dock runs. The guest's sound plays through the host's speakers, so it is muted.
     for _ in {1..60}; do
         if DUCKO_VM_TIMEOUT=10 guest 'pgrep -x Dock >/dev/null' >/dev/null 2>&1; then
+            # Another session can have started it since this one last looked.
+            DUCKO_VM_TIMEOUT=10 require_this_checkout
             DUCKO_VM_TIMEOUT=10 gui 'osascript -e "set volume output muted true"' >/dev/null 2>&1 || echo "$VM: could not mute the guest" >&2
             echo "$VM ready"
             exit 0

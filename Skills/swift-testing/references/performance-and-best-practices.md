@@ -196,7 +196,7 @@ Reproduce a suspected flake before fixing it, and confirm the fix the same way: 
 
 Undo the fix, or change the condition under test, and confirm that the test fails.
 
-- When the test command skips its own build, as `swift test --skip-build` does, chain it to the build with `&&`. After a failed build it otherwise runs the old binary, and its passing tests look as if they missed the change. Plain `swift test` builds first and stops on a compile error.
+- When the test command skips its own build, as `swift test --skip-build` does, start it only once the build itself exited 0. After a failed build it otherwise runs the old binary, and its passing tests look as if they missed the change. Chain the two with `&&`, and don't pipe the build, since a pipe reports the status of its last command. When the build runs in a call of its own, make it the last command there or save `$?` right after it, because a later `echo` or `grep` reports its own success instead. Plain `swift test` builds first and stops on a compile error.
 - Bound each wait that the change could leave unmet, so the test fails instead of hanging.
 - When one run tests several such changes at once, give a change that could loop or withhold an event a run of its own, since a hang hides the results of the others. When no test fails in a run with several changes, repeat them one by one.
 - Give a helper that drains work "until none is left" a round limit that records an issue. Work that restarts itself otherwise keeps it going forever.

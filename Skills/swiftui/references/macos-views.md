@@ -484,6 +484,12 @@ someNSView.addSubview(hostingView)
 - A popover closes when the view it is attached to goes away or gets a new identity, such as by `.id(…)` further out. Attach it to a container that stays while the content inside is rebuilt.
 - When a popover closes, AppKit gives the keyboard back to the view that had it before. When that view is gone by then, the window's first button gets it. Move the keyboard to a view that stays before opening the popover. `viewWillMove(toWindow:)` of the view that goes is too late, since the popover has the keyboard by then.
 
+### Esc with a popover and a text field in one window
+
+A text field or text view that has the keyboard takes Esc, and an open popover of its window stays open. Passing `cancelOperation(_:)` on closes the popover only after the field's own cancel, such as the end of a search or an edit. Put `closesPopoversOnEsc()` (`Sources/DuckoUI/Shared/View+PopoversOnEsc.swift`) on the content of every window that has both.
+
+To find a window's open popover from AppKit, collect popovers weakly on `NSPopover.willShowNotification`, since `didShowNotification` comes only after the opening animation. A popover has no window yet when `willShowNotification` arrives, so wait for the key, then take the one that `isShown` and whose `contentViewController?.view.window?.parent` is the window.
+
 ### Popovers that turn something on (camera, microphone, playback)
 
 Observed on macOS 27:
