@@ -138,7 +138,8 @@ final class CallSide {
         callee.peer = caller
         callee.expectOffer(from: caller.jid)
         caller.place(to: callee.jid)
-        try await eventually { caller.media.isStable && caller.media.applied.count == 1 }
+        // The caller's result for the acceptance is queued before the engine takes the answer, but can be sent after it.
+        try await eventually { caller.media.isStable && caller.media.applied.count == 1 && caller.sent.last == "result" }
         for side in [caller, callee] {
             side.sent = []
             side.sentIDs = []

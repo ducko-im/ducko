@@ -47,7 +47,7 @@ enum CallNegotiationVideoTests {
             second.turnCameraOn()
             try await eventually { second.isShowing && second.lastSaid == "unmute 1" }
 
-            #expect(first.sent.filter { $0 != "result" } == ["content-add 1", "unmute 1"])
+            try await eventually { first.sent.filter { $0 != "result" } == ["content-add 1", "unmute 1"] }
             #expect(second.sent.filter { $0 != "result" } == ["content-accept 1", "mute 1", "unmute 1"])
             #expect(caller.media.videos == ["1"] && callee.media.videos == ["1"])
             expectNoTrouble(caller, callee)
@@ -65,8 +65,7 @@ enum CallNegotiationVideoTests {
             caller.isHeld = false
             callee.isHeld = false
 
-            try await eventually { caller.isShowing && callee.isShowing }
-            #expect(caller.sent.contains("tie-break"))
+            try await eventually { caller.isShowing && callee.isShowing && caller.sent.contains("tie-break") }
             #expect(callee.sent.count { $0.hasPrefix("content-add") } == 1)
             #expect(caller.media.videos == ["1"] && callee.media.videos == ["1"])
             #expect(caller.problems.isEmpty && callee.problems.isEmpty)
@@ -147,7 +146,7 @@ enum CallNegotiationVideoTests {
             caller.turnCameraOff()
 
             #expect(caller.media.shownCamera == nil)
-            try await eventually { caller.sent.last == "mute 1" }
+            try await eventually { caller.lastSaid == "mute 1" }
             await hold.signal()
             expectNoTrouble(caller, callee)
         }
@@ -270,8 +269,8 @@ enum CallNegotiationVideoTests {
                 side.clock.advance(by: .seconds(31))
             }
 
-            try await eventually { side.problems == [.unusable] }
-            #expect(side.sent.last == "content-reject 1")
+            // The rejection is queued before the problem is reported, but can be sent after it.
+            try await eventually { side.problems == [.unusable] && side.sent.last == "content-reject 1" }
             #expect(side.media.shownCamera == nil)
             #expect(side.peerPicture == nil)
             expectNoTrouble(side)
@@ -361,7 +360,7 @@ enum CallNegotiationVideoTests {
             try await eventually { caller.isShowing }
 
             caller.negotiation?.restartICE()
-            try await eventually { caller.sent.last == "restart caller2" && callee.sent.last == "result" }
+            try await eventually { caller.lastSaid == "restart caller2" && callee.sent.last == "result" }
             callee.find("callee2")
 
             try await eventually { caller.media.peerUfrags == ["callee2"] }
@@ -470,8 +469,7 @@ enum CallNegotiationVideoTests {
 
             try peer.send("content-remove", CallXML.reference("0"))
 
-            try await eventually { side.failures.map(\.condition) == [.success] }
-            #expect(side.sent.last == "result")
+            try await eventually { side.failures.map(\.condition) == [.success] && side.sent.last == "result" }
         }
 
         @Test(arguments: ["content-remove", "content-modify"])

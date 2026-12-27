@@ -111,9 +111,8 @@ enum CallNegotiationScreenTests {
             try await eventually {
                 [caller, callee].allSatisfy { side in
                     side.isShowing == (side.camera != nil) && side.isSharing == (side.screen != nil) && side.negotiation?.isWorking == false
-                }
+                } && caller.sent.contains("tie-break")
             }
-            #expect(caller.sent.contains("tie-break"))
             #expect(caller.media.videos.count == (crossing == .screens ? 1 : 2))
             #expect(caller.media.videos == callee.media.videos)
             for (own, other) in [(caller, callee), (callee, caller)] where own.screen != nil && other.screen != nil {

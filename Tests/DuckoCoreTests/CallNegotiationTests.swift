@@ -53,9 +53,7 @@ enum CallNegotiationTests {
             try callee.send("session-accept", CallXML.bundle + CallXML.audio(setup: "active"))
             try callee.send("transport-info", CallXML.update("peer1", candidates: 1))
 
-            try await eventually { side.sent.count { $0 == "result" } == 5 }
-
-            #expect(side.media.candidates.count == 201)
+            try await eventually { side.sent.count { $0 == "result" } == 5 && side.media.candidates.count == 201 }
         }
 
         @Test
@@ -148,8 +146,7 @@ enum CallNegotiationTests {
             try caller.answer(side.requestID(of: "restart side2"))
             try caller.send("transport-info", CallXML.update("peer2", candidates: 1))
 
-            try await eventually { side.media.candidates == ["peer2"] }
-            #expect(side.sent.suffix(2).sorted() == ["candidate side2", "result"])
+            try await eventually { side.media.candidates == ["peer2"] && side.sent.suffix(2).sorted() == ["candidate side2", "result"] }
             #expect(side.media.isStable)
             expectNoTrouble(side)
         }
@@ -216,10 +213,9 @@ enum CallNegotiationTests {
             try caller.send("transport-info", CallXML.update("peer2"))
             try caller.send("transport-info", CallXML.update("peer1", candidates: 1))
 
-            try await eventually { side.sent.count == before + 2 }
+            try await eventually { side.sent.count == before + 2 && side.media.candidates == ["peer1"] }
             #expect(side.sent.suffix(2) == ["feature-not-implemented", "result"])
             #expect(side.media.calls == [.applyOffer, .makeAnswer])
-            #expect(side.media.candidates == ["peer1"])
         }
 
         @Test
@@ -306,8 +302,9 @@ enum CallNegotiationTests {
                 try await eventually { side.clock.pendingCount == 1 }
                 side.clock.advance(by: .seconds(31))
             }
-            try await eventually { side.media.calls.last == .rollBack && side.media.isStable }
-            #expect(side.sent.contains("candidate side2") == (failure == .noCredentials))
+            try await eventually {
+                side.media.calls.last == .rollBack && side.media.isStable && side.sent.contains("candidate side2") == (failure == .noCredentials)
+            }
 
             side.negotiation?.restartICE()
             try await eventually { side.sent.last == "restart side3" }
