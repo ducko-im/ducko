@@ -222,6 +222,10 @@ SwiftUI controls bridge to accessibility in ways that defeat naive synthetic aut
 - **AppleScript text comparison follows collation.** `is`, `starts with` and `is in` ignore case and equate "ß" with "ss". Even inside `considering case, diacriticals, hyphens, punctuation, white space`, they equate hiragana with katakana, fullwidth with ASCII letters, and a precomposed letter with its decomposed form. For an exact match, compare `id of` the two texts, their code points.
 - **System Events `keystroke` types a character the active keyboard layout cannot produce as "a"** (observed with Greek letters on a Latin layout). For arbitrary text, post Unicode key events to the app's PID instead (see "Auto-focusing fields" above); setting `AXValue` works only where no SwiftUI binding has to update. Read the field back before submitting.
 
+## Try Out Notification Center
+
+To see how `UNUserNotificationCenter` behaves, use a small app with a bundle ID of its own. Request `[.alert, .provisional]`, which macOS grants without a prompt and which delivers straight to Notification Center, without a banner. On macOS 27.0.1, the first run of a new bundle failed with `UNErrorDomain` code 1, "Notifications are not allowed for this application", and the second worked, so run it again before looking for a cause. A later process of the same bundle ID could list and remove the notifications an earlier one had posted.
+
 ## Additional Resources
 
 - Full Peekaboo CLI reference: `peekaboo --help` or `peekaboo <subcommand> --help`
