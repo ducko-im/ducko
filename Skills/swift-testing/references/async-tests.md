@@ -316,6 +316,10 @@ Bound the sequence with `prefix(_:)` or a break condition so the test terminates
 }
 ```
 
+A helper that reads a stream until an event matches throws away every event before the match. To wait for two events in order, collect everything up to the second in one pass and assert on the collection. Two waits in a row on the same stream are safe only when the second event cannot arrive before the first, for example because the test triggers it after seeing the first.
+
+To test that an input produces no event, send it, then send a second input that is known to produce one. Collect until that event arrives and assert that it is the only one. This is deterministic only where the code handles its inputs one after another and the stream keeps their order. When each input is handled in its own task, the unwanted event can still come after the known one. Waiting for a timeout and catching its error is slower, and passes by mistake when the `catch` also takes the error that reports the unexpected event.
+
 
 ## Testing cancellation
 

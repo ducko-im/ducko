@@ -307,3 +307,5 @@ struct StubAdminWorldRouter: AdminWorldRouter {
 ```
 
 Make every protocol requirement `async`. Actor-isolated methods automatically satisfy `async` requirements via cross-actor isolation hops; `nonisolated` is only needed for non-`async` requirements, which forces actor-isolated state out of reach. Keep the protocol surface narrow — only the methods the consumer actually calls — so the stub stays small.
+
+When a protocol extension supplies an `async` default for a requirement, declare the actor's own method `async` too. A synchronous one still satisfies the requirement, so calls through `any Protocol` reach it. But `await actor.f()` on the concrete type picks the extension's default and returns its value without a warning.

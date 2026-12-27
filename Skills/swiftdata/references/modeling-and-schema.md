@@ -20,6 +20,8 @@ Use `@Attribute(...)` to override default behavior when needed:
 
 Prefer explicit annotations only where behavior differs from defaults.
 
+For a new attribute that holds a `UInt32` value, prefer `Int64` and convert it where the record is read and written. A `UInt32` attribute works (macOS 27.3), but large values are stored as negative numbers, which misleads when you inspect the store with `sqlite3`. Leave an existing `UInt32` attribute as it is, since changing its type is a migration.
+
 ## Unique and Index Macros (iOS 18+)
 
 For iOS 18+ targets, prefer freestanding macros at model scope:
@@ -41,6 +43,8 @@ Notes:
 - Use enums (`Codable`) when related data is static and app-defined.
 - Set `inverse` explicitly when clarity matters.
 - Treat delete rules as domain rules, not implementation details.
+- When a child must have a parent, throw if the parent isn't found instead of saving the child with a nil relationship, which SwiftData accepts.
+- Rows with a nil parent can also come from two processes saving to one store at the same time, or from a parent deleted under `.nullify`. A fetch that matches the parent by an attribute, such as its ID, skips them, so `sqlite3` can count more rows than the app lists. Find them with a predicate that compares the relationship to nil, or in `sqlite3` by an empty foreign-key column (`Z<NAME>`), before you treat the extra rows as duplicates.
 
 ## Transient Data
 

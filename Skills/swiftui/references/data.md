@@ -28,6 +28,7 @@ Reading several properties from one `@Observable` object is not itself a reason 
 ## Bindings
 
 - Prefer bindings projected from `@State`, `@Binding`, or `@Bindable`, including key-path bindings, over `Binding(get:set:)` in `body`. Closure bindings can add allocations and comparison problems that cause unnecessary updates. For conversions or lookups, expose a writable computed model property such as `$model.distanceInMiles`; for a parameterized lookup, use a labeled subscript such as `$model[quantityFor: product]`.
+- The exception is a control, such as a `Picker`, whose value also changes from outside and whose side effects must run only for the user's own choice. Use `Binding(get:set:)` there: the getter shows outside changes, and a change made directly to the model does not run the setter. An `onChange()` on the value would run for both, for example sending a change that came from a server back to it.
 - Preserve behavior when refactoring bindings. A setter handles writes through that binding, including equal-value assignments; `onChange()` responds to observed value changes, including programmatic changes. Do not substitute one for the other without checking effects. Leave a custom binding intact when an equivalent replacement is unclear.
 - If the user needs to enter a number into a `TextField`, bind the `TextField` to a numeric value such as `Int` or `Double`, then use its `format` initializer like this: `TextField("Enter your score", value: $score, format: .number)`. Apply either `.keyboardType(.numberPad)` (for integers) or `.keyboardType(.decimalPad)` (for floating-point numbers) as appropriate. Using the modifier alone is *not* sufficient.
 
@@ -39,6 +40,16 @@ Reading several properties from one `@Observable` object is not itself a reason 
 - In mutable collections displayed by `ForEach`, `List`, or `Table`, identity must come from the element. Indices and offsets describe positions, so inserts, deletes, moves, and filtering can reset row state and disrupt animations. Avoid `ForEach(books.indices, id: \.self)` and `enumerated()` identified by `\.offset`. `ForEach(books.enumerated(), id: \.element.id)` is correct on macOS 26+; fixed ranges and constant collections are not a problem.
 - Allocate an element's identity when storing the element, not while evaluating `body`. For example, mapping labels to fresh `Bookmark` values inside `ForEach` recreates every row if each initializer generates a UUID. A stored `let id = UUID()` is valid when its containing value survives body evaluations in `@State` or a model.
 - Use a compact, immutable key to identify objects. Avoid `id: \.self` for a full struct, which hashes every field for every row on updates; reserve it for small unique values such as integers, UUIDs, URLs, or short strings. Do not derive identity from editable fields, such as `var id: String { caption }`: changing the caption then replaces the row and loses focus or selection.
+
+
+## Edit forms over data that changes elsewhere
+
+- A form's `@State` is a snapshot from when it opened. When saving, compare each field with its opening value, not with the live one. Otherwise a value that the app or a server changed in the meantime looks like the user's edit, and saving undoes the change. Where every control can save its own field as it changes, the problem doesn't arise.
+- When saving must refuse because the stored record has changed, keep two values apart. The baseline is the record as it was when editing began. Each field's seed is the value the field was filled with.
+  - Refuse when the stored record differs from the baseline, then adopt the stored record as the new baseline.
+  - On adopting, first compare each field with its seed, and drop the seed for good where the two differ. Such a field stays the user's through later refusals, even when they type the old value back.
+  - Then set each field that still has a seed, and that seed, to the adopted record's value.
+  - Adopt only a record with the same identity. When it was replaced by another, keep refusing.
 
 
 ## SwiftData

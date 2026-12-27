@@ -64,4 +64,4 @@ custom_rules:
     # regex literal or a test name passes. An extended `#/…/#` regex literal is still flagged.
     regex: '@unchecked\b'
     match_kinds: [attribute.builtin]
-    message: "Make the type checked Sendable: use an actor, value types, a lock-held state (Mutex/OSAllocatedUnfairLock), or `sending` (AGENTS.md › Code Conventions)."
+    message: "Make the type checked Sendable: use an actor, value types, a lock-held state (Mutex/OSAllocatedUnfairLock), or `sending`."

@@ -19,6 +19,9 @@
 - Manually created contexts are not implicitly configured the same way; set `autosaveEnabled` if needed.
 - Use explicit `try context.save()` when operation boundaries must be deterministic.
 - Use `transaction { ... }` for grouped mutations followed by save.
+- When `save()` fails and the context lives on, call `context.rollback()` before rethrowing if a caller may retry. The unsaved inserts and changes otherwise stay in the context, and a later save can still write them. Later fetches return them too, because `FetchDescriptor.includePendingChanges` defaults to true, so a retry takes them for stored rows. `rollback()` discards every pending change in the context and empties the undo stack, so give such writes a context of their own rather than calling it on a `mainContext` that holds unrelated edits.
+- Test a failed save against a real store: write the rows through a normal container, then open a second one on the same file with `ModelConfiguration(url: storeURL, allowsSave: false)`. Its saves throw and leave their changes pending, so the test can check that the rollback restored the rows. Test the callers' error handling with a test double of the app's persistence layer that throws.
+- No safe way was found to force a `save()` that throws in a running app (tried 2026-12-15). An SQLite trigger that aborts the update makes Core Data trap instead of throwing, and locking the files with `chflags uchg` has no effect while the app holds them open.
 
 ## Insert, Update, Delete
 

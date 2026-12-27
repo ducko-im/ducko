@@ -1,6 +1,7 @@
 -- Seeds the integration suites' baseline on ducko.test, whose data the reset has just deleted. fixture-guest.sh runs
 -- it inside Prosody through `prosodyctl shell`, so it writes through Prosody's own account, roster, PEP and MUC APIs.
--- It returns "seeded", or raises an error naming the step that failed.
+-- It returns "seeded", or raises an error naming the step that failed. A XEP-0227 import can't replace it, because
+-- `mod_storage_xep0227` reads only `prosody.paths.data`, which Prosody's migrator doesn't set from its own config.
 local um = require "prosody.core.usermanager";
 local rm = require "prosody.core.rostermanager";
 local st = require "prosody.util.stanza";

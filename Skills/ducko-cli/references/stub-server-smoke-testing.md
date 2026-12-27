@@ -23,6 +23,15 @@ Failures exit 1 with `Error: <summary>[: <reason>]`. `account check-registration
 5. Log every byte string sent and received, so a surprising result can be traced to what actually went over the wire.
 6. Hold the socket open until the client closes it, with a socket timeout so the stub never lingers.
 
+## Stage a Connect That Fails or Hangs
+
+This needs no stub. Add the account with `--no-connect` and one of these endpoints as its `--host` and `--port`:
+
+- **Fails at once:** a closed port on `127.0.0.1`. In an integration test, take the port from `CLIProcess.reserveClosedLoopbackPort()`. A command that connects exits 1 with `Error: Could not connect to the server: The connection was refused`.
+- **Hangs:** a listener on `127.0.0.1` that accepts the connection and never writes. The client stays connecting until a signal ends it or its sign-in timeout does, 60 seconds by default. In an integration test, use `LoopbackStallServer` and await its `waitForAcceptedConnection()` before sending a signal: DuckoCLI's `presence` hold installs its signal handling before it connects.
+
+`192.0.2.1` doesn't work for the hang. A machine without a route to it fails at once, and with one the connection is never accepted and times out after 30 seconds.
+
 ## Pair Negative Scenarios with a Control
 
 A rejection only means something when a control that differs in the dimension under test reaches the code beyond it. For example, a stub that answers `<starttls/>` with `<proceed xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>` plus an injected `<message>` in one send expects `Secure connection failed: The server sent unexpected data after agreeing to start TLS`. Its control sends only the `<proceed/>`, so the client starts a real TLS ClientHello. Answering that with non-TLS junk such as `HTTP/1.1 400 Bad Request\r\n\r\n` yields a handshake reason (e.g. `Secure connection failed: record overflow`), which proves the upgrade was reached.

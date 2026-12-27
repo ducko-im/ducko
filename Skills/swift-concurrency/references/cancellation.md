@@ -117,6 +117,22 @@ await withTaskCancellationHandler {
 Checking `Task.isCancelled` outside the mutex creates a race where cancellation arrives between the check and the state store.
 
 
+## Permit granted to a cancelled waiter
+
+An actor that hands out permits can't clean up inside `onCancel`, which is synchronous, so it starts a `Task` that removes the waiter. That task has no fixed order against `release()`. When `release()` runs first, it resumes the cancelled waiter normally, and the waiter goes on to run cancelled work.
+
+Have the removal resume the waiter by throwing `CancellationError`, so that a normal return always means it holds a permit. After `withTaskCancellationHandler` returns normally, check again and hand the permit back:
+
+```swift
+if Task.isCancelled {
+    release()
+    throw CancellationError()
+}
+```
+
+No test through the public API can force this branch, because the order of the removal task and `release()` isn't under its control. Test cancelling while the permit is still held, and check this branch by reading it.
+
+
 ## Broken cancellation patterns
 
 **Catching and ignoring `CancellationError`:**

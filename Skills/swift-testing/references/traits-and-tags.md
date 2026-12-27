@@ -48,6 +48,15 @@ func ciOnlySmokeTest() {
 }
 ```
 
+`.enabled(if:)` takes a synchronous condition. For one that must await something, pass a closure:
+
+```swift
+@Test(.enabled("Needs the upload service") { await server.offersUpload() })
+func uploadsFile() async throws {
+    // …
+}
+```
+
 ## Availability
 
 - Use `@available` on tests when entire behavior is OS-gated.

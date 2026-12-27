@@ -154,6 +154,16 @@ let fetched = try await repo.findByName("nonexistent")
 
 On a toolchain that rejects the first form with `errors thrown from here are not handled`, use the `let` binding.
 
+The same error appears when the only `try` in a closure is inside `#expect`, because the macro hides it from the inference that makes the closure throwing. Write out the closure's effects:
+
+```swift
+try await withTemporaryDirectory { directory async throws in
+    #expect(try load(from: directory) == 1)
+}
+```
+
+When the helper is generic over the closure's result, nothing around the call fixes that type, and the closure has several statements, write the return type too (`directory async throws -> String? in`). A `return nil` otherwise fails with `'nil' requires a contextual type`, or with `'nil' is not compatible with closure result type 'String'` after an earlier `return` of a non-optional value.
+
 ## Do / Don't
 
 - Do use `#require` when later checks depend on a value.

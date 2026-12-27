@@ -313,7 +313,7 @@ TextField("Username", text: $model.username)
     }
 ```
 
-Use `onChange()` when saving should follow changes to the username, including programmatic changes. Equal-value assignments will not trigger a save.
+Use `onChange()` when saving should follow every change to the username, including programmatic changes. Equal-value assignments will not trigger a save. When only the user's own edits may save, keep the custom binding.
 
 ### Summary
 
@@ -330,7 +330,7 @@ End of example.
 
 - [references/api.md](references/api.md) — updating code for modern API, the deprecated code it replaces, and toolbars.
 - [references/views.md](references/views.md) — view structure, composition, animation, reordering, and swipe actions.
-- [references/data.md](references/data.md) — data flow, shared state, and property wrappers.
+- [references/data.md](references/data.md) — data flow, shared state, property wrappers, and edit forms over data that changes elsewhere.
 - [references/navigation.md](references/navigation.md) — navigation using `NavigationStack`/`NavigationSplitView`, plus alerts, confirmation dialogs, and sheets.
 - [references/design.md](references/design.md) — guidance for building accessible apps that meet Apple's Human Interface Guidelines.
 - [references/accessibility.md](references/accessibility.md) — Dynamic Type, VoiceOver, Reduce Motion, and other accessibility requirements.
@@ -349,7 +349,7 @@ End of example.
 ### Modern APIs
 
 - [references/modern-apis.md](references/modern-apis.md) — modern API usage and deprecated replacements.
-- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations, keeping a file extension visible in a cut-off name, measuring text height, probing `Text` layout off-screen (fit beside the last line, line extents, hyphenation on macOS), rendering the app's own views to images.
+- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations, finding every match in long or untrusted text, `AttributedString` ranges, importing HTML, keeping a file extension visible in a cut-off name, measuring text height, probing `Text` layout off-screen (fit beside the last line, line extents, hyphenation on macOS), rendering the app's own views to images.
 - [references/localization.md](references/localization.md) — localizing user-facing text, String Catalogs, `bundle: #bundle` for package targets, `LocalizedStringResource`.
 
 ### Lists, scrolling, sheets, navigation patterns
@@ -361,7 +361,7 @@ End of example.
 ### Performance
 
 - [references/performance-patterns.md](references/performance-patterns.md) — performance optimization techniques and anti-patterns.
-- [references/image-optimization.md](references/image-optimization.md) — `AsyncImage`, image downsampling, optimization, SF Symbols (variants, switching state symbols in place).
+- [references/image-optimization.md](references/image-optimization.md) — `AsyncImage`, image downsampling, optimization, truncated images, link preview pictures (`LPMetadataProvider` memory and timeout), SF Symbols (variants, switching state symbols in place).
 
 ### Animations
 
@@ -404,7 +404,7 @@ End of example.
 - [references/components/macos-settings.md](references/components/macos-settings.md) — macOS Settings scene patterns.
 - [references/components/matched-transitions.md](references/components/matched-transitions.md) — matched geometry transitions.
 - [references/components/media.md](references/components/media.md) — media playback components.
-- [references/components/menu-bar.md](references/components/menu-bar.md) — macOS menu bar components.
+- [references/components/menu-bar.md](references/components/menu-bar.md) — macOS menu bar components, and what an item of a `Menu` or a menu-style `MenuBarExtra` can draw.
 - [references/components/theming.md](references/components/theming.md) — theming and appearance.
 - [references/components/title-menus.md](references/components/title-menus.md) — title bar menus.
 - [references/components/top-bar.md](references/components/top-bar.md) — top bar patterns.

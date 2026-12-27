@@ -160,6 +160,17 @@ let filtered = items.filter { $0.contains(searchText) }
 
 **Why**: `localizedStandardContains()` handles case-insensitive, diacritic-insensitive matching appropriate for user-facing search.
 
+### Finding Every Match in Long or Untrusted Text
+
+Measured on macOS 27.0.1 with Foundation probes on 2026-10-08. Measure again before you rely on a number.
+
+- To step through the matches, call `range(of:options:range:locale:)` with `[.caseInsensitive, .diacriticInsensitive]` and `.current`. It gives the same results as `localizedStandardContains()`. `localizedStandardRange(of:)` takes no range to continue from, so a loop over it copies the rest of the text at every match (0.90 s against 0.015 s for 12,000 matches in 134,000 characters).
+- Limit the size of a single character: before searching, replace each `Character` over 64 code points with a single stand-in such as U+FFFC. The search with a locale is quadratic over one `Character` made of thousands of code points: 0.8 s at 20,000 combining accents. With that limit it stayed at about 0.01 s per 200 KB.
+- Dropping the locale is no way around that. It is quadratic on other input (marks of different combining classes in turn, `NSString`-backed strings), and it doesn't find a keyword that ends inside a character, such as "राम" in "रामायण".
+- Treat a keyword that contains NUL or consists only of combining marks as not found, without searching. NUL, or marks from mixed scripts, can make the search return a range past the end, which traps on conversion to `Range<String.Index>`. `localizedStandardContains()` traps on the same input. Other marks alone can return an empty range, which keeps a loop from advancing.
+- The locale search folds digits ("2" finds "m²") only in texts of up to 64 UTF-16 units.
+- A match can begin or end inside a `Character`. To widen it, walk one index forward over character boundaries, carrying it on from match to match instead of starting over for each. `rangeOfComposedCharacterSequences(for:)` rereads a run of flags from its start at every match, and it doesn't treat CR LF as one sequence.
+
 ### Case-Insensitive Comparison
 
 ```swift
@@ -228,6 +239,21 @@ This is a paragraph with **bold** text.
 - Item 2
 """)
 ```
+
+### Attribute Ranges
+
+`AttributedString` applies attributes per code point, so a range that covers part of a character colors part of it. Reading the run back through `.characters` shows the whole character and hides that, so compare through `.unicodeScalars` in tests. Indices taken before a `mergeAttributes` are not valid afterwards. Convert each `Range<String.Index>` with `Range(_:in:)` against the current value.
+
+### Importing HTML
+
+`AttributedString` has no HTML initializer. On the main thread, import with `NSAttributedString(data:options:documentAttributes:)` and the options `.documentType: NSAttributedString.DocumentType.html` and `.characterEncoding: String.Encoding.utf8.rawValue`, then convert. Without the encoding, UTF-8 text beyond ASCII comes out garbled. Apple documents that a call from a background thread times out. Import each string once and keep the result, never in `body`: the first import in a process took 0.6 s, and later ones about 17 ms each for a single line (2026-12-27). Observed on macOS 27.3:
+
+- A bare newline in prose becomes a space, and `<br>` becomes a newline, also inside `<pre>`.
+- `<code>` and `<pre><code>` both come out as a Courier run with the `.monoSpace` symbolic trait, and nothing else marks code. Text whose `font-family` is monospaced has that trait too, so trust it only where the markup contains `<code`.
+- A `<pre>` run includes the line breaks around it, and inline code directly beside it joins the same run. Detect a code block by whole lines, not by runs.
+- Emoji and CJK characters inside code stay in the Courier run, since font fallback happens when the text is drawn.
+
+The import runs in a helper process, so in a sandboxed shell it fails with Cocoa error 4099 ("Sandbox restriction"). Run such probes and tests outside that sandbox.
 
 ## Truncation
 

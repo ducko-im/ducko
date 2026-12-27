@@ -53,6 +53,70 @@ Skipping is enough for a stale load, but not for a stale write to the source beh
 
 Before fixing the first such race, list every path that writes the state or starts a load, including the refused, failed and cancelled ones. Check the generation in each one that resumes from an await, and bump it in each one that makes loads already under way outdated.
 
+A method that checks its generation, awaits a write and then calls a separate reload method is not covered by its own check. The reload captures a fresh generation on entry, so a purge that landed during the write looks unchanged to it, and it publishes for state that is gone. Check the caller's original generation again right before the call, or pass it into the reload.
+
+
+## Guarding a long operation with a new state case
+
+**Failure:** To keep `disconnect()` from running twice, a `.disconnecting` case is added to the state enum and set at the start. Every method that guards on `case .connected` now rejects the calls that `disconnect()` itself still makes, such as a goodbye message. When such a call is wrapped in `try?`, it is skipped without a trace.
+
+**Fix:** Keep the state enum as it is and mark the operation with a `Bool`. On an actor, a check and set with no `await` between them is atomic:
+
+```swift
+guard !teardownStarted else { return }
+teardownStarted = true
+```
+
+When the instance never comes back from the operation, never reset the flag. Set it in every method that can start the operation, before that method's first teardown `await`. An error handler that reaches the teardown another way, or a callback the teardown itself calls, otherwise starts a second one.
+
+To tell whether a teardown has begun, check that flag. Where there is none, check a field that the teardown clears before its first `await`. The state it sets last still shows the old value while the teardown is suspended.
+
+
+## Snapshot under one lock, mutation under a second
+
+**Failure:** Code copies an entry out of lock-guarded state, takes the lock again to change the entry, then acts on the copy. Between the two locks the entry can be removed and a different one stored under the same key. Checking `items[key] != nil` in the second lock doesn't notice that, so the code changes the new entry and acts on the old one's fields.
+
+**Fix:** Look up, validate, mutate and copy out what the next step needs in a single `withLock`. Return a small enum and do the async work outside the lock:
+
+```swift
+enum Resolution { case notFound, rejected, send(to: Peer) }
+
+let resolution = state.withLock { state -> Resolution in
+    guard let item = state.items[key] else { return .notFound }
+    guard item.accepts(change) else { return .rejected }
+    state.items[key]?.apply(change)
+    return .send(to: item.peer)
+}
+```
+
+
+## Restoring the previous state after a failed attempt
+
+**Failure:** A method publishes a transient state such as `.connecting` before its first `await`, and restores the previous state when it fails. A newer attempt captured the older attempt's `.connecting` as its previous state, so restoring it leaves `.connecting` showing with nothing running. The restore can also overwrite a state that someone else set in the meantime.
+
+**Fix:** On failure, write a terminal state (failed, or idle when cancelled), and only when both hold: this attempt is still the current one, and the state is still the transient value it published. Whoever cancels or replaces an attempt publishes their own state. When auditing, list every writer of the state and every exit of the method that publishes it.
+
+
+## In-flight work bringing back a deleted entity
+
+**Failure:** A delete completes while another task, suspended at an `await`, still holds a copy of the entity. That task resumes and saves its copy, and the entity is back. Actor isolation prevents the data race but not this interleaving.
+
+**Fix:** Guard every path that writes the entity, not only the reported one:
+
+- **Store:** update the row only if it still exists, as one call isolated to the store, in place of an upsert. A fetch followed by an upsert across two `await`s leaves the gap open.
+- **Cache:** change the cached entry in place when it is still there. Publishing a freshly fetched list can put back a row deleted during the fetch.
+- **Child data appended before its parent record is updated:** check that the parent exists after the appends, and delete what they recreated when it doesn't. A check before them proves nothing about the time they take.
+- **Delete order:** delete child data before the record that leads to it, so that a failed child delete leaves the record for a retry. Delete the child data once more after the record is gone, because an append that ran between the two deletes still found its parent.
+
+To test it without sleeps, hold the write at a gate in the test double, delete the entity from the store only, open the gate and await the pending tasks. Assert that there was at least one pending task, or the test also passes when none is started.
+
+
+## Long operation that lost its entity to another one
+
+**Failure:** An operation waits a long time, for example for a browser sign-in, and then changes a session that the user has meanwhile connected, disconnected or removed. Judging this from the error type, from an attempt ID or from a cleared marker gets cases wrong. The operation's own dropped connection can throw `CancellationError` too, and an automatic retry of its own connection gets a new attempt ID although nobody took the session over.
+
+**Fix:** Keep a per-key counter of requested changes. Every entry point that the user or another operation calls to start or end a session raises it; automatic retries don't. The operation records the counter when it starts and adds one for each change it requests itself. After every `await`, and before each step that changes the session, its rollback included, it checks that the counter matches and the entity still exists. When it doesn't match, the operation cleans up only what it created itself and throws `CancellationError`. It leaves the session and shared markers alone, since they may belong to the newer owner.
+
 
 ## Continuation resumed zero times
 
@@ -66,6 +130,8 @@ Before fixing the first such race, list every path that writes the state or star
 **Failure:** Two callbacks (e.g., a success handler and a cancellation handler) both resume the same continuation. `CheckedContinuation` traps at runtime; `UnsafeContinuation` causes undefined behavior.
 
 **Fix:** Restructure the callback wiring so only one path can reach the continuation. If that isn't possible, guard with a `Bool` flag or use an `actor` to serialize access. Always default to `CheckedContinuation` so double resumes surface immediately during development and testing. Watch for delivery that hops into a new `Task`. A snapshot of waiters taken before the hop is stale by the time the task runs, because a timeout, a teardown or a second event may already have resumed one. Re-check that the waiter is still registered inside the task before resuming it.
+
+A stored continuation needs an ID only when its slot can be filled again, because a late timeout from an earlier waiter could otherwise resume a newer one. For a slot filled at most once per instance, have each resolver return when the slot is `nil`, clear it before resuming, and cancel the timeout. An ID there is dead code. If a resolver can run before the slot is filled, record that it ran and check that when storing the continuation (see "Early cancellation trap" in `cancellation.md`).
 
 
 ## Unstructured tasks in a loop

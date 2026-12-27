@@ -407,6 +407,27 @@ func createArticle(title: String) -> sending Article {
 
 Transfers ownership to caller's region.
 
+### Closure parameters
+
+A helper that only runs its closure in place, such as a polling helper or one that sets up and tears down a resource, needs no `sending`. Declare both the helper and the closure `nonisolated(nonsending)`, so the closure stays in the caller's isolation. A `@MainActor` caller's closure can then change its own class's properties, and such helpers nest:
+
+```swift
+nonisolated(nonsending) func withBoth<T>(
+    _ body: nonisolated(nonsending) (A, B) async throws -> T
+) async throws -> T {
+    try await withA { a in try await withB { b in try await body(a, b) } }
+}
+```
+
+Use a `sending` closure where the helper hands it to another isolation. A nonisolated helper that takes `sending () async -> Bool` accepts a closure from a `@MainActor` caller without `@Sendable` on the closure or `@MainActor` on the helper.
+
+A closure can capture a `sending` parameter and be passed as `sending` itself, but only one level deep. A second `sending` closure nested inside the first fails (`SendingClosureRisksDataRace`), because it captures a value the outer closure already holds.
+
+To unit-test a helper with a `sending` closure from a `@MainActor` test:
+
+- Capture a plain non-`Sendable` class that the test creates. The closure is nonisolated, so it can't change a property of a `@MainActor` class directly.
+- Assert on the helper's return value. Reading the captured object after the call can fail with "sending value of non-Sendable type … risks causing data races".
+
 > **Course Deep Dive**: This topic is covered in detail in [Lesson 4.8: Understanding region-based isolation and the sending keyword](https://www.swiftconcurrencycourse.com?utm_source=github&utm_medium=agent-skill&utm_campaign=lesson-reference)
 
 ## Global Variables

@@ -192,6 +192,22 @@ Reproduce a suspected flake before fixing it, and confirm the fix the same way: 
 - Measure with nothing else building or testing on the machine; a concurrent run inflates bounded waits and turns timing-sensitive tests flaky.
 - When unrelated suites time out together at the same bounded limit, suspect machine load before the code: a concurrent build, or CPU-heavy tests in the same run (key derivation, large parameterized vectors). If a CPU-heavy suite pushes tight deadlines elsewhere past their limit, mark it `@Suite(.serialized)` with a comment saying why.
 
+## 10) Check that a test can fail
+
+Undo the fix, or change the condition under test, and confirm that the test fails.
+
+- When the test command skips its own build, as `swift test --skip-build` does, chain it to the build with `&&`. After a failed build it otherwise runs the old binary, and its passing tests look as if they missed the change. Plain `swift test` builds first and stops on a compile error.
+- Bound each wait that the change could leave unmet, so the test fails instead of hanging.
+- When one run tests several such changes at once, give a change that could loop or withhold an event a run of its own, since a hang hides the results of the others. When no test fails in a run with several changes, repeat them one by one.
+- Give a helper that drains work "until none is left" a round limit that records an issue. Work that restarts itself otherwise keeps it going forever.
+
+Make a test's input the way its real producer makes it, then confirm that it holds the condition under test. A hand-made stand-in can lack the property the check looks at, so the test can never fail, or can fail for a reason that never occurs in practice.
+
+## 11) End a hung run and find the failures
+
+- End a run that hangs with SIGINT, for example `timeout -s INT -k 30 <seconds> swift test …`. `swiftpm-testing-helper` runs in a process group of its own, so a SIGTERM or SIGKILL to `swift test` or its group leaves the helper running (Swift 6.4). After such a run, look for one with `pgrep -fl swiftpm-testing-helper`, and kill it only when its arguments name this package's build folder.
+- In the output, search for `Test .* failed after` rather than for a marker symbol. Only a test with a display name or a raw identifier is printed in quotes, and a parameterized one has `with N test cases` before `failed`. To see which arguments failed, search for `recorded an issue with`, since a failing case has no "failed" line of its own.
+
 ## Quick do / don't
 
 - Do optimize for determinism first, then speed.

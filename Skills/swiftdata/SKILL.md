@@ -243,7 +243,7 @@ End of example.
 
 - [references/core-rules.md](references/core-rules.md) — autosaving, relationships, delete rules, property restrictions, and FetchDescriptor optimization.
 - [references/modeling-and-schema.md](references/modeling-and-schema.md) — `@Model` shape, attributes, uniqueness, indexing strategy.
-- [references/model-context-and-lifecycle.md](references/model-context-and-lifecycle.md) — insert/update/delete lifecycle, context correctness, undo.
+- [references/model-context-and-lifecycle.md](references/model-context-and-lifecycle.md) — insert/update/delete lifecycle, context correctness, failed saves, undo.
 - [references/predicates.md](references/predicates.md) — supported predicate operations, dangerous patterns that crash at runtime, and unsupported methods.
 - [references/querying-and-fetching.md](references/querying-and-fetching.md) — filtering, sorting, dynamic list behavior, FetchDescriptor tuning.
 - [references/relationships-and-inheritance.md](references/relationships-and-inheritance.md) — relationship modeling, delete rules, inheritance patterns.

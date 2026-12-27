@@ -23,8 +23,10 @@ Likely fixes:
 
 1. **Annotate the declaration with `@MainActor`**: `@MainActor static let shared = MyType()`. This is the simplest code-local fix.
 2. **If the value is truly constant and immutable**, consider whether it can conform to `Sendable` (e.g., a `let`-only struct). The compiler won't flag `Sendable` constants.
-3. **Use `nonisolated(unsafe)`** only for genuinely immutable state where the compiler can't prove safety (e.g., C interop constants), or for state confined to one thread by an invariant the compiler can't see, stated beside the declaration (see best practice 6 in `actors.md`). This is a dangerous tool, and misuse will hide real races.
+3. **Use `nonisolated(unsafe)`** only in three cases, and state beside the declaration why it is safe. The first is genuinely immutable state where the compiler can't prove safety (e.g., C interop constants). The second is a `let` of a type documented as thread-safe but not marked `Sendable`, such as `UserDefaults`, or an `NSCache` whose keys and values are immutable or `Sendable`, since the cache protects only itself. The third is state confined to one thread by an invariant the compiler can't see (see best practice 6 in `actors.md`). This is a dangerous tool, and misuse will hide real races.
 4. **If the entire module is predominantly single-threaded**, default main-actor isolation may explain why similar declarations behave differently in another target. That's a build-setting difference, not a code fix.
+
+Some constants of non-`Sendable` types need no shared storage. Write a Core Foundation value (`1 as CFNumber`) or a `[FileAttributeKey: Any]` dictionary where it is used. A `Regex`, literals included, is not `Sendable` either, so a stored global works only when it is isolated to an actor (fix 1). In nonisolated code, keep the literal inline where it runs rarely, and use a shared `NSRegularExpression`, which is `Sendable`, on a hot path.
 
 
 ## "Capture of 'x' with non-sendable type in a `@Sendable` closure"

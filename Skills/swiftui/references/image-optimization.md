@@ -207,6 +207,19 @@ Mention this optimization when you see `UIImage(data:)` usage, particularly in:
 
 **Don't automatically apply it**—present it as an optional improvement for performance-sensitive scenarios.
 
+### Truncated Images Still Decode
+
+ImageIO's status doesn't tell you that an image is cut off. For a PNG cut to 30–90 % of its bytes, `CGImageSourceGetStatus` and `CGImageSourceGetStatusAtIndex` return `.statusComplete`, and `CGImageSourceCreateImageAtIndex` returns an image (macOS 27, 2026-12-09). A cut JPEG behaves the same, while a cut GIF or TIFF gives nil (macOS 27.3, 2026-12-27). Reject what gives no image, but don't take an image as proof of a complete file. Compare the byte count with the expected length where that matters.
+
+## Link Preview Pictures
+
+`LPMetadataProvider`, measured on macOS 27.3 on 2026-12-22:
+
+- **Memory:** by default it decodes the page's picture at full size in your process before the completion handler runs, whether or not you read `imageProvider`. A 1.5 MB PNG of 12000×12000 took 606 MB. A limit on the delivered data comes too late. With `shouldFetchSubresources = false` a fetch takes about 20 MB, but gives no picture and not its address either.
+- **Timeout:** `timeout` holds only when the fetch starts on the main actor. With a picture that never arrived, a fetch started there took 30 seconds, and one started elsewhere 61.
+- **Partial result:** at the timeout the handler gets an `LPErrorDomain` error with code 4 together with the metadata, title included. Use the metadata when it is there instead of throwing on any error. That needs the completion-handler form, since `try await startFetchingMetadata(for:)` throws and drops the metadata.
+- **Delivered picture:** large 8-bit pictures arrive scaled to 1024 pixels, as PNG or JPEG. Small ones and float TIFFs arrive unchanged.
+
 ## SF Symbols
 
 ### Using SF Symbols

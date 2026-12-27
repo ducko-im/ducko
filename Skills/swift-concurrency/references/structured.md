@@ -30,6 +30,17 @@ let results = try await withThrowingTaskGroup { group in
 ```
 
 
+## Child tasks that need the main actor
+
+`group.addTask { @MainActor in … }` can fail with "pattern that the region-based isolation checker does not understand how to check" even when every capture is `Sendable`, for example when a loop adds children that await an async method on `self`. Swift 6.4 still does this. Leave the child without an annotation and let it await a main-actor method. Its captures must still be `Sendable`, so pass an ID instead of a non-`Sendable` object:
+
+```swift
+group.addTask { await self.refresh(id) }  // refresh(_:) is @MainActor
+```
+
+Give a closure parameter that the children call the type `@escaping @MainActor (…) async -> Void`. A global-actor closure type is implicitly `Sendable`, so capturing it raises no data-race error.
+
+
 ## `withDiscardingTaskGroup` (Swift 5.9+)
 
 When child tasks don't return meaningful results (fire-and-forget), use `withDiscardingTaskGroup` instead of `withTaskGroup`. It avoids accumulating unused results in memory.

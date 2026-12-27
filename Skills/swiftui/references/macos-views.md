@@ -167,6 +167,8 @@ On macOS, presents a native `NSOpenPanel` with column/list/gallery view, sidebar
 
 > **Important:** Always call `startAccessingSecurityScopedResource()` on returned URLs, and `stopAccessingSecurityScopedResource()` when done. These are security-scoped bookmarks — access fails without this.
 
+Keep the access open until the file has been read. When the called code reads it later in a `Task` of its own, `defer` in the completion handler ends the access too early. Open and close the access around the read itself, in the task that does it and off the main actor. Check the file's size before reading it into `Data`, or copy a file that may be large to a temporary folder and pass the copy's URL on.
+
 ### fileExporter
 
 On macOS, presents a native `NSSavePanel` with format dropdown and tags.

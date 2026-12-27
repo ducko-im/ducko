@@ -262,7 +262,7 @@ End of example.
 - [references/tasks.md](references/tasks.md) — Task lifecycle, priorities, task groups, structured vs unstructured.
 - [references/structured.md](references/structured.md) — task groups over loops, discarding task groups, concurrency limits.
 - [references/unstructured.md](references/unstructured.md) — `Task` vs `Task.detached`, when `Task {}` is a code smell.
-- [references/cancellation.md](references/cancellation.md) — cancellation propagation, cooperative checking, broken cancellation patterns.
+- [references/cancellation.md](references/cancellation.md) — cancellation propagation, cooperative checking, permits granted to a cancelled waiter, broken cancellation patterns.
 
 ### Streams & sequences
 
@@ -279,7 +279,7 @@ End of example.
 
 ### Diagnostics & bug patterns
 
-- [references/bug-patterns.md](references/bug-patterns.md) — common concurrency failure modes and their fixes.
+- [references/bug-patterns.md](references/bug-patterns.md) — common concurrency failure modes and their fixes, including reentrancy and stale loads, state changes that race a teardown, a retry or a delete, two-lock races, and continuations.
 - [references/diagnostics.md](references/diagnostics.md) — strict-concurrency compiler errors, protocol conformance fixes, likely remedies.
 - [references/linting.md](references/linting.md) — SwiftLint concurrency rules (`async_without_await`, Sendable/actor isolation) and preferred fixes.
 

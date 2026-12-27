@@ -736,6 +736,8 @@ exit [lindex [wait] 3]
 
 `expect` exits with DuckoCLI's status, or 124 when a prompt doesn't come. Declare `expect_after` after `spawn`, since it applies to the process spawned before it.
 
+A pseudo-terminal echoes what a script types, so waiting for a part of the command's own text returns on the echo, before the REPL has answered. Wait for text only the answer holds: in plain or ANSI output, after `/status away marker-1`, wait for `: marker-1`, since only the REPL's line puts a colon before the message.
+
 `account change-password` takes no `--output` and always prints plain text. Given `--username` and `--password`, `account register` on `ducko.test` asks for nothing, since that server asks no CAPTCHA. Under a pseudo-terminal such as `expect`'s, pass `--output plain` to `account register`, since a pseudo-terminal counts as a terminal. When the server asks for a CAPTCHA, as `ejabberd.ducko.test` does, `account register` prompts for the username (`User`), then the password, then the CAPTCHA answer. The first two are prefilled from the flags, so an `expect` driver sends just `\r` for each. It prints `CAPTCHA image for <field>: <path>` on stderr and deletes the image once the prompt ends, so read the image while the prompt waits, before sending the answer. On ejabberd, `CAPTCHA verification has failed` means a wrong answer, not a refused username, since ejabberd checks the CAPTCHA before the username policy. Every attempt gets a new CAPTCHA: after a refusal, the same run prints the error and a fresh form, with a new image path, and prompts again, up to three submissions.
 
 Confirm the change by signing in from a fresh throwaway profile (`account add <jid> --password <new>`). Afterwards `account unregister` the account, and check that a fresh sign-in now fails. Keep failed sign-ins few, since a server can ban an address after repeated failures.
@@ -750,7 +752,9 @@ To check server discovery without writing to the server:
 - **Proxy65**: discovery runs before a Jingle offer goes out. `send --file <small file> --method jingle <contact>/<resource that does not exist>` logs `Discovered a Proxy65 streamhost` in the file log, then exits 1 with `Error: File transfer negotiation failed: The service is unavailable`, delivering nothing. Use a small file: a Jingle send copies and hashes the whole file before discovery. A profile logs at info level, so the streamhost's host and port appear only after `defaults write im.ducko.dev.<unique> advancedLogLevel debug` before the run. The profile cleanup removes the setting.
 - **Rooms and channel search**: the test server lists one public room, `lobby@conference.ducko.test`, besides any room a run left open. It has no channel search service, so `room list --search` exits 1 with `Error: The server does not offer channel search`, whether or not discovery works.
 
-The info-level file log names the transport once it is chosen (`Jingle transfer is using a direct connection`, `… the server's proxy` or `… in-band bytestreams`). It also says why each SOCKS5 candidate failed (`A <direct|proxy> SOCKS5 candidate failed: <reason>`). Both appear only in a transfer the contact accepts, since candidates are dialed after `session-accept`. The debug setting above adds each failed candidate's cid.
+The info-level file log names the transport once it is chosen (`Jingle transfer is using a direct connection`, `… the server's proxy` or `… in-band bytestreams`). It also says why each SOCKS5 candidate failed (`A <direct|proxy> SOCKS5 candidate failed: <reason>`). Both appear only in a transfer the contact accepts, since candidates are dialed after `session-accept`. An accepted transfer without a `Jingle transfer is using …` line chose no transport. The debug setting above adds each failed candidate's cid.
+
+No output tells which session a contact is online with: the roster, presence, message and file-offer lines all print the bare JID. To target one session with `--method jingle`, start that contact's own REPL with `--output json` and take `jid` from its `connected` record. Run the `send` in the background, since it returns only once the transfer has ended. Wait for the offer in the contact's REPL, answer it with `/accept`, then collect the send's result. A script that waits for the send before it accepts hangs.
 
 Two profiles in the VM reach each other directly, so to send such a transfer through the server's proxy, prefix the sender's command with `DUCKO_JINGLE_PROXY_ONLY=1`. A debug build then offers no direct candidates. The receiver offers none of its own, so only the sender needs the variable. A release build ignores it.
 
@@ -758,7 +762,7 @@ Ducko cannot send an XEP-0066 `jabber:iq:oob` offer, and neither the app nor the
 
 ## Stream-Level Smoke Testing
 
-To exercise STARTTLS negotiation, stream features, sign-in failures, a rejected server certificate, injected server data, a failure in the setup after sign-in, or a whole session with a made-up roster without a live server, follow [references/stub-server-smoke-testing.md](references/stub-server-smoke-testing.md).
+To exercise a connect that fails or hangs, STARTTLS negotiation, stream features, sign-in failures, a rejected server certificate, injected server data, a failure in the setup after sign-in, or a whole session with a made-up roster without a live server, follow [references/stub-server-smoke-testing.md](references/stub-server-smoke-testing.md).
 
 ## Connection Smoke Testing
 

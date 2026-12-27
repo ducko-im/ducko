@@ -9,6 +9,12 @@
 
 Use `originalName` and, when needed, `hashModifier` to preserve continuity for renamed properties.
 
+In a project without a `SchemaMigrationPlan`, adding or removing optional attributes migrates automatically. An on-disk store without a versioned schema opened and kept its rows after three were removed and one was added (tried on macOS 27, 2026-12-21). The removed attributes' values are lost.
+
+In a project whose plan has stages, add a new `VersionedSchema` and a stage for every schema change, this kind included. Editing the newest version in place leaves existing stores with a model the plan doesn't know, so they fail to open with "Cannot use staged migration with an unknown model version" (tried on macOS 27.3).
+
+Rehearse every change on a copy of an old store, above all adding or removing a non-optional attribute, a rename or a type change.
+
 ## Migration Plan Skeleton
 
 ```swift

@@ -90,6 +90,15 @@ struct ItemCommands: Commands {
 }
 ```
 
+## What a macOS `Menu` item draws
+
+Observed in June 2026, inside any SwiftUI `Menu` on macOS and in a `MenuBarExtra` with the default `.menu` style. A `.window`-style `MenuBarExtra` is a panel that draws any view.
+
+- An item draws only `Text` and `Image`. A `Shape`, such as a `Circle()` for a status dot, disappears without a warning.
+- An SF Symbol takes the menu's text color, whatever its `foregroundStyle`. For a colored dot, draw an `NSImage` with `NSImage(size:flipped:drawingHandler:)`, set `isTemplate = false` and show it with `Image(nsImage:)`.
+- An item has one leading image slot, and a second image after a `Spacer()` disappears.
+- To check an item that already has an image, use a `Toggle`, or a `Picker` with `.pickerStyle(.inline)` when one of several is chosen. The `NSMenuItem` then has the checked state and keeps the label's image, and `Toggle(sources:isOn:)` with differing values gives the mixed state (read from `NSHostingMenu`'s items on macOS 27.3, 2026-12-27, not checked on screen). A checkmark symbol put into the text leaves the item's state off.
+
 ## Menu bar and Settings
 
 - Defining a `Settings` scene adds the Settings menu item on macOS automatically.

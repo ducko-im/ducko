@@ -46,7 +46,7 @@ DuckoApp (GUI) and DuckoCLI (CLI) are independent consumers of DuckoCore. When a
 swift build
 swift build --build-tests            # compile test targets without running them
 swift test --filter CustomStatusTests   # iterate on one suite or target
-timeout 900 swift test               # full gate
+timeout -s INT -k 30 900 swift test  # full gate
 swift run DuckoApp                   # run GUI
 swift run DuckoCLI                   # run CLI
 ```
@@ -55,9 +55,9 @@ Note: `swift build` only compiles executable and library targets. Use `swift bui
 
 After `swift build`, binaries are directly runnable from `.build/debug/` (e.g., `.build/debug/DuckoCLI`).
 
-Bound every full `swift test` with `timeout`, as CI bounds its test step to 10 minutes; the local bound also covers the build. A hung run otherwise never ends. Every later `swift` command in the same tree then waits on its `.build` lock ("Another instance of SwiftPM is already running"), so never start a second `swift` command in a tree while one runs.
+Bound every full `swift test` with `timeout -s INT -k 30`, as CI bounds its test step to 10 minutes; the local bound also covers the build. A hung run otherwise never ends. Every later `swift` command in the same tree then waits on its `.build` lock ("Another instance of SwiftPM is already running"), so never start a second `swift` command in a tree while one runs.
 
-A run that a timeout or a kill ended can leave its `swiftpm-testing-helper` idle for up to an hour. Check `pgrep -fl swiftpm-testing-helper` and kill a helper under this checkout's `.build` before the next run. CI runs the suite with `--no-parallel`, so rerun a failure seen only in a parallel local run that way before blaming the change.
+SIGINT also ends the run's `swiftpm-testing-helper`, while a run ended by SIGTERM or SIGKILL can leave it idle for up to an hour. After such a run, check `pgrep -fl swiftpm-testing-helper` and kill a helper under this checkout's `.build` before the next run. CI runs the suite with `--no-parallel`, so rerun a failure seen only in a parallel local run that way before blaming the change.
 
 GUI automation (smoke tests, the ducko-ui scripts, the `UILayer` integration suites) runs in the Lume VM, so the user's Mac is not disturbed. Run a ducko-ui script with `zsh Skills/lume-vm/scripts/vm.sh ui <script> [args]` and the integration suites with `vm.sh itest [swift test args]`. Both first copy the working tree into the VM. Run them on the Mac only when the user asks for that, with `DUCKO_UI_HOST=1`. `/preview` runs on the Mac. When another session holds the VM, wait or ask the user; never fall back to the Mac.
 
@@ -65,52 +65,11 @@ GUI automation (smoke tests, the ducko-ui scripts, the `UILayer` integration sui
 
 ### TLS integration fixtures
 
-Transport fixtures use a local Python peer and fresh test certificates. Run the TLS policy cases with a Python linked to modern OpenSSL (including TLS 1.3), and the `tls-exporter` interop cases with an OpenSSL 3 or later binary:
-
-```sh
-DUCKO_TLS_PYTHON=/opt/homebrew/bin/python3 DUCKO_TLS_OPENSSL=/opt/homebrew/bin/openssl swift test --filter 'NIO|Transport|TLSInfo'
-```
-
-`NIOProtocolVersionTests` is skipped when `DUCKO_TLS_PYTHON` is unset, and `NIOExporterInteropTests` when `DUCKO_TLS_OPENSSL` is unset; report either skip rather than treating it as coverage.
-
-Ducko reads the TLS 1.3 exporter secret through swift-nio-ssl's key-log callback. If a swift-nio-ssl update changes that callback, the `tls-exporter` binding disappears, but the TLS handshake still succeeds. Ducko then binds with `tls-server-end-point` where the server also lists it. It refuses sign-in to servers that offer `-PLUS` but list only `tls-exporter`, which includes Prosody in its default setup. `NIOExporterCaptureTests` catches a broken capture on every test run. After any swift-nio-ssl update, also run `NIOExporterInteropTests`, which checks the binding against OpenSSL's, and the live `AuthenticationTests`.
-
-The other opt-in fixtures require a disposable environment: `DUCKO_TLS_INSTALLED_ROOT=1` exercises a root already installed there, `DUCKO_TLS_EXPECT_UNTRUSTED=1` checks its removal, and `DUCKO_TLS_SRV_FIXTURE=1` exercises a configured local SRV fixture. `DUCKO_TLS_FIXTURE_DIRECTORY` selects that environment's certificate files.
-
-`zsh Skills/lume-vm/scripts/vm.sh tlstest [swift test args]` is that environment. In the Lume VM it runs the ordinary matrix first. It then trusts a fresh root and adds the SRV resolver entry for the installed-root and SRV cases, and removes both for the untrusted case. When a run was cut short, its next start removes them again.
-
-Never install fixture trust into a developer's normal keychains. Ordinary tests inject roots without modifying trust stores.
+Before running or changing TLS or transport tests, or updating swift-nio-ssl, read DEVELOPMENT.md, "TLS integration fixtures". Never install fixture trust into a developer's normal keychains.
 
 ### Integration Tests
 
-Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run against live XMPP servers.
-
-Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM, packages the debug app, and resets the VM's own Prosody, ejabberd and coturn, which `vm.sh provision` sets up (see the lume-vm skill's Test servers). It then runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
-
-The fixture turns on the opt-in suites: the destructive `account register`/`unregister` round-trip in `CLIAccountTests` (`DUCKO_TEST_REGISTRATION=1`), the XEP-0480 SCRAM upgrade in `SASLUpgradeTests` against the fixture's ejabberd, and the XEP-0493 browser sign-in in `CLISSOTests` (`DUCKO_TEST_SSO=1`), which acts as the browser against the fixture's OAuth provider. It also turns on the call tests that need the fixture's TURN relay (`DUCKO_TEST_RELAY_COMMAND`) or two accounts on a server without one (`DUCKO_TEST_NO_RELAY_PORT`). When the arguments select the proxy-only file transfer, it runs in a second pass under `DUCKO_JINGLE_PROXY_ONLY=1`. `sync`, `ui`, `itest`, `tlstest`, `fixture reset` and the test-server part of `provision` run one at a time under a guest lock. A second one exits with the holder's name.
-
-The VM also runs Openfire for `openfire.ducko.test`. `itest --server openfire` resets it and runs the Protocol and CLI layers against it with `Skills/lume-vm/fixture/openfire.env` on top of `fixture.env`. `--server all` runs the Prosody passes, then the Openfire ones. Without `--server`, `itest` and `fixture reset` leave Openfire alone. See the lume-vm skill's Openfire section for its coverage and known issues.
-
-```
-zsh Skills/lume-vm/scripts/vm.sh itest
-zsh Skills/lume-vm/scripts/vm.sh itest --filter AvatarTests
-zsh Skills/lume-vm/scripts/vm.sh itest --filter "Alice connects to server"
-zsh Skills/lume-vm/scripts/vm.sh itest --server all             # Prosody, then Openfire
-zsh Skills/lume-vm/scripts/vm.sh fixture reset     # reset Prosody, ejabberd and coturn without testing
-zsh Skills/lume-vm/scripts/vm.sh fixture reset --server openfire
-```
-
-On the Mac, `swift test --package-path IntegrationTests` skips the credential-gated suites with a reason naming `vm.sh itest`, and still runs the credential-free ones.
-
-To run them on the Mac against a server you host, with a publicly trusted certificate, copy `IntegrationTests/.env.test.example` to `IntegrationTests/.env.test` (git-ignored) and fill it in. `TestCredentials` auto-loads that file on first access, and values set in the shell win. The test domain and MUC service follow Alice's JID. Such a server gets no reset, so it must hold the baseline `TestCredentials` documents.
-
-A linked git worktree has no copy of the file, so the suites skip there; symlink the main checkout's file into the worktree rather than copying or reading it. `vm.sh sync` keeps the file out of the VM's build folder, so VM runs never read it. The VM's read-only share of the checkout still exposes it to the guest.
-
-The `UILayer` suites launch the app and take the foreground, so on the Mac they skip unless `DUCKO_UI_HOST=1` is set. To inspect a failing UI test's accessibility tree, set `DUCKO_HOLD_ON_FAILURE=1`: the harness keeps the app open for 60 seconds before terminating it. Never set it in CI.
-
-On the Mac, the CLI suites spawn the root package's `.build/debug/DuckoCLI`, which `swift test --package-path IntegrationTests` does not rebuild. Run `swift build --product DuckoCLI` after changing CLI code, or the suites drive a stale binary. Likewise, a Mac run of the `UILayer` suites launches the repo-root `Ducko.app`, so run `Scripts/package_app.sh debug` after changing app code. `vm.sh itest` builds both itself: packaging the app also builds the DuckoCLI the CLI suites spawn.
-
-When IntegrationTests needs a helper from DuckoXMPP, DuckoCore or DuckoData, make it plain `public` and say in its doc comment that it is test-only. Don't use `@_spi(Testing)` or add a test-support product: `@testable` doesn't reach across package boundaries.
+Run the live-server suites in `IntegrationTests/`, a package of its own, with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. Before running them any other way, or writing or debugging one, read DEVELOPMENT.md, "Integration Tests". When they need a helper from DuckoXMPP, DuckoCore or DuckoData, make it plain `public` and say in its doc comment that it is test-only.
 
 ## Packaging
 
@@ -125,11 +84,7 @@ Scripts/create_dmg.sh                    # wrap .app in DMG
 Scripts/release.sh                       # build, sign, notarize, DMG, zip
 ```
 
-`Resources/Entitlements.plist` holds app entitlements. `Resources/Assets.car` is the precompiled Liquid Glass icon. `Resources/StatusIcons/` holds one such catalog per status face the Dock shows. `Scripts/package_app.sh` wraps each in a helper app under `Contents/Helpers`, because the system draws only an app's icon in the user's icon style. `Resources/MenuBar/` holds the menu bar templates.
-
-`Scripts/package_app.sh` injects `<key>DuckoBuildConfiguration</key><string>${CONF}</string>` (`debug` or `release`) into the bundle's `Info.plist`. The integration-test UI harness (`AppAccessor.assertDebugBundle`) reads this pre-launch and refuses to spawn a release-built bundle, since release ignores `DUCKO_PROFILE` and would route test credentials into the production Keychain and `~/Library/Application Support/Ducko/`.
-
-Run `Scripts/tests/release_smoke_test.sh` and `Scripts/package_app.sh release` from a throwaway `git clone` in `$TMPDIR`, never in the checkout. The smoke test refuses to run while a packaged `Ducko.app` sits at the repo root, and release packaging overwrites the debug bundle the UI harness checks. To test uncommitted work, carry it over with `git -C <repo> diff --cached --binary | git -C <clone> apply --index`.
+Before changing the packaging scripts, the app's resources or its `Info.plist`, or building or testing a release build, read DEVELOPMENT.md, "Packaging". Run release packaging and `Scripts/tests/release_smoke_test.sh` only in a throwaway clone, never in the checkout.
 
 ## Logging
 
@@ -159,16 +114,9 @@ Logger labels use dot notation: `Logger(label: "im.ducko.xmpp.client")` — last
 
 Set `DUCKO_USE_KEYCHAIN=1` to use real Keychain in debug builds.
 
-Set `DUCKO_CALL_SYNTHETIC_MEDIA=1` to run calls without audio hardware or a camera in debug builds. The app then sends a tone instead of the microphone and plays nothing. It lists three cameras that draw a picture, one of them upright like a phone, and shares a drawn screen without the system's picker. It asks for no access to any of them. With `except-screen` in place of the 1, sharing uses the system's picker and the real screen.
+Set `DUCKO_CALL_SYNTHETIC_MEDIA=1` to run calls without audio hardware or a camera in debug builds, or `except-screen` in place of the 1 to share the real screen (details in the lume-vm skill, Calls).
 
-Set `DUCKO_PROFILE=<name>` to run multiple isolated instances side by side:
-
-| Component | Default Dev | `DUCKO_PROFILE=alice` |
-|-----------|-------------|----------------------|
-| SwiftData (metadata) | `Ducko-Dev/` | `Ducko-Dev-alice/` |
-| Transcripts (JSONL) | `Ducko-Dev/Transcripts/` | `Ducko-Dev-alice/Transcripts/` |
-| Credentials | `Ducko-Dev/credentials.json` | `Ducko-Dev-alice/credentials.json` |
-| UserDefaults | `im.ducko.dev` | `im.ducko.dev.alice` |
+Set `DUCKO_PROFILE=<name>` to run multiple isolated instances side by side. The name is appended to the Dev folder and to the UserDefaults suite, as in `Ducko-Dev-alice/` and `im.ducko.dev.alice`.
 
 With `DUCKO_PREFERENCES_IN_PROFILE=1` as well, a debug build keeps its UserDefaults in `Preferences.plist` inside the profile's folder, so deleting the folder removes them. `ThrowawayProfile`, `CLIProcess` and `AppAccessor` set it for the CLI and app processes they launch.
 
@@ -180,9 +128,7 @@ SwiftFormat and SwiftLint are installed via Homebrew, and CI installs the exact 
 
 `IntegrationTests/.swiftlint.yml` inherits the root `.swiftlint.yml` through `parent_config`, and `lint.sh` and `format.sh` run it in a second pass. It holds only what differs for that package, each with its reason.
 
-Periphery is the commercial Periphery Pro CLI, free for open-source projects. Install it with `brew install periphery-pro/tap/periphery-cli`, which conflicts with the archived `periphery` formula, so uninstall that first. Every scan validates the license over the network, so sign in once locally with `periphery auth login`. The tap only offers the latest release, so CI installs the exact version pinned as `PERIPHERY_VERSION` in `ci.yml`. When the tap moves past the pin, bump it and fix any new findings in the same commit. CI authenticates with the `PERIPHERY_TOKEN` repo secret.
-
-CI runs the scan with `Scripts/periphery.sh` in its Build & Test job, which reuses that job's build. Its Lint job sets `SKIP_PERIPHERY` for `lint.sh`. GitHub withholds secrets from fork pull requests, so CI skips the scan for them.
+Before installing Periphery, which checks for unused code, or changing its version, its license sign-in or its CI run, read DEVELOPMENT.md, "Periphery".
 
 Use `// periphery:ignore` only for real false positives: C callback parameters, properties read only through synthesized `Encodable` or `Equatable`, test properties that keep a weak reference alive, tokens held only to keep an observation alive, such as `NSKeyValueObservation`, and objects held only because a framework refers to them weakly, such as a delegate. Wire up or delete everything else. A feature being specced but not yet wired is not a reason to ignore it.
 
@@ -193,19 +139,15 @@ Use `// periphery:ignore` only for real false positives: C callback parameters, 
 ./Scripts/install-hooks.sh     # install pre-commit hook (runs lint.sh unless a commit stages no code or lint config)
 ```
 
-Lint needs Xcode 27. The macOS 27 SDK declares `@State` as a macro, so Periphery reports different unused properties than under Xcode 26, and `--strict` fails on either toolchain's leftovers. CI (`ci.yml`, `release-build.yml`, `release.yml`) runs on the `xcode-27` runner image. Its default Xcode can differ from the local one, so each macOS job names the local Xcode in `DEVELOPER_DIR`. Bump all three workflows together with the local Xcode.
+Lint needs Xcode 27, because Periphery reports different unused properties under Xcode 26. CI runs on the `xcode-27` runner image, and each macOS job in `ci.yml`, `release-build.yml` and `release.yml` names the local Xcode in `DEVELOPER_DIR`. Bump all three workflows together with the local Xcode.
 
 ## Agent Skills
 
 All project-visible agent skills live under `Skills/`. `.claude/skills` and `.agents/skills` are single top-level symlinks pointing at `../Skills`, so adding a new skill is just `mkdir Skills/<name>` — nothing else to wire up.
 
-The set is a mix of Ducko-original skills written for this repo and upstream-derived skills merged from open-source catalogs. See `Skills/ATTRIBUTION.md` for per-skill upstream sources and MIT copyright notices.
+See `Skills/ATTRIBUTION.md` for the upstream sources and copyright notices of skills not written for this repo.
 
 Skills are public. Write accounts as the placeholders `USER_JID`, `CHAT_PARTNER_JID` and `PASSWORD_HERE`, never a real test account, server or password. The Lume VM fixture's accounts and fixture-only passwords in `Skills/lume-vm/fixture` are the exception, since they exist only inside the disposable VM.
-
-`AGENTS.md` is the shared instructions file; `.claude/CLAUDE.md` is symlinked to it so Claude Code picks up the same content.
-
-`.mcp.json` configures `sosumi` (`https://sosumi.ai/mcp`) for live Apple developer documentation lookups.
 
 ## Git Workflow
 
@@ -223,7 +165,7 @@ Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, dire
 - **Value types preferred**: structs and enums over classes, except where reference semantics are required (`@Observable`, `@Model`, actors)
 - **XMLElement naming**: our `XMLElement` struct (in DuckoXMPP) conflicts with Foundation's `NSXMLElement`. In DuckoXMPP files, do not `import Foundation` — use stdlib alternatives instead. In DuckoCore files (which always import Foundation), use `DuckoXMPP.XMLElement` to disambiguate.
 - **Testing**: use Swift Testing (`import Testing`, `@Test`, `#expect`, `#require`), not XCTest. Struct-based suites, parameterized tests via `@Test(arguments:)`. For preferences, use `PreferencesFixture` and never create a named `UserDefaults(suiteName:)`, because the preferences daemon writes an empty property list back to `~/Library/Preferences` seconds after the suite is removed, even when the file was deleted in between.
-- **Concurrency**: value types (struct/enum) are automatically `Sendable`. Never use `@unchecked Sendable`. Use actors for mutable shared state.
+- **Concurrency**: value types (struct/enum) are automatically `Sendable`. Use actors for mutable shared state.
 - **libxml2 / CLibxml2**: DuckoXMPP uses libxml2 via a `CLibxml2` system library target (`Sources/CLibxml2/`). For C callbacks that need a back-reference to a Swift class, use the `Unmanaged.passUnretained(self).toOpaque()` pattern — do not use NSObject or `@objc`.
 - **CryptoKit**: On macOS 26 it does not re-export Foundation, so `some DataProtocol` is out of scope in DuckoXMPP. Use `[UInt8]` for parameters that feed `HashFunction.hash(data:)`.
 - **Exhaustive switches**: Never use `default:` when switching on project-defined enums. List all cases explicitly so the compiler catches new cases at build time.
