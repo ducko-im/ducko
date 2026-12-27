@@ -186,12 +186,4 @@ enum CSIModuleTests {
             #expect(sent.withLock { $0 } == ["active"])
         }
     }
-
-    struct DiscoFeature {
-        @Test
-        func `Does not advertise CSI in disco features`() {
-            let module = CSIModule()
-            #expect(module.features.isEmpty)
-        }
-    }
 }

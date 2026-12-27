@@ -175,13 +175,6 @@ enum HTTPUploadModuleTests {
         }
     }
 
-    struct Features {
-        @Test
-        func `Does not advertise itself as an upload service`() {
-            #expect(!HTTPUploadModule().features.contains(XMPPNamespaces.httpUpload))
-        }
-    }
-
     struct RequestSlot {
         @Test
         func `Requests and parses upload slot`() async throws {

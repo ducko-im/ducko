@@ -19,10 +19,6 @@ public final class RosterModule: XMPPModule, Sendable {
 
     private let state: OSAllocatedUnfairLock<State>
 
-    public var features: [String] {
-        [XMPPNamespaces.roster]
-    }
-
     /// Sets a closure the service layer provides to return the persisted roster version on connect.
     public func setRosterVersionProvider(_ provider: (@Sendable () -> String?)?) {
         state.withLock { $0.rosterVersionProvider = provider }

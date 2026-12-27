@@ -332,7 +332,7 @@ public final class BookmarksService {
             // A fresh stream fetches the bookmarks anew, so the list kept from the last one is dropped.
             purgeAccount(accountID)
             // Wait until initial presence + caps are on the wire before the bookmarks2 PEP fetch so the
-            // server has seen this resource's caps first (XEP-0163 §3.3.2). Gating here rather than inside
+            // server has seen this resource's caps first (XEP-0163 §4.3.3). Gating here rather than inside
             // `loadBookmarks` leaves the manual REPL `/bookmarks` refresh ungated.
             let client = accountService?.connectedClient(for: accountID)
             await client?.awaitInitialPresenceSent()

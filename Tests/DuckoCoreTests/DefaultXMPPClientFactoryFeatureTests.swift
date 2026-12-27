@@ -5,13 +5,46 @@ import Testing
 @testable import DuckoXMPP
 
 struct DefaultXMPPClientFactoryFeatureTests {
+    /// Every feature but the `+notify` entries, which name the nodes the client follows. A feature that only a server or
+    /// a service has, such as `urn:xmpp:blocking`, does not belong in this list.
     @Test
-    func `The production client advertises Bits of Binary`() async throws {
+    func `The production client advertises these features and no others`() async throws {
         let account = try Account(id: UUID(), jid: #require(BareJID.parse("alice@example.com")), isEnabled: true, connectOnLaunch: false, createdAt: Date())
 
         let (client, _) = await DefaultXMPPClientFactory().makeClient(account: account, secret: .password("secret"), resuming: nil, requireTLSOverride: nil, services: ClientServices())
 
-        #expect(await client.availableFeatures.contains(XMPPNamespaces.bitsOfBinary))
+        let advertised = await client.availableFeatures.filter { !$0.hasSuffix("+notify") }.sorted()
+        #expect(advertised == [
+            "http://jabber.org/protocol/caps",
+            "http://jabber.org/protocol/chatstates",
+            "http://jabber.org/protocol/disco#info",
+            "http://jabber.org/protocol/disco#items",
+            "http://jabber.org/protocol/muc",
+            "jabber:iq:oob",
+            "jabber:x:conference",
+            "jabber:x:oob",
+            "urn:xmpp:bob",
+            "urn:xmpp:caps",
+            "urn:xmpp:carbons:2",
+            "urn:xmpp:chat-markers:0",
+            "urn:xmpp:eme:0",
+            "urn:xmpp:hash-function-text-names:sha-256",
+            "urn:xmpp:hash-function-text-names:sha-512",
+            "urn:xmpp:hashes:2",
+            "urn:xmpp:jingle:1",
+            "urn:xmpp:jingle:apps:file-transfer:5",
+            "urn:xmpp:jingle:transports:ibb:1",
+            "urn:xmpp:jingle:transports:s5b:1",
+            "urn:xmpp:message-correct:0",
+            "urn:xmpp:message-retract:1",
+            "urn:xmpp:omemo:2",
+            "urn:xmpp:ping",
+            "urn:xmpp:reactions:0",
+            "urn:xmpp:receipts",
+            "urn:xmpp:reply:0",
+            "urn:xmpp:styling:0",
+            "vcard-temp"
+        ])
     }
 
     @Test

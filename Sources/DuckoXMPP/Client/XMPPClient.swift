@@ -38,7 +38,7 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
     private let serverStreamLock = OSAllocatedUnfairLock<(features: XMLElement?, lang: String?)>(initialState: (nil, nil))
     /// Gate the PEP-reacting DuckoCore services (OMEMO, Avatar, Bookmarks) await before issuing PEP
     /// retrieves/publishes, so the server has seen this resource's entity caps via initial presence first
-    /// (XEP-0163 §3.3.2). Lock-guarded for `nonisolated` reads, mirroring `connectedJIDLock`.
+    /// (XEP-0163 §4.3.3). Lock-guarded for `nonisolated` reads, mirroring `connectedJIDLock`.
     let presenceReadinessLock = OSAllocatedUnfairLock<PresenceReadiness>(initialState: PresenceReadiness())
     /// Gate a `<message>` send awaits until the session's setup has completed.
     let sessionReadinessLock = OSAllocatedUnfairLock<SessionReadiness>(initialState: .closed)
@@ -338,7 +338,7 @@ public actor XMPPClient { // swiftlint:disable:this type_body_length
             try await module.handleConnect()
             try checkActiveSession()
         }
-        // XEP-0163 §3.3.2: the server gates PEP `+notify` delivery on having seen this resource's entity caps
+        // XEP-0163 §4.3.3: the server gates PEP `+notify` delivery on having seen this resource's entity caps
         // via initial presence, so the initial presence, which carries the caps, must reach the server BEFORE
         // any PEP publisher (the `OMEMOModule` device-list/bundle publish below, and the PEP-reacting DuckoCore
         // services that await the readiness signal).

@@ -20,7 +20,7 @@ extension XMPPClient {
     /// Suspends until the caps-bearing initial available presence has been sent on a fresh connect, or
     /// returns immediately on a resumed session (where it is not re-sent). The PEP-reacting services
     /// (OMEMO, Avatar, Bookmarks) await this before issuing PEP retrieves/publishes so the server has seen
-    /// this resource's caps first (XEP-0163 §3.3.2). Also resolves on connection failure / `disconnect()`,
+    /// this resource's caps first (XEP-0163 §4.3.3). Also resolves on connection failure / `disconnect()`,
     /// so a waiting service never hangs when presence never goes out.
     public nonisolated func awaitInitialPresenceSent() async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in

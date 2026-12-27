@@ -148,9 +148,4 @@ struct ChannelSearchModuleTests {
         #expect(result.totalCount == 100)
         #expect(result.lastID == "last-item-id")
     }
-
-    @Test
-    func `Module advertises no features`() {
-        #expect(ChannelSearchModule().features.isEmpty)
-    }
 }

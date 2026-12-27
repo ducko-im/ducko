@@ -77,11 +77,6 @@ enum PEPModuleTests {
         }
 
         @Test
-        func `Does not advertise itself as a pubsub service`() {
-            #expect(!makePEPModule(nodes: [testNode]).features.contains(XMPPNamespaces.pubsub))
-        }
-
-        @Test
         func `Features exclude unregistered namespaces`() {
             let module = makePEPModule(nodes: [testNode])
 

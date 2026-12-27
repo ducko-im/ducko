@@ -6,7 +6,7 @@ enum ConnectOrderingTests {
     // MARK: - Post-Handshake Ordering
 
     struct PostHandshakeOrdering {
-        /// XEP-0163 §3.3.2: the caps-bearing initial presence must reach the server before any PEP publisher.
+        /// XEP-0163 §4.3.3: the caps-bearing initial presence must reach the server before any PEP publisher.
         @Test func `the one caps-bearing initial presence precedes the first PEP module stanza`() async throws {
             let mock = MockTransport()
             let pepModule = PEPModule()

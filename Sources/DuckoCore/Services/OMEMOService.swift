@@ -425,7 +425,7 @@ public final class OMEMOService {
         guard let client = accountService?.connectedClient(for: accountID) else { return }
 
         // Wait until initial presence + caps are on the wire so PEP publishes follow the server seeing
-        // this resource's caps (XEP-0163 §3.3.2).
+        // this resource's caps (XEP-0163 §4.3.3).
         await client.awaitInitialPresenceSent()
 
         await schedulePreKeyMaintenance(accountID: accountID, consumedPreKeyID: nil)
@@ -499,7 +499,7 @@ public final class OMEMOService {
     /// Records used pre-keys, keeps the signed pre-keys in step with the store and rotates them, tops the pre-keys up
     /// when they run low, and republishes the bundle when it lags behind. Failures are logged, and the next trigger
     /// retries: the store and the module are read afresh each run.
-    /// `awaitReady` holds the publish until the server has seen this resource's caps (XEP-0163 §3.3.2).
+    /// `awaitReady` holds the publish until the server has seen this resource's caps (XEP-0163 §4.3.3).
     package func maintainPreKeys(
         accountJID: String,
         module: (any OMEMOPreKeyMaintaining)?,

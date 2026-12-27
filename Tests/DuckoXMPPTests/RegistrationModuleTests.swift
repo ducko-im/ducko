@@ -9,12 +9,6 @@ struct RegistrationModuleTests {
     }
 
     @Test
-    func `Module advertises no feature of its own`() {
-        let module = RegistrationModule()
-        #expect(module.features.isEmpty)
-    }
-
-    @Test
     func `A legacy form keeps every field the server lists, in order, with its values`() throws {
         let query = try stanza("""
         <query xmlns='jabber:iq:register'><instructions>Choose</instructions><username>juliet</username>\
