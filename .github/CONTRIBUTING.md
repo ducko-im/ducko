@@ -12,7 +12,7 @@
 
 ## Development Setup
 
-See the [README](../README.md) for prerequisites, building, running, testing, and code style setup. Full conventions live in [`AGENTS.md`](../AGENTS.md) (Module Boundaries, Code Conventions). At a glance:
+See the [README](../README.md) for building, running and testing, and [`DEVELOPMENT.md`](../DEVELOPMENT.md) for code style setup and the integration tests. Full conventions live in [`AGENTS.md`](../AGENTS.md) (Module Boundaries, Code Conventions). At a glance:
 
 - Module boundaries are strict. The build does not catch every forbidden import, so `./Scripts/lint.sh` checks for them too.
 - Pure Swift — no `@objc`, no NSObject subclasses, except where a framework leaves no other hook (`AGENTS.md` lists the cases).

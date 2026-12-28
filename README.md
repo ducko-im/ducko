@@ -5,7 +5,8 @@
 <h1 align="center">Ducko</h1>
 
 <p align="center">
-  A native, open-source XMPP client for the Mac.
+  A native, open-source XMPP client for the Mac.<br>
+  <a href="https://ducko.im/">ducko.im</a>
 </p>
 
 <p align="center">
@@ -14,7 +15,24 @@
   <img src="https://img.shields.io/github/license/ducko-im/ducko" alt="License">
 </p>
 
----
+<p align="center">
+  <a href="https://ducko.im/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://ducko.im/screenshots/contacts-and-chats-dark.png">
+      <img src="https://ducko.im/screenshots/contacts-and-chats.png" width="840" alt="Ducko on a Mac: the Contacts window next to a chat about a picnic by the lake">
+    </picture>
+  </a>
+</p>
+
+## Features
+
+- Chats and rooms with replies, reactions, corrections and file sharing
+- End-to-end encryption with OMEMO, also with Conversations and other apps that use its older format
+- Audio and video calls with screen sharing, between two people
+- Several accounts at once, with messages and read state in step with your other devices where the server supports it
+- A `ducko` command-line tool for scripts, with an interactive mode
+
+[`ducko.doap`](ducko.doap) lists the RFCs and XEPs Ducko implements, and what is missing from the partial ones.
 
 ## Install
 
@@ -26,53 +44,25 @@ Download the DMG from the [latest release](https://github.com/ducko-im/ducko/rel
 brew install ducko-im/tap/ducko
 ```
 
-Homebrew also links the `ducko` command-line tool. Ducko updates itself. To update with `brew upgrade` instead, turn off automatic update checks in Settings ▸ General.
+Homebrew also links the `ducko` command-line tool. If you installed from the DMG, choose Ducko ▸ Install Command Line Tools… instead.
+
+Ducko updates itself. To update with `brew upgrade` instead, turn off automatic update checks in Settings ▸ General.
 
 Coming from Adium? File ▸ Import from Adium… brings over your XMPP accounts and chat logs.
 
-## Getting Started
+## Building
+
+Building Ducko needs Xcode 27.
 
 ```sh
-swift build               # Build all modules
-swift run DuckoApp        # Run the GUI
-swift run DuckoCLI        # Run the CLI
-swift test                # Run tests
+./Scripts/compile_and_run.sh   # Package a debug Ducko.app and launch it
+swift run DuckoCLI             # Run the CLI
+swift test                     # Run the unit tests
 ```
 
-### Integration Tests
+`swift run DuckoApp` starts the app faster, but without an app bundle, so notifications and updates are off. Debug builds keep their data apart from an installed Ducko.
 
-Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run in a Lume macOS VM against XMPP servers hosted in that VM, which every run resets (see `Skills/lume-vm/SKILL.md` for creating and provisioning the VM):
-
-```sh
-zsh Skills/lume-vm/scripts/vm.sh itest                          # All suites
-zsh Skills/lume-vm/scripts/vm.sh itest --filter AvatarTests     # One suite
-```
-
-To run them on your Mac against a server you host, with a publicly trusted certificate, fill in the accounts instead:
-
-```sh
-cp IntegrationTests/.env.test.example IntegrationTests/.env.test   # Fill in your server's accounts
-swift test --package-path IntegrationTests
-```
-
-`IntegrationTests/.env.test` is loaded automatically on first use; sourcing it in the shell is optional and still overrides. Without it, the suites that need accounts skip. The UI suites launch the app and take the foreground, so outside a VM they skip unless `DUCKO_UI_HOST=1` is set.
-
-## Code Style
-
-[SwiftFormat](https://github.com/nicklockwood/SwiftFormat) and [SwiftLint](https://github.com/realm/SwiftLint) enforce code style, and Periphery Pro flags unused code. Install them via Homebrew:
-
-```sh
-brew install swiftlint swiftformat periphery-pro/tap/periphery-cli
-periphery auth login              # Periphery Pro license, free for open source
-./Scripts/install-hooks.sh        # Pre-commit hook (run once after cloning)
-./Scripts/format.sh               # Auto-format + autocorrect
-./Scripts/lint.sh                 # Check format + lint + unused code (read-only)
-./Scripts/periphery.sh            # Check unused code only (read-only)
-```
-
-## Agent Skills
-
-Project-specific [agent skills](https://agentskills.io/) live in `Skills/`. See individual `SKILL.md` files for details.
+[DEVELOPMENT.md](DEVELOPMENT.md) covers code style and the integration tests. To contribute, start with [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## Architecture
 
@@ -99,12 +89,12 @@ DuckoStatusIconHelper  (standalone)
 
 | Module | Purpose |
 |--------|---------|
-| **DuckoXMPP** | Standalone, reusable XMPP library. Connection, stream parsing, SASL auth, stanza types, JID types, XEP modules. |
-| **DuckoCore** | Domain layer. Account/Contact/Conversation types, service objects, message filter pipeline. |
-| **DuckoData** | Persistence layer. SwiftData models, mapping to/from domain types, query helpers. |
-| **DuckoUI** | View layer. SwiftUI views, view models, window management. |
+| **DuckoXMPP** | Standalone, reusable XMPP library. Connection, stream parsing, SASL auth, stanza types, JID types, OMEMO, Jingle and other XEP modules. |
+| **DuckoCore** | Domain layer. Account/Contact/Conversation types, service objects, message filter pipeline, transcript files, import from Adium. |
+| **DuckoData** | SwiftData store for accounts, contacts, conversations and OMEMO keys, mapped to and from domain types. |
+| **DuckoUI** | View layer. SwiftUI views and their state. |
 | **DuckoMedia** | Media engine for calls. Google's WebRTC, and the audio devices, cameras and shared screens it works with. |
-| **DuckoApp** | GUI entry point. Dependency wiring, menu bar, Sparkle updates, lifecycle. |
+| **DuckoApp** | GUI entry point. Dependency wiring, windows and menus, notifications, Sparkle updates. |
 | **DuckoCLI** | CLI entry point. Subcommands, interactive REPL, terminal output formatting. |
 | **DuckoStatusIconHelper** | Stub executable of the helper apps whose icons the Dock shows for the user's status. |
 
@@ -114,9 +104,8 @@ DuckoStatusIconHelper  (standalone)
 |----------|--------|-----------|
 | Platform | macOS 26+, Apple Silicon | Focus on one platform and its current APIs |
 | Language | Swift 6.2 | Latest concurrency features, strict sendability |
-| Protocol | XMPP only (v1) | Start focused, expand later |
 | Build system | SwiftPM | No Xcode project. Clean, reproducible builds. |
-| Distribution | Direct (Sparkle) | No App Store sandbox constraints |
+| Distribution | DMG and Homebrew, updated by Sparkle | No App Store sandbox constraints |
 | Persistence | SwiftData (metadata) + JSONL transcripts | Declarative metadata store; append-only message log keeps history portable |
 | UI | SwiftUI, Contacts and chats in separate windows | Contacts stay in view beside the chats, which are tabs in one window |
 | CLI | swift-argument-parser | Scriptable + interactive access alongside GUI |

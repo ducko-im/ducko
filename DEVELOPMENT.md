@@ -1,6 +1,23 @@
 # Development
 
-Details for single tasks. `AGENTS.md` names the task each section is for.
+Details for single tasks. `AGENTS.md` names the task most sections are for. To build and run Ducko, see the [README](README.md).
+
+## Code Style
+
+[SwiftFormat](https://github.com/nicklockwood/SwiftFormat) and [SwiftLint](https://github.com/realm/SwiftLint) enforce code style, and Periphery Pro flags unused code (see [Periphery](#periphery)). Install them via Homebrew:
+
+```sh
+brew install swiftlint swiftformat periphery-pro/tap/periphery-cli
+periphery auth login              # Periphery Pro license, free for open source
+./Scripts/install-hooks.sh        # Pre-commit hook (run once after cloning)
+./Scripts/format.sh               # Auto-format + autocorrect
+./Scripts/lint.sh                 # Check format + lint + unused code (read-only)
+./Scripts/periphery.sh            # Check unused code only (read-only)
+```
+
+## Agent Skills
+
+Project-specific [agent skills](https://agentskills.io/) live in `Skills/`. Each one's `SKILL.md` says what it is for.
 
 ## TLS integration fixtures
 
@@ -24,7 +41,7 @@ Never install fixture trust into a developer's normal keychains. Ordinary tests 
 
 Integration tests live in a sibling SwiftPM package at `IntegrationTests/` so a plain `swift test` at the repo root never runs them. They run against live XMPP servers.
 
-Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM, packages the debug app, and resets the VM's own Prosody, ejabberd and coturn, which `vm.sh provision` sets up (see the lume-vm skill's Test servers). It then runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
+Run them with `zsh Skills/lume-vm/scripts/vm.sh itest [swift test args]`. It copies the working tree into the Lume VM, packages the debug app, and resets the VM's own Prosody, ejabberd and coturn, which `vm.sh provision` sets up (see the lume-vm skill's Test servers, and its "Creating the VM from scratch" for the VM itself). It then runs every suite there with the values in `Skills/lume-vm/fixture/fixture.env`. The reset recreates the test accounts and their baseline before every run, so no state drifts between runs.
 
 The fixture turns on the opt-in suites. These are the destructive `account register`/`unregister` round-trip in `CLIAccountTests` (`DUCKO_TEST_REGISTRATION=1`), the XEP-0480 SCRAM upgrade in `SASLUpgradeTests` against the fixture's ejabberd, and the XEP-0493 browser sign-in in `CLISSOTests` (`DUCKO_TEST_SSO=1`). The last acts as the browser against the fixture's OAuth provider. It also turns on the call tests that need the fixture's TURN relay (`DUCKO_TEST_RELAY_COMMAND`) or two accounts on a server without one (`DUCKO_TEST_NO_RELAY_PORT`). When the arguments select the proxy-only file transfer, it runs in a second pass under `DUCKO_JINGLE_PROXY_ONLY=1`.
 
