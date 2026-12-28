@@ -4,6 +4,7 @@ import Testing
 @testable import DuckoUI
 @testable import DuckoXMPP
 
+@MainActor
 struct DataFormFieldBindingTests {
     /// The editor sends every field back, those the user left alone included.
     @Test func `a multi-line field keeps its blank lines from the server's form through the editor to the submitted one`() {
