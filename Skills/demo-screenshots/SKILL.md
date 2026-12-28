@@ -274,6 +274,16 @@ The ducko.im website recreates the Contacts window, the chat window and the Dock
 
 `scripts/reference.py` runs the whole manifest unattended. It switches the system appearance, turns keyboard navigation off, empties the Dock while capturing it, brings windows to the front, moves the pointer and replaces the clipboard, so run it in the Lume VM (the `/lume-vm` skill), never on a Mac someone is using. Run every `vm.sh` call below outside the sandbox. The snippets assume a checkout folder named `ducko`; in another checkout, replace `ducko` in `/Volumes/My Shared Files/ducko` with that folder's name.
 
+In a linked worktree, `reference.py` fails from the share: its `git` calls exit with 128, because the worktree's `.git` file names a folder the VM does not have. Run it from a clone instead. The clone holds only committed files, so commit the changes before building the app copy. Once R2 item 1 has pushed the app copy, push a clone of the same commit:
+
+```bash
+/bin/rm -rf "${WORK:?}/ducko-source" && git clone --no-hardlinks . "$WORK/ducko-source" &&
+zsh Skills/lume-vm/scripts/vm.sh gui '/bin/rm -rf /Users/lume/work/ducko-source' &&
+zsh Skills/lume-vm/scripts/vm.sh push "$WORK/ducko-source" /Users/lume/work/ducko-source
+```
+
+Then use `/Users/lume/work/ducko-source/Skills/demo-screenshots/scripts` in place of the share's `scripts` folder in R2 item 4, in R3 and in [Driving a State by Hand](#driving-a-state-by-hand). Run the snippet again after every rebuild of the app copy, before `build-info`, and after every change to the scripts. `run` compares the clone only with what `build-info` read from it, so it cannot notice a clone that differs from the app copy.
+
 ### R1: Tell the User
 
 Tell the user that R3 needs the VM to itself for about five minutes, measured with 43 states in two appearances, plus the setup in R2.
