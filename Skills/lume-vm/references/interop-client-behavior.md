@@ -21,6 +21,18 @@ Read in the clients' sources on 2026-12-24, not tried live:
 - In rooms, Conversations, Monal and Gajim need occupant ids. Dino also takes real JIDs in private rooms.
 - Conversations keeps a message's first id after edits, so a reaction there names the original.
 
+## Message ids and read state
+
+Read in the sources on 2026-12-28, not tried live:
+
+- Conversations and Dino add an origin-id to a room message only when the room lacks `muc#stable_id`. Gajim, Profanity, Monal, and Martin always add one.
+- Smack, and so aTalk, uses a random origin-id that differs from the message id when the room lacks `muc#stable_id`. Its corrections name the message id.
+- Openfire doesn't advertise `muc#stable_id`.
+- biboumi, the gateway to IRC, relays each line of a message as one of its own, all under the origin-id of the message. Its rooms have no occupant ids.
+- Conversations, Gajim, Dino, and Monal mark a chat as read on the user's own message from another device, in rooms too. In a 1:1 chat, they do the same on the user's own displayed marker.
+- In rooms, Conversations and Gajim follow the user's own displayed marker everywhere, and Monal only in private groups, not in channels. Dino 0.5.1 follows it, but its development source has ignored it since 2026-08-02.
+- Kaidan sends its displayed markers inside the OMEMO 2 envelope. Ducko reads a contact's when it arrives live, but not one in a carbon or an archive, so the user's own marker from Kaidan doesn't mark the chat as read.
+
 ## Call signalling
 
 Read in the sources of Conversations and Dino on 2026-12-24. What live calls with them showed is in `SKILL.md`, "Calls with other apps".
