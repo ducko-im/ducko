@@ -39,7 +39,9 @@ enum CLIBootstrap {
         )
         // A short-lived command that joined the account's rooms would show everyone in them a join and a leave.
         environment.bookmarksService.autoJoinEnabled = false
-        // Nor does a command mark anything as read, on this Mac or on the user's other devices.
+        // Nor does a command mark anything as read, on this Mac or on the user's other devices. What the user sent from
+        // another device, or marked as displayed there, reads the chat here all the same. When a command stored such a
+        // message, the app stores no second copy, so it would never move the read position for it.
         environment.readStateService.syncsReadState = false
         // Nor may it list a room in the app or change the nickname the app joins it again with.
         environment.chatService.roomJoinsAreVisits = true

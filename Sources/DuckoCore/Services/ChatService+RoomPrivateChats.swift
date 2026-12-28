@@ -16,7 +16,7 @@ extension ChatService {
         if let quoted {
             reply = try await messageReply(quoting: quoted, by: roomAuthor(of: quoted, in: chat.room, accountID: accountID), inPlaintext: true)
         }
-        let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: chat.room)
+        let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: chat.room, allowBodyMutation: true)
         let wireBody = reply?.body(replying: filtered.body) ?? filtered.body
         let stanzaID = chat.client.generateID()
 

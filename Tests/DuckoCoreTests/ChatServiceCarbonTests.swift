@@ -618,11 +618,8 @@ struct ChatServiceCarbonArrivalTests {
         #expect(notified == (archivedFirst ? 0 : 1))
     }
 
-    /// The user's own message from another device does not count as reading either.
-    @Test func `a sent carbon is stored without notifying, and leaves the unread count`() async throws {
+    @Test func `a sent carbon is stored without notifying`() async throws {
         let fx = try await makeFixture()
-        let chat = try await fx.chatService.openConversation(for: contactJID, accountID: fx.accountID)
-        try await fx.store.updateConversation(chat.id) { $0.unreadCount = 2 }
         var notified = 0
         fx.chatService.onIncomingMessage = { _, _ in notified += 1 }
 
@@ -630,7 +627,6 @@ struct ChatServiceCarbonArrivalTests {
         await fx.chatService.handleEvent(.messageCarbonSent(sent), accountID: fx.accountID)
 
         #expect(await fx.transcripts.messages.count == 1)
-        #expect(try await fx.store.fetchConversations(for: fx.accountID).first?.unreadCount == 2)
         #expect(notified == 0)
     }
 }

@@ -25,11 +25,11 @@ public struct FilterContext: Sendable {
     /// path so backfilling history doesn't spray network probes at hosts named in archived (attacker-influenceable)
     /// URLs the user may never view — display-only styling/mention `htmlBody` is still derived uniformly.
     public let allowLinkPreviewFetches: Bool
-    /// Whether filters may rewrite the message body (e.g. emoticon→emoji). Passed `false` on the MAM/archive path
-    /// so an imported body stays byte-for-byte the server-archived text; only display-only `htmlBody` is derived.
+    /// Whether filters may rewrite the message body (e.g. emoticon→emoji). Passed `true` only for a text this device is
+    /// about to send. Filters leave any other body as they were given it, and derive only the display-only `htmlBody`.
     public let allowBodyMutation: Bool
 
-    public init(accountJID: BareJID, allowLinkPreviewFetches: Bool = true, allowBodyMutation: Bool = true) {
+    public init(accountJID: BareJID, allowLinkPreviewFetches: Bool = true, allowBodyMutation: Bool = false) {
         self.accountJID = accountJID
         self.allowLinkPreviewFetches = allowLinkPreviewFetches
         self.allowBodyMutation = allowBodyMutation

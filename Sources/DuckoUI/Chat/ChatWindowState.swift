@@ -15,7 +15,7 @@ public final class ChatWindowState {
     private(set) var notes: [TimelineNote] = []
     var isLoading = false
     /// The first message the user had not seen, which a line is drawn above until they send something, call, react to a
-    /// message below it or leave the chat, or until the new messages are read on another device or retracted.
+    /// message below it or leave the chat, or until the new messages are read or answered on another device or retracted.
     private(set) var newMessagesStart: UUID?
 
     /// Whether this is the selected tab of an open window. Only then does a refresh draw the line above the new messages.
@@ -373,8 +373,8 @@ public final class ChatWindowState {
 
     /// Reads the newest messages again and merges them into the window. In the selected chat, it also draws the line
     /// above the first unread one and has the transcript show them from there on. A reaction the user added to a message
-    /// below that line takes it away. A call made while one is running does not run beside it: the running one goes round
-    /// once more when it is done.
+    /// below that line takes it away, and so does an answer they sent from another device once nothing is unread. A call
+    /// made while one is running does not run beside it: the running one goes round once more when it is done.
     func refreshMessages() async {
         guard let conversationID = conversation?.id else { return }
         guard runningRefresh == nil else {
@@ -413,6 +413,8 @@ public final class ChatWindowState {
         // from the state as it is, with nothing waited for until it is published. An answered line goes in that same step.
         if addsReactionBelowLine(reloaded + olderReactedTo.values) {
             answerNewMessagesInPlace()
+        } else if unread == nil, addsOwnMessageBelowLine(reloaded) {
+            newMessagesWereReadElsewhere()
         }
         let readingFrom = isAtNewest ? nil : messages.first
         var newStart: UUID?
@@ -440,8 +442,8 @@ public final class ChatWindowState {
 
     // MARK: - New Messages
 
-    /// Shows the new messages from the first one on. A line that is drawn stays when nothing is unread. Call when the chat
-    /// comes into view, and when messages went unread.
+    /// Shows the new messages from the first one on. A line that is drawn stays when nothing is unread, unless the user
+    /// answered below it elsewhere. Call when the chat comes into view, and when messages went unread.
     func showNewMessages() async {
         await refreshMessages()
         // The refresh that was already running, if there was one, draws the line.
@@ -474,6 +476,17 @@ public final class ChatWindowState {
         }
     }
 
+    /// Whether `reloaded` adds a message of the user's below the line: one from another device, or one that `ducko send`
+    /// stored on this Mac. A call of the contact's counts too once it turned into one the user placed on another device.
+    /// One sent in this window took the line away before.
+    private func addsOwnMessageBelowLine(_ reloaded: [ChatMessage]) -> Bool {
+        guard let newMessagesStart else { return false }
+        // Without the line's message, all that was read again is below the line.
+        let start = reloaded.firstIndex { $0.id == newMessagesStart } ?? reloaded.startIndex
+        let loadedOwnIDs = Set(messages.filter(\.isOutgoing).map(\.id))
+        return reloaded[start...].contains { $0.isOutgoing && !loadedOwnIDs.contains($0.id) }
+    }
+
     /// Takes the line away because the user reacted to a message below it. The view keeps its place, since there can be
     /// more to read after that message.
     private func answerNewMessagesInPlace() {
@@ -490,16 +503,16 @@ public final class ChatWindowState {
     /// them until the user leaves the chat.
     @ObservationIgnored private var answeredMessages: Set<UUID> = []
 
-    /// Takes the line away once the new messages were read on another device or retracted, and goes to the newest one unless
-    /// the user scrolled meanwhile.
+    /// Takes the line away once the new messages were read or answered on another device or retracted, and goes to the newest
+    /// one unless the user scrolled meanwhile.
     func newMessagesWereReadElsewhere() {
         newMessagesDismissals += 1
         newMessagesStart = nil
         scroller.skipNewMessages()
     }
 
-    /// Counts the times the new messages were read on another device or the user left the chat, so a refresh that looked
-    /// them up before draws no line.
+    /// Counts the times the new messages were read, answered, or retracted elsewhere, or the user left the chat, so a
+    /// refresh that looked them up before draws no line.
     @ObservationIgnored private var newMessagesDismissals = 0
 
     /// The only place that assigns `messages` and `notes`, in one step, so the timeline is never seen with the

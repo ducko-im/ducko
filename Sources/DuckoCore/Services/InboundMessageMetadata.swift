@@ -30,6 +30,17 @@ struct InboundMessageMetadata {
         self.attachments = Self.parseAttachments(message)
     }
 
+    /// The id the sender's client gave a message that a room relays. The room can give the copy an id of its own, which
+    /// leaves the origin-id as it was.
+    var originOrStanzaID: String? {
+        originID ?? stanzaID
+    }
+
+    /// The origin-id to store beside the `stanzaID`: that of the user's own message in a room, when the two differ.
+    func storedOriginID(in conversation: Conversation, isOutgoing: Bool) -> String? {
+        conversation.type == .groupchat && isOutgoing && originID != stanzaID ? originID : nil
+    }
+
     /// The part of `body` that quotes the message replied to. An encrypted message's quote is in its decrypted body.
     func replyFallbackRange(in body: String?) -> Range<Int>? {
         body.flatMap { replyFallback?.bodyRange(in: $0) }

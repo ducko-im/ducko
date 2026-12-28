@@ -211,6 +211,43 @@ struct CallRecordTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func `calling from the phone reads the chat up to the call, and calling from here leaves the count`(isPlacedElsewhere: Bool) async throws {
+        try await withTemporaryDirectory { folder in
+            let harness = try await CallRecordHarness(in: folder)
+            try await harness.receiveText("Call me")
+            await harness.device.pass(.seconds(10))
+
+            if isPlacedElsewhere {
+                await harness.device.overhear(.propose([.audio]), "out")
+            } else {
+                try await harness.device.service.startCall(with: "bob@example.com", accountID: CallRecordHarness.accountID)
+            }
+            await harness.finishWriting()
+
+            #expect(try await harness.callRow().isOutgoing)
+            #expect(await harness.unreadCount == (isPlacedElsewhere ? 0 : 1))
+        }
+    }
+
+    /// Of two calls that tie, the one with the lower id goes on.
+    @Test func `the phone's call reads the chat too when it takes the place of the other side's`() async throws {
+        try await withTemporaryDirectory { folder in
+            let harness = try await CallRecordHarness(in: folder)
+            try await harness.receiveText("Call me")
+            await harness.device.pass(.seconds(10))
+            await harness.device.hear(.propose([.audio]), "b")
+            await harness.finishWriting()
+            try #require(await harness.unreadCount == 1)
+
+            await harness.device.overhear(.propose([.audio]), "a")
+            await harness.finishWriting()
+
+            #expect(try await harness.callRow().isOutgoing)
+            #expect(await harness.unreadCount == 0)
+        }
+    }
+
     // MARK: - The Chat's Preview
 
     /// A message can come within the second of the call.

@@ -38,7 +38,8 @@ extension ChatService {
     }
 
     /// Applies a correction from `sender`, made at `timestamp`, in `conversation`, and returns the id of the message it
-    /// corrected. A correction names the message by its own id, in rooms too (XEP-0308). The corrected body is stored
+    /// corrected. A correction names the message by its own id, in rooms too (XEP-0308). When the room gave the user's own
+    /// message another id, its origin-id still finds it. No other message is stored with one. The corrected body is stored
     /// with its own reply quote, `replyFallbackRange`, which can differ from the original's or be gone. An encrypted
     /// message takes only a correction that `isDecrypted`, so text the server could read never shows as encrypted. One
     /// that `isFromUntrustedDevice` marks the message as from such a device. A correction never becomes a shared file, so
@@ -49,8 +50,10 @@ extension ChatService {
         accountID: UUID, timestamp: Date = Date(), isDecrypted: Bool = false, isFromUntrustedDevice: Bool = false
     ) async -> UUID? {
         let (newBody, replyFallbackRange) = EncryptedFileLink.hidingKeys(in: newBody, replyFallbackRange: replyFallbackRange)
-        let candidates = await (try? transcripts.findMessages(stanzaID: originalID, conversationID: conversation.id)) ?? []
-        guard let original = await amendmentTarget(among: candidates, by: sender, in: conversation, isRetraction: false, accountID: accountID) else {
+        let candidates = await (try? transcripts.findMessages(stanzaOrOriginID: originalID, conversationID: conversation.id)) ?? []
+        guard let original = await amendmentTarget(
+            among: candidates, named: originalID, by: sender, in: conversation, accountID: accountID
+        ) else {
             return nil
         }
         guard !original.isEncrypted || isDecrypted else {
@@ -66,7 +69,7 @@ extension ChatService {
 
         try? await transcripts.appendAmendment(
             TranscriptAmendment(
-                action: .edit, targetMessageID: original.id, targetStanzaID: originalID, timestamp: timestamp,
+                action: .edit, targetMessageID: original.id, targetStanzaID: original.stanzaID, timestamp: timestamp,
                 body: filtered.body, htmlBody: filtered.htmlBody, replyFallbackRange: replyFallbackRange,
                 isFromUntrustedDevice: isFromUntrustedDevice ? true : nil
             ),
@@ -91,7 +94,9 @@ extension ChatService {
             } else {
                 try await transcripts.findMessages(stanzaID: originalID, conversationID: conversation.id)
             }
-            guard let original = await amendmentTarget(among: candidates, by: sender, in: conversation, isRetraction: true, accountID: accountID) else {
+            guard let original = await amendmentTarget(
+                among: candidates, named: originalID, by: sender, in: conversation, isRetraction: true, accountID: accountID
+            ) else {
                 return nil
             }
             guard !original.isEncrypted || isDecrypted else {
@@ -151,12 +156,15 @@ extension ChatService {
     }
 
     /// The message among `candidates` that a correction, or a retraction when `isRetraction`, from `sender` targets: the
-    /// newest one `sender` sent. Message ids are unique only per sender, so another sender's message with the same id
-    /// never matches. In a room or a room's private chat, `isAuthorizedRoomAmendment` decides which candidates `sender`
-    /// may change. In a 1:1 chat, the account's own amendments match its outgoing messages, since an outgoing 1:1
-    /// message stores the recipient as its sender. The contact's match their incoming messages.
+    /// newest one `sender` sent whose message id is `originalID`, else the newest one they sent. A gateway to IRC relays
+    /// the lines of a message under one origin-id, and the message id names the one meant. Message ids are unique only per
+    /// sender, so another sender's message with the same id never matches. In a room or a room's private chat,
+    /// `isAuthorizedRoomAmendment` decides which candidates `sender` may change. In a 1:1 chat, the account's own
+    /// amendments match its outgoing messages, since an outgoing 1:1 message stores the recipient as its sender. The
+    /// contact's match their incoming messages.
     private func amendmentTarget(
-        among candidates: [ChatMessage], by sender: AmendmentSender, in conversation: Conversation, isRetraction: Bool, accountID: UUID
+        among candidates: [ChatMessage], named originalID: String, by sender: AmendmentSender, in conversation: Conversation, isRetraction: Bool = false,
+        accountID: UUID
     ) async -> ChatMessage? {
         var matches: [ChatMessage] = []
         if conversation.isDirectChat {
@@ -168,7 +176,8 @@ extension ChatService {
                 matches.append(candidate)
             }
         }
-        let target = matches.max { $0.timestamp < $1.timestamp }
+        let named = matches.filter { $0.stanzaID == originalID }
+        let target = (named.isEmpty ? matches : named).max { $0.timestamp < $1.timestamp }
         if target == nil, !candidates.isEmpty {
             let action = isRetraction ? "retraction" : "correction"
             log.warning("Rejected \(action) from a sender other than the original one")

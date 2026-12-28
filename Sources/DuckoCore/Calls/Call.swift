@@ -119,6 +119,11 @@ public struct Call: Sendable, Identifiable {
         }
     }
 
+    /// Whether this device placed the call, whether or not it was answered.
+    var isPlacedHere: Bool {
+        direction == .outgoing && isCurrent
+    }
+
     /// Whether this device placed the call and it has no answer.
     var isWaitingForAnswer: Bool {
         switch phase {

@@ -359,7 +359,7 @@ enum ChatServiceRoomAuthorTests {
 
             await harness.receive(message)
 
-            #expect(await harness.transcripts.messages.map(\.isOutgoing) == (isDelayed ? [false] : []))
+            #expect(await harness.transcripts.messages.map(\.isOutgoing) == [!isDelayed])
             await harness.disconnect()
         }
 

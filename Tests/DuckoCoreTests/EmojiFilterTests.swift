@@ -3,7 +3,7 @@ import Testing
 @testable import DuckoXMPP
 
 private let filterContext = FilterContext(
-    accountJID: BareJID(localPart: "user", domainPart: "example.com")!
+    accountJID: BareJID(localPart: "user", domainPart: "example.com")!, allowBodyMutation: true
 )
 
 // MARK: - Tests
@@ -63,7 +63,6 @@ enum EmojiFilterTests {
             )
             let content = MessageContent(body: "Hello :)")
             let result = await filter.filter(content, direction: .outgoing, context: context)
-            // The archive/backfill path passes allowBodyMutation: false so stored bodies stay the server text.
             #expect(result.body == "Hello :)")
         }
     }

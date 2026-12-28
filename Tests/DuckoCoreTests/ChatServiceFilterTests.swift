@@ -107,6 +107,24 @@ enum ChatServiceFilterTests {
         }
     }
 
+    struct PrivateSend {
+        @Test
+        @MainActor
+        func `a private message in a room is stored and sent with its emoticons turned into emoji`() async throws {
+            let harness = try await makeFilterHarness(modules: [MUCModule()], filters: [EmojiFilter()])
+            let conversation = ConversationKind.privateChat.conversation(accountID: harness.accountID)
+            try await harness.store.upsertConversation(conversation)
+
+            try await harness.chatService.sendMessage("hi :)", in: conversation, accountID: harness.accountID)
+
+            #expect(await harness.transcripts.messages.map(\.body) == ["hi \(smiley)"])
+            let sentStrings = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(sentStrings.contains { $0.contains("<body>hi \(smiley)</body>") })
+
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+    }
+
     struct GroupCorrection {
         @Test
         @MainActor
@@ -252,6 +270,41 @@ enum ChatServiceFilterTests {
             // The display-only HTML covers only the reply's own text, which has no styling.
             #expect(stored.htmlBody == nil)
             #expect(stored.hidingReplyFallback().body == "ok :)")
+
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+    }
+
+    struct SentElsewhere {
+        /// The recipient and the archive have the text as the sending device wrote it.
+        @Test
+        @MainActor
+        func `what another device sent and corrected keeps its emoticons`() async throws {
+            let harness = try await makeFilterHarness(modules: [], filters: [StylingFilter(), EmojiFilter()])
+            let conversation = try await seedPlaintextChat(harness)
+            var stanza = XMPPMessage(type: .chat, to: .bare(contactJID), id: "sent-1")
+            stanza.from = JID.parse("\(testJIDString)/phone")
+            stanza.body = ":)"
+            var correction = XMPPMessage(type: .chat, to: .bare(contactJID), id: "sent-2")
+            correction.from = stanza.from
+            correction.body = ":("
+            correction.element.addChild(DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": "sent-1"]))
+            var encrypted = XMPPMessage(type: .chat, to: .bare(contactJID), id: "sent-3")
+            encrypted.from = stanza.from
+
+            await harness.chatService.handleEvent(.messageCarbonSent(ForwardedMessage(message: stanza, timestamp: nil)), accountID: harness.accountID)
+            #expect(await harness.transcripts.messages.map(\.body) == [":)"])
+            await harness.chatService.handleEvent(.messageCarbonSent(ForwardedMessage(message: correction, timestamp: nil)), accountID: harness.accountID)
+            await harness.chatService.ingestEncryptedMessage(
+                EncryptedArrival(
+                    stanza: encrypted, content: EncryptedContent(encryptedOutcome(of: encrypted, body: ";)")), sender: contactJID.description,
+                    isOutgoing: true, sentTime: Date()
+                ),
+                in: conversation, accountID: harness.accountID
+            )
+
+            let stored = try await harness.transcripts.fetchMessages(for: conversation.id, before: nil, limit: 10)
+            #expect(Set(stored.map(\.body)) == [":(", ";)"])
 
             await harness.accountService.disconnect(accountID: harness.accountID)
         }

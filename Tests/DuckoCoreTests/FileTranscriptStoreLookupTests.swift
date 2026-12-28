@@ -36,6 +36,23 @@ struct FileTranscriptStoreLookupTests {
         }
     }
 
+    /// The second look-up skips the files known not to hold the ID.
+    @Test func `a message with an origin-id is found by it after a relaunch, though not as its message id`() async throws {
+        try await withTemporaryDirectory { dir in
+            var own = message("m1")
+            own.originID = "o1"
+            try await FileTranscriptStore(baseDirectory: dir).appendMessage(own)
+            let store = FileTranscriptStore(baseDirectory: dir)
+
+            for _ in 0 ..< 2 {
+                for id in ["o1", "m1"] {
+                    #expect(try await store.findMessages(stanzaOrOriginID: id, conversationID: conversationID).map(\.id) == [own.id])
+                }
+            }
+            #expect(try await store.findMessages(stanzaID: "o1", conversationID: conversationID).isEmpty)
+        }
+    }
+
     /// The app and a `ducko` command write the same files.
     @Test func `an ID another process stored since the last look-up is found`() async throws {
         try await withTemporaryDirectory { dir in

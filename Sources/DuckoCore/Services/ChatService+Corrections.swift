@@ -90,7 +90,7 @@ extension ChatService {
     func ownCorrection(of original: ChatMessage, newBody: String, accountID: UUID, fallback: BareJID) async throws -> OwnCorrection {
         let stored = try await transcripts.findMessage(id: original.id, conversationID: original.conversationID) ?? original
         guard !stored.isRetracted else { throw ChatServiceError.messageRetracted }
-        let content = await filterBody(newBody, direction: .outgoing, accountID: accountID, fallback: fallback)
+        let content = await filterBody(newBody, direction: .outgoing, accountID: accountID, fallback: fallback, allowBodyMutation: true)
         return OwnCorrection(original: stored, reply: stored.messageReply, content: content)
     }
 

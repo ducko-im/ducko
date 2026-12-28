@@ -407,7 +407,7 @@ enum ChatServiceMAMTests {
             live.element.addChild(DuckoXMPP.XMLElement(
                 name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R", "by": roomJID.description]
             ))
-            let isOwn = await harness.chatService.isOwnRoomEcho(live, ofEncrypted: true, body: "", author: nil, accountID: harness.accountID)
+            let isOwn = await harness.chatService.isOwnRoomEcho(live, ofEncrypted: true, body: "", author: nil, sentAt: Date(), accountID: harness.accountID)
             let outcome = await harness.chatService.ingestEncryptedMessage(
                 EncryptedArrival(stanza: live, content: EncryptedContent(encryptedOutcome(of: live, body: "hi")), sender: "alice_", isOutgoing: isOwn, sentTime: Date()),
                 in: harness.conversation, accountID: harness.accountID
@@ -417,7 +417,7 @@ enum ChatServiceMAMTests {
                 return
             }
 
-            // A plaintext echo under the given nickname is the user's own; the nickname asked for is someone else's now.
+            // A plaintext message under the given nickname is the user's own; the nickname asked for is someone else's now.
             for nickname in ["alice_", "alice"] {
                 var plaintext = XMPPMessage(type: .groupchat, id: "plain-\(nickname)")
                 plaintext.from = try .full(#require(FullJID(bareJID: roomJID, resourcePart: nickname)))
@@ -427,7 +427,7 @@ enum ChatServiceMAMTests {
 
             let messages = try await harness.transcripts.fetchMessages(for: harness.conversation.id, before: nil, limit: 10)
             let rows = messages.map { "\($0.body) from \($0.fromJID), outgoing \($0.isOutgoing)" }.sorted()
-            #expect(rows == ["hi from alice_, outgoing true", "plain from alice, outgoing false"])
+            #expect(rows == ["hi from alice_, outgoing true", "plain from alice, outgoing false", "plain from alice_, outgoing true"])
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
     }
@@ -585,8 +585,8 @@ enum ChatServiceMAMTests {
         @MainActor
         func `archived own message is imported when the colliding local row already has a serverID`() async throws {
             let harness = try await makeMAMHarness()
-            // A reconciled own row (serverID set) must not absorb a genuinely different own message that
-            // reused the same `ducko-N` stanzaID — the dedup targets only the un-reconciled (serverID nil) row.
+            // An own row with a serverID must not absorb a different own message that reused its stanzaID. A copy without
+            // an origin-id, like this one, matches only a row without a serverID.
             await harness.transcripts.addMessage(ChatMessage(
                 id: UUID(), conversationID: harness.conversation.id, stanzaID: "S2", serverID: "EXISTING",
                 fromJID: "alice", body: "earlier", timestamp: Date(),
@@ -716,8 +716,7 @@ enum ChatServiceMAMTests {
 
             let message = try #require(imported.first)
             #expect(message.isOutgoing == true)
-            // The archive path passes allowBodyMutation: false, so EmojiFilter must not rewrite the stored body
-            // away from the server-archived text.
+            // Only a text this device sends may be rewritten.
             #expect(message.body == "hi :)")
             await harness.accountService.disconnect(accountID: harness.accountID)
         }

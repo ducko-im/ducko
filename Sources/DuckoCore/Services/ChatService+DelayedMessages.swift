@@ -12,6 +12,12 @@ struct RoomArrival {
     /// The time named by the delay stamp of a trusted party, even where `sentTime` does not go by it. Nil for one that
     /// arrived just now.
     var delayedTime: Date?
+
+    /// When the message was sent as its stamp names it, for comparing it with a stored copy. `sentTime` misses that for
+    /// history that goes on after the stream was interrupted.
+    var stampedTime: Date {
+        delayedTime ?? sentTime
+    }
 }
 
 /// How a live 1:1 or private message arrived.

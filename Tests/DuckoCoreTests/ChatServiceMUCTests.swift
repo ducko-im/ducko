@@ -133,7 +133,7 @@ enum ChatServiceMUCTests {
 
         @Test
         @MainActor
-        func `Own groupchat echo is told by the stored nickname without a wired-up client`() async throws {
+        func `The user's own groupchat message is told by the stored nickname without a wired-up client`() async throws {
             let store = makeStore()
             let transcripts = makeTranscripts()
             let service = makeChatService(store: store, transcripts: transcripts)
@@ -143,7 +143,7 @@ enum ChatServiceMUCTests {
             await service.handleEvent(.roomJoined(room: testRoomJID, occupancy: occupancy, isNewlyCreated: false), accountID: testAccountID)
 
             // Without a client there is no room module to ask, so in a room without occupant ids the stored nickname tells
-            // the echo of the user's own message from another occupant's.
+            // the user's own message from another occupant's.
             for nickname in ["me", "other"] {
                 let xmppMessage = makeGroupMessage(from: testRoomJID, senderNickname: nickname, body: "From \(nickname)")
                 let author = RoomAuthorIdentity(roomSupportsOccupantIDs: false)
@@ -152,7 +152,8 @@ enum ChatServiceMUCTests {
 
             let conversations = try await store.fetchConversations(for: testAccountID)
             let messages = try await transcripts.fetchMessages(for: conversations[0].id, before: nil, limit: 50)
-            #expect(messages.map(\.body) == ["From other"])
+            #expect(messages.filter(\.isOutgoing).map(\.body) == ["From me"])
+            #expect(messages.filter { !$0.isOutgoing }.map(\.body) == ["From other"])
         }
 
         @Test

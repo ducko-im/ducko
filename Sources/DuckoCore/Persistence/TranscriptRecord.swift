@@ -11,6 +11,7 @@ enum TranscriptRecord: Codable {
     struct MessageEntry: Codable {
         var id: UUID
         var stanzaID: String?
+        var originID: String?
         var serverID: String?
         var fromJID: String
         var roomSender: RoomSenderIdentity?
@@ -112,6 +113,7 @@ enum TranscriptRecord: Codable {
         .message(MessageEntry(
             id: message.id,
             stanzaID: message.stanzaID,
+            originID: message.originID,
             serverID: message.serverID,
             fromJID: message.fromJID,
             roomSender: message.roomSender,
@@ -172,6 +174,7 @@ enum TranscriptRecord: Codable {
             id: entry.id,
             conversationID: conversationID,
             stanzaID: entry.stanzaID,
+            originID: entry.originID,
             serverID: entry.serverID,
             fromJID: entry.fromJID,
             roomSender: entry.roomSender,

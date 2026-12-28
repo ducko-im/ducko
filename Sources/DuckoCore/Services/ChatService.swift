@@ -96,6 +96,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// Per account, the latest position the server holds for each chat, as it told on this connection or as this device
     /// published it.
     var positionsReadElsewhere: [UUID: [JID: DisplayedPosition]] = [:]
+    /// Per account, the message of each contact that a displayed marker from another of the user's devices named before it was
+    /// stored.
+    var markedElsewhere: [UUID: [BareJID: String]] = [:]
     /// Per account, the rooms whose catch-up was put off until their join.
     var deferredRoomCatchUps: [UUID: Set<UUID>] = [:]
     /// Per-account map of the peer's most-recently-seen full-JID resource for live 1:1 chats
@@ -308,7 +311,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         }
         let jid = conversation.jid
 
-        let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: jid)
+        let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: jid, allowBodyMutation: true)
         let stanzaID = client.generateID()
         let trustedDeviceIDs = try await trustedDeviceIDsForSend(
             jid: jid, accountID: accountID, conversation: conversation
@@ -676,7 +679,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
                 quoting: quoted, by: roomAuthor(of: quoted, in: room, accountID: accountID), inPlaintext: !conversation.encryptionEnabled
             )
         }
-        let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: room)
+        let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: room, allowBodyMutation: true)
         let wireBody = reply?.body(replying: filtered.body) ?? filtered.body
 
         let stanzaID = client.generateID()
@@ -1116,24 +1119,17 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         return !unread.isEmpty
     }
 
-    /// Returns `true` if the element is a receipt or chat marker. One the contact sent is recorded. One that another of
-    /// the user's devices sent acknowledges the contact's message, and says nothing about the user's own.
-    private func handleCarbonReceiptOrMarker(
-        _ element: DuckoXMPP.XMLElement, from: JID, accountID: UUID, isOutgoing: Bool
-    ) async -> Bool {
+    /// Records the receipt or chat marker that the contact sent in `element`. Returns `true` if it is one.
+    private func handleCarbonReceiptOrMarker(_ element: DuckoXMPP.XMLElement, from: JID, accountID: UUID) async -> Bool {
         if let received = element.child(named: "received", namespace: XMPPNamespaces.receipts),
            let messageID = received.attribute("id") {
-            if !isOutgoing {
-                await handleDeliveryReceipt(messageID: messageID, from: from, accountID: accountID)
-            }
+            await handleDeliveryReceipt(messageID: messageID, from: from, accountID: accountID)
             return true
         }
         for markerType in ChatMarkerType.allCases {
             if let marker = element.child(named: markerType.rawValue, namespace: XMPPNamespaces.chatMarkers),
                let messageID = marker.attribute("id") {
-                if !isOutgoing {
-                    await handleChatMarker(messageID: messageID, type: markerType, from: from, accountID: accountID)
-                }
+                await handleChatMarker(messageID: messageID, type: markerType, from: from, accountID: accountID)
                 return true
             }
         }
@@ -1177,28 +1173,15 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let roomJID = from.bareJID
         let arrival = roomArrival(of: xmppMessage, in: roomJID, accountID: accountID)
 
-        let senderNickname: String? = if case let .full(fullJID) = from {
-            fullJID.resourcePart
-        } else {
-            nil
-        }
+        let fromLabel = if case let .full(occupant) = from { occupant.resourcePart } else { roomJID.description }
 
         let serverID = trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(roomJID, accountID: accountID))
 
-        // The room echoes the user's own messages, which were stored when sent.
-        if await isOwnRoomEcho(xmppMessage, body: body, author: author, accountID: accountID) {
-            if let ownRow = await ownRow(echoedBy: metadata, body: body, in: roomJID, accountID: accountID) {
-                try? await recordEcho(of: ownRow, serverID: serverID)
-            }
-            return
-        }
-
-        let fromLabel = senderNickname ?? roomJID.description
-
-        let ids = MessageIDs(serverID: serverID, stanzaID: metadata.stanzaID, sentTime: arrival.sentTime)
-        // Before the user's own message is looked for, so another occupant's message that is replayed never confirms it.
-        if let conversationID = await conversationID(for: .bare(roomJID), accountID: accountID),
-           await isStoredRoomMessage(ids, from: fromLabel, as: author, in: conversationID) {
+        // The room echoes the user's own messages. One this device sent was stored when it was sent. One from another
+        // device is stored here, unless a copy of it is stored already.
+        let isOwn = await isOwnRoomEcho(xmppMessage, body: body, author: author, sentAt: arrival.stampedTime, accountID: accountID)
+        if isOwn, let ownRow = await ownRow(echoedBy: metadata, body: body, sentAt: arrival.stampedTime, in: roomJID, accountID: accountID) {
+            try? await recordEcho(of: ownRow, serverID: serverID)
             return
         }
 
@@ -1209,22 +1192,36 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             return
         }
 
-        if arrival.isJoinHistory, let serverID,
-           await confirmOwnMessage(echoedBy: metadata, ofEncrypted: false, body: body, serverID: serverID, in: conversation) {
-            return
+        let ids = MessageIDs(
+            serverID: serverID, stanzaID: isOwn ? metadata.originOrStanzaID : metadata.stanzaID,
+            sentTime: isOwn ? arrival.stampedTime : arrival.sentTime
+        )
+        if !isOwn {
+            // Before the user's own message is looked for, so another occupant's message that is replayed never confirms it.
+            if await isStoredRoomMessage(ids, from: fromLabel, as: author, in: conversation.id) { return }
+            if arrival.isJoinHistory, let serverID,
+               await confirmOwnMessage(
+                   echoedBy: metadata, body: body, sentAt: arrival.sentTime, serverID: serverID, in: conversation
+               ) {
+                return
+            }
         }
 
         let message = await transcriptRow(
             for: PlaintextArrival(
                 stanza: xmppMessage, metadata: metadata, body: body, sender: fromLabel, roomSender: author.map(RoomSenderIdentity.init), serverID: serverID,
-                sentTime: arrival.sentTime
+                isOutgoing: isOwn, sentTime: arrival.sentTime
             ),
             in: conversation, accountID: accountID
         )
         await receiveMessage(
             message, in: conversation, accountID: accountID, isReplayed: arrival.isJoinHistory, counts: arrival.counts,
             unlessStored: { [self] in
-                await isStoredRoomMessage(ids, from: fromLabel, as: author, in: conversation.id)
+                if isOwn {
+                    await isStoredOwnRoomMessage(ids, metadata, body: body, in: conversation)
+                } else {
+                    await isStoredRoomMessage(ids, from: fromLabel, as: author, in: conversation.id)
+                }
             }
         )
     }
@@ -1427,6 +1424,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         roomService.clearNewlyCreatedRooms(accountID: accountID)
         deferredRoomCatchUps[accountID] = nil
         positionsReadElsewhere[accountID] = nil
+        markedElsewhere[accountID] = nil
     }
 
     /// Drops what a disconnect keeps of a deleted account: its published conversations and which of its peers send no
@@ -1519,8 +1517,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Single entry point for running a body through the filter pipeline, so every send/receive/correction/archive
-    /// path shares one place to set direction, account JID, `isUnstyled`, and the archive safety flags (rather than
-    /// each site rebuilding `MessageContent`/`FilterContext` and risking a forgotten flag).
+    /// path shares one place to set direction, account JID, `isUnstyled`, and the safety flags (rather than each site
+    /// rebuilding `MessageContent`/`FilterContext` and risking a forgotten flag). Pass `allowBodyMutation` only for a text
+    /// this device is about to send.
     func filterBody(
         _ body: String,
         direction: FilterDirection,
@@ -1529,12 +1528,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         isUnstyled: Bool = false,
         isEncrypted: Bool = false,
         attachments: [Attachment] = [],
+        allowBodyMutation: Bool = false,
         replyFallbackRange: Range<Int>? = nil
     ) async -> MessageContent {
         // No preview is fetched for an encrypted body's links.
         await filterBody(
             body, direction: direction, accountJID: accountJID(for: accountID, fallback: fallback), isUnstyled: isUnstyled,
-            allowLinkPreviewFetches: !isEncrypted, attachments: attachments, replyFallbackRange: replyFallbackRange
+            allowLinkPreviewFetches: !isEncrypted, attachments: attachments, allowBodyMutation: allowBodyMutation,
+            replyFallbackRange: replyFallbackRange
         )
     }
 
@@ -1545,7 +1546,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         isUnstyled: Bool = false,
         allowLinkPreviewFetches: Bool = true,
         attachments: [Attachment] = [],
-        allowBodyMutation: Bool = true,
+        allowBodyMutation: Bool = false,
         replyFallbackRange: Range<Int>? = nil
     ) async -> MessageContent {
         // A reply's body is kept as it came, so the range of its quote still fits it. The display-only HTML and the
@@ -1553,7 +1554,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         if let replyFallbackRange {
             var content = await filterBody(
                 body.removingUnicodeScalars(at: replyFallbackRange), direction: direction, accountJID: accountJID,
-                isUnstyled: isUnstyled, allowLinkPreviewFetches: allowLinkPreviewFetches, attachments: attachments, allowBodyMutation: false
+                isUnstyled: isUnstyled, allowLinkPreviewFetches: allowLinkPreviewFetches, attachments: attachments
             )
             content.body = body
             return content
@@ -1684,7 +1685,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
         // Handle receipt/marker carbons (bodyless) before the body guard.
         // Carbon-forwarded stanzas bypass ReceiptsModule dispatch, so parse XML directly.
-        if await handleCarbonReceiptOrMarker(forwarded.message.element, from: .bare(jid), accountID: accountID, isOutgoing: isOutgoing) {
+        if isOutgoing {
+            // A displayed marker reads the chat. Any other marker or receipt acknowledges the contact's message, and says
+            // nothing about the user's own.
+            if let displayedID = Self.idMarkedDisplayed(by: forwarded.message) {
+                await applyDisplayedMarkerSentElsewhere(naming: displayedID, inChatWith: jid, accountID: accountID)
+                return
+            }
+        } else if await handleCarbonReceiptOrMarker(forwarded.message.element, from: .bare(jid), accountID: accountID) {
             return
         }
 
@@ -1990,13 +1998,16 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         }
     }
 
-    /// Records the archive's id for `entry` on the copy of it stored without a server id, and returns that copy. The
-    /// user's own room message is stored before it is sent and keeps no server id while its live echo was missed, so it
-    /// is found as its echo would find it. Any other copy lacks one when it came while its server's stanza-ids were not
-    /// trusted. That copy is matched by message id, in the entry's direction, and by the entry's sender when received.
+    /// The stored copy of `entry`, with the archive's id for the entry recorded on it when it had no server id. The user's
+    /// own room message is found as its echo would find it, by `ownRow`, and can have the server id of its live copy
+    /// already. Any other copy is one without a server id, which came while its server's stanza-ids were not trusted. It
+    /// is matched by message id, in the entry's direction, and by the entry's sender when received.
     func recordArchiveID(onCopyOf entry: ArchivedEntry, in conversation: Conversation) async throws -> ChatMessage? {
         let stored: ChatMessage? = if conversation.type == .groupchat, entry.meta.isOutgoing {
-            try await ownRow(echoedBy: entry.metadata, ofEncrypted: entry.isEncrypted, body: entry.body, conversationID: conversation.id)
+            try await ownRow(
+                echoedBy: entry.metadata, ofEncrypted: entry.isEncrypted, body: entry.body, sentAt: entry.forwarded.sentTime,
+                conversationID: conversation.id
+            )
         } else if let stanzaID = entry.metadata.stanzaID {
             try await transcripts.findMessages(stanzaID: stanzaID, conversationID: conversation.id).first { stored in
                 guard stored.serverID == nil else { return false }
@@ -2006,7 +2017,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             nil
         }
         guard let stored else { return nil }
-        try await recordServerID(entry.serverID, on: stored)
+        if stored.serverID == nil {
+            try await recordServerID(entry.serverID, on: stored)
+        }
         return stored
     }
 
@@ -2028,8 +2041,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Builds the persisted `ChatMessage` for an archived entry. A plaintext entry's display-only `htmlBody` goes
-    /// through the live paths' styling and mention filters, so a backfilled message renders like a live one. The
-    /// archive-path flags leave its body as the raw archived `body` that `convertAndDedup`'s checks compared.
+    /// through the live paths' styling and mention filters, so a backfilled message renders like a live one. Its body
+    /// stays the raw archived `body`.
     ///
     /// An archived encrypted entry is built as an undecryptable row with an empty body, which `decryptedRow` fills when
     /// the entry decrypted. It takes no reply or file from outside its encryption (XEP-0420).
@@ -2043,7 +2056,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             await filterBody(
                 entry.body, direction: filterDirection, accountJID: accountJID,
                 isUnstyled: entry.forwarded.message.isUnstyled,
-                allowLinkPreviewFetches: false, allowBodyMutation: false, replyFallbackRange: replyFallbackRange
+                allowLinkPreviewFetches: false, replyFallbackRange: replyFallbackRange
             )
         }
 
@@ -2051,6 +2064,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             id: UUID(),
             conversationID: conversation.id,
             stanzaID: entry.metadata.stanzaID,
+            originID: entry.metadata.storedOriginID(in: conversation, isOutgoing: entry.meta.isOutgoing),
             serverID: entry.serverID,
             fromJID: entry.meta.fromJID,
             roomSender: entry.roomSender,
@@ -2190,10 +2204,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         return try await store.findOrInsertConversation(conversation)
     }
 
-    private func conversationID(for from: JID, accountID: UUID, occupantNickname: String? = nil) async -> UUID? {
-        await conversation(for: from, accountID: accountID, occupantNickname: occupantNickname)?.id
-    }
-
     /// The conversation a receipt, marker or error from `from` speaks about. A room's occupant writes from the room's
     /// address with their nickname as the resource, so what they send belongs to the private chat with them when there
     /// is one, and never to the private chat with another occupant.
@@ -2207,18 +2217,5 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             return privateChat
         }
         return candidates.first { $0.occupantNickname == nil }
-    }
-
-    /// Resolves the conversation for a JID, or the private chat with its occupant `occupantNickname`, checking in-memory
-    /// list first then the store. A room's private chat is never the room.
-    private func conversation(for from: JID, accountID: UUID, occupantNickname: String? = nil) async -> Conversation? {
-        let bareJID = from.bareJID
-        let predicate: (Conversation) -> Bool = {
-            $0.jid == bareJID && $0.accountID == accountID && $0.occupantNickname == occupantNickname
-        }
-        if let cached = openConversations.first(where: predicate) {
-            return cached
-        }
-        return await (try? store.fetchConversations(for: accountID))?.first(where: predicate)
     }
 }

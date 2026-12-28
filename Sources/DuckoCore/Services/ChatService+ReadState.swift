@@ -190,6 +190,19 @@ extension ChatService {
 
     // MARK: - Reading Elsewhere
 
+    /// Moves the read position to `message`, which the user sent from another device, or to the one before it when it is a
+    /// call. The call can still turn out to be the other side's, and missed, which counts only after the read position.
+    /// Called within the conversation's queue.
+    func readUpToAnswer(_ message: ChatMessage, in conversationID: UUID) async {
+        let newestRead = if message.call == nil {
+            message
+        } else {
+            await newestMessages(in: conversationID) { rows, _ in rows.indices.dropFirst().first { rows[$0 - 1].id == message.id } }?.last
+        }
+        guard let newestRead else { return }
+        await moveReadPosition(to: newestRead, in: conversationID, isReadHere: false)
+    }
+
     /// Keeps `positions`, read on the user's other devices or published from this one, as the latest ones of their
     /// chats, and moves each chat's read position to its message. A position whose message is not stored yet is tried
     /// again once it is, and when catch-up ends.
@@ -224,6 +237,38 @@ extension ChatService {
         guard let conversation = openConversations.first(where: { $0.id == conversationID }),
               let position = positionReadElsewhere(in: conversation), position.stanzaID == serverID else { return }
         queueMove(to: position, in: conversation)
+    }
+
+    /// Moves the read position of the chat with `contact` to the message that a displayed marker (XEP-0333) from another of
+    /// the user's devices names by `stanzaID`, the id the contact gave it. One that is not stored yet is read once it is,
+    /// since a resumed stream can deliver it right before its marker. Not so for a marker that `isArchived`, which comes
+    /// after its message in the archive too: what it names is not coming, and a later live marker can be waiting.
+    func applyDisplayedMarkerSentElsewhere(
+        naming stanzaID: String, inChatWith contact: BareJID, accountID: UUID, isArchived: Bool = false
+    ) async {
+        guard let conversation = await (try? store.fetchConversations(for: accountID))?.directChat(with: contact, accountID: accountID) else {
+            if !isArchived { markedElsewhere[accountID, default: [:]][contact] = stanzaID }
+            return
+        }
+        let move = enqueueOperation(in: conversation.id, accountID: accountID) { [self] in
+            // A message the user sent can carry the same id.
+            let named = try await transcripts.findMessages(stanzaID: stanzaID, conversationID: conversation.id).filter { !$0.isOutgoing }
+            guard let message = named.max(by: { $0.timestamp < $1.timestamp }) else {
+                if !isArchived { markedElsewhere[accountID, default: [:]][contact] = stanzaID }
+                return
+            }
+            await moveReadPosition(to: message, in: conversation.id, isReadHere: false)
+        }
+        _ = await move.result
+    }
+
+    /// Whether `message`, just stored in `conversation`, is the one that a displayed marker from another of the user's
+    /// devices named before. The marker is used up then.
+    func takeMarkElsewhere(of message: ChatMessage, in conversation: Conversation) -> Bool {
+        guard conversation.isDirectChat, !message.isOutgoing, let stanzaID = message.stanzaID, let accountID = conversation.accountID,
+              markedElsewhere[accountID]?[conversation.jid] == stanzaID else { return false }
+        markedElsewhere[accountID]?[conversation.jid] = nil
+        return true
     }
 
     /// Queues a move of the read position to `position`, when its message is stored.

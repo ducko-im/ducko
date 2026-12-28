@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Skip retracted messages and ones that couldn't be decrypted when `/reply` picks the message to answer in `ducko interactive`
 - Take the "New messages" line away when you react to a message below it, not only when you write back
 - Open a chat's tab also when you hold the mouse button for a moment or the pointer slips a little
+- Mark a chat as read up to your message or call when you write or call from another device
+- Mark a one-to-one chat as read when you read it on another device that sends a read receipt, even if its app doesn't sync what you have read (XEP-0333)
+- Show what you write in a room from another device right away
+- Show emoticons you send from another device as you typed them, not turned into emoji
 
 ## [0.25.0] - 2026-12-27
 

@@ -4,6 +4,9 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     public var id: UUID
     public var conversationID: UUID
     public var stanzaID: String?
+    /// The origin-id of a room message the user sent from another device, when it is not the `stanzaID`: their client can
+    /// use two, and the room can put an id of its own in the place of the `stanzaID`.
+    public var originID: String?
     public var serverID: String?
     public var fromJID: String
     /// Who sent a room's message or a room's private message, beyond the nickname `fromJID` names. Nil for a 1:1
@@ -52,6 +55,7 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         id: UUID,
         conversationID: UUID,
         stanzaID: String? = nil,
+        originID: String? = nil,
         serverID: String? = nil,
         fromJID: String,
         roomSender: RoomSenderIdentity? = nil,
@@ -83,6 +87,7 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.id = id
         self.conversationID = conversationID
         self.stanzaID = stanzaID
+        self.originID = originID
         self.serverID = serverID
         self.fromJID = fromJID
         self.roomSender = roomSender
@@ -111,6 +116,11 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.reactions = reactions
         self.reactionOrder = ReactionOrder(reactions)
         self.call = call
+    }
+
+    /// The id by which a copy of the user's own room message finds it.
+    var originOrStanzaID: String? {
+        originID ?? stanzaID
     }
 
     /// Whether this message is one a user has to read: received, not retracted, and not a call that needs no attention.

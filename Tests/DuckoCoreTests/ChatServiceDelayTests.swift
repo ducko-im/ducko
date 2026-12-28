@@ -163,13 +163,10 @@ struct ChatServiceDelayTests {
         case onConnect, duringSession, first
     }
 
-    /// The room is stored but not published when the account connects, as at launch. A room in view counts them too, until
-    /// its window has shown them.
-    @Test(arguments: Join.allCases, [false, true])
-    func `join history counts from the room's last stored message on, quietly, and none does on a first join`(join: Join, isInView: Bool) async throws {
+    /// Has an account added a day ago join the room, up to where its history would come. The room's last stored message
+    /// came an hour ago. On a first join, no room is stored.
+    private func joinWithHistory(_ join: Join) async throws -> (harness: ActionHarness, lastMessage: Date) {
         let harness = await ActionHarness()
-        var notified = 0
-        harness.environment.chatService.onIncomingMessage = { _, _ in notified += 1 }
         // Only what came after the account was added can be missed.
         var account = try #require(try await harness.store.fetchAccounts().first)
         account.createdAt = Date().addingTimeInterval(-86400)
@@ -188,6 +185,16 @@ struct ChatServiceDelayTests {
         } else {
             try await harness.joinLeavingBookmark(Self.room)
         }
+        return (harness, lastMessage)
+    }
+
+    /// The room is stored but not published when the account connects, as at launch. A room in view counts them too, until
+    /// its window has shown them.
+    @Test(arguments: Join.allCases, [false, true])
+    func `join history counts from the room's last stored message on, quietly, and none does on a first join`(join: Join, isInView: Bool) async throws {
+        let (harness, lastMessage) = try await joinWithHistory(join)
+        var notified = 0
+        harness.environment.chatService.onIncomingMessage = { _, _ in notified += 1 }
         if isInView {
             let room = try #require(try await harness.storedRoom(Self.room))
             await harness.environment.chatService.selectConversation(room.id, accountID: harness.accountID)
@@ -205,6 +212,25 @@ struct ChatServiceDelayTests {
 
         #expect(try await harness.storedRoom(Self.room)?.unreadCount == (join == .first ? 0 : 1))
         #expect(notified == 0)
+        await harness.close()
+    }
+
+    @Test func `what the user wrote in the room elsewhere comes with its join history, and only what came after counts`() async throws {
+        let (harness, lastMessage) = try await joinWithHistory(.onConnect)
+
+        for (index, nickname) in ["bob", "alice", "bob"].enumerated() {
+            let stamp = lastMessage.addingTimeInterval(TimeInterval(index + 1) * 60).formatted(.iso8601)
+            var message = try Self.message(type: .groupchat, from: .full(#require(FullJID(bareJID: Self.room, resourcePart: nickname))), body: "history", stampedBy: nil)
+            message.element.addChild(DuckoXMPP.XMLElement(
+                name: "delay", namespace: XMPPNamespaces.delay, attributes: ["from": Self.room.description, "stamp": stamp]
+            ))
+            await harness.environment.chatService.handleEvent(
+                .roomMessageReceived(message, author: RoomAuthorIdentity(roomSupportsOccupantIDs: false)), accountID: harness.accountID
+            )
+        }
+
+        #expect(await harness.transcripts.messages.map(\.isOutgoing) == [false, true, false])
+        #expect(try await harness.storedRoom(Self.room)?.unreadCount == 1)
         await harness.close()
     }
 }

@@ -26,7 +26,7 @@ extension ChatService {
             timestamp: call.startedAt, isOutgoing: call.direction == .outgoing, isDelivered: false, isEdited: false,
             type: conversation.type.rawValue, call: record
         )
-        let handling = ArrivalHandling(source: call.source, counts: canCount(call))
+        let handling = ArrivalHandling(source: call.source, counts: canCount(call), isSentHere: call.isPlacedHere)
         // Another process can store the call between looking and writing, which the write finds then.
         for _ in 0 ..< 2 {
             if let stored = await storedCall(record, in: conversation.id) {
@@ -73,6 +73,9 @@ extension ChatService {
             message.apply(amendment)
             if changed.isMissed, !known.isMissed { row.missed = message }
             await recordChangedCall(message, counts: row.missed != nil && canCount(call))
+            if changesSides, isOutgoing, !call.isPlacedHere, canCount(call) {
+                await readUpToAnswer(message, in: row.conversationID)
+            }
             if let serverID = amendment.serverID { queuePositionReadElsewhere(named: serverID, in: row.conversationID) }
             return row
         }

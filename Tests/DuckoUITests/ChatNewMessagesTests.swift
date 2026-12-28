@@ -339,6 +339,109 @@ struct ChatNewMessagesTests {
         #expect((list.takenRequests.last == .newest) == isPlaced)
     }
 
+    private static func ownMessage(in chat: ChatWindowFixture, at offset: TimeInterval) -> ChatMessage {
+        var message = message(in: chat, at: offset)
+        message.isOutgoing = true
+        return message
+    }
+
+    /// Has the phone send a message `offset` seconds into the chat, which reaches this device now.
+    private static func answerElsewhere(_ fixture: Fixture, at offset: TimeInterval) async {
+        let service = fixture.chat.environment.chatService
+        guard let conversation = service.openConversations.first(where: { $0.id == fixture.chat.conversationID }) else { return }
+        await service.receiveMessage(ownMessage(in: fixture.chat, at: offset), in: conversation, accountID: fixture.chat.accountID)
+    }
+
+    /// In the chat in view, the messages below the line count as read already, so no count changes.
+    @Test func `answering on another device takes the line away in the chat in view`() async throws {
+        let fixture = try await Self.make(count: 5, unread: 2)
+        let list = try await open(fixture)
+        let state = try fixture.state
+        try await eventually { state.newMessagesStart == fixture.messages[3].id }
+        list.arrive(at: .newest)
+        try await eventually { fixture.isActive && fixture.unreadCount == 0 }
+        await state.showNewMessages()
+        try #require(state.newMessagesStart == fixture.messages[3].id)
+
+        await Self.answerElsewhere(fixture, at: 10)
+        await state.showNewMessages()
+
+        #expect(state.messages.last?.isOutgoing == true)
+        #expect(state.newMessagesStart == nil)
+    }
+
+    /// Both called at once, and the phone's call went on.
+    @Test func `a call in the chat in view that turns into the user's takes the line away`() async throws {
+        let fixture = try await Self.make(count: 5, unread: 2)
+        let list = try await open(fixture)
+        let state = try fixture.state
+        try await eventually { state.newMessagesStart == fixture.messages[3].id }
+        list.arrive(at: .newest)
+        try await eventually { fixture.isActive && fixture.unreadCount == 0 }
+        var call = Self.message(in: fixture.chat, at: 10)
+        call.call = CallRecord(callID: "b")
+        try await fixture.chat.transcripts.appendMessage(call)
+        await state.showNewMessages()
+        try #require(state.messages.last?.id == call.id)
+        try #require(state.newMessagesStart == fixture.messages[3].id)
+
+        try await fixture.chat.transcripts.appendAmendment(
+            TranscriptAmendment(action: .callChanged, targetMessageID: call.id, call: CallRecord(callID: "a"), isOutgoing: true),
+            conversationID: fixture.chat.conversationID
+        )
+        await state.showNewMessages()
+
+        #expect(state.newMessagesStart == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func `answering on another device takes the line away behind another window, and goes on only from the line`(hasScrolled: Bool) async throws {
+        let fixture = try await Self.make(count: 40, unread: 30)
+        let list = try await open(fixture)
+        let state = try fixture.state
+        let start = fixture.messages[10].id
+        try await eventually { state.newMessagesStart == start }
+        list.arrive(at: .newMessages(from: start))
+        if hasScrolled {
+            state.scroller.releaseNewMessages()
+            list.arrive(at: .reading(id: fixture.messages[5].id, offset: 0))
+        }
+        fixture.container.isWindowFocused = false
+
+        await Self.answerElsewhere(fixture, at: 100)
+        fixture.container.unreadCountChanged()
+        await state.showNewMessages()
+
+        #expect(fixture.unreadCount == 0)
+        #expect(state.newMessagesStart == nil)
+        #expect((list.takenRequests.last == .newest) == !hasScrolled)
+    }
+
+    /// As `ducko send` stores one, which reads nothing, and as an archive returns one sent before the new messages.
+    @Test(arguments: [(10.0, 2), (1.5, 0)])
+    func `the user's own message leaves the line while something above it is unread, and when it belongs above the line`(
+        offset: TimeInterval, unread: Int
+    ) async throws {
+        let fixture = try await Self.make(count: 5, unread: 2)
+        _ = try await open(fixture)
+        let state = try fixture.state
+        try await eventually { state.newMessagesStart == fixture.messages[3].id }
+        fixture.container.isWindowFocused = false
+        try await fixture.setUnreadCount(unread)
+        try await fixture.chat.transcripts.appendMessage(Self.ownMessage(in: fixture.chat, at: offset))
+
+        await state.showNewMessages()
+
+        #expect(state.messages.count(where: \.isOutgoing) == 1)
+        #expect(state.newMessagesStart == fixture.messages[3].id)
+
+        // One that the window holds already answers nothing later on.
+        try await fixture.setUnreadCount(0)
+        await state.showNewMessages()
+
+        #expect(state.newMessagesStart == fixture.messages[3].id)
+    }
+
     @Test func `sending a message takes the line away`() async throws {
         let fixture = try await Self.make(count: 3, unread: 1)
         _ = try await open(fixture)

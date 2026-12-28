@@ -44,12 +44,12 @@ extension ChatService {
                 return .ignored
             }
             // What came of one sent from here is stored when its send ends and undone when it is refused.
-            if reactor.isOwn, let id = metadata.originID ?? metadata.stanzaID, sentReactions[accountID]?[id] != nil { return .ignored }
+            if reactor.isOwn, let id = metadata.originOrStanzaID, sentReactions[accountID]?[id] != nil { return .ignored }
             guard let target = try await reactionTarget(named: amendment.originalID, in: conversation) else { return .messageNotFound }
             guard !target.isRetracted else { return .ignored }
             var reaction = MessageReaction(
                 reactor: reactor, emojis: ReactionEmoji.receivedSet(emojis), timestamp: amendment.delayedTime ?? amendment.timestamp,
-                stanzaID: metadata.originID ?? metadata.stanzaID
+                stanzaID: metadata.originOrStanzaID
             )
             if let stored = target.reactions.first(where: { $0.reactor.isSame(as: reactor) }) {
                 if amendment.delayedTime == nil {

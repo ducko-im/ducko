@@ -78,23 +78,26 @@ extension ChatService {
         )
     }
 
-    /// Whether `entry`, a room message that is not told apart as the user's, confirms one this device sent. An encrypted
-    /// one can only be the user's when this device could not read it, since it never encrypts for itself.
+    /// Whether `entry`, a room message that is not told apart as the user's, confirms a stored message of theirs. An
+    /// encrypted one does so only when this device could not read it, since a device never encrypts for itself.
     private func confirmsOwnMessage(_ entry: ArchivedEntry, read: ArchiveRead, in conversation: Conversation) async -> Bool {
         if entry.isEncrypted {
             guard case .undecryptable = read.decrypted[entry.serverID] else { return false }
         }
         return await confirmOwnMessage(
-            echoedBy: entry.metadata, ofEncrypted: entry.isEncrypted, body: entry.body, serverID: entry.serverID, in: conversation
+            echoedBy: entry.metadata, ofEncrypted: entry.isEncrypted, body: entry.body, sentAt: entry.forwarded.sentTime,
+            serverID: entry.serverID, in: conversation
         )
     }
 
-    /// Whether a plaintext archive entry is stored already: under the archive's id for it, or as a copy stored without a
-    /// server id, which then gets the archive's id recorded.
+    /// Whether a plaintext archive entry is stored already: under the archive's id for it, as the copy that
+    /// `recordArchiveID` finds, or as a message this device sent to a room, which altered its text.
     private func archivedPlaintextExists(_ entry: ArchivedEntry, in conversation: Conversation) async throws -> Bool {
         if try await transcripts.messageExists(serverID: entry.serverID, conversationID: conversation.id) {
             return true
         }
-        return try await recordArchiveID(onCopyOf: entry, in: conversation) != nil
+        if try await recordArchiveID(onCopyOf: entry, in: conversation) != nil { return true }
+        guard conversation.type == .groupchat, entry.meta.isOutgoing else { return false }
+        return await recordAlteredCopy(entry.metadata, sentAt: entry.forwarded.sentTime, in: conversation)
     }
 }

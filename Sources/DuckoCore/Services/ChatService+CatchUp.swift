@@ -131,13 +131,14 @@ extension ChatService {
     }
 
     /// Starts the account's catch-up progress anew when `event` tells that a new session began, and drops the positions
-    /// the server told in the one before. A resumed stream goes on where it was. When a room that waited for its join
-    /// was joined, its archive waits to be read from here on, so what the room replays next waits with it. Called in event
-    /// order, ahead of the event's own task.
+    /// and displayed markers told in the one before. A resumed stream goes on where it was. When a room that waited for its
+    /// join was joined, its archive waits to be read from here on, so what the room replays next waits with it. Called in
+    /// event order, ahead of the event's own task.
     func receiveCatchUpEvent(_ event: XMPPEvent, accountID: UUID) {
         if case .connected = event {
             catchUpProgress[accountID] = CatchUpProgress()
             positionsReadElsewhere[accountID] = nil
+            markedElsewhere[accountID] = nil
         } else if case let .roomJoined(room, _, _) = event, let id = publishedRoomID(room, accountID: accountID),
                   deferredRoomCatchUps[accountID]?.contains(id) == true {
             catchUpProgress[accountID]?.archives[.room(id)] = .waiting
@@ -577,8 +578,8 @@ extension ChatService {
     }
 
     /// Files each entry of a page of the account's own archive in its chat among the account's `conversations`, and
-    /// stores it there. The encrypted ones are decrypted in archive order, including those that only carry key material
-    /// and so belong in no chat.
+    /// stores it there. A displayed marker that the user sent moves the chat's read position instead. The encrypted
+    /// entries are decrypted in archive order, including those that only carry key material and so belong in no chat.
     private func ingestAccountArchivePage(
         _ page: [ArchivedMessage], countsSince: Date?, among conversations: [Conversation], findings: inout CatchUpFindings, session: CatchUpSession
     ) async -> PageOutcome {
@@ -588,6 +589,11 @@ extension ChatService {
             let message = entry.forwarded.message
             guard !Self.isAboutCall(message, among: conversations) else {
                 findings.callMessages.append(entry)
+                return
+            }
+            if message.from?.bareJID == session.accountJID, message.messageType != .error, let contact = message.to?.bareJID,
+               let displayedID = Self.idMarkedDisplayed(by: message) {
+                await applyDisplayedMarkerSentElsewhere(naming: displayedID, inChatWith: contact, accountID: accountID, isArchived: true)
                 return
             }
             var read = ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true, countsSince: countsSince)
@@ -684,7 +690,7 @@ extension ChatService {
         if MessageAmendment.isCarried(by: decrypted ?? message) {
             return await amendedConversation(chatWith: peer, messageType: messageType, accountID: session.accountID)
         }
-        guard Self.holdsArchivedMessage(message) else { return nil }
+        guard Self.holdsMessage(message) else { return nil }
         guard Self.isRoom(peer.bareJID, among: conversations) else {
             // The live path shows an invite, or a room's private message, as an event of its own, never in a chat.
             guard message.isEncrypted || !message.hasClassifiedEvent else { return nil }
@@ -694,9 +700,17 @@ extension ChatService {
         return try await findOrCreateMUCPMConversation(for: occupant.bareJID, nickname: occupant.resourcePart, accountID: session.accountID)
     }
 
-    /// Whether an archived message holds something to show: a body or attachment, an OMEMO payload, or a message
+    /// The id of the message that `message` marks as displayed, when it holds nothing to show itself. A marker in an
+    /// encrypted message counts for nothing, even beside one that only carries keys, since the encryption does not cover
+    /// it.
+    static func idMarkedDisplayed(by message: XMPPMessage) -> String? {
+        guard !message.isEncrypted, !holdsMessage(message) else { return nil }
+        return message.element.child(named: ChatMarkerType.displayed.rawValue, namespace: XMPPNamespaces.chatMarkers)?.attribute("id")
+    }
+
+    /// Whether `message` holds something to show: a body or attachment, an OMEMO payload, or a message
     /// encrypted with another method. An OMEMO message without a payload only manages keys.
-    private static func holdsArchivedMessage(_ message: XMPPMessage) -> Bool {
+    private static func holdsMessage(_ message: XMPPMessage) -> Bool {
         if message.carriesOMEMOPayload {
             return !message.carriesOnlyOMEMOKeys
         }

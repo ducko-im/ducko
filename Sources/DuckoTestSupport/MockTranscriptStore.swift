@@ -8,8 +8,8 @@ public actor MockTranscriptStore: TranscriptStore {
     public private(set) var deletedTranscriptConversationIDs: [UUID] = []
     /// The days `matchingMessages` was asked for, in the order asked.
     public private(set) var matchedDays: [TranscriptDay] = []
-    /// The stanza ids `findMessages(stanzaID:conversationID:)` was asked for, for which the file store can read the
-    /// whole transcript.
+    /// The ids `findMessages(stanzaID:conversationID:)` and `findMessages(stanzaOrOriginID:conversationID:)` were asked for,
+    /// for which the file store can read the whole transcript.
     public private(set) var searchedStanzaIDs: [String] = []
     /// The limits `fetchMessages(for:before:limit:)` was asked with, in the order asked.
     public private(set) var fetchedLimits: [Int] = []
@@ -186,8 +186,16 @@ public actor MockTranscriptStore: TranscriptStore {
     }
 
     public func findMessages(stanzaID: String, conversationID: UUID) async throws -> [ChatMessage] {
-        searchedStanzaIDs.append(stanzaID)
-        let matched = messages.filter { $0.stanzaID == stanzaID && $0.conversationID == conversationID }
+        findMessages(in: conversationID, withID: stanzaID) { $0.stanzaID == stanzaID }
+    }
+
+    public func findMessages(stanzaOrOriginID id: String, conversationID: UUID) async throws -> [ChatMessage] {
+        findMessages(in: conversationID, withID: id) { $0.stanzaID == id || $0.originID == id }
+    }
+
+    private func findMessages(in conversationID: UUID, withID id: String, where predicate: (ChatMessage) -> Bool) -> [ChatMessage] {
+        searchedStanzaIDs.append(id)
+        let matched = messages.filter { $0.conversationID == conversationID && predicate($0) }
         // As in the file store: the newest day's matches first, and within a day in the order they were appended.
         let newestDayFirst = matched.enumerated().sorted { lhs, rhs in
             let lhsDay = Self.dayCalendar.startOfDay(for: lhs.element.timestamp)

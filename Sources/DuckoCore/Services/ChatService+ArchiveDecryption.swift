@@ -87,9 +87,10 @@ extension ChatService {
 
     /// Stores an archived encrypted entry unless a copy of it is stored already. It is stored as what `read` decrypted it
     /// to when that passes the envelope's time check (XEP-0420), and as a notice otherwise, which a decrypted copy
-    /// replaces. A decrypted correction, retraction or reaction is returned rather than stored. A decrypted message without a body
-    /// or attachment stores nothing, and neither does one this device read before, whose stored copy only gets the
-    /// archive's id. At catch-up, a message from someone else is taken up as a live one is, by `takeUpDecryptedMessage`.
+    /// replaces. A decrypted correction, retraction or reaction is returned rather than stored. A decrypted message
+    /// without a body or attachment stores nothing, and neither does one this device read before, whose stored copy only
+    /// gets the archive's id when it has none. At catch-up, a message from someone else is taken up as a live one is, by
+    /// `takeUpDecryptedMessage`.
     func storeArchivedEncryptedEntry(
         _ entry: ArchivedEntry, read: ArchiveRead, in conversation: Conversation, accountJID: BareJID, accountID: UUID
     ) async throws -> ArchivedEntryResult {
@@ -155,10 +156,10 @@ extension ChatService {
         }
     }
 
-    /// Stores `message`, the row of an archived encrypted `entry`. A copy stored without a server id, such as the user's
-    /// own message stored before it was sent, gets the archive's id recorded rather than a second row, and is then
-    /// upgraded when it is a notice and `message` is readable. An unreadable copy of anything else this device sent, such
-    /// as a correction, stores nothing.
+    /// Stores `message`, the row of an archived encrypted `entry`. A copy that `recordArchiveID` finds keeps `message` from
+    /// being stored, unless the copy is a notice and `message` is readable. Such a notice is filled in when it has the
+    /// archive's id. One with another server id stays, and `message` is stored beside it. An unreadable copy of anything
+    /// else this device sent, such as a correction, stores nothing.
     private func storeArchivedEncryptedMessage(
         _ message: ChatMessage, of entry: ArchivedEntry, in conversation: Conversation, accountID: UUID
     ) async throws -> EncryptedMessageStoreOutcome {

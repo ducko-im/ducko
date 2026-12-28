@@ -120,6 +120,10 @@ struct GatedTranscriptStore: TranscriptStore {
         try await mock.findMessages(stanzaID: stanzaID, conversationID: conversationID)
     }
 
+    func findMessages(stanzaOrOriginID id: String, conversationID: UUID) async throws -> [ChatMessage] {
+        try await mock.findMessages(stanzaOrOriginID: id, conversationID: conversationID)
+    }
+
     func findMessage(serverID: String, conversationID: UUID) async throws -> ChatMessage? {
         try await mock.findMessage(serverID: serverID, conversationID: conversationID)
     }

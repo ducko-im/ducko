@@ -15,7 +15,8 @@ struct ArrivalHandling {
     }
 
     let source: Source
-    /// Whether the message counts as unread when it comes after the chat's read position.
+    /// Whether the message counts as unread when it comes after the chat's read position. For one the user sent from
+    /// another device, whether it reads the chat.
     var counts = true
     /// Whether a room replayed the message on join. As with one from catch-up, one that counts then counts even in the
     /// chat in view, whose window reads it once it has shown where the new messages start.
@@ -23,6 +24,9 @@ struct ArrivalHandling {
     /// Whether the account's server kept the message while the user was away, and delivered it before the account's archive
     /// was caught up on. It was missed then, as one from catch-up is, however that ends.
     var isHeld = false
+    /// Whether this device sent the message, as with a call placed here. Any other one of the user's came from another of
+    /// their devices, where they answered the chat, so one that `counts` reads the chat.
+    var isSentHere = false
 }
 
 /// A plaintext message on its way to the transcript, live or from a carbon: the stanza it came in, and who sent it when.
@@ -72,6 +76,7 @@ extension ChatService {
             id: UUID(),
             conversationID: conversation.id,
             stanzaID: metadata.stanzaID,
+            originID: metadata.storedOriginID(in: conversation, isOutgoing: arrival.isOutgoing),
             serverID: arrival.serverID,
             fromJID: arrival.sender,
             roomSender: arrival.roomSender,
@@ -134,7 +139,8 @@ extension ChatService {
     /// Whether the chat is in view is looked at once, after the message was recorded. There, the read position moves to
     /// the message and a live one gets its displayed marker. Elsewhere it is counted, as is one missed while the
     /// account was away, or one that waits to be shown. The read position also moves to the message when another device
-    /// was read up to it.
+    /// was read up to it, and to one that `counts` when the user sent it from there. A call they placed there moves it only
+    /// to the message before.
     ///
     /// Returns nil for a copy, for a message whose room, or for an archived one whose chat, is gone, and when the
     /// account was deleted before.
@@ -166,10 +172,16 @@ extension ChatService {
                     arrival.marker = Task { await self.sendDisplayedMarkerIfNeeded(for: message, in: conversation, accountID: accountID) }
                 }
                 await moveReadPosition(to: message, in: conversation.id, isReadHere: true)
+            } else if message.isOutgoing {
+                if handling.counts, !handling.isSentHere {
+                    await readUpToAnswer(message, in: conversation.id)
+                }
             } else if handling.counts, handling.source != .catchUp {
                 await updateUnreadCount(in: conversation.id, publishes: handling.source == .live) { $0.countUnread(message) }
             }
-            if let serverID = message.serverID, positionReadElsewhere(in: conversation)?.stanzaID == serverID {
+            let isPositionElsewhere = message.serverID != nil && message.serverID == positionReadElsewhere(in: conversation)?.stanzaID
+            let isMarkedElsewhere = takeMarkElsewhere(of: message, in: conversation)
+            if isPositionElsewhere || isMarkedElsewhere {
                 await moveReadPosition(to: message, in: conversation.id, isReadHere: false)
             }
             return arrival
@@ -307,7 +319,7 @@ extension ChatService {
     /// Whether `conversationID` stores a message under the archive's id, or one that `isCandidate` under the message's own.
     /// A client that starts its ids over gives one out again, so two messages whose archive ids differ are two, unless
     /// they were sent in the same second: Openfire archives a room message under another id than its live copy carries.
-    private func isStoredCopy(_ ids: MessageIDs, in conversationID: UUID, where isCandidate: (ChatMessage) -> Bool) async -> Bool {
+    func isStoredCopy(_ ids: MessageIDs, in conversationID: UUID, where isCandidate: (ChatMessage) -> Bool) async -> Bool {
         if let serverID = ids.serverID, await isStored(serverID: serverID, in: conversationID) { return true }
         guard let stanzaID = ids.stanzaID,
               let stored = try? await transcripts.findMessages(stanzaID: stanzaID, conversationID: conversationID) else { return false }

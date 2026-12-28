@@ -85,10 +85,14 @@ extension ChatService {
         let metadata = InboundMessageMetadata(stanza)
         let serverID = trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(room, accountID: accountID))
         let sentTime = roomArrival.sentTime
-        let isOwn = await isOwnRoomEcho(stanza, ofEncrypted: true, body: "", author: roomAuthor, accountID: accountID)
-        // One the user sent from another device shows its notice.
+        let isOwn = await isOwnRoomEcho(
+            stanza, ofEncrypted: true, body: "", author: roomAuthor, sentAt: roomArrival.stampedTime, accountID: accountID
+        )
+        // One the user sent from another device shows its notice, unless a copy of it is stored already.
         if isOwn, case .undecryptable = received {
-            if let ownRow = await ownRow(echoedBy: metadata, ofEncrypted: true, body: "", in: room, accountID: accountID) {
+            if let ownRow = await ownRow(
+                echoedBy: metadata, ofEncrypted: true, body: "", sentAt: roomArrival.stampedTime, in: room, accountID: accountID
+            ) {
                 try? await recordEcho(of: ownRow, serverID: serverID)
                 return
             }
@@ -107,7 +111,7 @@ extension ChatService {
         else { return }
         // Only a message this device could not read can be its own, since it never encrypts for itself.
         if roomArrival.isJoinHistory, !isOwn, case .undecryptable = received, let serverID,
-           await confirmOwnMessage(echoedBy: metadata, ofEncrypted: true, body: "", serverID: serverID, in: conversation) {
+           await confirmOwnMessage(echoedBy: metadata, ofEncrypted: true, body: "", sentAt: sentTime, serverID: serverID, in: conversation) {
             return
         }
         let arrival = EncryptedArrival(
@@ -230,6 +234,7 @@ extension ChatService {
             id: UUID(),
             conversationID: conversation.id,
             stanzaID: metadata.stanzaID,
+            originID: metadata.storedOriginID(in: conversation, isOutgoing: arrival.isOutgoing),
             serverID: trustedServerID(
                 in: metadata,
                 trustedBy: conversation.type == .groupchat

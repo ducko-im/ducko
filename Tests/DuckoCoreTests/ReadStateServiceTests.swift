@@ -263,6 +263,32 @@ struct ReadStateServiceTests {
         await harness.close()
     }
 
+    /// The device the user answered or read on tells how far it read the chat.
+    @Test(arguments: [false, true])
+    func `an answer or a displayed marker from another device reads the chat without publishing its position`(isMarker: Bool) async throws {
+        let server = ScriptedReadStateServer()
+        let harness = try await ReadStateHarness(server)
+        try await harness.connect()
+        try await harness.awaitCatchUp()
+        await harness.settle()
+        var answer = XMPPMessage(type: .chat, to: .bare(contact), id: "own-1")
+        answer.from = JID.parse("\(testJIDString)/phone")
+        if isMarker {
+            answer.element.addChild(DuckoXMPP.XMLElement(name: "displayed", namespace: XMPPNamespaces.chatMarkers, attributes: ["id": "m-S3"]))
+        } else {
+            answer.body = "Yes"
+        }
+
+        await harness.environment.chatService.handleEvent(
+            .messageCarbonSent(ForwardedMessage(message: answer, timestamp: nil)), accountID: harness.accountID
+        )
+        await harness.settle()
+
+        #expect(await harness.unreadCount() == 0)
+        #expect(server.published.isEmpty)
+        await harness.close()
+    }
+
     @Test(arguments: ChatKind.allCases)
     private func `a room's and a private chat's position is shared as a contact's is`(kind: ChatKind) async throws {
         let server = ScriptedReadStateServer()

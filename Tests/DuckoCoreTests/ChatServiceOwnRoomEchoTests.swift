@@ -124,14 +124,19 @@ struct ChatServiceOwnRoomEchoTests {
         #expect(stored.map(\.serverID) == [nil, "srv-1"])
     }
 
-    /// The whole transcript is searched only when the newest messages do not hold the row.
-    @Test(arguments: [199, 200])
+    /// The whole transcript is searched only when the newest messages do not hold the row. One from another device can have
+    /// another message id there.
+    @Test(arguments: [199, 200], [false, true])
     @MainActor
-    func `The room's echo finds the user's own message behind newer ones`(newerMessages: Int) async throws {
+    func `The room's echo finds the user's own message behind newer ones`(newerMessages: Int, isKnownByOriginID: Bool) async throws {
         let room = RoomWithOwnMessage()
         await room.store.addConversation(room.conversation)
         let transcripts = MockTranscriptStore()
-        let ownMessage = room.ownMessage
+        var ownMessage = room.ownMessage
+        if isKnownByOriginID {
+            ownMessage.originID = ownMessage.stanzaID
+            ownMessage.stanzaID = "restamped"
+        }
         await transcripts.addMessage(ownMessage)
         for index in 0 ..< newerMessages {
             await transcripts.addMessage(ChatMessage(
@@ -150,7 +155,7 @@ struct ChatServiceOwnRoomEchoTests {
     }
 
     /// With the room's features unknown, a delayed copy under the user's nickname, such as join history, may be another
-    /// occupant's who held the nickname then. Only a row this device stored when sending makes it the user's.
+    /// occupant's who held the nickname then. Only a stored message of the user's that it matches makes it theirs.
     @Test(arguments: [false, true])
     @MainActor
     func `Join history under the user's nickname is theirs only when it matches a message they sent`(matchesSentMessage: Bool) async throws {
