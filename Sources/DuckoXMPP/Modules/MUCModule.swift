@@ -3,11 +3,12 @@ import struct os.OSAllocatedUnfairLock
 
 private let log = Logger(label: "im.ducko.xmpp.muc")
 
-/// The rooms a `MUCModule` tracks, for the module that takes over when the stream is resumed.
+/// The rooms a `MUCModule` tracks and the invitations it sent, for the module that takes over when the stream is resumed.
 public struct MUCResumeState: Sendable {
     fileprivate let rooms: [BareJID: MUCModule.RoomState]
     fileprivate let pendingNickChanges: [BareJID: [String: RoomOccupant]]
     fileprivate let roomInfo: [BareJID: ServiceDiscoveryModule.InfoResult]
+    fileprivate let sentInvites: [String: MUCModule.SentInvite]
 }
 
 /// Implements XEP-0045 Multi-User Chat — room join/leave, occupant tracking, group messaging, and invitations.
@@ -60,6 +61,13 @@ public final class MUCModule: XMPPModule, Sendable {
         }
     }
 
+    /// An invitation the client took. Its bounce is known by the stanza's id and by its sender, the invitee. It tells
+    /// the room only when the server repeats the invitation, so the room is noted here.
+    struct SentInvite {
+        let room: BareJID
+        let invitee: BareJID
+    }
+
     struct State {
         var context: ModuleContext?
         var rooms: [BareJID: RoomState] = [:]
@@ -67,7 +75,10 @@ public final class MUCModule: XMPPModule, Sendable {
         /// Each room's disco#info, kept apart from `rooms` so a rejoin's fresh `RoomState` keeps it.
         var knownRoomInfo: [BareJID: ServiceDiscoveryModule.InfoResult] = [:]
         var selfPingTasks: [BareJID: Task<Void, Never>] = [:]
-        var nickChangeWaits: [NickChangeKey: NickChangeWait] = [:]
+        var roomRequestWaits: [RoomRequestKey: RoomRequestWait] = [:]
+        /// The invitations sent in this session that did not bounce, by the id of their stanza. Nothing confirms one
+        /// (XEP-0249), so each stays until the session ends.
+        var sentInvites: [String: SentInvite] = [:]
 
         /// Stops tracking `room`, returning its self-ping task for the caller to cancel outside the lock.
         mutating func removeRoom(_ room: BareJID) -> Task<Void, Never>? {
@@ -92,6 +103,7 @@ public final class MUCModule: XMPPModule, Sendable {
             initial.rooms = resuming.rooms
             initial.pendingNickChanges = resuming.pendingNickChanges
             initial.knownRoomInfo = resuming.roomInfo
+            initial.sentInvites = resuming.sentInvites
         }
         self.state = OSAllocatedUnfairLock(initialState: initial)
     }
@@ -103,12 +115,14 @@ public final class MUCModule: XMPPModule, Sendable {
     // MARK: - Lifecycle
 
     public func handleSessionEstablished(resumed: Bool) {
-        // A fresh session is in no room, so the rooms carried for a resume no longer apply.
+        // A fresh session is in no room and gets no bounce of the old one, so what was carried for a resume no longer
+        // applies.
         guard !resumed else { return }
         state.withLock { state in
             state.rooms.removeAll()
             state.pendingNickChanges.removeAll()
             state.knownRoomInfo.removeAll()
+            state.sentInvites.removeAll()
         }
     }
 
@@ -127,7 +141,7 @@ public final class MUCModule: XMPPModule, Sendable {
         for task in tasks {
             task.cancel()
         }
-        endNickChangeWaits(in: nil)
+        endRequestWaits { _ in true }
     }
 
     // MARK: - Presence Handling
@@ -194,7 +208,7 @@ public final class MUCModule: XMPPModule, Sendable {
     private func handleErrorPresence(_ presence: XMPPPresence, roomJID: BareJID, context: ModuleContext?) {
         let error = XMPPStanzaError.parse(from: presence.element.child(named: "error"))
             ?? XMPPStanzaError(errorType: .cancel, condition: .undefinedCondition)
-        if let id = presence.id, endNickChangeWait(room: roomJID, id: id, refusal: error) {
+        if let id = presence.id, endRequestWait(RoomRequestKey(room: roomJID, id: id, kind: .nicknameChange), refusal: error) {
             log.info("Nickname change refused with \(error.condition.rawValue)")
             log.debug("The room that refused the nickname change is \(roomJID)")
             return
@@ -384,6 +398,10 @@ public final class MUCModule: XMPPModule, Sendable {
     // MARK: - Message Handling
 
     public func handleMessage(_ message: XMPPMessage) throws {
+        // `ChatModule` reports every message error and asks `handleErrorMessage` first. An error can repeat what was
+        // sent, so its other children are never read.
+        guard message.messageType != .error else { return }
+
         // Children next to an encrypted payload are outside the encryption (XEP-0420), so an encrypted message is never
         // taken as an invite.
         if !message.isEncrypted, handleInvite(message) { return }
@@ -407,20 +425,61 @@ public final class MUCModule: XMPPModule, Sendable {
             return
         }
 
-        // XEP-0045 §8.1: only a subject with neither a body nor a thread is a subject change. An empty subject clears it.
-        if let subjectElement = message.element.child(named: "subject"), message.body == nil,
-           message.element.child(named: "thread") == nil {
-            let subject = subjectElement.textContent
-            state.withLock { $0.rooms[roomJID]?.subject = subject }
-            let context = state.withLock { $0.context }
-            context?.emitEvent(.roomSubjectChanged(room: roomJID, subject: subject, setter: from))
-            return
-        }
+        if handleSubjectChange(message, from: from, roomJID: roomJID) { return }
 
         if handleAmendment(message, from: from, roomJID: roomJID) { return }
 
         guard message.body != nil else { return }
         emitRoomMessage(message, in: roomJID)
+    }
+
+    /// Handles a subject change. Returns whether `message` was one: only a subject with neither a body nor a thread is
+    /// (XEP-0045 §8.1). An empty subject clears it.
+    private func handleSubjectChange(_ message: XMPPMessage, from: JID, roomJID: BareJID) -> Bool {
+        guard let subjectElement = message.element.child(named: "subject"), message.element.child(named: "body") == nil,
+              message.element.child(named: "thread") == nil else { return false }
+        let subject = subjectElement.textContent
+        let (context, ownNickname) = state.withLock { state in
+            state.rooms[roomJID]?.subject = subject
+            return (state.context, state.rooms[roomJID]?.confirmedNickname)
+        }
+        context?.emitEvent(.roomSubjectChanged(room: roomJID, subject: subject, setter: from))
+        // Not every room echoes the id, so the text tells the confirmation from an older topic of the user's own, which a
+        // join replays. XEP-0045 §8.1 lets the room send it from the setter's address or its own.
+        let isOwnOrRoom = switch from {
+        case .bare: true
+        case let .full(setter): setter.resourcePart == ownNickname
+        }
+        if isOwnOrRoom {
+            endTopicWaits(in: roomJID, for: subject ?? "")
+        }
+        return true
+    }
+
+    /// Takes a message error that answers something this module sent: a refused subject that `setSubject` waits for,
+    /// matched by its id and room, or a bounced invitation. Returns whether `message` was one.
+    func handleErrorMessage(_ message: XMPPMessage, error: XMPPStanzaError) -> Bool {
+        guard let id = message.id, let sender = message.from?.bareJID else { return false }
+        if endTopicWait(in: sender, id: id, refusal: error) {
+            log.info("Subject change refused with \(error.condition.rawValue)")
+            log.debug("The room that refused the subject change is \(sender)")
+            return true
+        }
+        return handleInviteBounce(id: id, from: sender, error: error)
+    }
+
+    /// Reports the bounce of an invitation `inviteUser` sent, matched by its id and invitee. Returns whether the error
+    /// was one.
+    private func handleInviteBounce(id: String, from sender: BareJID, error: XMPPStanzaError) -> Bool {
+        let (invite, context) = state.withLock { state -> (SentInvite?, ModuleContext?) in
+            guard state.sentInvites[id]?.invitee == sender else { return (nil, nil) }
+            return (state.sentInvites.removeValue(forKey: id), state.context)
+        }
+        guard let invite else { return false }
+        log.info("Room invite bounced with \(error.condition.rawValue)")
+        log.debug("The bounced invite is to \(invite.room) for \(invite.invitee)")
+        context?.emitEvent(.roomInviteBounced(room: invite.room, invitee: invite.invitee, error: error))
+        return true
     }
 
     private func emitRoomMessage(_ message: XMPPMessage, in roomJID: BareJID) {
@@ -637,14 +696,19 @@ public final class MUCModule: XMPPModule, Sendable {
         _ = try await context.sendIQ(iq)
     }
 
-    public func setSubject(in room: BareJID, subject: String) async throws {
+    /// Changes the room's subject, which an empty one clears. It waits up to `refusalWait` for the room's answer and
+    /// throws the room's refusal, if any. It returns as soon as the room confirms the change. It also returns once the
+    /// wait runs out or the connection drops, which leaves the outcome unknown.
+    public func setSubject(in room: BareJID, subject: String, refusalWait: Duration = .seconds(5)) async throws {
         guard let context = state.withLock({ $0.context }) else { return }
-        var message = XMPPMessage(type: .groupchat, to: .bare(room))
+        let id = context.generateID()
+        var message = XMPPMessage(type: .groupchat, to: .bare(room), id: id)
         message.subject = subject
-        try await context.sendStanza(message)
+        let key = RoomRequestKey(room: room, id: id, kind: .topic(subject))
+        try await sendRequest(message, as: key, refusalWait: refusalWait, context: context)
     }
 
-    /// Sends a direct invitation (XEP-0249) to a user.
+    /// Sends a direct invitation (XEP-0249) to a user. One that comes back is reported as `roomInviteBounced`.
     public func inviteUser(
         _ jid: BareJID,
         to room: BareJID,
@@ -654,14 +718,18 @@ public final class MUCModule: XMPPModule, Sendable {
         thread: String? = nil
     ) async throws {
         guard let context = state.withLock({ $0.context }) else { return }
-        var message = XMPPMessage(type: .normal, to: .bare(jid))
+        let id = context.generateID()
+        var message = XMPPMessage(type: .normal, to: .bare(jid), id: id)
         var conference = XMLElement(name: "x", namespace: XMPPNamespaces.mucDirectInvite, attributes: ["jid": room.description])
         if let reason { conference.setAttribute("reason", value: reason) }
         if let password { conference.setAttribute("password", value: password) }
         if isContinuation { conference.setAttribute("continue", value: "true") }
         if let thread { conference.setAttribute("thread", value: thread) }
         message.element.addChild(conference)
-        try await context.sendStanza(message)
+        // Noted once the client takes the invitation, before any bounce can be dispatched.
+        try await context.sendStanza(message) { [state] in
+            state.withLock { $0.sentInvites[id] = SentInvite(room: room, invitee: jid) }
+        }
     }
 
     /// Declines a MUC room invitation (XEP-0045 §7.8).
@@ -723,9 +791,9 @@ public final class MUCModule: XMPPModule, Sendable {
         state.withLock { $0.rooms.mapValues(\.occupancy) }
     }
 
-    /// A snapshot of the tracked rooms, seeding the module of the client that resumes this one's stream.
+    /// A snapshot of the tracked rooms and the sent invitations, seeding the module of the client that resumes this one's stream.
     public var resumeState: MUCResumeState {
-        state.withLock { MUCResumeState(rooms: $0.rooms, pendingNickChanges: $0.pendingNickChanges, roomInfo: $0.knownRoomInfo) }
+        state.withLock { MUCResumeState(rooms: $0.rooms, pendingNickChanges: $0.pendingNickChanges, roomInfo: $0.knownRoomInfo, sentInvites: $0.sentInvites) }
     }
 
     /// Full JIDs (room + nickname) for all currently joined rooms.
@@ -754,19 +822,8 @@ public final class MUCModule: XMPPModule, Sendable {
             try await context.sendStanza(presence)
             return
         }
-        // Registered once the client takes the presence, before any reply can be dispatched.
-        let key = NickChangeKey(room: room, id: id)
-        do {
-            try await context.sendStanza(presence) { [state] in
-                state.withLock { $0.nickChangeWaits[key] = .sent }
-            }
-        } catch {
-            state.withLock { _ = $0.nickChangeWaits.removeValue(forKey: key) }
-            throw error
-        }
-        if let refusal = await awaitNickChangeAnswer(key, for: refusalWait) {
-            throw refusal
-        }
+        let key = RoomRequestKey(room: room, id: id, kind: .nicknameChange)
+        try await sendRequest(presence, as: key, refusalWait: refusalWait, context: context)
     }
 
     // MARK: - Room Configuration (muc#owner)

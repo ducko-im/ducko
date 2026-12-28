@@ -52,7 +52,7 @@ actor CLIEventHandler {
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
-             .roomOccupantNickChanged, .roomSubjectChanged, .roomDestroyed,
+             .roomOccupantNickChanged, .roomSubjectChanged, .roomInviteBounced, .roomDestroyed,
              .mucSelfPingFailed,
              .jingleFileTransferProgress, .jingleFileTransferCompleted, .jingleFileTransferFailed,
              .jingleChecksumReceived, .callSessionChanged,

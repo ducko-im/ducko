@@ -22,6 +22,10 @@ struct HistoryCommandParsingTests {
         #expect(command.limit == 5)
     }
 
+    @Test func `a negative limit is refused`() {
+        expectParseError(DuckoCLI.History.self, ["alice@example.com", "--limit=-1"], containing: "--limit can't be negative")
+    }
+
     @Test(arguments: [[], ["--limit", "5"]])
     func `everything but a keyword search needs a JID`(arguments: [String]) {
         expectParseError(DuckoCLI.History.self, arguments, containing: "Only --search works without one")

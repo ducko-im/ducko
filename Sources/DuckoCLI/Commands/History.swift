@@ -28,6 +28,9 @@ extension DuckoCLI {
         var server: Bool = false
 
         func validate() throws {
+            guard limit >= 0 else {
+                throw ValidationError("--limit can't be negative.")
+            }
             if search != nil {
                 guard before == nil, !server else {
                     throw ValidationError("--before and --server do not work with --search.")
@@ -74,10 +77,10 @@ extension DuckoCLI {
             if server, messages.isEmpty {
                 let password = try CredentialHelper.storedSignInPassword(for: selectedAccount, using: env.credentialStore)
                 messages = try await ConnectedOperation.run(environment: env, account: selectedAccount, password: password) {
-                    let (serverMessages, _) = try await env.chatService.fetchServerHistory(
-                        jid: bareJID, accountID: selectedAccount.id, before: beforeDate, limit: limit
+                    try await fetchServerHistory(
+                        jid: bareJID, before: beforeDate, limit: limit,
+                        environment: env, accountID: selectedAccount.id
                     )
-                    return serverMessages
                 }
             }
 

@@ -612,8 +612,9 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
             await disconnectFast(client)
         }
 
-        @Test
-        func `A subject sent with a thread is not a subject change`() async throws {
+        /// XEP-0045 §8.1 goes by the elements, so an empty body counts as one.
+        @Test(arguments: ["<thread>t1</thread>", "<body/>"])
+        func `A subject sent with a thread or a body is not a subject change`(payload: String) async throws {
             let mock = MockTransport()
             let client = try await makeConnectedClient(mock: mock)
             let module = try #require(await client.module(ofType: MUCModule.self))
@@ -629,7 +630,7 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
 
             await mock.simulateReceive("""
             <message type='groupchat' from='room@conference.example.com/admin'>\
-            <subject>Threaded</subject><thread>t1</thread>\
+            <subject>Not a change</subject>\(payload)\
             </message>
             """)
             await mock.simulateReceive("""
@@ -777,6 +778,35 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
             await disconnectFast(client)
         }
 
+        /// Some servers return an undeliverable invitation with its payload.
+        @Test(arguments: [
+            "<x xmlns='jabber:x:conference' jid='room@conference.example.com' reason='Bounced'/>",
+            "<x xmlns='http://jabber.org/protocol/muc#user'><invite from='bob@example.com'><reason>Bounced</reason></invite></x>"
+        ])
+        func `A bounce repeating an invitation is not an incoming invite`(payload: String) async throws {
+            let mock = MockTransport()
+            let client = try await makeConnectedClient(mock: mock)
+
+            await mock.simulateReceive("""
+            <message type='error' from='bob@example.com' id='invite-1'>\(payload)\
+            <error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>\
+            </message>
+            """)
+            await mock.simulateReceive("""
+            <message from='admin@example.com'>\
+            <x xmlns='jabber:x:conference' jid='room@conference.example.com' reason='Come join'/>\
+            </message>
+            """)
+
+            let events = try await collectEvents(from: client) { event in
+                if case let .roomInviteReceived(invite) = event { invite.reason == "Come join" } else { false }
+            }
+            let reasons = events.compactMap { if case let .roomInviteReceived(invite) = $0 { invite.reason } else { nil } }
+            #expect(reasons == ["Come join"])
+
+            await disconnectFast(client)
+        }
+
         @Test
         func `inviteUser with continue and thread sends correct attributes`() async throws {
             let mock = MockTransport()
@@ -796,6 +826,129 @@ enum MUCModuleTests { // swiftlint:disable:this type_body_length
             #expect(sent.contains(XMPPNamespaces.mucDirectInvite))
 
             await disconnectFast(client)
+        }
+    }
+
+    struct InviteBounce {
+        private let invitee = BareJID.parse("bob@example.com")!
+
+        /// Invites `invitee` to the test room and returns the id of the invitation's stanza.
+        private func sendInvite(with module: MUCModule, mock: MockTransport) async throws -> String {
+            try await module.inviteUser(invitee, to: testRoomJID, reason: "Join us")
+            let sent = try await stanza(awaitSent(on: mock) { $0.contains(XMPPNamespaces.mucDirectInvite) })
+            return try #require(sent.attribute("id"))
+        }
+
+        private func bounce(from address: String = "bob@example.com", id: String, repeating payload: String = "") -> String {
+            """
+            <message type='error' from='\(address)' id='\(id)'>\(payload)\
+            <error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>\
+            <text xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'>No such user</text></error>\
+            </message>
+            """
+        }
+
+        /// What the client reported of bounces and invitations, up to a message sent to mark the end.
+        private func reports(from client: XMPPClient, mock: MockTransport) async throws -> [XMPPEvent] {
+            let end = "End of the test"
+            await mock.simulateReceive("<message type='chat' from='carol@example.com/pc'><body>\(end)</body></message>")
+            let events = try await collectEvents(from: client) { event in
+                if case let .messageReceived(message) = event { message.body == end } else { false }
+            }
+            return events.filter { event in
+                if case .roomInviteBounced = event { return true }
+                if case .roomInviteReceived = event { return true }
+                if case .messageError = event { return true }
+                return false
+            }
+        }
+
+        private func expectBounce(_ event: XMPPEvent?, sourceLocation: SourceLocation = #_sourceLocation) {
+            guard case let .roomInviteBounced(room, bouncedInvitee, error) = event else {
+                Issue.record("Expected roomInviteBounced, got \(String(describing: event))", sourceLocation: sourceLocation)
+                return
+            }
+            #expect(room == testRoomJID, sourceLocation: sourceLocation)
+            #expect(bouncedInvitee == invitee, sourceLocation: sourceLocation)
+            #expect(error.condition == .serviceUnavailable, sourceLocation: sourceLocation)
+            #expect(error.text == "No such user", sourceLocation: sourceLocation)
+        }
+
+        private func expectMessageError(_ event: XMPPEvent?, id: String, from address: String, sourceLocation: SourceLocation = #_sourceLocation) {
+            guard case let .messageError(messageID, from, _) = event else {
+                Issue.record("Expected messageError, got \(String(describing: event))", sourceLocation: sourceLocation)
+                return
+            }
+            #expect(messageID == id, sourceLocation: sourceLocation)
+            #expect(from.description == address, sourceLocation: sourceLocation)
+        }
+
+        /// Prosody sends the error alone, ejabberd and Openfire repeat the invitation in it, and a client that refuses
+        /// one answers from its full address.
+        @Test(arguments: [
+            ("bob@example.com", ""),
+            ("bob@example.com", "<x xmlns='jabber:x:conference' jid='room@conference.example.com' reason='Join us'/>"),
+            ("bob@example.com/phone", "")
+        ])
+        func `A bounced invitation is reported with its room and invitee and as nothing else`(sender: String, payload: String) async throws {
+            let mock = MockTransport()
+            let (client, module) = try await makeChatClient(mock: mock)
+            let id = try await sendInvite(with: module, mock: mock)
+
+            await mock.simulateReceive(bounce(from: sender, id: id, repeating: payload))
+
+            let reports = try await reports(from: client, mock: mock)
+            #expect(reports.count == 1)
+            expectBounce(reports.first)
+            await disconnectFast(client)
+        }
+
+        @Test(arguments: [("mallory@example.com", nil), ("bob@example.com", "other-id")])
+        func `An error from another address or with an unknown id is a message error and leaves the invitation noted`(
+            sender: String, otherID: String?
+        ) async throws {
+            let mock = MockTransport()
+            let (client, module) = try await makeChatClient(mock: mock)
+            let id = try await sendInvite(with: module, mock: mock)
+
+            await mock.simulateReceive(bounce(from: sender, id: otherID ?? id))
+            await mock.simulateReceive(bounce(id: id))
+
+            let reports = try await reports(from: client, mock: mock)
+            #expect(reports.count == 2)
+            expectMessageError(reports.first, id: otherID ?? id, from: sender)
+            expectBounce(reports.last)
+            await disconnectFast(client)
+        }
+
+        @Test
+        func `A second bounce of the same invitation is a message error`() async throws {
+            let mock = MockTransport()
+            let (client, module) = try await makeChatClient(mock: mock)
+            let id = try await sendInvite(with: module, mock: mock)
+
+            await mock.simulateReceive(bounce(id: id))
+            await mock.simulateReceive(bounce(id: id))
+
+            let reports = try await reports(from: client, mock: mock)
+            #expect(reports.count == 2)
+            expectBounce(reports.first)
+            expectMessageError(reports.last, id: id, from: "bob@example.com")
+            await disconnectFast(client)
+        }
+
+        @Test(arguments: [true, false])
+        func `A bounce after a drop is matched only when the stream resumed`(resumes: Bool) async throws {
+            let mock = MockTransport()
+            let (client, module) = try await makeChatClient(mock: mock)
+            let id = try await sendInvite(with: module, mock: mock)
+            await disconnectFast(client)
+
+            let next = MUCModule(resuming: module.resumeState)
+            next.handleSessionEstablished(resumed: resumes)
+
+            let error = try XMPPMessage(element: stanza(bounce(id: id)))
+            #expect(next.handleErrorMessage(error, error: XMPPStanzaError(errorType: .cancel, condition: .serviceUnavailable)) == resumes)
         }
     }
 

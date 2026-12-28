@@ -53,6 +53,8 @@ public enum XMPPEvent: Sendable {
     case roomOccupantNickChanged(room: BareJID, oldNickname: String, occupant: RoomOccupant, isSelf: Bool)
     case roomSubjectChanged(room: BareJID, subject: String?, setter: JID?)
     case roomInviteReceived(RoomInvite)
+    /// An invitation the user sent to `invitee` came back undelivered or refused.
+    case roomInviteBounced(room: BareJID, invitee: BareJID, error: XMPPStanzaError)
     case roomMessageReceived(XMPPMessage, author: RoomAuthorIdentity? = nil)
     case mucPrivateMessageReceived(XMPPMessage, author: RoomAuthorIdentity? = nil)
     case roomDestroyed(room: BareJID, reason: String?, alternateVenue: BareJID?)

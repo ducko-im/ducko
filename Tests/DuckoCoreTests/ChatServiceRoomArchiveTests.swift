@@ -60,6 +60,90 @@ struct ChatServiceRoomArchiveTests {
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
+    // MARK: - Refusals
+
+    /// Joins the room and has it confirm the join by the user's own presence. The harness wires no events, so the
+    /// join's event is delivered here.
+    private func joinRoomConfirmed(in harness: ArchiveHarness) async throws {
+        await harness.transport.answerDiscoInfo(of: roomJID.description)
+        let join = Task { @MainActor in
+            try await harness.chatService.joinRoomAwaitingEcho(jid: roomJID, nickname: "alice", accountID: harness.accountID)
+        }
+        _ = try await awaitSent(on: harness.transport) { $0.contains("<presence") && $0.contains("\(roomJID)/alice") }
+        await harness.transport.simulateReceive(selfPresence(in: roomJID))
+        let muc = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: MUCModule.self))
+        try await eventually { muc.confirmedNickname(in: roomJID) == "alice" }
+        await joinRoom(in: harness)
+        try await join.value
+    }
+
+    private func markRoomDestroyed(in harness: ArchiveHarness) async throws {
+        var room = harness.room
+        room.roomDestruction = RoomDestruction(reason: nil, replacement: nil)
+        try await harness.store.upsertConversation(room)
+    }
+
+    /// The error a history fetch ends with when the room refuses its archive with `refusal`.
+    private func fetchError(refusedWith refusal: String, in harness: ArchiveHarness) async throws -> any Error {
+        let fetch = harness.fetchHistory()
+        var answered: Set<String> = []
+        try await harness.refuseNextQuery(with: refusal, answered: &answered)
+        return try #require(await #expect(throws: (any Error).self) { try await fetch.value })
+    }
+
+    private static let joinRequired = "<error type='auth'><forbidden xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>"
+        + "<text xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'>You must be joined to access the message archive</text></error>"
+    private static let noSuchRoom = "<error type='cancel'><item-not-found xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>"
+
+    @Test
+    func `A room that refuses its archive before the join needs the join, and says why in its own words`() async throws {
+        let harness = try await ArchiveHarness.connect()
+
+        let error = try await fetchError(refusedWith: Self.joinRequired, in: harness)
+
+        guard case let ChatService.ChatServiceError.archiveNeedsJoin(refusal) = error else {
+            Issue.record("Expected archiveNeedsJoin, got \(error)")
+            return
+        }
+        #expect(refusal.condition == .forbidden)
+        #expect(refusal.text == "You must be joined to access the message archive")
+        #expect(error.localizedDescription == refusal.localizedDescription)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test
+    func `A joined room's refusal of its archive stays the room's error`() async throws {
+        let harness = try await ArchiveHarness.connect()
+        try await joinRoomConfirmed(in: harness)
+
+        let error = try await fetchError(refusedWith: Self.joinRequired, in: harness)
+
+        #expect((error as? XMPPStanzaError)?.condition == .forbidden)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The address of a destroyed room may no longer exist, and joining creates the room again.
+    @Test(arguments: [false, true])
+    func `A missing room needs the join only when it is marked destroyed`(isDestroyed: Bool) async throws {
+        let harness = try await ArchiveHarness.connect()
+        if isDestroyed {
+            try await markRoomDestroyed(in: harness)
+        }
+
+        let error = try await fetchError(refusedWith: Self.noSuchRoom, in: harness)
+
+        let refusal: XMPPStanzaError? = if case let ChatService.ChatServiceError.archiveNeedsJoin(refusal) = error {
+            refusal
+        } else {
+            nil
+        }
+        #expect(refusal?.condition == (isDestroyed ? .itemNotFound : nil))
+        #expect((error as? XMPPStanzaError)?.condition == (isDestroyed ? nil : .itemNotFound))
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    // MARK: - Reading
+
     @Test(arguments: [false, true])
     func `An archive that does not advertise mam:2 is not asked`(isRoom: Bool) async throws {
         let harness = try await ArchiveHarness.connect()

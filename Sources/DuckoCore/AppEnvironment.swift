@@ -356,15 +356,37 @@ public final class AppEnvironment {
     public func removeRoomFromList(_ room: BareJID, accountID: UUID, includeHistory: Bool) async throws -> RoomActionOutcome {
         try await requireRoomActionsAllowed(in: room, accountID: accountID, within: Self.bookmarkSettlementWait)
         let outcome = try await leaveAndStopAutojoin(room, accountID: accountID)
-        if includeHistory {
-            try await chatService.deleteRoomConversation(jid: room, accountID: accountID)
-        } else {
-            try await chatService.setRoomListed(false, jid: room, accountID: accountID)
-        }
+        try await takeOffList(room, accountID: accountID, includeHistory: includeHistory)
         return outcome
     }
 
-    /// How long Leave and Remove wait for the account's bookmarks to settle.
+    /// Destroys the room for everyone and marks it destroyed. Then it hides the room's row, or with `includeHistory`
+    /// deletes its transcript and conversation, and turns off its bookmark's auto-join. It throws, with nothing changed
+    /// on this Mac, when room actions may not run yet, when the server refused, or when its answer never came. Without
+    /// an answer the room may be destroyed all the same. If the user is in it, its own event then marks it and keeps
+    /// the history.
+    public func destroyRoom(_ room: BareJID, reason: String?, accountID: UUID, includeHistory: Bool) async throws -> RoomActionOutcome {
+        try await requireRoomActionsAllowed(in: room, accountID: accountID, within: Self.bookmarkSettlementWait)
+        try await chatService.destroyRoom(jid: room, reason: reason, accountID: accountID)
+        // Before the bookmark's update, which waits for the server: the user could join the address again meanwhile, and
+        // this would then hide or delete the new room.
+        var historyError: (any Error)?
+        do {
+            try await takeOffList(room, accountID: accountID, includeHistory: includeHistory)
+        } catch {
+            historyError = error
+        }
+        let bookmarkError = await autojoinOutcome(false, room: room, accountID: accountID).bookmarkError
+        return RoomActionOutcome(bookmarkError: bookmarkError, historyError: historyError)
+    }
+
+    /// String overload of `destroyRoom(_:reason:accountID:includeHistory:)`. Throws `.invalidJID` on parse failure.
+    public func destroyRoom(jidString: String, reason: String?, accountID: UUID, includeHistory: Bool) async throws -> RoomActionOutcome {
+        guard let room = BareJID.parse(jidString) else { throw ChatService.ChatServiceError.invalidJID(jidString) }
+        return try await destroyRoom(room, reason: reason, accountID: accountID, includeHistory: includeHistory)
+    }
+
+    /// How long Leave, Remove, and Destroy wait for the account's bookmarks to settle.
     private static let bookmarkSettlementWait = Duration.seconds(5)
 
     /// Room actions run only on a connected account, once the room's join has its answer and the account's bookmarks
@@ -386,6 +408,14 @@ public final class AppEnvironment {
     private func leaveAndStopAutojoin(_ room: BareJID, accountID: UUID) async throws -> RoomActionOutcome {
         try await chatService.leaveRoom(jid: room, accountID: accountID)
         return await autojoinOutcome(false, room: room, accountID: accountID)
+    }
+
+    private func takeOffList(_ room: BareJID, accountID: UUID, includeHistory: Bool) async throws {
+        if includeHistory {
+            try await chatService.deleteRoomConversation(jid: room, accountID: accountID)
+        } else {
+            try await chatService.setRoomListed(false, jid: room, accountID: accountID)
+        }
     }
 
     private func autojoinOutcome(_ autojoin: Bool, room: BareJID, accountID: UUID) async -> RoomActionOutcome {

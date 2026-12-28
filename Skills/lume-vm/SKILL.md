@@ -94,7 +94,7 @@ Shares are fixed when the VM boots, so start it from the checkout whose files yo
 | | |
 |---|---|
 | Prosody | Prosody 13 built from the pinned tarball against Homebrew's `lua@5.4`, with the community modules `versions.env` names. `ducko.test` (test accounts, open registration, OAuth provider at `https://ducko.test:5281`), `conference.ducko.test`, `upload.ducko.test` (HTTP upload on 5281), `proxy.ducko.test` (Proxy65), and `interop.ducko.test` with `conference.interop.ducko.test`. c2s on 5222 |
-| ejabberd | Homebrew's ejabberd, pinned, for `ejabberd.ducko.test`: c2s on 5322, the SCRAM-SHA-256 upgrade (XEP-0480), and registration for `ducko-it-*` names behind a CAPTCHA, whose page is on 5380. It hosts no rooms, since `fixture/ejabberd.yml` loads no `mod_muc`: run room tests and room-configuration probes against Prosody or Openfire |
+| ejabberd | Homebrew's ejabberd, pinned, for `ejabberd.ducko.test`: c2s on 5322, the SCRAM-SHA-256 upgrade (XEP-0480), and registration for `ducko-it-*` names behind a CAPTCHA, whose page is on 5380. It hosts no rooms, since `fixture/ejabberd.yml` loads no `mod_muc`: run room tests and room-configuration probes against Prosody or Openfire. To see how ejabberd's rooms answer, use a throwaway container ([Servers without the VM](#servers-without-the-vm)) |
 | coturn | The STUN and TURN server for calls, built from the pinned tarballs of coturn and its libevent: UDP 3478, relaying from UDP 40000 to 40999, on the guest's own address in the VM's network. `ducko.test` and `interop.ducko.test` offer it (XEP-0215). `ejabberd.ducko.test` offers no relay and stands for the servers without one |
 | Openfire | A pinned Openfire build on Homebrew's `openjdk@21`, with the REST API, Monitoring and HTTP File Upload plugins, for `openfire.ducko.test` and `conference.openfire.ducko.test`: c2s on 5422 (STARTTLS required), BOSH and HTTP upload on 7070 and 7443, proxy65 on 7777, and the admin console and REST API on `127.0.0.1:9090` |
 | DNS stub | `scripts/fixture-dns.py` on `127.0.0.1:53536`, which `/etc/resolver/openfire.ducko.test` points at. It answers `_xmpp-client._tcp.openfire.ducko.test` with `0 0 5422 openfire.ducko.test`, so clients reach Openfire without a host or port override |
@@ -112,7 +112,7 @@ The same reset recreates erin and frank, who have no contacts, and starts coturn
 
 On the fixture's ejabberd, Ducko signs in with `SCRAM-SHA-1-PLUS` only for an account that holds just a SHA-1 credential, as the upgrade account does after its reset. Once the account also has a SHA-256 one, it uses `SCRAM-SHA-256-PLUS` (2026-12-04). ejabberd's config stores both when an account registers, so expect SHA-256 for erin and frank (read in the config, not run). ejabberd stores a SHA-1 credential as type `sha`, which the upgrade reset checks for.
 
-Before writing a test or probe that depends on how Prosody answers (disco, occupant ids, one-person rooms, SASL2 and Bind 2, OAuth, PEP access), read [references/prosody-behavior.md](references/prosody-behavior.md).
+Before writing a test or probe that depends on how Prosody answers (disco, occupant ids, one-person rooms, requests to a room, SASL2 and Bind 2, OAuth, PEP access), read [references/prosody-behavior.md](references/prosody-behavior.md). Its table of requests to a room also gives ejabberd's answers.
 
 Ducko logs no stanzas. To see every stanza Prosody's clients send (`>`) and get (`<`), whichever app they are, run `vm gui 'zsh /Users/lume/work/ducko/Skills/lume-vm/scripts/fixture-guest.sh stanza-log'` and read `/Users/lume/fixture/logs/stanzas.log`. Another run empties it, and the next reset of Prosody ends it. For a call, `grep jingle` it and leave out the lines with `urn:xmpp:mam:2`, which are old calls from the archive.
 
@@ -152,6 +152,13 @@ To make Prosody answer an account's request differently, load a handler on `pros
 - **Event name.** Listen on `iq/bare/<namespace>:<element>` and check `stanza.attr.type` in the handler. Prosody fires that name first, for requests without a `to` as well. It fires `iq-get/bare/…` or `iq-set/bare/…` only when no handler on the first name answered, so a handler there can be skipped without an error. A PEP node deletion, for example, arrives as `iq/bare/http://jabber.org/protocol/pubsub#owner:pubsub`, which Prosody's PEP module answers.
 - **Server without avatar conversion.** Drop `urn:xmpp:pep-vcard-conversion:0` in an `account-disco-info` handler at priority -100000, after the module that adds it. That is not enough, because Prosody still builds the vCard it serves from the PEP avatar. So answer the test account's `vcard-temp:vCard` gets and sets from a vCard the handler keeps. Also undo the photo hash Prosody stamps into outgoing presence at priority 1 of `pre-presence/bare`, `/full` and `/host`: note at priority 2 whether the client sent a `<photo/>` itself, and remove the stamped one at 0.5 only when it did not.
 - **Race window.** To have something else happen before an answer arrives, hold the request by returning true without answering, and release it from a `prosody.util.timer` task once a marker file is gone. To release it, the task sets a field of its own on the stanza, such as `released`, and calls `prosody.core_process_stanza(origin, stanza)`. The handler returns nothing for a stanza with that field, so Prosody then processes it as usual. When the race needs a set applied or a get read on arrival, and only its answer held, the handler does that itself, and the task sends the reply. Have the task release after 20 seconds in any case, since Ducko's requests time out after 30. Log each request, hold and release with milliseconds, so the log proves that the window was reached.
+- **A room's join against its archive.** To have a room's join history and its archive answer cross in a relaunch loop, hold both the join and the later archive query as above, but load both handlers on the room service's `prosody.hosts['conference.ducko.test'].events`. The join arrives there as `presence/full`, and the query as `iq/bare/urn:xmpp:mam:2:query`. Watch for four things that make the loop stop testing this without an error:
+  - Hold every presence the account sends to the room and release them in order. A later one that overtakes the held join gets `not-acceptable`.
+  - Ducko's catch-up query has `start` and no `end`, and one can leave before the join. To hold only the one after it, get the room with `prosody.hosts['conference.ducko.test'].modules.muc.get_room_from_jid(stanza.attr.to)` and check `room:get_occupant_by_real_jid(stanza.attr.from)`.
+  - Keep the room's archive free of messages without a body: a handler there for `muc-add-history` returns true for them, at priority 100000. Each relaunch otherwise adds read markers, which push the test's messages out of the join history.
+  - Send the test's messages more than a second apart, since Ducko sorts stored messages by the whole second.
+
+  Judge a round only once the log shows that the held query was released, and the chat's progress indicator is gone after that. The indicator alone is not enough: when the room has refused its archive, the chat shows none until the join. A fixed wait reads too early on a busy Mac.
 
 Before the UI run, prove the handler with the Python client above, signed in as an account the handler covers, since one that never fires looks like a bug in Ducko.
 
@@ -213,7 +220,7 @@ Every `vm.sh fixture reset --server openfire` (or `all`), and every Openfire pas
 
 A broken Openfire never affects Prosody or ejabberd. A plain `vm.sh itest` or `vm.sh fixture reset` leaves Openfire alone. `--server all` handles Prosody first, then reports a failed Openfire reset and exits non-zero.
 
-The Openfire passes run only the Protocol and CLI layers. `openfire.env` also skips the SSO and SASL upgrade suites and the call tests about relays, whose services only Prosody and ejabberd offer, and the two MUC moderation tests, since Openfire offers no XEP-0425. Openfire offers no subscription pre-approval either, so there the pre-approval tests check that sharing your status before a contact asks is refused. Three Openfire bugs show as known issues, and each such test fails once its bugs stop showing:
+The Openfire passes run only the Protocol and CLI layers. `openfire.env` also skips the SSO and SASL upgrade suites and the call tests about relays, whose services only Prosody and ejabberd offer, and the two MUC moderation tests, since Openfire offers no XEP-0425. Openfire offers no subscription pre-approval either, so there the pre-approval tests check that sharing your status before a contact asks is refused. Openfire drops a message to an unknown account without an error, so with `DUCKO_TEST_UNKNOWN_ACCOUNT_BOUNCE=0` the two invitation-bounce tests invite an address on `nowhere.openfire.ducko.test` instead. Three Openfire bugs show as known issues, and each such test fails once its bugs stop showing:
 
 - Both bookmark tests in `BookmarksTests`: Openfire refuses a PEP publish to an existing node whose publish options name `pubsub#send_last_published_item`, a field its node configuration form lacks. Reported to Openfire's Jira as OF-____ (number pending). `ReadStateTests` works around the same refusal instead of recording it: on Openfire it ends after the second device's first publish, so the passes there don't check that Ducko publishes its own read position.
 - The catch-up test in `MUCMAMTests`: the Monitoring plugin archives a room message under another id than the stanza-id on its live copy, so the catch-up stores it twice. Reported to the Monitoring plugin's GitHub issues as #____ (number pending).
@@ -229,9 +236,42 @@ Each stanza is wrapped in `<packet streamID=… timestamp=…>`. Pair a request 
 
 The audit records stanzas only. To see a failure before stream features, capture the guest's loopback during the run with `vm gui 'sudo -n nohup tcpdump -l -A -i lo0 tcp port 5222 or tcp port 5422 > /tmp/lo0.log 2>&1 &'` and stop it with `vm sh 'sudo -n pkill -x tcpdump'`. Everything up to `<proceed/>` is plaintext.
 
+### Servers without the VM
+
+A question about the protocol alone can be answered on the Mac with a throwaway container, for example while another session holds the VM, or when it concerns rooms on ejabberd. Look in [references/prosody-behavior.md](references/prosody-behavior.md) first, which may answer it already. Use a container for a raw client, or for a `/preview` that needs a real room service, such as one that destroys a room or reads its archive. Ducko's other runs belong on the fixture.
+
+Bind each port to 127.0.0.1, and give each server a port of its own. `localhost` is the domain and `conference.localhost` the room service of both:
+
+- **Prosody:** `docker.io/prosodyim/prosody:13.0`, with a config of your own mounted at `/etc/prosody/prosody.cfg.lua`. Set `allow_unencrypted_plain_auth = true` and `c2s_require_encryption = false` before the first `VirtualHost`. Don't put them in a file under `/etc/prosody/conf.d` instead: the image's default config includes that folder at its very end, where they would apply only to the last host or component. List at least `disco` and `saslauth` in the global `modules_enabled`, and log with `log = { info = "*console" }`. Add `VirtualHost "localhost"` and `Component "conference.localhost" "muc"` with `modules_enabled = { "muc_mam" }`, which gives rooms an archive.
+- **ejabberd:** `ghcr.io/processone/ejabberd`, with a changed copy of its default `/opt/ejabberd/conf/ejabberd.yml` mounted in its place. Take the `starttls_required` line out of the first listener, `PORT_C2S`, so that it accepts a sign-in without TLS. The default already has rooms with an archive.
+
+Run the commands from a scratch folder that holds the configs, with the Bash sandbox off:
+
+```bash
+podman run --rm --entrypoint cat ghcr.io/processone/ejabberd /opt/ejabberd/conf/ejabberd.yml > ejabberd.yml   # then edit it
+podman run --rm -d --name probe-prosody -p 127.0.0.1:15222:5222 -v "$PWD/prosody.cfg.lua:/etc/prosody/prosody.cfg.lua:ro" docker.io/prosodyim/prosody:13.0
+podman run --rm -d --name probe-ejabberd -p 127.0.0.1:25222:5222 -v "$PWD/ejabberd.yml:/opt/ejabberd/conf/ejabberd.yml:ro" ghcr.io/processone/ejabberd
+podman exec probe-prosody prosodyctl register alice localhost PASSWORD_HERE
+podman exec probe-ejabberd ejabberdctl started   # waits until it runs
+podman exec probe-ejabberd ejabberdctl register alice localhost PASSWORD_HERE
+# ... run the client, then:
+podman stop probe-prosody probe-ejabberd   # --rm removes both
+```
+
+These commands ran as written on 2026-12-28, with a sign-in, a new room, and its archive on both servers. When something fails, read the server's log (`podman logs`). For the client, use the Python one from [Test servers](#test-servers) without its STARTTLS step. It connects to the published port and opens the stream to `localhost`.
+
+For a `/preview`, use the Prosody container and also list `roster`, `pep`, `mam`, `smacks`, `carbons`, `blocklist`, `vcard4`, `vcard_legacy`, `ping`, and `time` in the global `modules_enabled`, since Ducko needs more than a raw client. Add the account to the preview's own profile, and turn Require TLS off, since the container offers no TLS:
+
+```bash
+DUCKO_PROFILE=<unique> .build/debug/DuckoCLI account add alice@localhost --password PASSWORD_HERE --host 127.0.0.1 --port 15222 --no-connect
+DUCKO_PROFILE=<unique> .build/debug/DuckoCLI account set alice@localhost --no-require-tls
+```
+
+The second command must print `TLS: optional`. An option it doesn't know makes it refuse the whole command, and every sign-in then fails with "The server does not offer a secure connection". Launch with `DUCKO_PROFILE=<unique> Scripts/compile_and_run.sh`, and set the status to Available, since an account added with `--no-connect` stays offline at launch. Afterwards quit the app and remove the profile's folder and preferences, as the `/ducko-cli` skill's Throwaway Profiles describes. The script doesn't pass on `DUCKO_PREFERENCES_IN_PROFILE`, so the preferences are outside the folder.
+
 ## Interop clients
 
-Clients on the Mac reach the test servers by the VM's IP, which `vm status` shows, without the Mac trusting the fixture CA: each client accepts the fixture certificate in its own trust prompt. Use the accounts in `fixture/interop-accounts`, and rooms on `conference.interop.ducko.test`, which every reset leaves alone. Ducko has no such prompt, so a debug Ducko on the Mac, such as a `/preview` instance, cannot sign in to the test servers: point it at the `/demo-screenshots` stub instead.
+Clients on the Mac reach the test servers by the VM's IP, which `vm status` shows, without the Mac trusting the fixture CA: each client accepts the fixture certificate in its own trust prompt. Use the accounts in `fixture/interop-accounts`, and rooms on `conference.interop.ducko.test`, which every reset leaves alone. Ducko has no such prompt, so a debug Ducko on the Mac, such as a `/preview` instance, cannot sign in to the test servers: point it at the `/demo-screenshots` stub instead, or at a container when the preview needs a real room service ([Servers without the VM](#servers-without-the-vm)).
 
 - **Conversations** in the Android emulator: turn on Settings › Connection › Hostname & Port first, or signing in ends with "Server not found". Then add an interop account, and under its server settings set the hostname to the VM's IP and the port to 5222. Clear and fill the address and password fields one at a time, since typed text otherwise lands in the wrong field (2.21.5). Accept the certificate when Conversations asks.
   - Install it from F-Droid, after checking the APK against the hash and signer in F-Droid's index. When the interop run is over, run `adb uninstall eu.siacs.conversations` and remove the files you pushed.

@@ -43,7 +43,7 @@ struct ChatServiceCreatedRoomTests {
         if wholeAccount {
             service.purgeAccount(accountID)
         } else {
-            service.clearRoomState(for: room, accountID: accountID)
+            service.roomService.clearRoomState(for: room, accountID: accountID)
         }
         await release.signal()
         await joining.value

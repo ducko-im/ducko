@@ -146,7 +146,7 @@ struct ANSIFormatter: CLIFormatter {
     }
 
     func formatError(_ error: any Error) -> String {
-        "\(Color.red)error: \(error.localizedDescription)\(Color.reset)"
+        "\(Color.red)error: \(error.localizedDescription.joiningLines)\(Color.reset)"
     }
 
     func formatEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) -> String? {
@@ -175,6 +175,7 @@ struct ANSIFormatter: CLIFormatter {
         case let .roomOccupantNickChanged(room, oldNickname, occupant, _): "\(Color.yellow)\(room): \(oldNickname) is now known as \(occupant.nickname)\(Color.reset)"
         case let .roomSubjectChanged(room, subject, setter): formatRoomSubject(room: room, subject: subject, setter: setter)
         case let .roomInviteReceived(invite): formatRoomInviteMUC(invite)
+        case let .roomInviteBounced(room, invitee, error): "\(Color.red)error: \(RoomInviteBounce(room: room, invitee: invitee, error: error).displayText)\(Color.reset)"
         case let .roomMessageReceived(message, _): formatIncomingRoomMessage(message)
         case let .mucPrivateMessageReceived(message, _): formatIncomingPrivateMessage(message)
         case let .roomDestroyed(room, reason, alternate): formatRoomDestroyedMUC(room: room, reason: reason, alternate: alternate)
@@ -191,8 +192,7 @@ struct ANSIFormatter: CLIFormatter {
         case let .omemoSetupChanged(status): "\(status == .complete ? Color.green : Color.yellow)\(omemoSetupLine(status))\(Color.reset)"
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
-             .archivedMessagesLoaded,
+             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed, .archivedMessagesLoaded,
              .chatStateChanged, .messageAcknowledged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
@@ -433,7 +433,7 @@ struct ANSIFormatter: CLIFormatter {
             let target = port.map { "\(shownHost):\($0)" } ?? shownHost
             return "\(Color.yellow)redirected to \(target)\(Color.reset)"
         case let .setupFailed(error):
-            return "\(Color.red)disconnected: \(error.localizedDescription.collapsedToOneLine ?? "")\(Color.reset)"
+            return "\(Color.red)disconnected: \(error.localizedDescription.joiningLines)\(Color.reset)"
         }
     }
 

@@ -122,4 +122,23 @@ enum ChatServiceErrorTests {
             #expect(messageCount == 0)
         }
     }
+
+    struct RoomInviteBounced {
+        @Test
+        @MainActor
+        func `a bounced invitation calls onRoomInviteBounced once, with one line naming the invitee and the room`() async throws {
+            let service = makeChatService(store: MockPersistenceStore(), transcripts: MockTranscriptStore())
+            let room = try #require(BareJID.parse("room@conference.example.com"))
+            var texts: [String] = []
+            service.onRoomInviteBounced = { bounce, accountID in
+                #expect(accountID == testAccountID)
+                texts.append(bounce.displayText)
+            }
+
+            let stanzaError = XMPPStanzaError(errorType: .cancel, condition: .itemNotFound, text: "No such user\nTry again")
+            await service.handleEvent(.roomInviteBounced(room: room, invitee: contactJID, error: stanzaError), accountID: testAccountID)
+
+            #expect(texts == ["contact@example.com could not be invited to room@conference.example.com: No such user Try again"])
+        }
+    }
 }

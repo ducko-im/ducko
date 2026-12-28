@@ -61,10 +61,10 @@ enum ChatServiceMUCTests {
             #expect(conversations[0].roomOccupantID == "occupant-me")
         }
 
-        /// The history a room sends right after a join can store the room, unlisted, just before the join does.
+        /// Another join, sent while the answer to this one is handled, can store the room, unlisted, just before the answer does.
         @Test
         @MainActor
-        func `A joined room is listed with its nickname when a message stored it first`() async throws {
+        func `A joined room is listed with its nickname when another join stored it first`() async throws {
             let store = makeStore()
             let service = makeChatService(store: store, transcripts: makeTranscripts())
             let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
@@ -75,7 +75,7 @@ enum ChatServiceMUCTests {
                 await service.handleEvent(.roomJoined(room: testRoomJID, occupancy: occupancy, isNewlyCreated: false), accountID: testAccountID)
             }
             await entered.wait()
-            await service.handleEvent(.roomMessageReceived(makeGroupMessage(from: testRoomJID, senderNickname: "other", body: "Hi")), accountID: testAccountID)
+            _ = try await service.findOrCreateGroupConversation(for: testRoomJID, listing: .createUnlisted, accountID: testAccountID)
             await release.signal()
             await joining.value
 
@@ -221,10 +221,193 @@ enum ChatServiceMUCTests {
         }
     }
 
+    /// A message can be stored or arrive while its room's history is deleted, and must leave nothing behind.
+    @MainActor
+    struct HistoryDeletion {
+        private struct DeleteFailure: Error {}
+
+        private let store = makeStore()
+        private let transcripts = makeTranscripts()
+        private let service: ChatService
+        private let room = Conversation(
+            id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isMuted: false, unreadCount: 0, roomNickname: "me", createdAt: Date()
+        )
+
+        init() async {
+            self.service = makeChatService(store: store, transcripts: transcripts)
+            await store.addConversation(room)
+        }
+
+        /// Deletes the room's history, running `action` once its transcript is deleted and its record is not yet.
+        private func deleteHistory(whileRecordRemains action: () async throws -> Void) async throws {
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await store.installConversationDeleteGate(entered: entered, release: release)
+            let deletion = Task { try await service.deleteRoomConversation(jid: testRoomJID, accountID: testAccountID) }
+            try #require(try await boundedOutcome { await entered.wait() } != nil)
+            do {
+                try await action()
+            } catch {
+                await release.signal()
+                throw error
+            }
+            await release.signal()
+            try await deletion.value
+        }
+
+        @Test
+        func `a message received before the record goes leaves nothing`() async throws {
+            try await deleteHistory {
+                await service.handleEvent(.roomMessageReceived(makeGroupMessage(from: testRoomJID, senderNickname: "other", body: "Hi")), accountID: testAccountID)
+                try #require(await transcripts.messages.map(\.body) == ["Hi"])
+            }
+
+            #expect(await transcripts.messages.isEmpty)
+            #expect(await store.conversations.isEmpty)
+        }
+
+        @Test
+        func `a message sent before the record goes leaves nothing`() async throws {
+            let message = ChatMessage(
+                id: UUID(), conversationID: room.id, stanzaID: "m1", fromJID: testRoomJID.description, body: "Hi", timestamp: Date(),
+                isOutgoing: true, isDelivered: false, isEdited: false, type: "groupchat"
+            )
+
+            try await deleteHistory {
+                try await service.persistMessage(message, in: room, accountID: testAccountID)
+                try #require(await transcripts.messages.map(\.body) == ["Hi"])
+            }
+
+            #expect(await transcripts.messages.isEmpty)
+            #expect(await store.conversations.isEmpty)
+        }
+
+        @Test
+        func `a message handled after the deletion starts no new record`() async throws {
+            try await service.deleteRoomConversation(jid: testRoomJID, accountID: testAccountID)
+
+            await service.handleEvent(.roomMessageReceived(makeGroupMessage(from: testRoomJID, senderNickname: "other", body: "Hi")), accountID: testAccountID)
+
+            #expect(await transcripts.messages.isEmpty)
+            #expect(await store.conversations.isEmpty)
+        }
+
+        @Test
+        func `a failure to delete what was stored before the record went is thrown`() async {
+            await #expect(throws: DeleteFailure.self) {
+                try await deleteHistory {
+                    await transcripts.setDeleteTranscriptsError(DeleteFailure())
+                }
+            }
+
+            #expect(await store.conversations.isEmpty)
+        }
+    }
+
+    /// A room that an owner destroyed keeps its history and record. The record carries the mark until the user joins the
+    /// room again.
+    @MainActor
+    struct Destroyed {
+        private let store = makeStore()
+        private let transcripts = makeTranscripts()
+        private let service: ChatService
+        private let destruction = RoomDestruction(reason: "Moved", replacement: BareJID(localPart: "new", domainPart: "conference.example.com"))
+
+        init() {
+            self.service = makeChatService(store: store, transcripts: transcripts)
+        }
+
+        @Test
+        func `A destroyed room keeps its history and record, marked with the reason and replacement`() async throws {
+            let conversation = await addRoom(destruction: nil)
+            try await service.loadConversations(for: testAccountID)
+            try await transcripts.appendMessage(ChatMessage(
+                id: UUID(), conversationID: conversation.id, fromJID: "other", body: "history", timestamp: Date(),
+                isOutgoing: false, isDelivered: true, isEdited: false, type: "groupchat"
+            ))
+
+            await destroy(destruction)
+
+            let stored = try #require(await storedRoom())
+            #expect(stored.id == conversation.id)
+            #expect(stored.roomDestruction == destruction)
+            #expect(!stored.rejoinsOnConnect)
+            #expect(service.openConversations.first { $0.id == conversation.id }?.roomDestruction == destruction)
+            let messages = try await transcripts.fetchMessages(for: conversation.id, before: nil, limit: 50)
+            #expect(messages.map(\.body) == ["history"])
+        }
+
+        @Test(arguments: [false, true])
+        func `A later join clears the mark unless it is a visit`(isVisit: Bool) async throws {
+            await addRoom(destruction: destruction)
+            try await service.loadConversations(for: testAccountID)
+            service.roomJoinsAreVisits = isVisit
+
+            await join()
+
+            let expected = isVisit ? destruction : nil
+            #expect(try #require(await storedRoom()).roomDestruction == expected)
+            #expect(try #require(service.openConversations.first).roomDestruction == expected)
+        }
+
+        @Test
+        func `A join handled while a destroy looks up the room leaves it unmarked`() async throws {
+            await addRoom(destruction: nil)
+
+            try await holdingLookup(of: { await destroy(destruction) }, during: { await join() })
+
+            #expect(try #require(await storedRoom()).roomDestruction == nil)
+        }
+
+        @Test
+        func `A destroy handled while a join looks up the room leaves it marked`() async throws {
+            await addRoom(destruction: RoomDestruction(reason: "Earlier", replacement: nil))
+
+            try await holdingLookup(of: { await join() }, during: { await destroy(destruction) })
+
+            #expect(await storedRoom()?.roomDestruction == destruction)
+        }
+
+        /// Runs `held` up to its lookup of the stored room, then all of `other`, then the rest of `held`.
+        private func holdingLookup(of held: @escaping @MainActor () async -> Void, during other: @MainActor () async -> Void) async throws {
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await store.installFetchConversationGate(entered: entered, release: release)
+            let handling = Task { await held() }
+            try #require(try await boundedOutcome { await entered.wait() } != nil, "The stored room was not looked up")
+            await other()
+            await release.signal()
+            await handling.value
+        }
+
+        @discardableResult
+        private func addRoom(destruction: RoomDestruction?) async -> Conversation {
+            let conversation = Conversation(
+                id: UUID(), accountID: testAccountID, jid: testRoomJID, type: .groupchat, isMuted: false, unreadCount: 0,
+                roomNickname: "me", rejoinsOnConnect: destruction == nil, roomDestruction: destruction, createdAt: Date()
+            )
+            await store.addConversation(conversation)
+            return conversation
+        }
+
+        private func storedRoom() async -> Conversation? {
+            await store.conversations.first { $0.jid == testRoomJID }
+        }
+
+        private func join() async {
+            let occupancy = RoomOccupancy(nickname: "me", occupants: [], subject: nil)
+            await service.handleEvent(.roomJoined(room: testRoomJID, occupancy: occupancy, isNewlyCreated: false), accountID: testAccountID)
+        }
+
+        private func destroy(_ destruction: RoomDestruction) async {
+            await service.handleEvent(
+                .roomDestroyed(room: testRoomJID, reason: destruction.reason, alternateVenue: destruction.replacement), accountID: testAccountID
+            )
+        }
+    }
+
     /// Locks `clearRoomState`'s contract that all three per-room snapshots
     /// (`roomParticipants`, `roomFlags`, `newlyCreatedRoomJIDs`) drop together
     /// for one JID. Direct call covers the contract; `roomDestroyed` covers
-    /// the wiring through `handleRoomDestroyed`. `leaveRoom`'s wiring is
+    /// the wiring through `RoomService.noteRoomDestroyed`. `leaveRoom`'s wiring is
     /// exercised transitively by `IntegrationTests` (it calls into
     /// `MUCModule.leaveRoom` which is not stubbed in unit tests).
     struct ClearRoomStateTests {
@@ -251,7 +434,7 @@ enum ChatServiceMUCTests {
             #expect(!service.roomFlags(forRoomJIDString: key, accountID: testAccountID).isEmpty)
             #expect(service.isRoomNewlyCreated(jidString: key, accountID: testAccountID))
 
-            service.clearRoomState(for: testRoomJID, accountID: testAccountID)
+            service.roomService.clearRoomState(for: testRoomJID, accountID: testAccountID)
 
             #expect(service.participants(forRoomJIDString: key, accountID: testAccountID).isEmpty)
             #expect(service.roomFlags(forRoomJIDString: key, accountID: testAccountID).isEmpty)
@@ -285,56 +468,6 @@ enum ChatServiceMUCTests {
             #expect(service.participants(forRoomJIDString: key, accountID: testAccountID).isEmpty)
             #expect(service.roomFlags(forRoomJIDString: key, accountID: testAccountID).isEmpty)
             #expect(!service.isRoomNewlyCreated(jidString: key, accountID: testAccountID))
-        }
-
-        @Test
-        @MainActor
-        func `roomDestroyed removes the conversation from the store and openConversations`() async throws {
-            let store = makeStore()
-            let transcripts = makeTranscripts()
-            let service = makeChatService(store: store, transcripts: transcripts)
-
-            let occupancy = RoomOccupancy(
-                nickname: "me",
-                occupants: [RoomOccupant(nickname: "me", affiliation: .owner, role: .moderator)],
-                subject: nil
-            )
-            await service.handleEvent(
-                .roomJoined(room: testRoomJID, occupancy: occupancy, isNewlyCreated: true),
-                accountID: testAccountID
-            )
-            // Populate the published cache the contact list and chat tabs observe.
-            try await service.loadConversations(for: testAccountID)
-            let beforeStore = try await store.fetchConversations(for: testAccountID)
-            let conversation = try #require(beforeStore.first { $0.jid == testRoomJID })
-            #expect(service.openConversations.contains { $0.jid == testRoomJID && $0.type == .groupchat })
-
-            // Seed a transcript so destruction's transcript cleanup is observable.
-            try await transcripts.appendMessage(ChatMessage(
-                id: UUID(),
-                conversationID: conversation.id,
-                fromJID: "other",
-                body: "history",
-                timestamp: Date(),
-                isOutgoing: false,
-                isDelivered: true,
-                isEdited: false,
-                type: "groupchat"
-            ))
-            let beforeMessages = try await transcripts.fetchMessages(for: conversation.id, before: nil, limit: 50)
-            #expect(beforeMessages.count == 1)
-
-            await service.handleEvent(
-                .roomDestroyed(room: testRoomJID, reason: nil, alternateVenue: nil),
-                accountID: testAccountID
-            )
-
-            let afterStore = try await store.fetchConversations(for: testAccountID)
-            #expect(afterStore.isEmpty)
-            #expect(!service.openConversations.contains { $0.jid == testRoomJID })
-            // The transcript is torn down alongside the record, not orphaned.
-            let afterMessages = try await transcripts.fetchMessages(for: conversation.id, before: nil, limit: 50)
-            #expect(afterMessages.isEmpty)
         }
 
         /// Only the room's word that a nickname change is the user's updates the stored nickname. Another occupant can
@@ -389,7 +522,7 @@ enum ChatServiceMUCTests {
         /// Deletion while the captured nickname write is suspended must not re-insert the room.
         @Test
         @MainActor
-        func `self-nick update does not resurrect a concurrently destroyed room`() async throws {
+        func `self-nick update does not resurrect a concurrently deleted room`() async throws {
             let store = makeStore()
             let transcripts = makeTranscripts()
             let service = makeChatService(store: store, transcripts: transcripts)
@@ -436,12 +569,12 @@ enum ChatServiceMUCTests {
             // The guard saw the missing store row and returned false: the deleted
             // conversation was not re-inserted. (The in-memory cache deliberately
             // still holds the room here — this isolates the store-write guard; the
-            // full `handleRoomDestroyed` path is what clears the cache.)
+            // full `deleteRoomConversation` path is what clears the cache.)
             let afterStore = try await store.fetchConversations(for: testAccountID)
             #expect(afterStore.isEmpty)
         }
 
-        /// A message whose room was destroyed while it was on its way must not re-insert the room, and what was
+        /// A message whose room was deleted while it was on its way must not re-insert the room, and what was
         /// written for it goes too. A chat with a contact does start again with such a message.
         @Test(arguments: [Conversation.ConversationType.groupchat, .chat])
         @MainActor

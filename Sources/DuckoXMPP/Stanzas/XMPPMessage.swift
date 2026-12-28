@@ -82,12 +82,12 @@ public struct XMPPMessage: XMPPStanza {
         element.child(named: "unstyled", namespace: XMPPNamespaces.styling) != nil
     }
 
-    /// Whether a module reports this message as an event of its own (a room message, invite, or room private message,
-    /// a correction, a retraction, a reaction, an encrypted message), so a consumer of the raw `.messageReceived` leaves
-    /// it alone.
+    /// Whether a module reports this message as an event of its own, so a consumer of the raw `.messageReceived` leaves
+    /// it alone. These are a room message, an invite, a room private message, a correction, a retraction, a reaction,
+    /// an encrypted message, and an error, which can repeat the text that was sent.
     /// A room private message without a muc#user element is recognized only by its room, which the caller checks.
     public var hasClassifiedEvent: Bool {
-        if messageType == .groupchat || carriesAmendment || isEncrypted || carriesInvite { return true }
+        if messageType == .groupchat || messageType == .error || carriesAmendment || isEncrypted || carriesInvite { return true }
         guard element.child(named: "x", namespace: XMPPNamespaces.mucUser) != nil,
               messageType == .chat || messageType == .normal, case .full = from else { return false }
         return true

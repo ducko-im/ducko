@@ -46,8 +46,10 @@ final class MockServerSession {
         await transport.simulateReceive(reply)
     }
 
-    func reply(to stanza: String, contents: String = "") async {
+    /// Answers as the account's own server, or as `sender` when given.
+    func reply(to stanza: String, from sender: String? = nil, type: String = "result", contents: String = "") async {
         guard let id = extractIQID(from: stanza) else { Issue.record("Missing id"); return }
-        await transport.simulateReceive("<iq type='result' id='\(id)'>\(contents)</iq>")
+        let from = sender.map { " from='\($0)'" } ?? ""
+        await transport.simulateReceive("<iq type='\(type)' id='\(id)'\(from)>\(contents)</iq>")
     }
 }

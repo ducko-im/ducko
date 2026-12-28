@@ -4,7 +4,7 @@ import SwiftUI
 /// A room's Settings window, one per room and account. Save sends the configuration and the picked role changes, and
 /// closes the window once all went through. Cancel, or closing the window, sends nothing, except that a room this app
 /// just created is unlocked with the server's defaults. The window can't be closed while Save or Destroy runs, so their
-/// failures show in it.
+/// failures show in it. What fails once the room is destroyed shows in Contacts.
 public struct RoomSettingsWindow: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(ContactListWindowState.self) private var contactList
@@ -200,11 +200,15 @@ private struct RoomSettingsContent: View {
         }
         .taskButtonRowPadding()
         .confirmationDialog("Destroy Room?", isPresented: $isDestroyConfirmPresented) {
-            Button("Destroy", role: .destructive) {
-                Task { await state.destroy() }
+            Button("Destroy Room Only", role: .destructive) {
+                Task { await state.destroy(includeHistory: false) }
             }
+            Button("Destroy Room and Delete Chat History", role: .destructive) {
+                Task { await state.destroy(includeHistory: true) }
+            }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will permanently destroy the room and remove all occupants. This action cannot be undone.")
+            Text("This permanently destroys the room for everyone. The chat history on this Mac stays readable in History unless you delete it.")
         }
     }
 }

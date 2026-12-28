@@ -19,6 +19,30 @@ func fetchHistory(
     return try await environment.chatService.fetchMessageHistory(for: conversation.id, before: before, limit: limit)
 }
 
+/// The fewest entries one request asks an archive for, however few messages are wanted, since entries without a text,
+/// such as receipts, count among them.
+private let archivePageSize = 50
+
+/// The messages `fetchHistory` gives once the server's archive was asked for them and the catch-up at sign-in no longer
+/// runs. The catch-up stores messages of the chat as well, from the oldest missed one on. While it runs, those could stand
+/// right before the archive's answer, with the ones between them still missing.
+func fetchServerHistory(
+    jid: BareJID, before: Date?, limit: Int,
+    environment: AppEnvironment, accountID: UUID
+) async throws -> [ChatMessage] {
+    while true {
+        let (added, hasMore) = try await environment.chatService.fetchServerHistory(
+            jid: jid, accountID: accountID, before: before, limit: max(limit, archivePageSize)
+        )
+        if let conversation = try await resolveConversation(jid: .bare(jid), environment: environment, accountID: accountID) {
+            _ = await environment.chatService.finishCatchUp(of: conversation)
+        }
+        let messages = try await fetchHistory(jid: jid, before: before, limit: limit, environment: environment, accountID: accountID)
+        // One answer can hold fewer than asked for, though the archive goes on.
+        guard messages.count < limit, !added.isEmpty, hasMore else { return messages }
+    }
+}
+
 /// A chat's timeline notes, with the name they call the contact by.
 struct HistoryNotes {
     let notes: [TimelineNote]

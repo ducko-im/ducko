@@ -1,10 +1,10 @@
 import AppKit
-import DuckoCore
 import DuckoTestSupport
 import DuckoXMPP
 import Foundation
 import SwiftUI
 import Testing
+@testable import DuckoCore
 @testable import DuckoUI
 
 @MainActor
@@ -332,6 +332,34 @@ struct ContactListOwnersTests {
         let identifiers = Set(menu.items.compactMap { $0.accessibilityIdentifier() })
         #expect(identifiers.isDisjoint(with: ["room-leave-menu-item", "room-join-menu-item", "room-remove-menu-item"]))
         #expect(menu.items.last?.isSeparatorItem == false)
+    }
+
+    /// The connected case waits for the bookmarks to settle, so an item missing after that is missing for the mark
+    /// alone.
+    @Test(arguments: [false, true])
+    func `a destroyed room's menu offers neither Join nor Invite User…, connected or not`(isConnected: Bool) async throws {
+        let room = try #require(BareJID.parse("room@conference.example.com"))
+        let transport = MockTransport()
+        let fixture = try await ChatWindowFixture.make(
+            jidString: room.description, type: .groupchat, clientFactory: MockXMPPClientFactory(transport: transport, modules: [MUCModule()])
+        )
+        let environment = fixture.environment
+        let accountID = fixture.accountID
+        if isConnected {
+            try await MockServerSession(transport: transport).connect(environment, accountID: accountID)
+            try await eventually { environment.bookmarksService.isBookmarkListSettled(accountID: accountID) }
+        }
+        func titles() throws -> [String] {
+            let conversation = try #require(environment.chatService.openConversations.first { $0.id == fixture.conversationID })
+            return try #require(builder().menu(for: .room(section: .rooms, room: conversation), pinnedMove: nil, environment: environment)).items.map(\.title)
+        }
+        let kept = ["Open Chat", "", "Pin", "Mute"]
+        #expect(try titles() == kept + ["", "Invite User…"] + (isConnected ? ["", "Join", "Remove from List…"] : []))
+
+        await environment.chatService.handleEvent(.roomDestroyed(room: room, reason: nil, alternateVenue: nil), accountID: accountID)
+
+        #expect(try titles() == kept + (isConnected ? ["", "Remove from List…"] : []))
+        await environment.accountService.disconnect(accountID: accountID)
     }
 
     @Test

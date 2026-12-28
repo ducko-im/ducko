@@ -24,8 +24,21 @@ func handleRejoinREPLCommand(_ arguments: String, context: REPLContext, rooms: R
         print(context.formatter.formatUsageError("Usage: /rejoin [room]"))
         return .unchanged
     }
+    do {
+        try await requireNotDestroyed(parseREPLRoom(roomJID), context: context)
+    } catch {
+        print(context.formatter.formatError(error))
+        return .unchanged
+    }
     guard let room = await joinREPLRoom(roomJID, nickname: nil, context: context) else { return .unchanged }
     return .select(room)
+}
+
+/// Throws when the stored room is marked destroyed, since joining its address creates a new room there.
+func requireNotDestroyed(_ room: BareJID, context: REPLContext) async throws {
+    if let destruction = try await context.environment.chatService.storedDestruction(of: room, accountID: context.accountID) {
+        throw CLIError.roomDestroyed(room.description, destruction)
+    }
 }
 
 /// Joins the room as the app's Join does, and returns the room's address as the services spell it, or nil when the join
@@ -62,11 +75,16 @@ func handleLeaveREPLCommand(_ arguments: String, context: REPLContext, currentRo
 /// Parses `/remove-room`'s arguments: the room, then `keep-history` or `delete-history`. Nil without both.
 func parseRemoveRoomArguments(_ arguments: String) -> (room: String, includeHistory: Bool)? {
     let parts = arguments.split(separator: " ")
-    guard parts.count == 2 else { return nil }
-    switch parts[1] {
-    case "keep-history": return (String(parts[0]), false)
-    case "delete-history": return (String(parts[0]), true)
-    default: return nil
+    guard parts.count == 2, let includeHistory = parseHistoryChoice(parts[1]) else { return nil }
+    return (String(parts[0]), includeHistory)
+}
+
+/// Whether the choice deletes the history, or nil for any word but `keep-history` and `delete-history`.
+private func parseHistoryChoice(_ word: some StringProtocol) -> Bool? {
+    switch String(word) {
+    case "keep-history": false
+    case "delete-history": true
+    default: nil
     }
 }
 
@@ -135,19 +153,69 @@ func handleNickREPLCommand(_ arguments: String, context: REPLContext, currentRoo
     }
 }
 
+/// Parses `/destroy`'s arguments: `keep-history` or `delete-history`, then an optional reason. Nil without the first.
+func parseDestroyRoomArguments(_ arguments: String) -> (includeHistory: Bool, reason: String?)? {
+    guard let (choice, reason) = splitFirstWord(arguments), let includeHistory = parseHistoryChoice(choice) else { return nil }
+    return (includeHistory, reason)
+}
+
 func handleDestroyREPLCommand(_ arguments: String, context: REPLContext, currentRoom: String?) async -> RoomSelectionChange {
+    guard let (includeHistory, reason) = parseDestroyRoomArguments(arguments) else {
+        print(context.formatter.formatUsageError("Usage: /destroy keep-history|delete-history [reason]"))
+        return .unchanged
+    }
     guard let roomJID = requireCurrentRoom(currentRoom, context: context) else { return .unchanged }
     do {
-        try await context.environment.chatService.destroyRoom(
-            jidString: roomJID,
-            reason: arguments.isEmpty ? nil : arguments,
-            accountID: context.accountID
+        let outcome = try await context.environment.destroyRoom(
+            jidString: roomJID, reason: reason, accountID: context.accountID, includeHistory: includeHistory
         )
-        print(context.formatter.formatCommandResult(.roomDestroyed(room: roomJID)))
-        return .clear
+        for line in destroyedRoomLines(outcome, room: roomJID, includeHistory: includeHistory, formatter: context.formatter) {
+            print(line)
+        }
+        return .destroyed(roomJID, includeHistory: includeHistory)
     } catch {
         print(context.formatter.formatError(error))
         return .unchanged
+    }
+}
+
+/// What `/destroy` prints once the room is destroyed: the result, then each error of what failed after it. The result
+/// says that the history was deleted only when it was asked for and worked.
+func destroyedRoomLines(_ outcome: RoomActionOutcome, room: String, includeHistory: Bool, formatter: any CLIFormatter) -> [String] {
+    let historyDeleted = includeHistory && outcome.historyError == nil
+    return [formatter.formatCommandResult(.roomDestroyed(room: room, historyDeleted: historyDeleted))]
+        + [outcome.bookmarkError, outcome.historyError].compactMap(\.self).map(formatter.formatError)
+}
+
+/// Parses `/invite`'s arguments: the address and an optional message. Nil without an address. An address that is not a
+/// user's bare JID throws.
+func parseInviteArguments(_ arguments: String) throws -> (invitee: BareJID, message: String?)? {
+    guard let (address, message) = splitFirstWord(arguments) else { return nil }
+    guard let invitee = BareJID.parse(address), invitee.localPart != nil else { throw CLIError.invalidJID(address) }
+    return (invitee, message)
+}
+
+/// The first word and the trimmed text after it, if any. Nil without a word.
+private func splitFirstWord(_ arguments: String) -> (word: String, rest: String?)? {
+    let parts = arguments.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+    guard let word = parts.first else { return nil }
+    let rest = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+    return (String(word), rest.isEmpty ? nil : rest)
+}
+
+func handleInviteREPLCommand(_ arguments: String, context: REPLContext, currentRoom: String?) async {
+    do {
+        guard let (invitee, message) = try parseInviteArguments(arguments) else {
+            print(context.formatter.formatUsageError("Usage: /invite <jid> [message]"))
+            return
+        }
+        guard let roomJID = requireCurrentRoom(currentRoom, context: context) else { return }
+        try await context.environment.chatService.inviteUser(
+            jidString: invitee.description, toRoomJIDString: roomJID, reason: message, accountID: context.accountID
+        )
+        print(context.formatter.formatCommandResult(.roomInvited(jid: invitee.description, room: roomJID)))
+    } catch {
+        print(context.formatter.formatError(error))
     }
 }
 

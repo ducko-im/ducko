@@ -87,7 +87,10 @@ public actor MockPersistenceStore: PersistenceStore {
     private var fetchContactsGateEntered: AsyncSemaphore?
     private var fetchContactsGateRelease: AsyncSemaphore?
 
+    private var updateConversationError: Error?
+    private var fetchConversationError: Error?
     private var conversationWriteGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
+    private var conversationDeleteGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchAccountsGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchConversationGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
     private var fetchConversationsGate: (entered: AsyncSemaphore, release: AsyncSemaphore)?
@@ -144,11 +147,26 @@ public actor MockPersistenceStore: PersistenceStore {
         conversationWriteGate = (entered, release)
     }
 
+    /// Makes every `fetchConversation` by address throw `error` until it is set back to nil.
+    public func setFetchConversationError(_ error: Error?) {
+        fetchConversationError = error
+    }
+
+    /// Makes every `updateConversation` throw `error`, changing nothing, until it is set back to nil.
+    public func setUpdateConversationError(_ error: Error?) {
+        updateConversationError = error
+    }
+
     private func awaitConversationWriteGate() async {
         guard let gate = conversationWriteGate else { return }
         conversationWriteGate = nil
         await gate.entered.signal()
         await gate.release.wait()
+    }
+
+    /// Holds the next `deleteConversation` until `release` is signaled, signaling `entered` once it is held.
+    public func installConversationDeleteGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
+        conversationDeleteGate = (entered, release)
     }
 
     public func installFetchContactsGate(entered: AsyncSemaphore, release: AsyncSemaphore) {
@@ -397,6 +415,7 @@ public actor MockPersistenceStore: PersistenceStore {
             await gate.entered.signal()
             await gate.release.wait()
         }
+        if let fetchConversationError { throw fetchConversationError }
         return conversations.first { $0.jid.description == jid && $0.type == type && $0.accountID == accountID && $0.importSourceJID == importSourceJID }
     }
 
@@ -422,6 +441,7 @@ public actor MockPersistenceStore: PersistenceStore {
     @discardableResult
     public func updateConversation(_ conversationID: UUID, _ change: @Sendable (inout Conversation) -> Void) async throws -> Conversation? {
         await awaitConversationWriteGate()
+        if let updateConversationError { throw updateConversationError }
         guard let index = conversations.firstIndex(where: { $0.id == conversationID }) else { return nil }
         change(&conversations[index])
         return conversations[index]
@@ -432,6 +452,11 @@ public actor MockPersistenceStore: PersistenceStore {
     }
 
     public func deleteConversation(_ conversationID: UUID) async throws {
+        if let gate = conversationDeleteGate {
+            conversationDeleteGate = nil
+            await gate.entered.signal()
+            await gate.release.wait()
+        }
         conversations.removeAll { $0.id == conversationID }
     }
 

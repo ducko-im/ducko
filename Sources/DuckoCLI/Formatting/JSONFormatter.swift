@@ -272,6 +272,7 @@ struct JSONFormatter: CLIFormatter {
         case let .roomOccupantNickChanged(room, old, occupant, isSelf): formatNickChangedEvent(room: room, oldNickname: old, occupant: occupant, isSelf: isSelf, account: account)
         case let .roomSubjectChanged(room, subject, setter): formatRoomSubjectEvent(room: room, subject: subject, setter: setter, account: account)
         case let .roomInviteReceived(invite): formatRoomInvite(invite: invite, account: account)
+        case let .roomInviteBounced(room, invitee, error): formatRoomInviteBouncedEvent(room: room, invitee: invitee, error: error, account: account)
         case let .roomMessageReceived(message, _): formatIncomingRoomMessage(message, account: account)
         case let .mucPrivateMessageReceived(message, _): formatIncomingPrivateMessage(message, account: account)
         case let .roomDestroyed(room, reason, alternate): formatRoomDestroyedEvent(room: room, reason: reason, alternate: alternate, account: account)
@@ -282,8 +283,7 @@ struct JSONFormatter: CLIFormatter {
         case let .jingleFileTransferFailed(sid, offerID, reason): encode(["type": "jingle_transfer_failed", "sid": sid, "offer_id": offerID, "reason": reason.rawValue, "account": account])
         case let .oobIQOfferReceived(offer): formatOOBIQOfferEvent(offer, account: account)
         case .presenceReceived, .iqReceived,
-             .rosterUpdated, .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
-             .archivedMessagesLoaded,
+             .rosterUpdated, .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed, .archivedMessagesLoaded,
              .chatStateChanged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,

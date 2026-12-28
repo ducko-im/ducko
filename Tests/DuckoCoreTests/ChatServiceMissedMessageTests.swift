@@ -580,10 +580,9 @@ struct ChatServiceMissedMessageTests {
     }
 
     @Test func `a room message whose archived copy is stored while it waits adds nothing`() async throws {
-        let harness = try await ArchiveHarness.connect()
-        let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+        let filter = HoldingFilter()
+        let harness = try await ArchiveHarness.connect(filters: [filter])
         try await harness.chatService.loadConversations(for: harness.accountID)
-        let store = try #require(harness.chatService.store as? MockPersistenceStore)
         var message = XMPPMessage(type: .groupchat, to: JID.parse(accountJID), id: "m1")
         message.from = JID.parse("\(roomJID)/bob")
         message.body = "hi"
@@ -591,15 +590,14 @@ struct ChatServiceMissedMessageTests {
             name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R1", "by": roomJID.description]
         ))
         let author = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-bob")
-        await store.installFetchConversationsGate(entered: entered, release: release)
         let delivery = Task { await harness.chatService.handleEvent(.roomMessageReceived(message, author: author), accountID: harness.accountID) }
-        await entered.wait()
+        await filter.entered.wait()
 
         var answered: Set<String> = []
         let catchUp = try await harness.startCatchUp(answered: &answered)
         try await harness.answerNextQuery(with: [.original("m1", serverID: "R1", body: "hi", at: "10:00:00")], complete: true, answered: &answered)
         await catchUp.value
-        await release.signal()
+        await filter.release.signal()
         await delivery.value
 
         #expect(try await harness.storedMessages().count == 1)

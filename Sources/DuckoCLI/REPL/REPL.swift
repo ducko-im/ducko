@@ -33,7 +33,8 @@ private func quitREPL(context: REPLContext, currentRoom: String?) async -> Never
     Foundation.exit(0)
 }
 
-/// The REPL's current room, and the room the last `/leave` left, which a bare `/rejoin` falls back to.
+/// The REPL's current room, and the room the last `/leave` or `/destroy keep-history` left, which a bare
+/// `/rejoin` falls back to.
 struct REPLRooms: Equatable {
     let current: String?
     let lastLeft: String?
@@ -43,12 +44,12 @@ struct REPLRooms: Equatable {
         arguments.isEmpty ? current ?? lastLeft : arguments
     }
 
-    /// The rooms after a command made `change`. A room removed from the list is no room to rejoin.
+    /// The rooms after a command made `change`. A removed room is no room to rejoin.
     func applying(_ change: RoomSelectionChange) -> REPLRooms {
         switch change {
         case let .left(room): REPLRooms(current: change.applying(to: current), lastLeft: room)
         case let .removed(room): REPLRooms(current: change.applying(to: current), lastLeft: lastLeft == room ? nil : lastLeft)
-        case .unchanged, .clear, .select: REPLRooms(current: change.applying(to: current), lastLeft: lastLeft)
+        case .unchanged, .select: REPLRooms(current: change.applying(to: current), lastLeft: lastLeft)
         }
     }
 }
@@ -92,7 +93,7 @@ private func dispatchREPLCommand(
     case .unregisterAccount: await handleUnregisterAccountREPLCommand(context: context)
     case .checkRegistration, .submitRegistration: await handleRegistrationREPLCommand(arguments, context: context, submitting: kind == .submitRegistration)
     case .changePassword: await handleChangePasswordREPLCommand(context: context)
-    case .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .affiliate, .config, .moderate:
+    case .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .invite, .voice, .kick, .pm, .affiliations, .affiliate, .config, .moderate:
         return await dispatchRoomREPLCommand(kind, arguments: arguments, context: context, rooms: rooms)
     case .sendfile, .senddirect: await handleSendFileREPLCommand(arguments, context: context, currentRoom: rooms.current, directly: kind == .senddirect)
     case .accept, .decline: await handleOfferREPLCommand(arguments, context: context, declining: kind == .decline)
@@ -130,6 +131,7 @@ private func dispatchRoomREPLCommand(
     case .topic: await handleTopicREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .nick: await handleNickREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .destroy: return await handleDestroyREPLCommand(arguments, context: context, currentRoom: currentRoom)
+    case .invite: await handleInviteREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .voice: await handleVoiceREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .kick: await handleKickREPLCommand(arguments, context: context, currentRoom: currentRoom)
     case .pm: await handlePMREPLCommand(arguments, context: context, currentRoom: currentRoom)
@@ -150,6 +152,6 @@ private func dispatchOMEMOREPLCommand(_ kind: REPLCommand.Kind, arguments: Strin
     case .omemoVerify: await handleOMEMOVerifyREPLCommand(arguments, context: context)
     case .omemoReset: await handleOMEMOResetREPLCommand(arguments, context: context)
     case .omemoSetup: await handleOMEMOSetupREPLCommand(context: context)
-    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .react, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .affiliate, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .calls, .declineCall, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .pref, .help, .quit: break
+    case .send, .roster, .status, .who, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .history, .profile, .reply, .react, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .blocklist, .directedPresence, .unregisterAccount, .checkRegistration, .submitRegistration, .changePassword, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .invite, .voice, .kick, .pm, .affiliations, .affiliate, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .transfers, .savefile, .calls, .declineCall, .rooms, .avatar, .connectionInfo, .encrypt, .pin, .mute, .pins, .pref, .help, .quit: break
     }
 }

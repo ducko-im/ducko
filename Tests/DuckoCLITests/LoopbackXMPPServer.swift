@@ -138,15 +138,15 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
             send("<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>")
         } else if element.name == "iq", let id = element.attribute("id") {
             let iq = XMPPIQ(element: element)
+            // The default answer to an addressed request comes from the JID it addressed, as a server's does.
+            let from = element.attribute("to").map { " from='\($0)'" } ?? ""
             if element.child(named: "bind", namespace: XMPPNamespaces.bind) != nil {
                 send("<iq type='result' id='\(id)'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>alice@example.com/fixture</jid></bind></iq>")
             } else if let reply = responder.reply(to: element, id: id) {
                 send(reply)
             } else if iq.type == "set" {
-                send("<iq type='result' id='\(id)'/>")
+                send("<iq type='result' id='\(id)'\(from)/>")
             } else if iq.type == "get" {
-                // An addressed request is answered from the JID it addressed, as a server bounce does.
-                let from = element.attribute("to").map { " from='\($0)'" } ?? ""
                 send("<iq type='error' id='\(id)'\(from)><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>")
             }
         } else if element.name == "presence", element.attribute("type") == nil, let occupant = element.attribute("to"), occupant.contains("/") {

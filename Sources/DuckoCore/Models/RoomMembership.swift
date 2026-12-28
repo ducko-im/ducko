@@ -6,6 +6,8 @@ public enum RoomMembership: Sendable, Equatable {
     case joined
     case notJoined
     case removed(RoomRemoval)
+    /// An owner destroyed the room. This is stored with the conversation, not kept as live state.
+    case destroyed(RoomDestruction)
     case refused(RoomJoinRefusal)
 
     /// How the user can get back into the room from here.
@@ -20,6 +22,8 @@ public enum RoomMembership: Sendable, Equatable {
             case .kicked: .rejoin
             case .banned, .membershipRevoked: .none
             }
+        case .destroyed:
+            .none
         case let .refused(refusal):
             switch refusal.reason {
             case .banned, .membersOnly: .none
@@ -36,6 +40,7 @@ public enum RoomMembership: Sendable, Equatable {
         case .joined: "Joined"
         case .notJoined: "Not joined"
         case let .removed(removal): removal.displayText
+        case let .destroyed(destruction): destruction.displayText
         case let .refused(refusal): refusal.displayText
         }
     }
@@ -67,6 +72,21 @@ public struct RoomRemoval: Sendable, Equatable {
         case .membershipRevoked: "Removed from the members"
         }
         return summary + (actor?.collapsedToOneLine.map { " by \($0)" } ?? "") + (reason?.collapsedToOneLine.map { ": \($0)" } ?? "")
+    }
+}
+
+/// Why an owner destroyed a room and which room replaces it, as far as they said.
+public struct RoomDestruction: Sendable, Equatable {
+    public let reason: String?
+    public let replacement: BareJID?
+
+    public init(reason: String?, replacement: BareJID?) {
+        self.reason = reason
+        self.replacement = replacement
+    }
+
+    public var displayText: String {
+        "Destroyed" + (reason?.collapsedToOneLine.map { ": \($0)" } ?? "")
     }
 }
 
@@ -151,6 +171,7 @@ public enum RoomRejoinOption: Sendable, Equatable {
     case rejoin
     /// Join through the Join Room form, where the nickname or password can be changed.
     case joinDialog
-    /// No way back to offer: the user is in the room or joining it, or only a room admin can let them back in.
+    /// No way back to offer: the user is in the room or joining it, the room was destroyed, or only a room admin can let
+    /// them back in.
     case none
 }

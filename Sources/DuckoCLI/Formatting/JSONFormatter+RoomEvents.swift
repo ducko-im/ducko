@@ -15,6 +15,18 @@ extension JSONFormatter {
         return encode(dict)
     }
 
+    func formatRoomInviteBouncedEvent(room: BareJID, invitee: BareJID, error: XMPPStanzaError, account: String) -> String {
+        var dict: [String: String] = [
+            "type": "room_invite_bounced",
+            "room": room.description,
+            "jid": invitee.description,
+            "condition": error.condition.rawValue,
+            "account": account
+        ]
+        if let text = error.text { dict["text"] = text }
+        return encode(dict)
+    }
+
     /// A correction's, retraction's or reaction's record: `fields`, and who sent it.
     func formatAmendedMessage(
         _ fields: [String: String], from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity?, isFromUntrustedDevice: Bool

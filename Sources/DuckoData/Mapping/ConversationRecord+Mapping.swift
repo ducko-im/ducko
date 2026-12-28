@@ -22,6 +22,9 @@ extension ConversationRecord {
             roomOccupantID: roomOccupantID,
             rejoinsOnConnect: rejoinsOnConnect,
             isListed: isListed,
+            roomDestruction: isRoomDestroyed
+                ? RoomDestruction(reason: roomDestructionReason, replacement: replacementRoomJID.flatMap(BareJID.parse))
+                : nil,
             encryptionEnabled: encryptionEnabled,
             encryptionOptedOut: encryptionOptedOut,
             plaintextRequest: plaintextRequester.map {
@@ -49,6 +52,9 @@ extension ConversationRecord {
         roomOccupantID = conversation.roomOccupantID
         rejoinsOnConnect = conversation.rejoinsOnConnect
         isListed = conversation.isListed
+        isRoomDestroyed = conversation.roomDestruction != nil
+        roomDestructionReason = conversation.roomDestruction?.reason
+        replacementRoomJID = conversation.roomDestruction?.replacement?.description
         encryptionEnabled = conversation.encryptionEnabled
         encryptionOptedOut = conversation.encryptionOptedOut
         plaintextRequester = conversation.plaintextRequest?.requester

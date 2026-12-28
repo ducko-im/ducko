@@ -174,7 +174,7 @@ extension ChatService {
 
     /// The messages the chat's window doesn't show yet. Told by how its archive's catch-up stands rather than only by what
     /// was noted, so none stays hidden once that ended, however it did.
-    func messagesWaitingForCatchUp(in conversationID: UUID) -> Set<UUID> {
+    public func messagesWaitingForCatchUp(in conversationID: UUID) -> Set<UUID> {
         guard let waiting = caughtUpMessages[conversationID],
               openConversations.first(where: { $0.id == conversationID }).map(isCatchingUp(on:)) ?? true else { return [] }
         return waiting
@@ -521,6 +521,21 @@ extension ChatService {
         guard info.supportsOccupantIDs else { return .readable(roomSupportsOccupantIDs: false) }
         guard await ownOccupantID(inRoom: room, accountID: accountID) != nil else { return .ownOccupantIDUnknown }
         return .readable(roomSupportsOccupantIDs: true)
+    }
+
+    /// The page of `conversation`'s archive that `query` asks for. Throws `archiveNeedsJoin` when a room denies access
+    /// and the user was not in it as it was asked, since a room can let only its occupants read. When such a room is
+    /// marked destroyed, any error from it throws the same, since its address may no longer exist.
+    func historyPage(
+        _ query: MAMModule.Query, of conversation: Conversation, from mamModule: MAMModule, accountID: UUID
+    ) async throws -> (messages: [ArchivedMessage], fin: MAMFin) {
+        let roomModule = accountService?.connectedRoomModule(for: accountID)
+        let isUnjoinedRoom = conversation.type == .groupchat && roomModule?.confirmedNickname(in: conversation.jid) == nil
+        do {
+            return try await mamModule.queryMessages(query)
+        } catch let error as XMPPStanzaError where isUnjoinedRoom && (error.errorType == .auth || conversation.roomDestruction != nil) {
+            throw ChatServiceError.archiveNeedsJoin(error)
+        }
     }
 
     /// Whether `session` is still the account's, and the catch-up on it was not cancelled.

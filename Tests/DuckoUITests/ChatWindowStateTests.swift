@@ -200,13 +200,15 @@ struct ChatWindowStateTests {
         #expect(composing.contains("to=\"room@conference.example.com/nick\""))
     }
 
-    /// A tab on `jidString` whose account is connected with a room module, and the server's side of the connection.
+    /// A tab on `jidString` whose account is connected with a room and a chat module, and the server's side of the connection.
     static func connectedRoomTab(
         _ jidString: String, type: Conversation.ConversationType
     ) async throws -> (ChatWindowFixture, MockServerSession) {
         let transport = MockTransport()
+        let mucModule = MUCModule()
         let fixture = try await ChatWindowFixture.make(
-            jidString: jidString, type: type, clientFactory: MockXMPPClientFactory(transport: transport, modules: [MUCModule()])
+            jidString: jidString, type: type,
+            clientFactory: MockXMPPClientFactory(transport: transport, modules: [mucModule, ChatModule(mucModule: mucModule)])
         )
         let session = MockServerSession(transport: transport)
         try await session.connect(fixture.environment, accountID: fixture.accountID)
@@ -224,7 +226,7 @@ struct ChatWindowStateTests {
     }
 
     /// A room tab whose account is connected and in the room as "nick".
-    private static func joinedRoomTab() async throws -> (ChatWindowFixture, MockServerSession) {
+    static func joinedRoomTab() async throws -> (ChatWindowFixture, MockServerSession) {
         let room = "room@conference.example.com"
         let (fixture, session) = try await connectedRoomTab(room, type: .groupchat)
         await session.transport.answerDiscoInfo(of: room)

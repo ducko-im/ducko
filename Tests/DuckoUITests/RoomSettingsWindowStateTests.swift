@@ -98,7 +98,7 @@ struct RoomSettingsWindowStateTests {
         #expect(state.isBusy)
         #expect(!state.canSave)
         await state.save()
-        await state.destroy()
+        await state.destroy(includeHistory: false)
         await fixture.transport.releaseBlockedSends()
         await saving.value
 
@@ -118,7 +118,7 @@ struct RoomSettingsWindowStateTests {
         await state.load()
 
         if action == .destroy {
-            await state.destroy()
+            await state.destroy(includeHistory: false)
         } else {
             await state.save()
         }
@@ -381,6 +381,88 @@ struct RoomSettingsWindowStateTests {
         await fixture.tearDown()
     }
 
+    // MARK: - Destroy
+
+    @Test(arguments: [false, true])
+    func `Destroy closes the window, and deletes the room's history only when asked to`(includeHistory: Bool) async throws {
+        let fixture = try await RoomSettingsFixture.connected(lists: ["owner": ["alice@example.com"]])
+        try await fixture.storeRoomWithMessage()
+        let state = fixture.state
+        await state.load()
+
+        await state.destroy(includeHistory: includeHistory)
+
+        #expect(await fixture.sentRequests().map(RoomRequest.init(stanza:)) == [.destroy])
+        #expect(fixture.dismissals == 1)
+        #expect(state.actionError == nil)
+        #expect(fixture.lateFailures.isEmpty)
+        #expect(await fixture.transcripts.messages.isEmpty == includeHistory)
+        let room = await fixture.store.conversations.first
+        #expect((room == nil) == includeHistory)
+        #expect(room?.isListed != true)
+        await fixture.tearDown()
+    }
+
+    @Test func `a refused Destroy shows in the window and changes nothing on this Mac`() async throws {
+        let fixture = try await RoomSettingsFixture.connected(lists: ["owner": ["alice@example.com"]])
+        try await fixture.storeRoomWithMessage()
+        let state = fixture.state
+        await state.load()
+        fixture.server.refuse(.destroy)
+
+        await state.destroy(includeHistory: true)
+
+        #expect(state.actionError != nil)
+        #expect(!state.isBusy)
+        #expect(fixture.dismissals == 0)
+        #expect(fixture.lateFailures.isEmpty)
+        #expect(await fixture.transcripts.messages.count == 1)
+        let room = try #require(await fixture.store.conversations.first)
+        #expect(room.isListed)
+        #expect(room.roomDestruction == nil)
+        await fixture.tearDown()
+    }
+
+    @Test(arguments: [(true, false), (false, true), (true, true)])
+    func `what fails after the room is destroyed closes the window and is reported once`(failsBookmark: Bool, failsHistory: Bool) async throws {
+        let fixture = try await RoomSettingsFixture.connected(lists: ["owner": ["alice@example.com"]], bookmarksRoom: failsBookmark)
+        try await fixture.storeRoomWithMessage()
+        let historyError = CocoaError(.fileWriteNoPermission)
+        if failsHistory { await fixture.transcripts.setDeleteTranscriptsError(historyError) }
+        let state = fixture.state
+        await state.load()
+
+        await state.destroy(includeHistory: true)
+
+        #expect(fixture.dismissals == 1)
+        #expect(state.actionError == nil)
+        try #require(fixture.lateFailures.count == 1)
+        let expected = [
+            failsBookmark ? "Its bookmark could not be updated: \(BookmarksError.privateStorageUnsupported.localizedDescription)" : nil,
+            failsHistory ? "Its history could not be deleted: \(historyError.localizedDescription)" : nil
+        ].compactMap(\.self)
+        #expect(fixture.lateFailures[0].localizedDescription == "The room was destroyed. " + expected.joined(separator: "\n"))
+        await fixture.tearDown()
+    }
+
+    @Test func `a destroyed room that stays listed is reported as such when its history is kept`() async throws {
+        let fixture = try await RoomSettingsFixture.connected(lists: ["owner": ["alice@example.com"]])
+        try await fixture.storeRoomWithMessage()
+        let storeError = CocoaError(.fileWriteNoPermission)
+        await fixture.store.setUpdateConversationError(storeError)
+        let state = fixture.state
+        await state.load()
+
+        await state.destroy(includeHistory: false)
+
+        try #require(fixture.lateFailures.count == 1)
+        #expect(
+            fixture.lateFailures[0].localizedDescription
+                == "The room was destroyed. It could not be removed from the list: \(storeError.localizedDescription)"
+        )
+        await fixture.tearDown()
+    }
+
     // MARK: - Closing without saving
 
     @Test func `closing a room this app just created accepts the defaults once, and nothing once a submit cleared the mark`() async throws {
@@ -473,7 +555,7 @@ struct RoomSettingsWindowStateTests {
         await fixture.transport.clearSentBytes()
         await fixture.transport.blockSends { RoomRequest(stanza: $0) == inFlight }
 
-        let action = Task { inFlight == .destroy ? await state.destroy() : await state.save() }
+        let action = Task { inFlight == .destroy ? await state.destroy(includeHistory: false) : await state.save() }
         await fixture.transport.waitForBlockedSend()
         #expect(state.isWriting)
         state.windowClosed = true
@@ -644,7 +726,7 @@ enum RoomRequest: Hashable {
 }
 
 /// The room's side of the conversation: it answers each request with its lists and form, or refuses those a test
-/// names.
+/// names. It also answers for Alice's own server, which keeps the bookmarks but not in private, so none can be written.
 private final class RoomServer: Sendable {
     private struct Behavior {
         var lists: [String: [String]]
@@ -655,10 +737,13 @@ private final class RoomServer: Sendable {
 
     private let behavior: Mutex<Behavior>
     private let form: String
+    /// Whether Alice has an auto-join bookmark of the room.
+    private let bookmarksRoom: Bool
 
-    init(lists: [String: [String]], form: String) {
+    init(lists: [String: [String]], form: String, bookmarksRoom: Bool) {
         self.behavior = Mutex(Behavior(lists: lists))
         self.form = form
+        self.bookmarksRoom = bookmarksRoom
     }
 
     func refuse(_ request: RoomRequest) {
@@ -677,9 +762,14 @@ private final class RoomServer: Sendable {
         behavior.withLock { $0.nicknames = nicknames }
     }
 
-    /// The room's answer to one of the window's requests; nil for anything else.
+    /// The room's answer to one of the window's requests, or the account's server's answer to a request for its
+    /// bookmarks or features. Nil for anything else.
     func reply(to stanza: String) -> String? {
-        guard let request = RoomRequest(stanza: stanza), let id = quotedValue(after: " id=\"", in: stanza) else { return nil }
+        guard let id = quotedValue(after: " id=\"", in: stanza) else { return nil }
+        if let payload = accountPayload(for: stanza) {
+            return "<iq type=\"result\" id=\"\(id)\">\(payload)</iq>"
+        }
+        guard let request = RoomRequest(stanza: stanza) else { return nil }
         let behavior = behavior.withLock { $0 }
         guard !behavior.refusals.contains(request) else {
             return "<iq type=\"error\" id=\"\(id)\" from=\"\(roomJID)\"><error type=\"auth\"><forbidden xmlns=\"urn:ietf:params:xml:ns:xmpp-stanzas\"/></error></iq>"
@@ -699,6 +789,17 @@ private final class RoomServer: Sendable {
         }
         return "<iq type=\"result\" id=\"\(id)\" from=\"\(roomJID)\">\(payload)</iq>"
     }
+
+    private func accountPayload(for stanza: String) -> String? {
+        if stanza.contains("<items "), stanza.contains(XMPPNamespaces.bookmarks2) {
+            let bookmark = "<item id=\"\(roomJID)\"><conference xmlns=\"\(XMPPNamespaces.bookmarks2)\" autojoin=\"true\"/></item>"
+            return "<pubsub xmlns=\"http://jabber.org/protocol/pubsub\"><items node=\"\(XMPPNamespaces.bookmarks2)\">\(bookmarksRoom ? bookmark : "")</items></pubsub>"
+        }
+        if stanza.contains(XMPPNamespaces.discoInfo), stanza.contains("to=\"alice@example.com\"") {
+            return "<query xmlns=\"\(XMPPNamespaces.discoInfo)\"/>"
+        }
+        return nil
+    }
 }
 
 /// Alice, connected over a `MockTransport`, owning a room that answers its configuration and affiliation requests.
@@ -714,6 +815,7 @@ private final class RoomSettingsFixture {
     let transport: MockTransport
     let server: RoomServer
     let store: MockPersistenceStore
+    let transcripts: MockTranscriptStore
     let environment: AppEnvironment
     let accountID: UUID
     private(set) var dismissals = 0
@@ -723,27 +825,52 @@ private final class RoomSettingsFixture {
     private(set) lazy var state = makeState()
 
     private init(
-        transport: MockTransport, server: RoomServer, store: MockPersistenceStore, environment: AppEnvironment, accountID: UUID
+        transport: MockTransport, server: RoomServer, store: MockPersistenceStore, transcripts: MockTranscriptStore,
+        environment: AppEnvironment, accountID: UUID
     ) {
         self.transport = transport
         self.server = server
         self.store = store
+        self.transcripts = transcripts
         self.environment = environment
         self.accountID = accountID
     }
 
-    static func connected(lists: [String: [String]], form: String = defaultForm) async throws -> RoomSettingsFixture {
+    /// Returns once the account's bookmarks are settled, which destroying a room waits for.
+    static func connected(
+        lists: [String: [String]], form: String = defaultForm, bookmarksRoom: Bool = false
+    ) async throws -> RoomSettingsFixture {
         let transport = MockTransport()
-        let server = RoomServer(lists: lists, form: form)
+        let server = RoomServer(lists: lists, form: form, bookmarksRoom: bookmarksRoom)
         await transport.autoReply { server.reply(to: $0) }
         let store = MockPersistenceStore()
+        let transcripts = MockTranscriptStore()
         let environment = AppEnvironment(
-            store: store, transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore(),
-            clientFactory: MockXMPPClientFactory(transport: transport, modules: [MUCModule()])
+            store: store, transcripts: transcripts, credentialStore: NullCredentialStore(),
+            clientFactory: MockXMPPClientFactory(transport: transport, modules: [ServiceDiscoveryModule(), PEPModule(), MUCModule()])
         )
+        // The room answers no join, and Destroy is refused while one waits for its answer.
+        environment.bookmarksService.autoJoinEnabled = false
         let id = try await environment.accountService.createAccount(jidString: "alice@example.com")
         try await MockServerSession(transport: transport).connect(environment, accountID: id)
-        return RoomSettingsFixture(transport: transport, server: server, store: store, environment: environment, accountID: id)
+        try await eventually { environment.bookmarksService.isBookmarkListSettled(accountID: id) }
+        return RoomSettingsFixture(
+            transport: transport, server: server, store: store, transcripts: transcripts, environment: environment, accountID: id
+        )
+    }
+
+    /// Stores the room with one message in its history.
+    func storeRoomWithMessage() async throws {
+        let conversation = try Conversation(
+            id: UUID(), accountID: accountID, jid: #require(BareJID.parse(roomJID)), type: .groupchat, isMuted: false, unreadCount: 0,
+            createdAt: Date()
+        )
+        await store.addConversation(conversation)
+        await transcripts.addMessage(ChatMessage(
+            id: UUID(), conversationID: conversation.id, fromJID: "bob", body: "history", timestamp: Date(), isOutgoing: false,
+            isDelivered: false, isEdited: false, type: "groupchat"
+        ))
+        try await environment.chatService.loadConversations(for: accountID)
     }
 
     /// A Room Settings window's state for the room. `state` holds the first one, and a test calls this again for a

@@ -2,10 +2,14 @@ import DuckoCore
 import SwiftUI
 
 struct ChatView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(ContactListWindowState.self) private var contactList
+    @Environment(\.openChat) private var openChat
+    @Environment(\.openWindow) private var openWindow
     let windowState: ChatWindowState
     let searchFieldFocusRequest: Int
     let messageField: MessageFieldReference
-    @State private var roomJoinRetry: RoomJoinRetry?
+    @State private var fixedRoomJoin: FixedRoomJoin?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +25,7 @@ struct ChatView: View {
                 }
             }
 
-            RoomMembershipBanner(windowState: windowState) { roomJoinRetry = $0 }
+            RoomMembershipBanner(windowState: windowState) { fixedRoomJoin = $0 }
 
             OMEMOSetupBanner(windowState: windowState)
 
@@ -70,16 +74,41 @@ struct ChatView: View {
         }
         .fileDropTarget(windowState: windowState)
         .animation(.easeInOut(duration: 0.2), value: windowState.showParticipantSidebar)
-        // The room's tab is open already, so a join only has its bookmark error to report, or its own error when it
-        // failed after the sheet closed.
-        .sheet(item: $roomJoinRetry) { retry in
-            JoinRoomForm(retry: retry) { _, _, bookmarkError in
-                if let bookmarkError {
-                    windowState.lastSendError = bookmarkError.localizedDescription
-                }
-            } onLateFailure: { _, _, error in
-                windowState.showRoomJoinFailure(error)
-            }
+        .sheet(item: $fixedRoomJoin) { join in
+            JoinRoomForm(fixedJoin: join, onJoin: finishJoin, onLateFailure: reportLateJoinFailure)
         }
+    }
+
+    /// This tab's own room is open already, so its join only has a bookmark error to report. Another room, the one that
+    /// replaced this one, opens its chat, and its bookmark error goes to Contacts.
+    private func finishJoin(of jidString: String, accountID: UUID, bookmarkError: (any Error)?) {
+        guard !isOwnRoom(jidString, accountID: accountID) else {
+            if let bookmarkError {
+                windowState.lastSendError = bookmarkError.localizedDescription
+            }
+            return
+        }
+        openChat.afterJoining(jidString, accountID: accountID)
+        if let bookmarkError {
+            presentFailureInContacts(bookmarkError, room: jidString, accountID: accountID)
+        }
+    }
+
+    /// Reports a join that failed after the sheet closed. This tab's banner shows its own room's refusal, and nothing
+    /// here shows another room's, so that one goes to Contacts.
+    private func reportLateJoinFailure(of jidString: String, accountID: UUID, error: any Error) {
+        if isOwnRoom(jidString, accountID: accountID) {
+            windowState.showRoomJoinFailure(error)
+        } else {
+            presentFailureInContacts(error, room: jidString, accountID: accountID)
+        }
+    }
+
+    private func isOwnRoom(_ jidString: String, accountID: UUID) -> Bool {
+        jidString == windowState.jidString && accountID == windowState.resolvedAccountID
+    }
+
+    private func presentFailureInContacts(_ error: any Error, room: String, accountID: UUID) {
+        contactList.presentFailureInContacts(error, subject: room, accountID: accountID, environment: environment, openWindow: openWindow)
     }
 }

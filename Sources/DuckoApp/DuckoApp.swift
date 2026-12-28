@@ -151,6 +151,7 @@ struct DuckoApp: App {
                 .environment(chatContainer)
                 .environment(transcriptScope)
                 .environment(callVideo)
+                .environment(contactList)
                 .environment(\.openChat, openChatAction)
         }
         .defaultSize(width: 500, height: 450)
@@ -544,6 +545,7 @@ struct DuckoApp: App {
         wireMessageAttention()
         wireFileOfferAttention()
         wireRoomCreation()
+        wireRoomInviteBounces()
         notificationManager.onNotificationTapped = { [chatContainer, environment] jidString, accountID in
             // A notification can outlast its account, or the account's being enabled, and then opens nothing.
             guard accountID.map(environment.accountService.showsChats) ?? true else { return }
@@ -613,6 +615,13 @@ struct DuckoApp: App {
         Self.hasOpenedEarlyCreatedRooms = true
         for room in environment.chatService.newlyCreatedRooms {
             openRoomSettings(room.roomJID, room.accountID)
+        }
+    }
+
+    /// Says in Contacts that an invitation came back, since the window that sent it has closed by then.
+    private func wireRoomInviteBounces() {
+        environment.chatService.onRoomInviteBounced = { [contactList, environment] bounce, accountID in
+            contactList.presentRosterNoticeInContacts(bounce.displayText, accountID: accountID, environment: environment, openWindow: openWindow)
         }
     }
 

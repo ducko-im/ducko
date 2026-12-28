@@ -95,7 +95,7 @@ extension CallService {
              .messageCorrected, .messageRetracted, .messageReacted, .messageModerated,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,
-             .roomInviteReceived, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,
+             .roomInviteReceived, .roomInviteBounced, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,
              .mucSelfPingFailed, .roomJoinRefused,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress, .jingleChecksumReceived,

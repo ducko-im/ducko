@@ -261,6 +261,45 @@ enum ChatServiceMAMTests {
                 )
             }
         }
+
+        /// Prosody archives errors, and other servers repeat the message in them.
+        @Test
+        @MainActor
+        func `A failed message and the error that repeats it are one outgoing row`() async throws {
+            let harness = try await makeMAMHarness(type: .chat)
+            let body = "<body>are you there?</body>"
+
+            let imported = try await ingestArchives(harness: harness, finCount: 2) { queryID in
+                [
+                    ArchiveEntry(archiveID: "A1", message: "<message type='chat' id='failed' from='\(testJIDString)/phone' to='\(contactJID)'>\(body)</message>"),
+                    ArchiveEntry(archiveID: "A2", message: "<message type='error' id='failed' from='\(contactJID)' to='\(testJIDString)/phone'>\(body)</message>")
+                ].map { $0.result(queryID: queryID) }
+            }
+
+            #expect(imported.map(\.isOutgoing) == [true])
+            #expect(await harness.transcripts.messages.map(\.body) == ["are you there?"])
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
+        @Test
+        @MainActor
+        func `An error that repeats the user's reaction does not count as the contact's`() async throws {
+            let harness = try await makeMAMHarness(type: .chat)
+
+            let imported = try await ingestArchives(harness: harness, finCount: 3) { queryID in
+                [("1", "chat", "<body>lunch?</body>"), ("2", "chat", reaction("🎉")), ("3", "error", reaction("👍"))].map { number, type, content in
+                    let message = "<message type='\(type)' id='m\(number)' from='\(contactJID)' to='\(testJIDString)/phone'>\(content)</message>"
+                    return ArchiveEntry(archiveID: "A\(number)", message: message, stamp: "2026-03-01T10:0\(number):00Z").result(queryID: queryID)
+                }
+            }
+
+            #expect(imported.map { $0.reactions.map(\.emojis) } == [[["🎉"]]])
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
+        private func reaction(_ emoji: String) -> String {
+            "<reactions xmlns='urn:xmpp:reactions:0' id='m1'><reaction>\(emoji)</reaction></reactions>"
+        }
     }
 
     struct ServerPaging {

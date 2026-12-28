@@ -246,6 +246,17 @@ struct PlainFormatterTests {
         #expect(output.hasPrefix("error:"))
     }
 
+    @Test(arguments: [PlainFormatter() as any CLIFormatter, ANSIFormatter()])
+    func `a refusal with line breaks prints on one line`(formatter: any CLIFormatter) {
+        let output = formatter.formatError(XMPPStanzaError(errorType: .auth, condition: .forbidden, text: "Moderators only.\nAsk one."))
+        #expect(output.contains("Moderators only. Ask one."))
+    }
+
+    @Test(arguments: [PlainFormatter() as any CLIFormatter, ANSIFormatter()])
+    func `an error shows a file name with its spaces`(formatter: any CLIFormatter) {
+        #expect(formatter.formatError(CLIError.fileNotFound("/tmp/a  b.txt")).contains("/tmp/a  b.txt"))
+    }
+
     // MARK: - formatEvent
 
     @Test func `format event connected`() throws {

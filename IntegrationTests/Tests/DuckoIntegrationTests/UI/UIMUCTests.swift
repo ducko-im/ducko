@@ -1,5 +1,6 @@
 import ApplicationServices
 import Carbon.HIToolbox
+import DuckoXMPP
 import Foundation
 import Testing
 
@@ -150,18 +151,76 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
-        @MainActor func `destroying a room removes it`() async throws {
+        @MainActor func `destroying a room removes it, and its history only when asked to`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                for (button, keepsHistory) in [("Destroy Room and Delete Chat History", false), ("Destroy Room Only", true)] {
+                    let roomJID = try await Self.joinAndUnlockRoom(app)
+                    let body = "muc-\(UUID().uuidString.prefix(8))"
+                    try await app.type(body, intoIdentifier: "message-field")
+                    try await app.pressReturn(intoIdentifier: "message-field")
+                    try await app.pollUntil(timeout: TestTimeout.event) { try await Self.isInHistory(body, of: roomJID, app: app) }
+
+                    let window = try await app.openRoomSettings(roomJID)
+                    try await app.click(identifier: "room-settings-destroy")
+                    // The window closes once the room is destroyed and its history kept or deleted.
+                    try await app.clickConfirmationDialogButton(dialogText: "permanently destroys", buttonLabel: button)
+                    try await app.waitForAbsence(identifier: window, timeout: TestTimeout.event)
+                    try await app.waitForAbsence(identifier: "room-row-\(roomJID)", timeout: TestTimeout.event)
+                    #expect(try await Self.isInHistory(body, of: roomJID, app: app) == keepsHistory, Comment(rawValue: button))
+                }
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `joining a destroyed room's replacement from the banner opens its chat`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["bob": TestCredentials.bob])
+                let room = try await harness.createEphemeralRoom(using: "bob")
+                let replacement = try await harness.createEphemeralRoom(using: "bob")
+                let bobMUC = try await harness.module(MUCModule.self, for: "bob")
+
+                try await UISeededApp.withSeededApp { app in
+                    try await app.waitForContactRow(TestCredentials.bob)
+                    try await Self.submitJoin(of: room.description, app: app)
+                    try await app.waitForElement(identifier: "chat-tab-\(room)", timeout: TestTimeout.connect)
+                    try await app.waitForAbsence(identifier: "join-room-window")
+                    try await app.activateWindow(named: Self.windowTitle(of: room.description))
+
+                    try await bobMUC.destroyRoom(room, alternateVenue: replacement)
+                    try await app.waitForElement(identifier: "room-join-replacement-button", timeout: TestTimeout.event)
+                    try await app.click(identifier: "room-join-replacement-button")
+                    try await app.waitForElement(identifier: "join-room-button")
+                    try await app.click(identifier: "join-room-button")
+
+                    try await app.pollUntil(timeout: TestTimeout.connect) {
+                        await app.windowTitles().contains(Self.windowTitle(of: replacement.description))
+                    }
+                    try await app.waitForAbsence(identifier: "join-room-button")
+                }
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
+        @MainActor func `an invitation that comes back shows in Contacts`() async throws {
             try await UISeededApp.withSeededApp { app in
                 let roomJID = try await Self.joinAndUnlockRoom(app)
+                let stranger = TestCredentials.makeUnreachableAddress()
 
-                let window = try await app.openRoomSettings(roomJID)
-                try await app.click(identifier: "room-settings-destroy")
-                // Confirm in the `.confirmationDialog`, scoped to its message so an unrelated "Destroy" can't match. The
-                // window closes after `destroyRoom` returns; the room row then disappears once the destroyed
-                // conversation is removed from the list.
-                try await app.clickConfirmationDialogButton(dialogText: "permanently destroy", buttonLabel: "Destroy")
-                try await app.waitForAbsence(identifier: window, timeout: TestTimeout.event)
-                try await app.waitForAbsence(identifier: "room-row-\(roomJID)", timeout: TestTimeout.event)
+                try await app.activateWindow(named: "Contacts")
+                try await app.rightClick(identifier: "room-row-\(roomJID)")
+                try await app.contextMenuItem(title: "Invite User…")
+                try await app.waitForElement(identifier: "invite-user-jid-field")
+                try await app.clearAndType(stranger, intoIdentifier: "invite-user-jid-field")
+                try await app.click(identifier: "invite-user-button")
+
+                // The notice's plain text has invisible break points inside a long address. Its label has none.
+                try await app.waitForText(Regex(verbatim: stranger), underIdentifier: "roster-notice", timeout: TestTimeout.event)
             }
         }
 
@@ -345,6 +404,13 @@ extension DuckoIntegrationTests.UILayer {
             try await app.type(roomJID, intoIdentifier: "room-jid-field")
             try await app.type("alice", intoIdentifier: "room-nickname-field")
             try await app.click(identifier: "join-room-button")
+        }
+
+        /// Whether the chat history the app keeps for `roomJID` holds `body`, as a CLI on the app's own profile reads it.
+        @MainActor private static func isInHistory(_ body: String, of roomJID: String, app: AppAccessor) async throws -> Bool {
+            let output = try await CLIProcess(profile: app.profile).run(["history", roomJID, "--output", "plain"])
+            try #require(output.exitCode == 0, Comment(rawValue: output.stderr))
+            return output.stdout.contains(body)
         }
 
         /// Switches `window` to Members and picks `role` in `jid`'s role pop-up.

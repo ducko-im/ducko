@@ -7,7 +7,7 @@ package let retractionFallbackBody = "This person attempted to retract a previou
 /// including XEP-0308 corrections, XEP-0444 reactions and XEP-0461 replies.
 public final class ChatModule: XMPPModule, Sendable {
     private let state: OSAllocatedUnfairLock<ModuleContext?>
-    /// Tells who sent a room private chat's amendment.
+    /// Tells who sent a room private chat's amendment, and takes the message errors that answer its own requests.
     private let mucModule: MUCModule?
 
     public var features: [String] {
@@ -33,6 +33,7 @@ public final class ChatModule: XMPPModule, Sendable {
         if messageType == .error {
             let stanzaError = XMPPStanzaError.parse(from: message.element.child(named: "error"))
                 ?? XMPPStanzaError(errorType: .cancel, condition: .undefinedCondition)
+            if mucModule?.handleErrorMessage(message, error: stanzaError) == true { return }
             context?.emitEvent(.messageError(messageID: message.id, from: from, error: stanzaError))
             return
         }

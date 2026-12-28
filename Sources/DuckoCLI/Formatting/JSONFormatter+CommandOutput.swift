@@ -12,8 +12,7 @@ extension JSONFormatter {
     private func commandResultFields(_ result: CLICommandResult) -> [String: String] {
         switch result {
         case .unregisterCancelled: ["action": "unregister_account", "result": "cancelled"]
-        case let .accountUnregistered(historyDeleted):
-            ["action": "unregister_account", "result": "unregistered", "history_deleted": historyDeleted ? "true" : "false"]
+        case let .accountUnregistered(historyDeleted): ["action": "unregister_account", "result": "unregistered", "history_deleted": historyDeleted ? "true" : "false"]
         case .registrationSubmitted: ["action": "submit_registration"]
         case .passwordChanged: ["action": "change_password"]
         case let .blocked(jid): ["action": "block", "jid": jid]
@@ -43,8 +42,9 @@ extension JSONFormatter {
         case let .statusRequested(jid): ["action": "ask_to_see", "jid": jid]
         case let .roomLeft(room): ["action": "leave_room", "room": room]
         case let .roomRemoved(room, historyDeleted): ["action": "remove_room", "room": room, "history_deleted": "\(historyDeleted)"]
-        case let .roomDestroyed(room): ["action": "destroy_room", "room": room]
+        case let .roomDestroyed(room, historyDeleted): ["action": "destroy_room", "room": room, "history_deleted": "\(historyDeleted)"]
         case let .currentRoom(room): ["action": "current_room", "room": room]
+        case let .roomInvited(jid, room): ["action": "invite_user", "jid": jid, "room": room]
         case let .voiceChanged(nickname, granted): ["action": granted ? "grant_voice" : "revoke_voice", "nickname": nickname]
         case let .kicked(nickname, room): ["action": "kick", "nickname": nickname, "room": room]
         case let .roomConfigSubmitted(room): ["action": "submit_room_config", "room": room]

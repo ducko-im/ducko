@@ -52,6 +52,7 @@ struct RoomEntry {
 /// room advertises occupant ids.
 @MainActor
 struct ArchiveHarness {
+    let store: MockPersistenceStore
     let transcripts: MockTranscriptStore
     let transport: MockTransport
     let accountService: AccountService
@@ -59,12 +60,16 @@ struct ArchiveHarness {
     let room: Conversation
     let accountID: UUID
 
-    static func connect(ownOccupantID: String? = "occupant-alice") async throws -> ArchiveHarness {
+    static func connect(ownOccupantID: String? = "occupant-alice", filters: [any MessageFilter] = []) async throws -> ArchiveHarness {
         let store = MockPersistenceStore()
         let transcripts = MockTranscriptStore()
         let transport = MockTransport()
-        let accountService = makeAccountService(store: store, clientFactory: MockXMPPClientFactory(transport: transport, modules: [MAMModule()]))
-        let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
+        let accountService = makeAccountService(store: store, clientFactory: MockXMPPClientFactory(transport: transport, modules: [MAMModule(), MUCModule()]))
+        let pipeline = MessageFilterPipeline()
+        for filter in filters {
+            await pipeline.register(filter)
+        }
+        let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: pipeline)
         chatService.setAccountService(accountService)
         chatService.featureSource = FixedFeatureSource.archiving(roomFeatures: [XMPPNamespaces.occupantID])
         let connectTask = Task { @MainActor in
@@ -78,7 +83,7 @@ struct ArchiveHarness {
         )
         try await store.upsertConversation(room)
         return ArchiveHarness(
-            transcripts: transcripts, transport: transport, accountService: accountService,
+            store: store, transcripts: transcripts, transport: transport, accountService: accountService,
             chatService: chatService, room: room, accountID: accountID
         )
     }
@@ -109,6 +114,12 @@ struct ArchiveHarness {
                 + "<fin xmlns='urn:xmpp:mam:2'\(complete ? " complete='true'" : "")>"
                 + "<set xmlns='http://jabber.org/protocol/rsm'>\(first)</set></fin></iq>"
         )
+    }
+
+    /// Refuses the next archive query with `error`, an `<error>` element.
+    func refuseNextQuery(with error: String, answered: inout Set<String>) async throws {
+        let query = try await nextArchiveQuery(on: transport, answered: &answered)
+        await transport.simulateReceive("<iq type='error' id='\(query.iqID)' from='\(roomJID)'>\(error)</iq>")
     }
 
     func storedMessages() async throws -> [ChatMessage] {

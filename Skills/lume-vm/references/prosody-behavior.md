@@ -16,6 +16,26 @@ Facts for writing a test or a probe against `ducko.test`. Except where a line na
 - A room that only its creator joined stays locked until its configuration is submitted (`/config submit-default` in the REPL).
 - Such a room is gone once everyone has left, and also when its only occupant changes nickname. The nickname change sends status 303 and a new self-presence but no destroy, so the loss shows only when the next message fails with `item-not-found`. For a rename test, have a second account create and unlock the room first.
 
+## Requests to a room, beside ejabberd (2026-12-28)
+
+Probed with a raw client on throwaway containers of Prosody 13.0 and ejabberd's latest image, without the community modules above. The Openfire facts below come from the fixture's own, probed the same day.
+
+| Request | Prosody | ejabberd |
+|---|---|---|
+| Topic the room refuses | `error` from the room's bare address with the message's id, `auth`/`forbidden`, and a text | the same, and the error also carries the `<subject>` |
+| Topic the room accepts, as its sender sees it | from the sender's occupant address, without an id | the same, with the id |
+| Direct invitation (XEP-0249) to an unknown address | `error` from the invitee's bare address with the id, `service-unavailable` | the same, and the error also carries the invitation's `jabber:x:conference` element |
+| Archive query by a user without an affiliation who has not joined the open room | `auth`/`forbidden`, "You must be joined to access the message archive" | answered |
+| Join of a destroyed temporary room's address | status 201: a new room, owned by who joined | the same |
+| Destroy by an owner who is not in the room | an IQ result, and no other notice | the same |
+
+- Match the echo of an accepted topic by the sender's own occupant address, never by id.
+- Check `type='error'` before reading a message's payload. An ejabberd or Openfire bounce, which repeats the invitation, otherwise passes for an incoming one.
+- Prosody 13 archives an error that goes to a full JID, and sends copies of it to the account's other sessions as carbons (seen on the fixture, with errors sent from a Lua chunk). Check `type='error'` in archive results and carbons as well.
+- Openfire drops a message to a local account that doesn't exist, invitations included, without an error to the sender. To get a bounce from it, address an unreachable domain or subdomain: the message comes back within milliseconds as `service-unavailable`, from that address, with the id.
+- To check that a temporary room is gone, ask with service discovery, since joining it creates it again.
+- A persistent room leaves a tombstone on Prosody (`muc_tombstones`, on by default). A join is then refused with `cancel`/`gone`. The `<gone/>` element holds the replacement as an `xmpp:` link, and the error's text is the destroy reason. In a Lua chunk, `get_room_from_jid` still returns such a room, with `_data.destroyed` set.
+
 ## Sign-in (2026-10-19)
 
 - SASL2, Bind 2 and inline stream management are on, FAST is off, and SASL1 is still offered. Ducko takes the SASL2 path.

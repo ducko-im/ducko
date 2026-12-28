@@ -34,6 +34,7 @@ struct RoomCaptionTests {
     static let outsideStates: [RoomMembership] = [
         .joining, .notJoined,
         .removed(RoomRemoval(kind: .kicked, actor: "mod", reason: nil)),
+        .destroyed(RoomDestruction(reason: "Moved", replacement: nil)),
         .refused(RoomJoinRefusal(condition: .registrationRequired, text: nil, attemptedNickname: "alice"))
     ]
 

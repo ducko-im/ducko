@@ -166,7 +166,7 @@ final class TestHarness {
         let accountID = account.accountID
         addCleanup { [environment] in
             do {
-                try await environment.chatService.destroyRoom(jidString: roomJID.description, reason: nil, accountID: accountID)
+                try await environment.chatService.destroyRoom(jid: roomJID, reason: nil, accountID: accountID)
             } catch {
                 // Owner-only destroy can fail if the account lost privilege; fall back
                 // to leaving the room so the test occupant doesn't linger server-side.
@@ -191,6 +191,17 @@ final class TestHarness {
         }
 
         return roomJID
+    }
+
+    /// Sets the option `variable` in the configuration of `roomJID` to `value`, as the account registered under `label`,
+    /// which owns the room.
+    func configureRoom(_ roomJID: BareJID, setting variable: String, to value: String, as label: String = "alice") async throws {
+        let account = try #require(accounts[label])
+        let chatService = environment.chatService
+        var fields = try await chatService.getRoomConfig(jidString: roomJID.description, accountID: account.accountID).fields
+        let index = try #require(fields.firstIndex { $0.variable == variable })
+        fields[index].values = [value]
+        try await chatService.submitRoomConfig(jidString: roomJID.description, fields: fields, accountID: account.accountID)
     }
 
     /// Builds and connects a standalone `XMPPClient` (one not managed by

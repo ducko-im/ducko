@@ -41,6 +41,7 @@ struct REPLCommand {
         case topic = "/topic"
         case nick = "/nick"
         case destroy = "/destroy"
+        case invite = "/invite"
         case voice = "/voice"
         case kick = "/kick"
         case pm = "/pm"
@@ -112,9 +113,10 @@ struct REPLCommand {
             case .rejoin: ["  /rejoin [room]           Rejoin a room you left"]
             case .removeRoom: ["  /remove-room <room> keep-history|delete-history  Remove a room from the list"]
             case .members: ["  /members [room]          Show room occupants"]
-            case .topic: ["  /topic [room] [text]     View or set room topic"]
+            case .topic: ["  /topic [[room] text]     Set room topic, or show the current room"]
             case .nick: ["  /nick <nickname>         Change nickname in current room"]
-            case .destroy: ["  /destroy [reason]        Destroy current room"]
+            case .destroy: ["  /destroy keep-history|delete-history [reason]  Destroy current room"]
+            case .invite: ["  /invite <jid> [message]  Invite someone to the current room"]
             case .voice: ["  /voice grant|revoke <n>  Grant/revoke voice"]
             case .kick: ["  /kick <nick> [reason]    Kick occupant; quote names w/ spaces"]
             case .pm: ["  /pm <nick> <message>     PM an occupant; quote names w/ spaces"]
@@ -155,7 +157,7 @@ struct REPLCommand {
             switch self {
             case .send, .add, .remove, .group, .groupAdd, .groupRemove, .rename, .reply, .react, .retract, .edit, .search, .searchAll, .approve, .deny, .shareStatus, .askToSee, .block, .unblock, .directedPresence, .affiliate, .savefile, .encrypt, .pin, .mute, .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .pref: hasArguments
             case .roster, .who, .profile, .blocklist, .unregisterAccount, .changePassword, .transfers, .calls, .connectionInfo, .pins, .omemoSetup, .help, .quit: !hasArguments
-            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .declineCall, .rooms, .avatar: true
+            case .status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic, .nick, .destroy, .invite, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline, .cancel, .retry, .declineCall, .rooms, .avatar: true
             }
         }
     }
@@ -182,17 +184,22 @@ struct REPLCommand {
 
 enum RoomSelectionChange: Equatable {
     case unchanged
-    case clear
     case select(String)
-    /// The user left the room, which stops being the current one.
+    /// The user left the room, or destroyed it and kept its history. The room stops being the current one.
     case left(String)
-    /// The user removed the room from the list, which stops being the current one.
+    /// The user removed the room from the list, or destroyed it and deleted its history. The room stops being the
+    /// current one.
     case removed(String)
+
+    /// The change after `/destroy`. With the history kept, the room counts as left, so a bare `/rejoin` still finds it and
+    /// says that it was destroyed. Deleting the history also deletes what tells that.
+    static func destroyed(_ room: String, includeHistory: Bool) -> RoomSelectionChange {
+        includeHistory ? .removed(room) : .left(room)
+    }
 
     func applying(to currentRoom: String?) -> String? {
         switch self {
         case .unchanged: currentRoom
-        case .clear: nil
         case let .select(room): room
         case let .left(room), let .removed(room): currentRoom == room ? nil : currentRoom
         }

@@ -151,6 +151,33 @@ enum RoomRejoinTests {
             await harness.accountService.disconnect(accountID: accountID)
         }
 
+        @Test
+        @MainActor
+        func `a destroy handled while a join stores the room's rejoin turns that rejoin off`() async throws {
+            let harness = try await makeRejoinHarness()
+            let chatService = harness.chatService
+            let accountID = harness.accountID
+            await harness.store.addConversation(makeRoom(roomJID, accountID: accountID, rejoinsOnConnect: false))
+            let join = Task { @MainActor in
+                try await chatService.joinRoomAwaitingEcho(jid: roomJID, nickname: "alice", accountID: accountID)
+            }
+            _ = await harness.transport.waitForSent(matching: isJoinPresence)
+            // Under an unchanged nickname, storing the rejoin is the join's first write.
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installConversationWriteGate(entered: entered, release: release)
+            try await confirmJoin(harness)
+            try #require(try await boundedOutcome { await entered.wait() } != nil, "The join stored nothing")
+
+            await chatService.handleEvent(.roomDestroyed(room: roomJID, reason: nil, alternateVenue: nil), accountID: accountID)
+            await release.signal()
+            try await join.value
+
+            let stored = try #require(try await storedRoom(roomJID, in: harness.store, accountID: accountID))
+            #expect(stored.roomDestruction == RoomDestruction(reason: nil, replacement: nil))
+            #expect(!stored.rejoinsOnConnect)
+            await harness.accountService.disconnect(accountID: accountID)
+        }
+
         @Test(arguments: [true, false])
         @MainActor
         func `leaving forgets the room unless it ends a visit`(forget: Bool) async throws {
@@ -516,6 +543,62 @@ enum RoomRejoinTests {
             #expect(joined.count { $0.contains("\(roomJID)/alice") } == expectedJoins)
 
             await harness.accountService.disconnect(accountID: accountID)
+        }
+
+        @Test
+        @MainActor
+        func `a connect leaves out a destroyed room whose bookmark asks for auto-join, and keeps the bookmark`() async throws {
+            let harness = await ActionHarness(
+                bookmarks: [bookmarkItem(roomJID, autojoin: true), bookmarkItem(bookmarkedRoomJID, autojoin: true)],
+                answeringDiscoOf: [roomJID, bookmarkedRoomJID]
+            )
+            await harness.addRoom(roomJID, rejoinsOnConnect: false, destruction: RoomDestruction(reason: nil, replacement: nil))
+            await harness.addRoom(bookmarkedRoomJID, rejoinsOnConnect: false)
+
+            try await harness.connect()
+            try await harness.awaitSignInPass()
+
+            #expect(await harness.joins(of: roomJID, on: harness.transport) == 0)
+            #expect(await harness.joins(of: bookmarkedRoomJID, on: harness.transport) == 1)
+            #expect(await harness.publishes(on: harness.transport) == 0)
+            #expect(harness.keptAutojoin(roomJID) == true)
+            await harness.close()
+        }
+
+        private struct StoreFailure: Error {}
+
+        @Test
+        @MainActor
+        func `an auto-join is left out when nothing tells whether the room was destroyed`() async throws {
+            let harness = await ActionHarness(bookmarks: [bookmarkItem(roomJID, autojoin: true)], answeringDiscoOf: [roomJID])
+            await harness.addRoom(roomJID, rejoinsOnConnect: false, destruction: RoomDestruction(reason: nil, replacement: nil))
+            await harness.store.setFetchConversationError(StoreFailure())
+
+            try await harness.connect()
+            try await harness.awaitSignInPass()
+
+            #expect(harness.keptAutojoin(roomJID) == true)
+            #expect(await harness.joins(of: roomJID, on: harness.transport) == 0)
+            await harness.close()
+        }
+
+        @Test
+        @MainActor
+        func `an auto-join turned off while the stored room is looked up joins nothing`() async throws {
+            let harness = await ActionHarness(answeringDiscoOf: [roomJID])
+            try await harness.connect()
+            try await harness.awaitSignInPass()
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installFetchConversationGate(entered: entered, release: release)
+
+            let turnOn = Task { try await harness.deliverBookmarkPush(roomJID, autojoin: true) }
+            try #require(try await boundedOutcome { await entered.wait() } != nil, "The stored room was not looked up")
+            try await harness.deliverBookmarkPush(roomJID, autojoin: false)
+            await release.signal()
+            try await turnOn.value
+
+            #expect(await harness.joins(of: roomJID, on: harness.transport) == 0)
+            await harness.close()
         }
     }
 }

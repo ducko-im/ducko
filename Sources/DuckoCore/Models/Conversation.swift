@@ -23,6 +23,8 @@ public struct Conversation: Sendable, Identifiable {
     /// Whether the room shows in the contact list. A room only visited, or removed from the list, keeps its history
     /// without a row.
     public var isListed: Bool
+    /// How the room was destroyed, or nil when it was not, as far as Ducko knows.
+    public var roomDestruction: RoomDestruction?
     public var encryptionEnabled: Bool
     /// The user switched encryption off in this chat, so a contact's encrypted message does not switch it back on.
     public var encryptionOptedOut: Bool
@@ -56,6 +58,7 @@ public struct Conversation: Sendable, Identifiable {
         roomOccupantID: String? = nil,
         rejoinsOnConnect: Bool = false,
         isListed: Bool = true,
+        roomDestruction: RoomDestruction? = nil,
         encryptionEnabled: Bool = false,
         encryptionOptedOut: Bool = false,
         plaintextRequest: PlaintextRequest? = nil,
@@ -80,6 +83,7 @@ public struct Conversation: Sendable, Identifiable {
         self.roomOccupantID = roomOccupantID
         self.rejoinsOnConnect = rejoinsOnConnect
         self.isListed = isListed
+        self.roomDestruction = roomDestruction
         self.encryptionEnabled = encryptionEnabled
         self.encryptionOptedOut = encryptionOptedOut
         self.plaintextRequest = plaintextRequest

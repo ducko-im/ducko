@@ -23,7 +23,7 @@ struct RoomActionWithoutModuleTests {
             case .revokeVoice: try await chatService.revokeVoice(nickname: "nick", inRoomJIDString: room, accountID: accountID)
             case .submitConfig: try await chatService.submitRoomConfig(jidString: room, fields: [], accountID: accountID)
             case .setAffiliation: try await chatService.setAffiliation(jidString: contact, inRoomJIDString: room, to: .member, accountID: accountID)
-            case .destroy: try await chatService.destroyRoom(jidString: room, accountID: accountID)
+            case .destroy: try await chatService.destroyRoom(jid: ConversationKind.roomJID, accountID: accountID)
             }
         }
     }

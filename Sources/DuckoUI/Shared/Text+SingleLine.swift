@@ -1,11 +1,5 @@
+import DuckoCore
 import SwiftUI
-
-extension String {
-    /// The string with its line breaks replaced by spaces, as a one-line label shows it.
-    var joiningLines: String {
-        split(whereSeparator: \.isNewline).joined(separator: " ")
-    }
-}
 
 extension Text {
     /// Text whose line breaks are replaced by spaces. A one-line label would otherwise end at the first break, with

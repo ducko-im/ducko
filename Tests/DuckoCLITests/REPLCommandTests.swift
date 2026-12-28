@@ -40,7 +40,7 @@ struct REPLCommandTests {
 
     @Test(arguments: [
         REPLCommand.Kind.status, .history, .checkRegistration, .submitRegistration, .join, .leave, .rejoin, .removeRoom, .members, .topic,
-        .nick, .destroy, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline,
+        .nick, .destroy, .invite, .voice, .kick, .pm, .affiliations, .config, .moderate, .sendfile, .senddirect, .accept, .decline,
         .cancel, .retry, .declineCall, .rooms, .avatar
     ])
     func `optional arguments and operation usage errors remain recognized`(kind: REPLCommand.Kind) {
@@ -78,7 +78,6 @@ struct REPLCommandTests {
     @Test(arguments: [String?.none, "first@rooms.example.com"])
     func `room changes distinguish retaining clearing and selecting`(current: String?) {
         #expect(RoomSelectionChange.unchanged.applying(to: current) == current)
-        #expect(RoomSelectionChange.clear.applying(to: current) == nil)
         #expect(RoomSelectionChange.select("second@rooms.example.com").applying(to: current) == "second@rooms.example.com")
         #expect(RoomSelectionChange.left("second@rooms.example.com").applying(to: current) == current)
         #expect(RoomSelectionChange.left("first@rooms.example.com").applying(to: current) == nil)
@@ -122,6 +121,30 @@ struct REPLCommandTests {
         #expect(parsed?.includeHistory == removeCase.includeHistory)
     }
 
+    struct DestroyRoomCase: Sendable, CustomTestStringConvertible {
+        let arguments: String
+        let includeHistory: Bool?
+        let reason: String?
+
+        var testDescription: String {
+            "\"\(arguments)\""
+        }
+    }
+
+    @Test(arguments: [
+        DestroyRoomCase(arguments: "keep-history", includeHistory: false, reason: nil),
+        DestroyRoomCase(arguments: "delete-history", includeHistory: true, reason: nil),
+        DestroyRoomCase(arguments: "keep-history   We moved  to the other room ", includeHistory: false, reason: "We moved  to the other room"),
+        DestroyRoomCase(arguments: "delete-history keep-history", includeHistory: true, reason: "keep-history"),
+        DestroyRoomCase(arguments: "We moved", includeHistory: nil, reason: nil),
+        DestroyRoomCase(arguments: "", includeHistory: nil, reason: nil)
+    ])
+    func `destroying a room needs a history choice first, and the rest is the reason`(destroyCase: DestroyRoomCase) {
+        let parsed = parseDestroyRoomArguments(destroyCase.arguments)
+        #expect(parsed?.includeHistory == destroyCase.includeHistory)
+        #expect(parsed?.reason == destroyCase.reason)
+    }
+
     struct AffiliateCase: Sendable, CustomTestStringConvertible {
         let arguments: String
         let jid: String?
@@ -158,6 +181,38 @@ struct REPLCommandTests {
             return
         }
         #expect(jid == "bob@example.com/laptop")
+    }
+
+    struct InviteCase: Sendable, CustomTestStringConvertible {
+        let arguments: String
+        let invitee: String?
+        let message: String?
+
+        var testDescription: String {
+            "\"\(arguments)\""
+        }
+    }
+
+    @Test(arguments: [
+        InviteCase(arguments: "bob@example.com", invitee: "bob@example.com", message: nil),
+        InviteCase(arguments: "Bob@Example.COM   Join us  at noon ", invitee: "bob@example.com", message: "Join us  at noon"),
+        InviteCase(arguments: "bob@example.com  ", invitee: "bob@example.com", message: nil),
+        InviteCase(arguments: "", invitee: nil, message: nil)
+    ])
+    func `inviting takes an address and the rest as the message`(inviteCase: InviteCase) throws {
+        let parsed = try parseInviteArguments(inviteCase.arguments)
+        #expect(parsed?.invitee.description == inviteCase.invitee)
+        #expect(parsed?.message == inviteCase.message)
+    }
+
+    @Test(arguments: ["bob@example.com/laptop", "example.com", "@example.com"])
+    func `inviting an address that is not a user's bare JID is an error`(address: String) {
+        let error = #expect(throws: CLIError.self) { _ = try parseInviteArguments("\(address) Join us") }
+        guard case let .invalidJID(jid) = error else {
+            Issue.record("Expected invalidJID, got \(String(describing: error))")
+            return
+        }
+        #expect(jid == address)
     }
 }
 
@@ -198,9 +253,10 @@ Commands:
   /rejoin [room]           Rejoin a room you left
   /remove-room <room> keep-history|delete-history  Remove a room from the list
   /members [room]          Show room occupants
-  /topic [room] [text]     View or set room topic
+  /topic [[room] text]     Set room topic, or show the current room
   /nick <nickname>         Change nickname in current room
-  /destroy [reason]        Destroy current room
+  /destroy keep-history|delete-history [reason]  Destroy current room
+  /invite <jid> [message]  Invite someone to the current room
   /voice grant|revoke <n>  Grant/revoke voice
   /kick <nick> [reason]    Kick occupant; quote names w/ spaces
   /pm <nick> <message>     PM an occupant; quote names w/ spaces

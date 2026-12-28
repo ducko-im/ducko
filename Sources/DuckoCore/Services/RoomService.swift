@@ -54,10 +54,11 @@ final class RoomService {
     private var joinHistoryStarts: [RoomJoinKey: Date] = [:]
     /// Each room's membership on its account. A room without an entry is not joined.
     private var roomMemberships: [RoomJoinKey: MembershipEntry] = [:]
-    /// How many times each room's rejoin on connect was withdrawn: by a Leave, by the room putting the user out, or by a
-    /// refusal the room repeats for every join. A join storing the room's rejoin while that count changes turns it off
-    /// again, since the withdrawal came after the join. The counts are never cleared, not even per account: a join
-    /// compares the count before and after its wait, and a count cleared in between could read the same again.
+    /// How many times each room's rejoin on connect was withdrawn: by a Leave, by the room putting the user out, by a
+    /// refusal the room repeats for every join, or by an owner destroying the room. A join storing the room's rejoin
+    /// while that count changes turns it off again, since the withdrawal came after the join. The counts are never
+    /// cleared, not even per account: a join compares the count before and after its wait, and a count cleared in
+    /// between could read the same again.
     private var rejoinWithdrawals: [RoomJoinKey: Int] = [:]
     /// Whether this process's joins are visits: they neither list the room nor change the nickname and occupant id it
     /// is joined again with, and they are not remembered for later connects.
@@ -165,7 +166,8 @@ final class RoomService {
             if case let .refused(refusal)? = roomMemberships[key]?.membership {
                 throw ChatServiceError.roomJoinRefused(jid, refusal)
             }
-            // A Leave handled meanwhile ended the wait. The user left on purpose, so the join ends without an error.
+            // A Leave or the room's destruction, handled meanwhile, ended the wait. The user left on purpose, and a
+            // destroyed room shows as such, so the join ends without an error.
             guard rejoinWithdrawals[key] == withdrawals else { return }
             throw ChatServiceError.timeout
         }
@@ -283,8 +285,16 @@ final class RoomService {
         }
     }
 
+    func storedDestruction(of room: BareJID, accountID: UUID) async throws -> RoomDestruction? {
+        try await fetchStoredRoom(room, accountID: accountID)?.roomDestruction
+    }
+
     private func storedRoom(_ room: BareJID, accountID: UUID) async -> Conversation? {
-        try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
+        try? await fetchStoredRoom(room, accountID: accountID)
+    }
+
+    private func fetchStoredRoom(_ room: BareJID, accountID: UUID) async throws -> Conversation? {
+        try await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
     }
 
     /// Turns the room's rejoin on connect off and counts the withdrawal, so a join storing the rejoin meanwhile turns
@@ -598,17 +608,13 @@ final class RoomService {
         try await mucModule.setAffiliation(jid: jid, in: roomJID, to: mucAff, reason: reason)
     }
 
+    /// Destroys the room for everyone and marks it destroyed.
     func destroyRoom(jid: BareJID, reason: String? = nil, accountID: UUID) async throws {
         guard let client = accountService?.connectedClient(for: accountID),
               let mucModule = await client.module(ofType: MUCModule.self) else { throw ChatServiceError.notConnected(accountID) }
         try await mucModule.destroyRoom(jid, reason: reason)
-    }
-
-    func destroyRoom(jidString: String, reason: String? = nil, accountID: UUID) async throws {
-        guard let jid = BareJID.parse(jidString) else {
-            throw ChatServiceError.invalidJID(jidString)
-        }
-        try await destroyRoom(jid: jid, reason: reason, accountID: accountID)
+        // An owner who is not in the room gets no event of it, and one who is can lose the connection before it comes.
+        await noteRoomDestroyed(room: jid, destruction: RoomDestruction(reason: reason, replacement: nil), accountID: accountID)
     }
 
     func acceptInvite(_ invite: PendingRoomInvite, nickname: String, accountID: UUID) async throws {
@@ -700,12 +706,23 @@ final class RoomService {
 
         let notifierID = roomJoinNotifiers[key]?.id
         try? await ensureConversation(room, .list(nickname: occupancy.nickname, occupantID: occupancy.ownOccupantID), accountID)
+        await clearRoomDestruction(room: room, accountID: accountID)
         guard !Task.isCancelled else {
             if let notifierID { clearRoomJoinNotifier(jid: room, accountID: accountID, id: notifierID) }
             return
         }
         guard let notifierID else { return }
         completeRoomJoin(key, notifierID: notifierID)
+    }
+
+    /// Clears the stored mark of a destroyed room that the user joined again, unless the join is a visit. A destroy
+    /// handled while the stored room was looked up came after the join, so its mark stays.
+    private func clearRoomDestruction(room: BareJID, accountID: UUID) async {
+        guard !roomJoinsAreVisits,
+              let conversation = await storedRoom(room, accountID: accountID), conversation.roomDestruction != nil,
+              roomMemberships[RoomJoinKey(accountID: accountID, room: room)]?.membership == .joined,
+              let updated = try? await store.updateConversation(conversation.id, { $0.roomDestruction = nil }) else { return }
+        didUpdateConversation(updated)
     }
 
     /// Signals the join waiting on `key` when it is still the one registered as `notifierID`. The notifier leaves the
@@ -767,6 +784,21 @@ final class RoomService {
         }
     }
 
+    /// Clears the room's live state, and marks the stored room destroyed and no longer joined on connect. Both go in one
+    /// write, so a marked room is never one that `rejoinRooms` joins. A room that is not stored stays that way. A join
+    /// confirmed while the stored room was looked up came after the destruction, so the room is then left unmarked.
+    func noteRoomDestroyed(room: BareJID, destruction: RoomDestruction, accountID: UUID) async {
+        let key = RoomJoinKey(accountID: accountID, room: room)
+        clearRoomState(for: room, accountID: accountID)
+        rejoinWithdrawals[key, default: 0] += 1
+        guard let conversation = await storedRoom(room, accountID: accountID), roomMemberships[key]?.membership != .joined,
+              let updated = try? await store.updateConversation(conversation.id, {
+                  $0.roomDestruction = destruction
+                  $0.rejoinsOnConnect = false
+              }) else { return }
+        didUpdateConversation(updated)
+    }
+
     func handleRoomSubjectChanged(room: BareJID, accountID: UUID) {
         roomsReplayingHistory.remove(RoomJoinKey(accountID: accountID, room: room))
     }
@@ -814,12 +846,12 @@ final class RoomService {
                 // leaves the nickname the room is joined again with as it is.
                 if !roomJoinsAreVisits, let stored = await storedRoom(room, accountID: accountID) {
                     let nickname = occupant.nickname
-                    // Conditional update, not upsert: a `.roomDestroyed` could have
-                    // deleted this room while we awaited — never resurrect it.
+                    // Conditional update, not upsert: the user could have deleted
+                    // this room while we awaited — never resurrect it.
                     if let updated = try? await store.updateConversation(stored.id, { $0.roomNickname = nickname }) {
                         // Mirror the store guard in the cache: `updateCachedConversation`
                         // no-ops when the slot is already gone, so a wholesale republish
-                        // can't re-insert a concurrently destroyed room into `openConversations`.
+                        // can't re-insert a concurrently deleted room into `openConversations`.
                         didUpdateConversation(updated)
                     }
                 }
@@ -831,6 +863,7 @@ final class RoomService {
         }
     }
 
+    /// Clears the room's live state and finishes its pending join waiter without success.
     func clearRoomState(for jid: BareJID, accountID: UUID) {
         let key = RoomJoinKey(accountID: accountID, room: jid)
         roomParticipants.removeValue(forKey: key)
@@ -853,7 +886,8 @@ final class RoomService {
             guard key.accountID == accountID else { return true }
             switch entry.membership {
             case .removed, .refused: return true
-            case .joining, .joined, .notJoined: return false
+            // A destroyed room is read from its stored mark, never from here.
+            case .joining, .joined, .notJoined, .destroyed: return false
             }
         }
         for key in roomJoinNotifiers.keys where key.accountID == accountID {

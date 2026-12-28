@@ -109,11 +109,22 @@ final class ActionHarness {
         try await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
     }
 
-    func addRoom(_ room: BareJID, rejoinsOnConnect: Bool, nickname: String = "alice") async {
+    func addRoom(_ room: BareJID, rejoinsOnConnect: Bool, nickname: String = "alice", destruction: RoomDestruction? = nil) async {
         await store.addConversation(Conversation(
             id: UUID(), accountID: accountID, jid: room, type: .groupchat, isMuted: false, unreadCount: 0,
-            roomNickname: nickname, rejoinsOnConnect: rejoinsOnConnect, createdAt: Date()
+            roomNickname: nickname, rejoinsOnConnect: rejoinsOnConnect, roomDestruction: destruction, createdAt: Date()
         ))
+    }
+
+    /// Stores one message in the stored room's transcript, and returns the id of the room's conversation.
+    @discardableResult
+    func addHistory(to room: BareJID) async throws -> UUID {
+        let id = try #require(try await storedRoom(room)?.id)
+        await transcripts.addMessage(ChatMessage(
+            id: UUID(), conversationID: id, fromJID: "bob", body: "history", timestamp: Date(), isOutgoing: false,
+            isDelivered: false, isEdited: false, type: "groupchat"
+        ))
+        return id
     }
 
     func publishes(on transport: MockTransport) async -> Int {

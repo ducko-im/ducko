@@ -173,7 +173,7 @@ public final class ContactListWindowState {
     }
 
     /// Shows `message` in the notice banner, as `presentRosterNotice` does, and opens Contacts so it is seen.
-    func presentRosterNoticeInContacts(_ message: String, accountID: UUID, environment: AppEnvironment, openWindow: OpenWindowAction) {
+    public func presentRosterNoticeInContacts(_ message: String, accountID: UUID, environment: AppEnvironment, openWindow: OpenWindowAction) {
         presentRosterNotice(message, accountID: accountID, environment: environment)
         openWindow(id: "contacts")
     }

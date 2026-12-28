@@ -118,10 +118,12 @@ final class ContactListMenuBuilder {
         for menuItem in pinItems {
             menu.addItem(menuItem)
         }
-        menu.addItem(.separator())
-        menu.addItem(item("Invite User…") {
-            self.openWindow?(id: "invite", value: RoomInviteRef(accountID: accountID, roomJID: conversation.jid.description))
-        })
+        if !isDestroyed(conversation, accountID: accountID, environment: environment) {
+            menu.addItem(.separator())
+            menu.addItem(item("Invite User…") {
+                self.openWindow?(id: "invite", value: RoomInviteRef(accountID: accountID, roomJID: conversation.jid.description))
+            })
+        }
         if canManageRoom(conversation, accountID: accountID, environment: environment) {
             menu.addItem(.separator())
             menu.addItem(item("Room Settings…", identifier: "room-settings-menu-item") {
@@ -138,28 +140,39 @@ final class ContactListMenuBuilder {
         return menu
     }
 
-    /// Leave Room or Join, as the user is in the room or not, and Remove from List…. None of them is offered while
-    /// the account is offline, while the room's join waits for its answer, or until the account's bookmarks are
-    /// loaded: unavailable items are hidden rather than dimmed.
+    /// Whether the room is marked destroyed and the user has not joined its address again. This also holds while the
+    /// account is offline and no membership is known.
+    private func isDestroyed(_ conversation: Conversation, accountID: UUID, environment: AppEnvironment) -> Bool {
+        conversation.roomDestruction != nil
+            && environment.chatService.roomMembership(forRoomJIDString: conversation.jid.description, accountID: accountID) != .joined
+    }
+
+    /// Leave Room or Join, as the user is in the room or not, and Remove from List…. A destroyed room has no Join. None
+    /// of them is offered while the account is offline, while the room's join waits for its answer, or until the
+    /// account's bookmarks are loaded: unavailable items are hidden rather than dimmed.
     private func membershipItems(for conversation: Conversation, accountID: UUID, environment: AppEnvironment) -> [NSMenuItem] {
         guard let membership = environment.chatService.roomMembership(forRoomJIDString: conversation.jid.description, accountID: accountID),
               membership != .joining, environment.bookmarksService.isBookmarkListSettled(accountID: accountID) else { return [] }
         let room = conversation.jid
-        let membershipItem = if membership == .joined {
-            item("Leave Room", identifier: "room-leave-menu-item") {
+        var items: [NSMenuItem] = []
+        switch membership {
+        case .joined:
+            items.append(item("Leave Room", identifier: "room-leave-menu-item") {
                 self.runRoomAction(conversation, accountID) { try await environment.leaveRoom(room, accountID: accountID) }
-            }
-        } else {
-            item("Join", identifier: "room-join-menu-item") {
+            })
+        case .notJoined, .removed, .refused:
+            items.append(item("Join", identifier: "room-join-menu-item") {
                 self.runRoomAction(conversation, accountID) {
                     try await environment.joinRoom(room, nickname: nil, password: nil, accountID: accountID)
                 }
-            }
+            })
+        case .joining, .destroyed:
+            break
         }
-        let removeItem = item("Remove from List…", identifier: "room-remove-menu-item") {
+        items.append(item("Remove from List…", identifier: "room-remove-menu-item") {
             self.requestRoomRemoval(conversation)
-        }
-        return [membershipItem, removeItem]
+        })
+        return items
     }
 
     /// The Pin/Unpin + Mute/Unmute pair shared by the contact and room menus. `conversation` is the chat as the list

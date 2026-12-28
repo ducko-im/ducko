@@ -1,4 +1,5 @@
 import DuckoCore
+import DuckoXMPP
 import Foundation
 import Testing
 
@@ -40,6 +41,36 @@ struct RoomVisitProcessTests {
             #expect(output.contains("Left room@conference.example.com."), Comment(rawValue: output))
             #expect(output.contains("Removed room@conference.example.com from the list.") == removed, Comment(rawValue: output))
             #expect(output.contains("Usage: /rejoin [room]") == removed, Comment(rawValue: output))
+        }
+    }
+
+    @Test func `a bare /rejoin after /destroy keep-history says that the room was destroyed`() async throws {
+        try await withLoopbackServer(responder: NoReplies(), profile: "room-rejoin-destroyed") { _, profile in
+            let input = "/join \(Self.room) visitor\n/destroy keep-history Moved\n/rejoin\nquit\n"
+            let run = try await profile.run(["interactive", "--output", "plain"], input: input)
+            let output = run.output + run.errors
+            #expect(run.exitCode == 0, Comment(rawValue: output))
+            #expect(output.contains("Room \(Self.room) destroyed."), Comment(rawValue: output))
+            #expect(output.contains("error: \(Self.room): Destroyed: Moved (use /join to create a new room there)"), Comment(rawValue: output))
+        }
+    }
+
+    @Test func `a refused /rejoin does not join the destroyed room`() async throws {
+        try await withLoopbackServer(responder: NoReplies(), profile: "room-rejoin-refused") { _, profile in
+            let store = try profile.makeStore()
+            let account = try #require(try await store.fetchAccounts().first)
+            try await store.upsertConversation(Conversation(
+                id: UUID(), accountID: account.id, jid: #require(BareJID.parse(Self.room)), type: .groupchat, isMuted: false, unreadCount: 0,
+                roomNickname: "visitor", roomDestruction: RoomDestruction(reason: "Moved", replacement: nil), createdAt: Date()
+            ))
+
+            let run = try await profile.run(["interactive", "--output", "plain"], input: "/rejoin \(Self.room)\nquit\n")
+
+            #expect(run.exitCode == 0, Comment(rawValue: run.output + run.errors))
+            #expect(run.output.contains("error: \(Self.room): Destroyed: Moved"), Comment(rawValue: run.output + run.errors))
+            // A join would have taken the mark away.
+            let conversation = try await profile.makeStore().fetchConversation(jid: Self.room, type: .groupchat, accountID: account.id, importSourceJID: nil)
+            #expect(conversation?.roomDestruction?.reason == "Moved")
         }
     }
 }

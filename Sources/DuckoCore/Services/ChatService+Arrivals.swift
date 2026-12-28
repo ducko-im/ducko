@@ -267,7 +267,7 @@ extension ChatService {
         let updated = try await store.updateConversation(conversation.id) { $0.recordLastMessage(message, winsTies: true) }
         if updated == nil {
             // The row went away while this message was on its way. A chat the user deleted starts again with it. A
-            // room that was destroyed does not come back for a straggler, and what was just written for it goes too:
+            // room that was deleted does not come back for a straggler, and what was just written for it goes too:
             // without its row, no later cleanup would find it.
             guard conversation.type == .chat else {
                 try? await transcripts.deleteTranscripts(for: conversation.id)

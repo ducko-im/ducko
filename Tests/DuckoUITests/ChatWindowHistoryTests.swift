@@ -14,7 +14,7 @@ struct ChatWindowHistoryTests {
     private static let start = Date(timeIntervalSince1970: 1_772_400_000)
     private static let reading = TranscriptPosition.reading(id: UUID(), offset: 40)
 
-    private static func message(_ fixture: ChatWindowFixture, at offset: TimeInterval, body: String = "text") -> ChatMessage {
+    static func message(_ fixture: ChatWindowFixture, at offset: TimeInterval, body: String = "text") -> ChatMessage {
         ChatMessage(
             id: UUID(), conversationID: fixture.conversationID, stanzaID: UUID().uuidString, fromJID: ChatWindowFixture.jidString, body: body,
             timestamp: start.addingTimeInterval(offset), isOutgoing: false, isDelivered: true, isEdited: false, type: "chat"
@@ -38,7 +38,7 @@ struct ChatWindowHistoryTests {
     }
 
     /// A list attached to the tab's scroller, with the reader scrolled up.
-    private static func scrolledUpList(_ fixture: ChatWindowFixture) -> StandInTranscriptList {
+    static func scrolledUpList(_ fixture: ChatWindowFixture) -> StandInTranscriptList {
         let list = StandInTranscriptList(attachedTo: fixture.windowState.scroller)
         list.arrive(at: reading)
         return list
@@ -676,13 +676,13 @@ struct ChatWindowHistoryTests {
 extension ChatWindowHistoryTests {
     /// A chat with `jidString` over an account that is connected unless `connects` is false, whose archives
     /// `featureSource` tells apart.
-    private static func connected(
+    static func connected(
         jidString: String = ChatWindowFixture.jidString, type: Conversation.ConversationType = .chat,
         featureSource: FixedFeatureSource = .archiving(), connects: Bool = true
     ) async throws -> (ChatWindowFixture, MockServerSession) {
         let transport = MockTransport()
         let fixture = try await ChatWindowFixture.make(
-            jidString: jidString, type: type, clientFactory: MockXMPPClientFactory(transport: transport, modules: [MAMModule()]), loads: false
+            jidString: jidString, type: type, clientFactory: MockXMPPClientFactory(transport: transport, modules: [MAMModule(), MUCModule()]), loads: false
         )
         fixture.environment.chatService.featureSource = featureSource
         let server = MockServerSession(transport: transport)
@@ -692,20 +692,23 @@ extension ChatWindowHistoryTests {
         return (fixture, server)
     }
 
-    /// Answers the next archive query with `entries`, each a body and the ISO 8601 time it was archived at. The
+    /// Answers the next query for an older page with `entries`, each a body and the ISO 8601 time it was archived at. The
     /// archive holds more before them when `first` names the page's first entry, and nothing more otherwise. Unless
-    /// `isStable`, the archive marks the page unstable.
-    private static func answerArchiveQuery(
-        _ server: MockServerSession, with entries: [(body: String, stamp: String)], first: String? = nil, isStable: Bool = true
+    /// `isStable`, the archive marks the page unstable. The answer comes from `room`'s archive, or the account's own when
+    /// nil.
+    static func answerArchiveQuery(
+        _ server: MockServerSession, with entries: [(body: String, stamp: String)], first: String? = nil, isStable: Bool = true,
+        room: String? = nil
     ) async throws -> String {
-        let query = try await server.next("urn:xmpp:mam:2")
+        let query = try await nextPageQuery(server)
         let queryID = try #require(extractQueryID(from: query))
         for (index, entry) in entries.enumerated() {
             await server.transport.simulateReceive(
-                "<message from='alice@example.com'>"
+                "<message from='\(room ?? "alice@example.com")'>"
                     + "<result xmlns='urn:xmpp:mam:2' queryid='\(queryID)' id='arch-\(entry.body)-\(index)'>"
                     + "<forwarded xmlns='urn:xmpp:forward:0'><delay xmlns='urn:xmpp:delay' stamp='\(entry.stamp)'/>"
-                    + "<message from='bob@example.com/phone' to='alice@example.com' type='chat' id='\(entry.body)'><body>\(entry.body)</body></message>"
+                    + "<message from='\(room.map { "\($0)/bob" } ?? "bob@example.com/phone")' to='alice@example.com' type='\(room == nil ? "chat" : "groupchat")' id='\(entry.body)'>"
+                    + "<body>\(entry.body)</body></message>"
                     + "</forwarded></result></message>"
             )
         }
@@ -715,13 +718,22 @@ extension ChatWindowHistoryTests {
         } else {
             "<fin xmlns='urn:xmpp:mam:2' complete='true'\(stability)/>"
         }
-        await server.reply(to: query, contents: fin)
+        await server.reply(to: query, from: room, contents: fin)
         return query
     }
 
-    private static func stamp(_ offset: TimeInterval) -> String {
+    /// The next query for an older page, which names the time the page ends at. A catch-up's names none.
+    static func nextPageQuery(_ server: MockServerSession) async throws -> String {
+        try await server.next("var=\"end\"")
+    }
+
+    static func stamp(_ offset: TimeInterval) -> String {
         start.addingTimeInterval(offset).formatted(.iso8601)
     }
+
+    /// The archive keeps fractions of a second, so an entry with this stamp sorts after the oldest message, which was stored
+    /// on the second.
+    static let sameSecondStamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(start.addingTimeInterval(0.5))
 
     @Test func `history ends when the server adds nothing, and a page from the server is followed by a refresh`() async throws {
         let (fixture, server) = try await Self.connected()
@@ -761,25 +773,26 @@ extension ChatWindowHistoryTests {
         await fixture.windowState.load()
         _ = Self.scrolledUpList(fixture)
         await fixture.windowState.loadOlderMessages()
-        try #require(!fixture.windowState.canLoadOlderPageAwaitingConnection)
+        try #require(!fixture.windowState.canLoadAwaitedOlderPage)
 
         try await server.connect(fixture.environment, accountID: fixture.accountID)
-        try #require(fixture.windowState.canLoadOlderPageAwaitingConnection)
+        try #require(fixture.windowState.canLoadAwaitedOlderPage)
         let paging = Task { await fixture.windowState.loadOlderMessages() }
         _ = try await Self.answerArchiveQuery(server, with: [])
         await paging.value
 
         #expect(fixture.windowState.hasReachedEnd)
         #expect(fixture.windowState.lastLoadHistoryError == nil)
-        #expect(!fixture.windowState.canLoadOlderPageAwaitingConnection)
+        #expect(!fixture.windowState.canLoadAwaitedOlderPage)
         await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
     }
 
-    /// The room advertises occupant ids, and its archive waits for the join to confirm the user's own.
-    @Test func `paging a room whose archive is not ready yet ends no history, and pages once it is`() async throws {
-        let room = "room@conference.example.com"
+    /// The room advertises occupant ids, and its archive waits for the user's own. The join tells it, and a scroll before
+    /// the join finds one stored meanwhile.
+    @Test(arguments: [false, true])
+    func `paging a room whose archive is not ready yet ends no history, and pages once it is`(joins: Bool) async throws {
         let (fixture, server) = try await Self.connected(
-            jidString: room, type: .groupchat, featureSource: .archiving(roomFeatures: [XMPPNamespaces.occupantID])
+            jidString: Self.room, type: .groupchat, featureSource: .archiving(roomFeatures: [XMPPNamespaces.occupantID])
         )
         await fixture.transcripts.addMessage(Self.message(fixture, at: 0))
         await fixture.windowState.load()
@@ -790,18 +803,21 @@ extension ChatWindowHistoryTests {
         #expect(!fixture.windowState.hasReachedEnd)
         #expect(!fixture.windowState.isLoadingOlder)
         #expect(fixture.windowState.lastLoadHistoryError == nil)
-        #expect(await !server.transport.sentBytes.contains { String(decoding: $0, as: UTF8.self).contains("urn:xmpp:mam:2") })
+        #expect(!fixture.windowState.canLoadAwaitedOlderPage)
+        #expect(await Self.pageQueryCount(server) == 0)
 
-        // The join stores the occupant id the room gave the user.
-        try await fixture.store.updateConversation(fixture.conversationID) { $0.roomOccupantID = "occupant-alice" }
+        if joins {
+            try await Self.joinRoom(fixture, server, occupantID: "occupant-alice")
+        } else {
+            try await fixture.store.updateConversation(fixture.conversationID) { $0.roomOccupantID = "occupant-alice" }
+        }
+        #expect(fixture.windowState.canLoadAwaitedOlderPage == joins)
         let paging = Task { await fixture.windowState.loadOlderMessages() }
-        let query = try await server.next("urn:xmpp:mam:2")
-        try await server.transport.simulateReceive(
-            "<iq type='result' id='\(#require(extractIQID(from: query)))' from='\(room)'><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>"
-        )
+        _ = try await Self.answerArchiveQuery(server, with: [], room: Self.room)
         await paging.value
 
         #expect(fixture.windowState.hasReachedEnd)
+        #expect(!fixture.windowState.canLoadAwaitedOlderPage)
         await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
     }
 
@@ -832,13 +848,10 @@ extension ChatWindowHistoryTests {
         }
 
         let paging = Task { await fixture.windowState.loadOlderMessages() }
-        // The archive keeps fractions of a second, so these sort after the oldest loaded message, which was stored
-        // on the second.
-        let sameSecond = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Self.start.addingTimeInterval(0.5))
         // Asked the same question twice, the archive gives the same last page twice. What is before it is reached
         // through the page's first entry.
-        _ = try await Self.answerArchiveQuery(server, with: [("samesecond", sameSecond)], first: "arch-samesecond-0")
-        _ = try await Self.answerArchiveQuery(server, with: [("samesecond", sameSecond)], first: "arch-samesecond-0")
+        _ = try await Self.answerArchiveQuery(server, with: [("samesecond", Self.sameSecondStamp)], first: "arch-samesecond-0")
+        _ = try await Self.answerArchiveQuery(server, with: [("samesecond", Self.sameSecondStamp)], first: "arch-samesecond-0")
         let query = try await Self.answerArchiveQuery(server, with: [("before", Self.stamp(-60))])
         await paging.value
 
@@ -848,16 +861,32 @@ extension ChatWindowHistoryTests {
         await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
     }
 
+    @Test func `entries that gave no page show once the server has nothing older`() async throws {
+        let (fixture, server) = try await Self.connected()
+        await fixture.transcripts.addMessage(Self.message(fixture, at: 0))
+        await fixture.windowState.load()
+        _ = Self.scrolledUpList(fixture)
+
+        let paging = Task { await fixture.windowState.loadOlderMessages() }
+        _ = try await Self.answerArchiveQuery(server, with: [("samesecond", Self.sameSecondStamp)])
+        _ = try await Self.answerArchiveQuery(server, with: [])
+        // Bounded: a load that waited for the catch-up, which never runs here, would not end.
+        try #require(try await boundedOutcome { await paging.value } != nil)
+
+        #expect(fixture.windowState.hasReachedEnd)
+        try await eventually { fixture.windowState.messages.map(\.body) == ["text", "samesecond"] }
+        await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
+    }
+
     @Test func `an archive that keeps adding entries which give no page ends paging`() async throws {
         let (fixture, server) = try await Self.connected()
         await fixture.transcripts.addMessage(Self.message(fixture, at: 0))
         await fixture.windowState.load()
         _ = Self.scrolledUpList(fixture)
-        let sameSecond = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Self.start.addingTimeInterval(0.5))
 
         let paging = Task { await fixture.windowState.loadOlderMessages() }
         for round in 0 ..< MessageWindow.serverRounds {
-            _ = try await Self.answerArchiveQuery(server, with: [("again\(round)", sameSecond)])
+            _ = try await Self.answerArchiveQuery(server, with: [("again\(round)", Self.sameSecondStamp)])
         }
         // Bounded: a load that asked once more would wait for an answer that never comes.
         try #require(try await boundedOutcome { await paging.value } != nil)
@@ -872,10 +901,9 @@ extension ChatWindowHistoryTests {
         await fixture.transcripts.addMessage(Self.message(fixture, at: 0))
         await fixture.windowState.load()
         _ = Self.scrolledUpList(fixture)
-        let sameSecond = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(Self.start.addingTimeInterval(0.5))
 
         let paging = Task { await fixture.windowState.loadOlderMessages() }
-        _ = try await Self.answerArchiveQuery(server, with: [("samesecond", sameSecond)])
+        _ = try await Self.answerArchiveQuery(server, with: [("samesecond", Self.sameSecondStamp)])
         // The entry gave no page, so the server is asked again, and that question is cut off.
         _ = try await server.next("urn:xmpp:mam:2")
         await fixture.environment.accountService.disconnect(accountID: fixture.accountID)

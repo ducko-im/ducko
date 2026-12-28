@@ -358,7 +358,7 @@ public final class BookmarksService {
              .messageCorrected, .messageRetracted, .messageReacted, .messageModerated, .messageError,
              .roomJoined, .roomOccupantJoined, .roomOccupantUpdated, .roomOccupantLeft,
              .roomOccupantNickChanged, .roomSubjectChanged,
-             .roomInviteReceived, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,
+             .roomInviteReceived, .roomInviteBounced, .roomMessageReceived, .mucPrivateMessageReceived, .roomDestroyed,
              .mucSelfPingFailed, .roomJoinRefused,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress,
@@ -495,14 +495,17 @@ public final class BookmarksService {
         }
     }
 
-    /// Joins `jid` as its kept auto-join bookmark asks. A join lost to the connection going down is joined once it
-    /// resumes, or at once when another client has taken over and finished its sign-in pass.
+    /// Joins `jid` as its kept auto-join bookmark asks, unless the room is marked destroyed. A join lost to the
+    /// connection going down is joined once it resumes, or at once when another client has taken over and finished its
+    /// sign-in pass.
     private func autojoin(_ jid: BareJID, accountID: UUID) async {
-        guard let bookmark = keptAutojoinBookmark(jid.description, accountID: accountID) else { return }
-        let nickname = bookmark.nickname ?? accountService?.accounts.first { $0.id == accountID }?.jid.localPart ?? ""
-        guard !nickname.isEmpty else { return }
         let client = accountService?.connectedClient(for: accountID)
         do {
+            // Asked before the bookmark is read, so the bookmark is still the kept one as the join starts.
+            guard try await chatService?.storedDestruction(of: jid, accountID: accountID) == nil,
+                  let bookmark = keptAutojoinBookmark(jid.description, accountID: accountID) else { return }
+            let nickname = bookmark.nickname ?? accountService?.accounts.first { $0.id == accountID }?.jid.localPart ?? ""
+            guard !nickname.isEmpty else { return }
             try await chatService?.joinRoom(jid: jid, nickname: nickname, password: bookmark.password, accountID: accountID)
         } catch {
             guard Self.isLostToConnection(error), !trackedRooms(accountID: accountID).contains(jid) else {

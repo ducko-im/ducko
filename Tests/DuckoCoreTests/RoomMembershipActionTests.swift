@@ -406,6 +406,7 @@ struct RoomMembershipActionTests {
         await expectNotConnected { _ = try await environment.leaveRoom(room, accountID: accountID) }
         await expectNotConnected { _ = try await environment.joinRoom(room, nickname: nil, password: nil, accountID: accountID) }
         await expectNotConnected { _ = try await environment.removeRoomFromList(room, accountID: accountID, includeHistory: false) }
+        await expectNotConnected { _ = try await environment.destroyRoom(room, reason: nil, accountID: accountID, includeHistory: true) }
 
         let stored = try #require(try await harness.storedRoom(room))
         #expect(stored.rejoinsOnConnect)
@@ -428,6 +429,7 @@ struct RoomMembershipActionTests {
         await expectRoomBusy { _ = try await environment.leaveRoom(room, accountID: accountID) }
         await expectRoomBusy { _ = try await environment.joinRoom(room, nickname: nil, password: nil, accountID: accountID) }
         await expectRoomBusy { _ = try await environment.removeRoomFromList(room, accountID: accountID, includeHistory: true) }
+        await expectRoomBusy { _ = try await environment.destroyRoom(room, reason: nil, accountID: accountID, includeHistory: true) }
 
         let stored = try #require(try await harness.storedRoom(room))
         #expect(stored.rejoinsOnConnect)
@@ -436,16 +438,46 @@ struct RoomMembershipActionTests {
     }
 
     @Test
+    func `A destroyed room reads destroyed again after a join the room refused`() async throws {
+        let harness = await ActionHarness()
+        let destruction = RoomDestruction(reason: "Moved", replacement: otherRoom)
+        await harness.addRoom(room, rejoinsOnConnect: false, destruction: destruction)
+        try await harness.environment.chatService.loadConversations(for: harness.accountID)
+        try await harness.connect()
+        try await harness.awaitSettled()
+        #expect(harness.membership(of: room) == .destroyed(destruction))
+        let environment = harness.environment
+        let accountID = harness.accountID
+
+        let join = Task { try await environment.joinRoom(room, nickname: nil, password: nil, accountID: accountID) }
+        _ = try await sentStanza(on: harness.transport, matching: isJoin(of: room))
+        #expect(harness.membership(of: room) == .joining)
+        await harness.transport.simulateReceive(
+            "<presence from='\(room)/alice' type='error'><x xmlns='http://jabber.org/protocol/muc'/><error type='cancel'>"
+                + "<not-allowed xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></presence>"
+        )
+
+        let error = await #expect(throws: ChatService.ChatServiceError.self) { try await join.value }
+        guard case .roomJoinRefused? = error else {
+            Issue.record("Expected roomJoinRefused, got \(String(describing: error))")
+            return
+        }
+        #expect(harness.membership(of: room) == .destroyed(destruction))
+        #expect(try await harness.storedRoom(room)?.roomDestruction == destruction)
+        await harness.close()
+    }
+
+    @Test
     func `Remove with Delete History deletes the transcript and the record`() async throws {
         let harness = await ActionHarness()
         await harness.addRoom(room, rejoinsOnConnect: false)
-        let id = try #require(try await harness.storedRoom(room)?.id)
+        let id = try await harness.addHistory(to: room)
         try await harness.connect()
         try await harness.awaitSettled()
 
         _ = try await harness.environment.removeRoomFromList(room, accountID: harness.accountID, includeHistory: true)
 
-        #expect(await harness.transcripts.deletedTranscriptConversationIDs == [id])
+        #expect(await harness.transcripts.messages.isEmpty)
         #expect(try await harness.storedRoom(room) == nil)
         #expect(!harness.environment.chatService.openConversations.contains { $0.id == id })
         await harness.close()
@@ -471,6 +503,22 @@ struct RoomMembershipActionTests {
         await harness.close()
     }
 
+    @Test
+    func `Remove with Keep History leaves a destroyed room's mark`() async throws {
+        let harness = await ActionHarness()
+        let destruction = RoomDestruction(reason: "Moved", replacement: otherRoom)
+        await harness.addRoom(room, rejoinsOnConnect: false, destruction: destruction)
+        try await harness.connect()
+        try await harness.awaitSettled()
+
+        _ = try await harness.environment.removeRoomFromList(room, accountID: harness.accountID, includeHistory: false)
+
+        let stored = try #require(try await harness.storedRoom(room))
+        #expect(!stored.isListed)
+        #expect(stored.roomDestruction == destruction)
+        await harness.close()
+    }
+
     private func expectNotConnected(_ action: @MainActor () async throws -> Void) async {
         let error = await #expect(throws: ChatService.ChatServiceError.self) { try await action() }
         guard case .notConnected? = error else {
@@ -484,6 +532,230 @@ struct RoomMembershipActionTests {
         guard case .roomBusy? = error else {
             Issue.record("Expected roomBusy, got \(String(describing: error))")
             return
+        }
+    }
+}
+
+extension RoomMembershipActionTests {
+    /// The room's owner destroys it, and chooses what happens to its history on this Mac.
+    @MainActor
+    struct Destroy {
+        private struct StoreFailure: Error {}
+
+        /// When the room's own event is handled, seen from the room's answer to the request.
+        enum EventOrder: CaseIterable {
+            case beforeAnswer
+            case afterCleanup
+            /// The connection drops before it comes.
+            case never
+        }
+
+        private let harness: ActionHarness
+        private let destruction = RoomDestruction(reason: "Moved", replacement: nil)
+
+        init() async {
+            self.harness = await ActionHarness(bookmarks: [bookmarkItem(room, autojoin: true)])
+        }
+
+        @Test(arguments: EventOrder.allCases, [false, true])
+        func `Destroying a joined room keeps or deletes its history as chosen, whenever its event comes`(order: EventOrder, includeHistory: Bool) async throws {
+            try await joinStoredRoom()
+
+            let destroy = startDestroy(includeHistory: includeHistory)
+            let request = try await sentDestroy()
+            #expect(request.contains("<reason>Moved</reason>"))
+            if order == .beforeAnswer { await deliverDestroyed() }
+            try await answer(request)
+            if order == .never { await harness.transport.simulateDisconnect() }
+            let outcome = try await destroy.value
+            if order == .afterCleanup { await deliverDestroyed() }
+
+            #expect(outcome.historyError == nil)
+            try await expectDestroyed(includeHistory: includeHistory)
+            if order != .never {
+                #expect(outcome.bookmarkError == nil)
+                #expect(harness.serverAutojoin(room) == false)
+                #expect(harness.membership(of: room) == (includeHistory ? .notJoined : .destroyed(destruction)))
+            }
+            await harness.close()
+        }
+
+        @Test(arguments: [false, true])
+        func `Destroying a room the owner is not in keeps or deletes its history as chosen, without an event`(includeHistory: Bool) async throws {
+            try await joinStoredRoom()
+            // The room's service shut down, so the owner is out of a room that is still joined on connect.
+            await harness.transport.simulateReceive(selfPresence(in: room, statusCodes: [110, 332], type: "unavailable"))
+            try await eventually { harness.membership(of: room) == .notJoined }
+            try #require(try await harness.storedRoom(room)?.rejoinsOnConnect == true)
+
+            let destroy = startDestroy(includeHistory: includeHistory)
+            try await answer(sentDestroy())
+            let outcome = try await destroy.value
+
+            #expect(outcome.bookmarkError == nil)
+            #expect(outcome.historyError == nil)
+            try await expectDestroyed(includeHistory: includeHistory)
+            #expect(harness.serverAutojoin(room) == false)
+            #expect(harness.membership(of: room) == (includeHistory ? .notJoined : .destroyed(destruction)))
+            await harness.close()
+        }
+
+        @Test(arguments: [false, true])
+        func `A room joined anew while the destroy updates the bookmark stays`(includeHistory: Bool) async throws {
+            try await joinStoredRoom()
+            await harness.transport.blockSends { $0.contains("<publish ") }
+
+            let destroy = startDestroy(includeHistory: includeHistory)
+            let request = try await sentDestroy()
+            // From the room itself, so the account's connection knows too that the user is out.
+            await harness.transport.simulateReceive(
+                "<presence from='\(room)/alice' type='unavailable'><x xmlns='http://jabber.org/protocol/muc#user'>"
+                    + "<item affiliation='none' role='none'/><destroy><reason>Moved</reason></destroy></x></presence>"
+            )
+            try await eventually { harness.membership(of: room) == .destroyed(destruction) }
+            try await answer(request)
+            try await harness.awaitBlockedSend()
+            try await harness.joinLeavingBookmark(room)
+            try await eventually {
+                let stored = try await harness.storedRoom(room)
+                return stored?.isListed == true && stored?.roomDestruction == nil
+            }
+            await harness.transport.releaseBlockedSends()
+            _ = try await destroy.value
+
+            let stored = try #require(try await harness.storedRoom(room))
+            #expect(stored.isListed)
+            #expect(stored.roomDestruction == nil)
+            #expect(harness.membership(of: room) == .joined)
+            await harness.close()
+        }
+
+        @Test
+        func `A refused destroy changes nothing on this Mac`() async throws {
+            try await joinStoredRoom()
+
+            let destroy = startDestroy(includeHistory: true)
+            let id = try #require(try await extractIQID(from: sentDestroy()))
+            await harness.transport.simulateReceive(
+                "<iq type='error' id='\(id)' from='\(room)'><error type='auth'><forbidden xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+            )
+
+            let error = await #expect(throws: XMPPStanzaError.self) { try await destroy.value }
+            #expect(error?.condition == .forbidden)
+            try await expectUnchanged()
+            #expect(harness.serverAutojoin(room) == true)
+            #expect(harness.membership(of: room) == .joined)
+            await harness.close()
+        }
+
+        @Test
+        func `A destroy whose answer never comes throws, and the room's later event marks it and keeps its history`() async throws {
+            try await joinStoredRoom()
+
+            let destroy = startDestroy(includeHistory: true)
+            _ = try await sentDestroy()
+            await harness.transport.simulateDisconnect()
+
+            await #expect(throws: XMPPClientError.self) { try await destroy.value }
+            try await expectUnchanged()
+
+            await deliverDestroyed()
+
+            let stored = try #require(try await harness.storedRoom(room))
+            #expect(stored.roomDestruction == destruction)
+            #expect(!stored.rejoinsOnConnect)
+            #expect(stored.isListed)
+            #expect(await harness.transcripts.messages.map(\.body) == ["history"])
+            await harness.close()
+        }
+
+        @Test
+        func `A failed history deletion rides in the outcome, and the room is marked`() async throws {
+            try await joinStoredRoom()
+            await harness.transcripts.setDeleteTranscriptsError(StoreFailure())
+
+            let destroy = startDestroy(includeHistory: true)
+            try await answer(sentDestroy())
+            let outcome = try await destroy.value
+
+            #expect(outcome.historyError is StoreFailure)
+            #expect(outcome.bookmarkError == nil)
+            let stored = try #require(try await harness.storedRoom(room))
+            #expect(stored.roomDestruction == destruction)
+            #expect(!stored.rejoinsOnConnect)
+            await harness.close()
+        }
+
+        @Test
+        func `A failure to hide the row rides in the outcome`() async throws {
+            try await joinStoredRoom()
+            await harness.store.setUpdateConversationError(StoreFailure())
+
+            let destroy = startDestroy(includeHistory: false)
+            try await answer(sentDestroy())
+            let outcome = try await destroy.value
+
+            #expect(outcome.historyError is StoreFailure)
+            #expect(outcome.bookmarkError == nil)
+            await harness.close()
+        }
+
+        /// Joins the stored room, which has one message and an auto-join bookmark.
+        private func joinStoredRoom() async throws {
+            await harness.addRoom(room, rejoinsOnConnect: true)
+            try await harness.addHistory(to: room)
+            try await harness.environment.chatService.loadConversations(for: harness.accountID)
+            try await harness.connect()
+            try await harness.completeJoin(of: room)
+            try await harness.awaitSettled()
+        }
+
+        private func startDestroy(includeHistory: Bool) -> Task<RoomActionOutcome, any Error> {
+            let environment = harness.environment
+            let accountID = harness.accountID
+            return Task {
+                try await environment.destroyRoom(jidString: room.description, reason: "Moved", accountID: accountID, includeHistory: includeHistory)
+            }
+        }
+
+        private func sentDestroy() async throws -> String {
+            try await sentStanza(on: harness.transport, containing: "<destroy")
+        }
+
+        private func answer(_ request: String) async throws {
+            let id = try #require(extractIQID(from: request))
+            await harness.transport.simulateReceive("<iq type='result' id='\(id)' from='\(room)'/>")
+        }
+
+        /// Hands the account the room's own notice of its destruction, and waits until it is handled.
+        private func deliverDestroyed() async {
+            await harness.environment.chatService.handleEvent(
+                .roomDestroyed(room: room, reason: "Moved", alternateVenue: nil), accountID: harness.accountID
+            )
+        }
+
+        private func expectDestroyed(includeHistory: Bool) async throws {
+            let stored = try await harness.storedRoom(room)
+            let messages = await harness.transcripts.messages.map(\.body)
+            guard !includeHistory else {
+                #expect(stored == nil)
+                #expect(messages.isEmpty)
+                #expect(harness.environment.chatService.openConversations.isEmpty)
+                return
+            }
+            let kept = try #require(stored)
+            #expect(kept.roomDestruction == destruction)
+            #expect(!kept.rejoinsOnConnect)
+            #expect(!kept.isListed)
+            #expect(messages == ["history"])
+        }
+
+        private func expectUnchanged() async throws {
+            let stored = try #require(try await harness.storedRoom(room))
+            #expect(stored.roomDestruction == nil)
+            #expect(stored.rejoinsOnConnect)
+            #expect(stored.isListed)
+            #expect(await harness.transcripts.messages.map(\.body) == ["history"])
         }
     }
 }

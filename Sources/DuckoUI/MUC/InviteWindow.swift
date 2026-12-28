@@ -1,9 +1,9 @@
 import DuckoCore
 import SwiftUI
 
-/// A room's Invite window. A sent invitation closes it, and a refused or invalid one keeps it open with the error. An
-/// invitation refused after the window closed leaves its error in the Contacts notice, opening Contacts so the notice
-/// is seen.
+/// A room's Invite window. A sent invitation closes it, and one that is invalid or can't be sent keeps it open with the
+/// error. An invitation that fails after the window closed, or that comes back undelivered, leaves its error in the
+/// Contacts notice, opening Contacts so the notice is seen.
 public struct InviteWindow: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(ContactListWindowState.self) private var contactList

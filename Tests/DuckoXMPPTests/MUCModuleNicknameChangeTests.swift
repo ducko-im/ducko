@@ -181,7 +181,7 @@ enum MUCModuleNicknameChangeTests {
             } else {
                 try outcome.get()
             }
-            #expect(harness.module.state.withLock { $0.nickChangeWaits.isEmpty })
+            #expect(harness.module.state.withLock { $0.roomRequestWaits.isEmpty })
         }
 
         @Test
@@ -218,7 +218,7 @@ enum MUCModuleNicknameChangeTests {
             let outcome = try #require(try await boundedOutcome { try await change.value })
 
             try outcome.get()
-            #expect(harness.module.state.withLock { $0.nickChangeWaits.isEmpty })
+            #expect(harness.module.state.withLock { $0.roomRequestWaits.isEmpty })
         }
 
         @Test
@@ -239,7 +239,7 @@ enum MUCModuleNicknameChangeTests {
             try await harness.module.changeNickname(in: testRoomJID, to: "renamed")
 
             #expect(harness.sentPresenceID(to: "room@conference.example.com/renamed") != nil)
-            #expect(harness.module.state.withLock { $0.nickChangeWaits.isEmpty })
+            #expect(harness.module.state.withLock { $0.roomRequestWaits.isEmpty })
         }
     }
 }

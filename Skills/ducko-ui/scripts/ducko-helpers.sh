@@ -1119,6 +1119,34 @@ EOF
 EOF
 }
 
+# Return a description of the Join Room sheet that a button of the room's banner opened: the room and nickname it filled
+# in, whether the room field is fixed, and whether the sheet lists rooms. Returns missing_result when no sheet opens
+# within 3 seconds.
+# Args: window_var missing_result
+ducko_as_return_join_sheet() {
+    local window_var="$1"
+    local missing_result="$2"
+    cat << EOF
+            set sheetDeadline to (current date) + 3
+            repeat
+                set nicknameField to my findInSheets(${window_var}, "room-nickname-field")
+                if nicknameField is not missing value then exit repeat
+                if (current date) > sheetDeadline then return "${missing_result}"
+                delay 0.3
+            end repeat
+            set roomField to my findInSheets(${window_var}, "room-jid-field")
+            set roomShown to "none"
+            set roomFixed to "no"
+            if roomField is not missing value then
+                set roomShown to (value of roomField as text)
+                if not (enabled of roomField) then set roomFixed to "yes"
+            end if
+            set roomList to "no"
+            if (my findInSheets(${window_var}, "room-directory-list")) is not missing value then set roomList to "yes"
+            return "Join Room sheet open, room: " & roomShown & ", nickname: " & (value of nicknameField as text) & ", room fixed: " & roomFixed & ", room list: " & roomList
+EOF
+}
+
 # Wait for a window to close after its submit. Returns the window's error text when it shows one, and open_msg when
 # the window is still open after the timeout. Falls through once the window is gone, which is looked up again on each
 # pass. Emit it inside `tell process`. error_id_expr is an AppleScript expression, such as '"add-contact-error"'.

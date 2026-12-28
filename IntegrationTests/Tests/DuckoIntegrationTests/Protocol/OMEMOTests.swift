@@ -471,13 +471,8 @@ extension DuckoIntegrationTests.ProtocolLayer {
         @MainActor
         private static func createNonAnonymousRoom(withMember member: BareJID, harness: TestHarness) async throws -> BareJID {
             let roomJID = try await harness.createEphemeralRoom(using: "alice")
-            let alice = try #require(harness.accounts["alice"])
             let bob = try #require(harness.accounts["bob"])
-            let chatService = harness.environment.chatService
-            var fields = try await chatService.getRoomConfig(jidString: roomJID.description, accountID: alice.accountID).fields
-            let whois = try #require(fields.firstIndex { $0.variable == "muc#roomconfig_whois" })
-            fields[whois].values = ["anyone"]
-            try await chatService.submitRoomConfig(jidString: roomJID.description, fields: fields, accountID: alice.accountID)
+            try await harness.configureRoom(roomJID, setting: "muc#roomconfig_whois", to: "anyone")
             let aliceMUC = try await harness.module(MUCModule.self, for: "alice")
             try await aliceMUC.setAffiliation(jid: member, in: roomJID, to: .member)
             try await harness.joinRoom(roomJID, as: "bob", using: "bob")

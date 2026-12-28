@@ -129,6 +129,14 @@ enum TestCredentials {
         env("DUCKO_TEST_PRE_APPROVAL") != "0"
     }
 
+    /// A new address nobody has, from which the test server sends a message back as an error. It is an unknown account
+    /// on the test server itself, unless `DUCKO_TEST_UNKNOWN_ACCOUNT_BOUNCE=0` says that the server drops such a message
+    /// without a word. Then it is on a domain the server can't reach.
+    static func makeUnreachableAddress() -> String {
+        let domain = env("DUCKO_TEST_UNKNOWN_ACCOUNT_BOUNCE") == "0" ? "nowhere.\(testServerDomain)" : testServerDomain
+        return "inttest-\(UUID().uuidString.prefix(8).lowercased())@\(domain)"
+    }
+
     /// Whether the test server refuses a PEP publish to an existing node whose publish options name
     /// `pubsub#send_last_published_item`. The tests that hit it record the refusal as a known issue.
     static var isPEPRepublishPreconditionBroken: Bool {

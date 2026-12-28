@@ -1,3 +1,4 @@
+import DuckoCore
 import SwiftUI
 
 /// A file's name on one line, cut in the middle where it is too wide. The extension is a text of its own, since the

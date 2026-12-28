@@ -69,6 +69,9 @@ struct ChatServiceDelayTests {
         case .privateRoom:
             try await chatService.handleEvent(.mucPrivateMessageReceived(Self.message(type: .chat, from: .full(occupant), body: "offline", stampedBy: "example.com")), accountID: accountID)
         case .room:
+            try await store.upsertConversation(Conversation(
+                id: UUID(), accountID: accountID, jid: Self.room, type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
+            ))
             try await chatService.handleEvent(.roomMessageReceived(Self.roomMessage("offline", stampedBy: "example.com")), accountID: accountID)
         case .encrypted:
             var stanza = try Self.message(type: .chat, from: .full(contact), body: "", stampedBy: "example.com")

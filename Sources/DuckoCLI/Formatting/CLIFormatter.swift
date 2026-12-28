@@ -401,9 +401,11 @@ func sentTime(of message: XMPPMessage) -> Date {
 
 /// Whether a carbon's message prints from its event. The body of a retraction (XEP-0424) or of reactions (XEP-0444) is
 /// only the fallback for clients that don't know them, so it never prints. An encrypted message's body and links are
-/// outside its encryption, so it prints once stored, through `formatEncryptedMessage`.
+/// outside its encryption, so it prints once stored, through `formatEncryptedMessage`. An error never prints, since its
+/// body can be the text of the message that failed.
 func printsFromEvent(carbon message: XMPPMessage) -> Bool {
-    !message.isEncrypted && message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) == nil && message.reactions == nil
+    message.messageType != .error && !message.isEncrypted
+        && message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) == nil && message.reactions == nil
 }
 
 /// The attachments a message's sender line has not already named, each printed on a line of its own. An attachment

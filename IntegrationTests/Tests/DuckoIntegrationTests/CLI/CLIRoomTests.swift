@@ -21,7 +21,7 @@ extension DuckoIntegrationTests.CLILayer {
                 // server. Cleanup runs LIFO, so this fires before the REPL
                 // terminate() registered above.
                 await aliceCLI.addCleanup {
-                    try? await aliceREPL.send("/destroy")
+                    try? await aliceREPL.send("/destroy delete-history")
                 }
 
                 _ = try await aliceREPL.waitForOutput(
@@ -161,7 +161,7 @@ extension DuckoIntegrationTests.CLILayer {
                         containing: "Joined ",
                         timeout: TestTimeout.event
                     )
-                    try? await aliceREPL.send("/destroy")
+                    try? await aliceREPL.send("/destroy delete-history")
                 }
 
                 _ = try await aliceREPL.waitForOutput(
@@ -174,6 +174,111 @@ extension DuckoIntegrationTests.CLILayer {
                     containing: "Left ",
                     timeout: TestTimeout.event
                 )
+            }
+        }
+
+        @Test
+        @MainActor func `REPL /destroy without a history choice prints its usage and leaves the room alone`() async throws {
+            try await CLIProcess.withProcess { aliceCLI in
+                let aliceREPL = try await REPLSession.start(cli: aliceCLI, credentials: TestCredentials.alice)
+                await aliceCLI.addCleanup { await aliceREPL.terminate() }
+
+                let roomJID = Self.makeEphemeralRoomJID()
+                try await aliceREPL.send("/join \(roomJID)")
+                await aliceCLI.addCleanup {
+                    try? await aliceREPL.send("/destroy delete-history")
+                }
+                try await aliceREPL.waitForOutput(containing: "Joined ", timeout: TestTimeout.event)
+
+                try await aliceREPL.send("/destroy")
+                try await aliceREPL.waitForOutput(containing: "Usage: /destroy keep-history|delete-history [reason]")
+
+                // The room itself answers with its owners, which a destroyed one could not.
+                try await aliceREPL.send("/affiliations owner")
+                let output = try await aliceREPL.waitForOutput(containing: "--- Owners (")
+                #expect(!output.contains("destroyed"), Comment(rawValue: output))
+
+                try await aliceREPL.send("/destroy delete-history")
+                try await aliceREPL.waitForOutput(containing: "Room \(roomJID) destroyed and its history deleted.")
+            }
+        }
+
+        @Test
+        @MainActor func `REPL /invite to an unreachable address prints that the invitation came back`() async throws {
+            try await CLIProcess.withProcess { aliceCLI in
+                let aliceREPL = try await REPLSession.start(cli: aliceCLI, credentials: TestCredentials.alice)
+                await aliceCLI.addCleanup { await aliceREPL.terminate() }
+
+                let roomJID = Self.makeEphemeralRoomJID()
+                try await aliceREPL.send("/join \(roomJID)")
+                await aliceCLI.addCleanup {
+                    try? await aliceREPL.send("/destroy delete-history")
+                }
+                try await aliceREPL.waitForOutput(containing: "Joined ", timeout: TestTimeout.event)
+
+                let stranger = TestCredentials.makeUnreachableAddress()
+                try await aliceREPL.send("/invite \(stranger) Join us")
+                try await aliceREPL.waitForOutput(
+                    containing: "error: \(stranger) could not be invited to \(roomJID): ", timeout: TestTimeout.event
+                )
+            }
+        }
+
+        @Test
+        @MainActor func `REPL /topic that the room refuses prints the room's reason once`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice, "bob": TestCredentials.bob])
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+                try await harness.configureRoom(roomJID, setting: "muc#roomconfig_changesubject", to: "0")
+
+                // The room gives the REPL the reason it gives another participant.
+                let (bobMUC, _) = try await harness.joinRoom(roomJID, as: "bob", using: "bob")
+                let refusal = try #require(await #expect(throws: XMPPStanzaError.self) {
+                    try await bobMUC.setSubject(in: roomJID, subject: "Refused")
+                })
+
+                try await CLIProcess.withProcess { bobCLI in
+                    try await bobCLI.seedAccount(TestCredentials.bob)
+
+                    // `/rooms` waits for the server, which gives any second line about the refusal time to print.
+                    let output = try await bobCLI.run(
+                        ["interactive", "--output", "json"], stdin: "/join \(roomJID) bob-cli\n/topic Refused\n/rooms\n"
+                    )
+
+                    let records = try output.jsonRecords()
+                    #expect(records.count { $0["message"] == refusal.localizedDescription } == 1, Comment(rawValue: output.stdout))
+                    #expect(!records.contains { $0["type"] == "message_error" }, Comment(rawValue: output.stdout))
+                }
+            }
+        }
+
+        @Test
+        @MainActor func `history --server prints the refusal of a room the account is not in`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice, "bob": TestCredentials.bob])
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+
+                try await CLIProcess.withProcess { bobCLI in
+                    try await bobCLI.seedAccount(TestCredentials.bob)
+                    // Joining stores the room, so `history` takes the address for a room's. No one writes in it, so there
+                    // is no local history and `--server` asks the room.
+                    let visit = try await bobCLI.run(["interactive", "--output", "json"], stdin: "/join \(roomJID) bob\n/leave\n")
+                    let left = try visit.jsonRecords().contains { $0["action"] == "leave_room" && $0["room"] == roomJID.description }
+                    #expect(left, Comment(rawValue: visit.stdout))
+
+                    // Some servers let anyone read an open room's archive. None lets a non-member read a members-only one.
+                    try await harness.configureRoom(roomJID, setting: "muc#roomconfig_membersonly", to: "1")
+                    let bobMAM = try await harness.module(MAMModule.self, for: "bob")
+                    let refusal = try #require(await #expect(throws: XMPPStanzaError.self) {
+                        _ = try await bobMAM.queryMessages(MAMModule.Query(to: roomJID))
+                    })
+
+                    let output = try await bobCLI.run(["history", roomJID.description, "--server", "--output", "json"])
+
+                    let errors = try output.jsonRecords().filter { $0["type"] == "error" }.map { $0["message"] }
+                    #expect(errors == [refusal.localizedDescription], Comment(rawValue: output.stdout))
+                    #expect(output.exitCode != 0)
+                }
             }
         }
 
@@ -223,7 +328,7 @@ extension DuckoIntegrationTests.CLILayer {
                 let roomJID = Self.makeEphemeralRoomJID()
                 try await aliceREPL.send("/join \(roomJID)")
                 await aliceCLI.addCleanup {
-                    try? await aliceREPL.send("/destroy")
+                    try? await aliceREPL.send("/destroy delete-history")
                 }
                 _ = try await aliceREPL.waitForOutput(
                     containing: "Joined ",
@@ -291,7 +396,7 @@ extension DuckoIntegrationTests.CLILayer {
                 let joinedRoom = Self.makeEphemeralRoomJID()
                 try await aliceREPL.send("/join \(joinedRoom)")
                 await aliceCLI.addCleanup {
-                    try? await aliceREPL.send("/destroy")
+                    try? await aliceREPL.send("/destroy delete-history")
                 }
                 _ = try await aliceREPL.waitForOutput(
                     containing: "Joined ",
@@ -316,7 +421,7 @@ extension DuckoIntegrationTests.CLILayer {
                 let roomJID = Self.makeEphemeralRoomJID()
 
                 let output = try await aliceCLI.run(
-                    ["interactive", "--output", "json"], stdin: "/join \(roomJID)\n/affiliations owner\n/destroy\n"
+                    ["interactive", "--output", "json"], stdin: "/join \(roomJID)\n/affiliations owner\n/destroy delete-history\n"
                 )
 
                 let records = try output.jsonRecords()
@@ -359,12 +464,8 @@ extension DuckoIntegrationTests.CLILayer {
         @MainActor func `room join to a members-only room prints its refusal once and fails`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice])
-                let alice = try #require(harness.accounts["alice"])
                 let roomJID = try await harness.createEphemeralRoom(using: "alice")
-                var fields = try await harness.environment.chatService.getRoomConfig(jidString: roomJID.description, accountID: alice.accountID).fields
-                let membersOnly = try #require(fields.firstIndex { $0.variable == "muc#roomconfig_membersonly" })
-                fields[membersOnly].values = ["1"]
-                try await harness.environment.chatService.submitRoomConfig(jidString: roomJID.description, fields: fields, accountID: alice.accountID)
+                try await harness.configureRoom(roomJID, setting: "muc#roomconfig_membersonly", to: "1")
 
                 try await CLIProcess.withProcess { bobCLI in
                     try await bobCLI.seedAccount(TestCredentials.bob)
@@ -387,7 +488,7 @@ extension DuckoIntegrationTests.CLILayer {
                 let unjoinedRoom = Self.makeEphemeralRoomJID()
 
                 let output = try await aliceCLI.run(
-                    ["interactive", "--output", "json"], stdin: "/join \(joinedRoom)\nsend \(unjoinedRoom) hi\n/destroy\n"
+                    ["interactive", "--output", "json"], stdin: "/join \(joinedRoom)\nsend \(unjoinedRoom) hi\n/destroy delete-history\n"
                 )
 
                 let records = try output.jsonRecords()

@@ -301,17 +301,27 @@ public final class RoomSettingsWindowState {
         }
     }
 
-    func destroy() async {
+    /// Destroys the room for everyone, and deletes its chat history on this Mac or only takes the room off the list. A
+    /// failure after the destroy closes the window all the same and shows in Contacts, since the room is gone and
+    /// pressing Destroy again could only fail.
+    func destroy(includeHistory: Bool) async {
         guard completion == nil else { return }
         completion = .destroying
         actionError = nil
+        let outcome: RoomActionOutcome
         do {
-            try await environment.chatService.destroyRoom(jidString: ref.roomJID, accountID: ref.accountID)
+            outcome = try await environment.destroyRoom(
+                jidString: ref.roomJID, reason: nil, accountID: ref.accountID, includeHistory: includeHistory
+            )
         } catch {
             fail(error)
             return
         }
         close()
+        guard outcome.bookmarkError != nil || outcome.historyError != nil else { return }
+        reportLateFailure(RoomSettingsFailure.destroyedRoom(
+            bookmark: outcome.bookmarkError, history: outcome.historyError, includeHistory: includeHistory
+        ))
     }
 
     // MARK: - Helpers

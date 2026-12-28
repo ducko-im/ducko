@@ -100,6 +100,24 @@ func simulateResumeFailConnect(_ mock: MockTransport) async {
     await mock.simulateReceive("<enabled xmlns='urn:xmpp:sm:3' id='sm-resume-2' max='300'/>")
 }
 
+/// A connected client whose chat module reports message errors and shares the room module, as in the app.
+func makeChatClient(mock: MockTransport) async throws -> (XMPPClient, MUCModule) {
+    let client = XMPPClient(
+        domain: "example.com",
+        credentials: .init(username: "user", password: "pass"),
+        transport: mock, requireTLS: false, allowsPLAIN: true
+    )
+    let module = MUCModule()
+    await client.register(module)
+    await client.register(ChatModule(mucModule: module))
+
+    let connectTask = Task { try await client.connect(host: "example.com", port: 5222) }
+    await simulateNoTLSConnect(mock)
+    try await connectTask.value
+
+    return (client, module)
+}
+
 // MARK: - Disconnect
 
 /// Disconnects with short sync-ack and stream-close timeouts so teardown doesn't pay the production fallbacks: no

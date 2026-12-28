@@ -1,8 +1,8 @@
 import DuckoCore
 import SwiftUI
 
-/// The fields of a room join: Address, Account, Nickname and Password. A retry fixes the room and the account. A
-/// directory lists the account's rooms above the fields, and picking one fills Address.
+/// The fields of a room join: Address, Account, Nickname, and Password. With a `FixedRoomJoin`, the room and the account
+/// can't be changed. A directory lists the account's rooms above the fields, and picking one fills Address.
 struct JoinRoomForm: View {
     enum Field: Hashable {
         case search, nickname
@@ -10,7 +10,7 @@ struct JoinRoomForm: View {
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
-    private let retry: RoomJoinRetry?
+    private let fixedJoin: FixedRoomJoin?
     private let directory: RoomDirectoryModel?
     /// Called once the room is joined, with the error of a bookmark update that failed after it.
     private let onJoin: (String, UUID, (any Error)?) -> Void
@@ -26,13 +26,12 @@ struct JoinRoomForm: View {
     @State private var submission = SubmissionOpenings()
     @FocusState private var focusedField: Field?
 
-    /// A join to try again, fixed to its room and account.
     init(
-        retry: RoomJoinRetry,
+        fixedJoin: FixedRoomJoin,
         onJoin: @escaping (String, UUID, (any Error)?) -> Void,
         onLateFailure: @escaping (String, UUID, any Error) -> Void
     ) {
-        self.init(retry: retry, directory: nil, onJoin: onJoin, onLateFailure: onLateFailure)
+        self.init(fixedJoin: fixedJoin, directory: nil, onJoin: onJoin, onLateFailure: onLateFailure)
     }
 
     /// A join of a room picked from `directory` or typed in.
@@ -41,23 +40,23 @@ struct JoinRoomForm: View {
         onJoin: @escaping (String, UUID, (any Error)?) -> Void,
         onLateFailure: @escaping (String, UUID, any Error) -> Void
     ) {
-        self.init(retry: nil, directory: directory, onJoin: onJoin, onLateFailure: onLateFailure)
+        self.init(fixedJoin: nil, directory: directory, onJoin: onJoin, onLateFailure: onLateFailure)
     }
 
     private init(
-        retry: RoomJoinRetry?,
+        fixedJoin: FixedRoomJoin?,
         directory: RoomDirectoryModel?,
         onJoin: @escaping (String, UUID, (any Error)?) -> Void,
         onLateFailure: @escaping (String, UUID, any Error) -> Void
     ) {
-        self.retry = retry
+        self.fixedJoin = fixedJoin
         self.directory = directory
         self.onJoin = onJoin
         self.onLateFailure = onLateFailure
-        _roomJID = State(initialValue: retry?.roomJID ?? "")
-        _nickname = State(initialValue: retry?.nickname ?? "")
-        _selectedAccountID = State(initialValue: retry?.accountID)
-        _defaultNickname = State(initialValue: DefaultNickname(keeping: retry?.nickname))
+        _roomJID = State(initialValue: fixedJoin?.roomJID ?? "")
+        _nickname = State(initialValue: fixedJoin?.nickname ?? "")
+        _selectedAccountID = State(initialValue: fixedJoin?.accountID)
+        _defaultNickname = State(initialValue: DefaultNickname(keeping: fixedJoin?.nickname))
     }
 
     private var account: Account? {
@@ -93,11 +92,11 @@ struct JoinRoomForm: View {
                         Text("Service: \(mucService)")
                     }
                 }
-                .disabled(retry != nil)
+                .disabled(fixedJoin != nil)
                 .accessibilityIdentifier("room-jid-field")
 
                 AccountPicker(selection: $selectedAccountID, accessibilityID: "room-join-account-picker")
-                    .disabled(retry != nil)
+                    .disabled(fixedJoin != nil)
 
                 TextField("Nickname", text: $nickname)
                     .focused($focusedField, equals: .nickname)
@@ -106,7 +105,7 @@ struct JoinRoomForm: View {
                 SecureField("Password", text: $password, prompt: Text("Only if the room has one"))
                     .accessibilityIdentifier("room-password-field")
 
-                if retry != nil, account == nil {
+                if fixedJoin != nil, account == nil {
                     Text("This account is no longer enabled.")
                         .inlineErrorText()
                         .accessibilityIdentifier("join-room-account-unavailable")
@@ -117,7 +116,7 @@ struct JoinRoomForm: View {
         .defaultFocus($focusedField, initialField)
         // The kept window would otherwise reopen with the keyboard where it was when closed, such as in Password.
         .takesKeyboardOnOpen { focusedField = initialField }
-        .enabledAccountSelection($selectedAccountID, isFixed: retry != nil)
+        .enabledAccountSelection($selectedAccountID, isFixed: fixedJoin != nil)
         .onChange(of: nickname) { defaultNickname.noteChange(nickname) }
         .task(id: selectedAccountID) {
             errorMessage = nil
@@ -133,9 +132,9 @@ struct JoinRoomForm: View {
 
     private func clearFields() {
         submission.close()
-        roomJID = retry?.roomJID ?? ""
-        nickname = retry?.nickname ?? ""
-        defaultNickname = DefaultNickname(keeping: retry?.nickname)
+        roomJID = fixedJoin?.roomJID ?? ""
+        nickname = fixedJoin?.nickname ?? ""
+        defaultNickname = DefaultNickname(keeping: fixedJoin?.nickname)
         password = ""
         errorMessage = nil
         directory?.query = ""

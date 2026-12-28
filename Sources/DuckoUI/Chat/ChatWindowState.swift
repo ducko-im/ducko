@@ -48,7 +48,7 @@ public final class ChatWindowState {
     }
 
     /// The live conversation, falling back to the value-type copy when this tab's
-    /// conversation is no longer open (e.g. closed/destroyed) so the last-known display
+    /// conversation is no longer open (e.g. closed/deleted) so the last-known display
     /// survives. For display reads only — a send passes the stable `conversation` copy, which the service reads again as stored.
     var liveConversation: Conversation? {
         serviceConversation ?? conversation
@@ -192,8 +192,8 @@ public final class ChatWindowState {
         roomMembership.map { $0 != .joined } ?? false
     }
 
-    /// Rejoin is offered once the account's bookmark list is settled, which room actions need.
-    var canRejoinRoom: Bool {
+    /// The banner's joins are offered once the account's bookmark list is settled, which room actions need.
+    var canJoinFromBanner: Bool {
         resolvedAccountID.map { environment.bookmarksService.isBookmarkListSettled(accountID: $0) } ?? false
     }
 
@@ -300,12 +300,28 @@ public final class ChatWindowState {
     var hasReachedEnd = false
     /// Set when fetching older messages fails for a reason the user should see.
     var lastLoadHistoryError: String?
-    /// Set when a page of older messages needed the server archive while the account was not connected.
-    private var olderPageAwaitsConnection = false
 
-    /// Whether the older page asked for while the account was not connected can be loaded now.
-    var canLoadOlderPageAwaitingConnection: Bool {
-        olderPageAwaitsConnection && isAccountConnected
+    /// What the list waits for before it asks the server archive for older messages again by itself.
+    private enum OlderPageWait {
+        case connection
+        /// The room refused while the user was not in it. It is not asked again before the user joins.
+        case joinAfterRefusal
+        /// The archive was not ready while the user was not in the room. The join may settle that, and so may asking
+        /// again before it.
+        case joinAfterNotReady
+    }
+
+    /// Set when the server archive could not be read yet, and cleared only right before it is asked again.
+    private var olderPageWait: OlderPageWait?
+
+    /// Whether what the older page waited for has happened, so it can be loaded now.
+    var canLoadAwaitedOlderPage: Bool {
+        guard isAccountConnected else { return false }
+        return switch olderPageWait {
+        case .connection: true
+        case .joinAfterRefusal, .joinAfterNotReady: roomMembership == .joined
+        case nil: false
+        }
     }
 
     // MARK: - Search
@@ -680,8 +696,8 @@ public final class ChatWindowState {
         isEditingTopic = false
     }
 
-    /// Sends the typed topic and ends the editing. A topic that could not be sent stays in the field, as does text typed
-    /// meanwhile.
+    /// Sends the typed topic and ends the editing once the room accepts it, or gives no answer within a few seconds. A
+    /// topic that could not be sent, or that the room refuses, stays in the field, as does text typed meanwhile.
     func saveTopic() async {
         guard !isSavingTopic, let accountID = resolvedAccountID else { return }
         isSavingTopic = true
@@ -695,38 +711,6 @@ public final class ChatWindowState {
         }
     }
 
-    // MARK: - Retraction
-
-    func retractMessage(_ message: ChatMessage) async {
-        // Preflight skip when the bubble has no stanzaID — never reached
-        // the server, so retraction is a no-op even with the service guard.
-        guard let accountID = resolvedAccountID, let conversation,
-              message.stanzaID != nil else { return }
-
-        do {
-            try await environment.chatService.retractMessage(message, in: conversation, accountID: accountID)
-            await refreshMessages()
-        } catch {
-            log.warning("Failed to retract message")
-            log.debug("Failed to retract message: \(error)")
-        }
-    }
-
-    // MARK: - Moderation
-
-    func moderateMessage(_ message: ChatMessage, reason: String?) async {
-        guard let accountID = resolvedAccountID, let conversation,
-              let serverID = message.serverID else { return }
-
-        do {
-            try await environment.chatService.moderateMessage(serverID: serverID, in: conversation, reason: reason, accountID: accountID)
-            await refreshMessages()
-        } catch {
-            log.warning("Failed to moderate message")
-            log.debug("Failed to moderate message: \(error)")
-        }
-    }
-
     // MARK: - Infinite Scroll
 
     /// Loads the page before the oldest loaded message from the store, asking the server archive first when the store
@@ -735,13 +719,21 @@ public final class ChatWindowState {
     func loadOlderMessages() async {
         guard let conversationID = conversation?.id, !isLoading, !isLoadingOlder, !hasReachedEnd else { return }
 
-        olderPageAwaitsConnection = false
         isLoadingOlder = true
         do {
-            guard let older = try await fetchOlderPage(conversationID) else {
-                // The oldest loaded message is no longer stored, so the window itself is out of date.
+            let older: OlderPage
+            switch try await fetchOlderPage(conversationID) {
+            case let .page(page):
+                older = page
+            case .windowOutdated:
                 isLoadingOlder = false
                 await refreshMessages()
+                return
+            case let .notReadable(wait):
+                // In one step, so the list finds no load running when it asks again.
+                olderPageWait = wait
+                lastLoadHistoryError = nil
+                isLoadingOlder = false
                 return
             }
             let chatService = environment.chatService
@@ -753,13 +745,6 @@ public final class ChatWindowState {
             scroller.performWhenAtRest { [weak self] in
                 self?.insert(older, fetchedNotes: fetchedNotes)
             }
-        } catch ChatService.ChatServiceError.notConnected {
-            // The list asks again once the account connects.
-            olderPageAwaitsConnection = true
-            isLoadingOlder = false
-        } catch ChatService.ChatServiceError.archiveNotReady {
-            // The next scroll to the top asks again.
-            isLoadingOlder = false
         } catch {
             log.warning("Failed to load older messages")
             log.debug("Failed to load older messages: \(error)")
@@ -777,6 +762,15 @@ public final class ChatWindowState {
         var anchor: ChatMessage?
         var addedFromServer = false
         var endsHistory = false
+    }
+
+    private enum OlderPageResult {
+        case page(OlderPage)
+        /// The oldest loaded message is no longer stored, so the window itself is out of date.
+        case windowOutdated
+        /// The store has nothing older, and the server archive can't be read yet. The list asks again by itself after
+        /// the wait, or with the next scroll to the top when there is none.
+        case notReadable(OlderPageWait?)
     }
 
     /// Run at rest, from the state as it is then. A page whose window was replaced meanwhile is dropped.
@@ -801,30 +795,53 @@ public final class ChatWindowState {
         messages.first.map { Date(timeIntervalSince1970: $0.timestamp.timeIntervalSince1970.rounded(.down) + 1) }
     }
 
-    /// Returns nil when the oldest loaded message is no longer stored.
-    private func fetchOlderPage(_ conversationID: UUID) async throws -> OlderPage? {
-        guard var older = try await fetchStoredOlderPage(conversationID) else { return nil }
-        guard older.page.isEmpty else { return older }
+    private func fetchOlderPage(_ conversationID: UUID) async throws -> OlderPageResult {
+        guard var older = try await fetchStoredOlderPage(conversationID) else { return .windowOutdated }
+        guard older.page.isEmpty else { return .page(older) }
         guard let accountID = resolvedAccountID, conversation?.hasArchivedHistory != false else {
             older.endsHistory = true
-            return older
+            return .page(older)
         }
-        // The store has nothing older, so the server is asked. A round that adds nothing is the end, and a round that
-        // stores older entries gives a page. A round can also add only entries that share the oldest loaded message's
-        // second and sort after it. Those give no page, and the next round reads past them as duplicates. The rounds
-        // are counted, so an archive that keeps adding such entries ends paging as well.
+        // In a short chat the list asks with every row change, which must not repeat a request the room refused.
+        let isUnjoinedRoom = isGroupchat && roomMembership != .joined
+        if olderPageWait == .joinAfterRefusal, isUnjoinedRoom { return .notReadable(.joinAfterRefusal) }
+        olderPageWait = nil
+        do {
+            return try await fetchOlderPageFromServer(conversationID, accountID: accountID, emptyPage: older)
+        } catch ChatService.ChatServiceError.notConnected {
+            return .notReadable(.connection)
+        } catch ChatService.ChatServiceError.archiveNeedsJoin {
+            return .notReadable(.joinAfterRefusal)
+        } catch ChatService.ChatServiceError.archiveNotReady {
+            return .notReadable(isUnjoinedRoom ? .joinAfterNotReady : nil)
+        }
+    }
+
+    /// Asks the server for what is older than the window, for which the store gave `emptyPage`. A round that leaves older
+    /// entries in the store gives a page. Otherwise a round that adds nothing is the end. A round can also add only
+    /// entries that share the oldest loaded message's second and sort after it. Those give no page, and the next round
+    /// reads past them as duplicates. The rounds are counted, so an archive that keeps adding such entries ends paging as
+    /// well.
+    private func fetchOlderPageFromServer(_ conversationID: UUID, accountID: UUID, emptyPage: OlderPage) async throws -> OlderPageResult {
+        let chatService = environment.chatService
+        var older = emptyPage
         for _ in 0 ..< MessageWindow.serverRounds {
-            let (additions, _) = try await environment.chatService.fetchServerHistory(
+            let (additions, _) = try await chatService.fetchServerHistory(
                 jidString: jidString, accountID: accountID, before: olderCutoff, limit: MessageWindow.pageSize
             )
-            guard !additions.isEmpty else { break }
-            guard var stored = try await fetchStoredOlderPage(conversationID) else { return nil }
-            stored.addedFromServer = true
-            if !stored.page.isEmpty { return stored }
+            // Read again without additions too: the history a room sends on a join can hold the same entries, and be stored
+            // while the archive answers. It shows only once the room's catch-up ends.
+            if additions.isEmpty, let conversation, !chatService.messagesWaitingForCatchUp(in: conversationID).isEmpty {
+                _ = await chatService.finishCatchUp(of: conversation)
+            }
+            guard var stored = try await fetchStoredOlderPage(conversationID) else { return .windowOutdated }
+            stored.addedFromServer = older.addedFromServer || !additions.isEmpty
+            if !stored.page.isEmpty { return .page(stored) }
             older = stored
+            guard !additions.isEmpty else { break }
         }
         older.endsHistory = true
-        return older
+        return .page(older)
     }
 
     /// The page before the window as the store has it, empty when the store has nothing older, and nil when the

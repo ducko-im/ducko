@@ -26,6 +26,11 @@ func verifyPersistedInboundMetadata(origin: InboundMetadataOrigin, hasReply: Boo
         case .room: .roomMessageReceived(stanza, author: author)
         case .privateRoom: .mucPrivateMessageReceived(stanza, author: author)
         }
+        if origin == .room {
+            try await store.upsertConversation(Conversation(
+                id: UUID(), accountID: accountID, jid: #require(stanza.from?.bareJID), type: .groupchat, isMuted: false, unreadCount: 0, createdAt: Date()
+            ))
+        }
         await environment.chatService.handleEvent(event, accountID: accountID)
         let conversation = try #require(try await store.fetchConversations(for: accountID).first)
         // A newly opened store decodes the actual JSONL produced by ingestion.

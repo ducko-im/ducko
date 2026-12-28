@@ -112,7 +112,7 @@ struct ChatContainerStateTests {
     }
 
     /// Opens a tab and drains `open()`'s background load Task: it polls until the
-    /// tab's conversation resolves, so a later destroy can't race the in-flight
+    /// tab's conversation resolves, so a later deletion can't race the in-flight
     /// `findOrCreateConversation` (which would otherwise recreate the row).
     private func openAndAwaitLoad(_ container: ChatContainerState, _ jid: String, _ accountID: UUID) async {
         container.open(jid, accountID: accountID)
@@ -676,11 +676,7 @@ struct ChatContainerStateTests {
         await openAndAwaitLoad(container, peerJIDString, id)
         #expect(container.orderedTabs.count == 2)
 
-        // Destroying the room removes it from the service's `openConversations`.
-        await fixture.environment.chatService.handleEvent(
-            .roomDestroyed(room: fixture.roomJID, reason: nil, alternateVenue: nil),
-            accountID: id
-        )
+        try await fixture.environment.chatService.deleteRoomConversation(jid: fixture.roomJID, accountID: id)
 
         try await eventually { container.orderedTabs == [key(peerJIDString, id)] }
         #expect(container.state(for: key(fixture.roomJIDString, id)) == nil)
@@ -696,10 +692,7 @@ struct ChatContainerStateTests {
         container.select(key(fixture.roomJIDString, id))
         #expect(container.selectedKey == key(fixture.roomJIDString, id))
 
-        await fixture.environment.chatService.handleEvent(
-            .roomDestroyed(room: fixture.roomJID, reason: nil, alternateVenue: nil),
-            accountID: id
-        )
+        try await fixture.environment.chatService.deleteRoomConversation(jid: fixture.roomJID, accountID: id)
 
         try await eventually { container.orderedTabs == [key(peerJIDString, id)] }
         #expect(container.selectedKey == key(peerJIDString, id))

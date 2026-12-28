@@ -19,6 +19,9 @@ final class ConversationRecord {
     var roomOccupantID: String?
     var rejoinsOnConnect: Bool = false
     var isListed: Bool = true
+    var isRoomDestroyed: Bool = false
+    var roomDestructionReason: String?
+    var replacementRoomJID: String?
     var encryptionEnabled: Bool = false
     var encryptionOptedOut: Bool = false
     var plaintextRequester: String?

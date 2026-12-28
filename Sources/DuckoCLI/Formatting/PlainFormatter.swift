@@ -119,7 +119,7 @@ struct PlainFormatter: CLIFormatter {
     }
 
     func formatError(_ error: any Error) -> String {
-        "error: \(error.localizedDescription)"
+        "error: \(error.localizedDescription.joiningLines)"
     }
 
     func formatEvent(_ event: XMPPEvent, isFromUntrustedDevice: Bool, accountID: UUID) -> String? {
@@ -148,6 +148,7 @@ struct PlainFormatter: CLIFormatter {
         case let .roomOccupantNickChanged(room, oldNickname, occupant, _): "\(room): \(oldNickname) is now known as \(occupant.nickname)"
         case let .roomSubjectChanged(room, subject, setter): roomSubjectText(room: room, subject: subject, setter: setter)
         case let .roomInviteReceived(invite): formatRoomInviteMUC(invite)
+        case let .roomInviteBounced(room, invitee, error): "error: \(RoomInviteBounce(room: room, invitee: invitee, error: error).displayText)"
         case let .roomMessageReceived(message, _): formatIncomingRoomMessage(message)
         case let .mucPrivateMessageReceived(message, _): formatIncomingPrivateMessage(message)
         case let .roomDestroyed(room, reason, alternate): formatRoomDestroyedMUC(room: room, reason: reason, alternate: alternate)
@@ -159,8 +160,7 @@ struct PlainFormatter: CLIFormatter {
         case let .oobIQOfferReceived(offer): formatOOBOffer(offer: offer)
         case .presenceReceived, .iqReceived,
              .rosterUpdated,
-             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed,
-             .archivedMessagesLoaded,
+             .presenceUpdated, .roomOccupantUpdated, .mucSelfPingFailed, .archivedMessagesLoaded,
              .chatStateChanged, .messageAcknowledged, .chatMarkerReceived,
              .pepItemsPublished, .pepItemsRetracted,
              .vcardAvatarHashReceived,
@@ -333,7 +333,7 @@ struct PlainFormatter: CLIFormatter {
             let target = port.map { "\(shownHost):\($0)" } ?? shownHost
             return "redirected to \(target)"
         case let .setupFailed(error):
-            return "disconnected: \(error.localizedDescription.collapsedToOneLine ?? "")"
+            return "disconnected: \(error.localizedDescription.joiningLines)"
         }
     }
 

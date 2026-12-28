@@ -34,8 +34,9 @@ enum CLICommandResult {
     case statusRequested(jid: String)
     case roomLeft(room: String)
     case roomRemoved(room: String, historyDeleted: Bool)
-    case roomDestroyed(room: String)
+    case roomDestroyed(room: String, historyDeleted: Bool)
     case currentRoom(room: String)
+    case roomInvited(jid: String, room: String)
     case voiceChanged(nickname: String, granted: Bool)
     case kicked(nickname: String, room: String)
     case roomConfigSubmitted(room: String)
@@ -96,8 +97,9 @@ enum CLICommandResult {
         case let .statusRequested(jid): "Asked to see \(jid)'s status."
         case let .roomLeft(room): "Left \(room)."
         case let .roomRemoved(room, historyDeleted): historyDeleted ? "Removed \(room) and deleted its history." : "Removed \(room) from the list."
-        case let .roomDestroyed(room): "Room \(room) destroyed."
+        case let .roomDestroyed(room, historyDeleted): "Room \(room) destroyed\(historyDeleted ? " and its history deleted" : "")."
         case let .currentRoom(room): "Current room: \(room)"
+        case let .roomInvited(jid, room): "Invited \(jid) to \(room)."
         case let .voiceChanged(nickname, granted): granted ? "Granted voice to \(nickname)." : "Revoked voice from \(nickname)."
         case let .kicked(nickname, room): "Kicked \(nickname) from \(room)."
         case let .roomConfigSubmitted(room): "Submitted default room configuration for \(room)."

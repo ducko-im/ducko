@@ -275,7 +275,7 @@ public final class ChatContainerState {
     }
 
     /// The tabs of an account whose chats the app does not show, such as one that was disabled or removed. Also those whose
-    /// conversation the app no longer shows, such as a destroyed room's. A tab that is still loading or failed to load has
+    /// conversation the app no longer shows, such as a deleted room's. A tab that is still loading or failed to load has
     /// no conversation and goes only with its account.
     private var staleTabs: [ConversationKey] {
         guard !orderedTabs.isEmpty else { return [] }

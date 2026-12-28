@@ -20,7 +20,7 @@ struct RoomServiceOwnershipTests {
         if wholeAccount {
             chat.purgeAccount(accountID)
         } else {
-            chat.clearRoomState(for: room, accountID: accountID)
+            chat.roomService.clearRoomState(for: room, accountID: accountID)
         }
         #expect(!chat.roomJoinNotifiers.keys.contains { $0.accountID == accountID })
         #expect(chat.roomJoinNotifiers[RoomJoinKey(accountID: otherAccount, room: room)]?.id == otherID)

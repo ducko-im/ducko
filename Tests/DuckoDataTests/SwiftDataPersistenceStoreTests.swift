@@ -169,6 +169,7 @@ struct SwiftDataPersistenceStoreTests {
             conversation.roomOccupantID = "occupant-self"
             conversation.rejoinsOnConnect = true
             conversation.isListed = false
+            conversation.roomDestruction = RoomDestruction(reason: "Moved", replacement: BareJID.parse("new@conference.example.com"))
             conversation.encryptionEnabled = true
             conversation.encryptionOptedOut = true
             conversation.plaintextRequest = PlaintextRequest(requester: "Other", reason: "No OMEMO here", isConfirmed: true)
@@ -209,6 +210,7 @@ struct SwiftDataPersistenceStoreTests {
             conversation.roomOccupantID = nil
             conversation.rejoinsOnConnect = false
             conversation.isListed = true
+            conversation.roomDestruction = nil
             conversation.encryptionEnabled = false
             conversation.encryptionOptedOut = false
             conversation.plaintextRequest = nil
@@ -228,6 +230,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(cleared.roomOccupantID == nil)
             #expect(cleared.rejoinsOnConnect == false)
             #expect(cleared.isListed == true)
+            #expect(cleared.roomDestruction == nil)
             #expect(cleared.encryptionEnabled == false)
             #expect(cleared.encryptionOptedOut == false)
             #expect(cleared.plaintextRequest == nil)
@@ -254,6 +257,7 @@ struct SwiftDataPersistenceStoreTests {
             #expect(inserted.roomOccupantID == "occupant-self")
             #expect(inserted.rejoinsOnConnect == true)
             #expect(inserted.isListed == false)
+            #expect(inserted.roomDestruction == RoomDestruction(reason: "Moved", replacement: BareJID.parse("new@conference.example.com")))
             #expect(inserted.encryptionEnabled == true)
             #expect(inserted.encryptionOptedOut == true)
             #expect(inserted.plaintextRequest == PlaintextRequest(requester: "Other", reason: "No OMEMO here", isConfirmed: true))
@@ -491,6 +495,21 @@ struct SwiftDataPersistenceStoreTests {
         }
 
         @Test
+        func `A destroyed room whose replacement no longer parses reads back as destroyed without one`() async throws {
+            let container = try ModelContainerFactory.makeContainer(inMemory: true)
+            let context = ModelContext(container)
+            let record = ConversationRecord(id: UUID(), jid: "room@conference.example.com", type: "groupchat")
+            record.isRoomDestroyed = true
+            record.replacementRoomJID = "@conference.example.com"
+            context.insert(record)
+            try context.save()
+
+            let stored = try #require(try await SwiftDataPersistenceStore(modelContainer: container).fetchAllConversations().first)
+
+            #expect(stored.roomDestruction == RoomDestruction(reason: nil, replacement: nil))
+        }
+
+        @Test
         func `A delete whose save fails leaves the conversation fetchable`() async throws {
             try await withTemporaryDirectory { directory in
                 let account = outer.makeAccount()
@@ -529,7 +548,7 @@ struct SwiftDataPersistenceStoreTests {
             try await store.saveAccount(account)
 
             // A conversation that was never persisted (or was deleted) must not be
-            // recreated — the guard against resurrecting a destroyed room.
+            // recreated — the guard against resurrecting a deleted room.
             let ghost = outer.makeConversation(accountID: account.id)
             let updated = try await store.updateConversation(ghost.id) { $0.unreadCount = 7 }
 

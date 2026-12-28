@@ -19,7 +19,7 @@ struct MessageListView: View {
             onNearOldest: { Task { await windowState.loadOlderMessages() } }
         )
         .onChange(of: olderPageRetryKey, initial: true) {
-            guard windowState.canLoadOlderPageAwaitingConnection else { return }
+            guard windowState.canLoadAwaitedOlderPage else { return }
             Task { await windowState.loadOlderMessages() }
         }
     }
@@ -27,7 +27,7 @@ struct MessageListView: View {
     /// Keyed to the window state rather than a Bool: tabs share this view, so switching between two waiting tabs would
     /// not change a Bool.
     private var olderPageRetryKey: ObjectIdentifier? {
-        windowState.canLoadOlderPageAwaitingConnection ? ObjectIdentifier(windowState) : nil
+        windowState.canLoadAwaitedOlderPage ? ObjectIdentifier(windowState) : nil
     }
 
     /// Built in `body`, so that observation tracks everything a row draws from.

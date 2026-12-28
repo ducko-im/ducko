@@ -28,12 +28,13 @@ extension ChatService {
 
     /// Stores `entry`, read from `conversation`'s archive as `read` tells, unless a copy of it is stored already. Every
     /// entry is known by the archive's id for it, which is the stanza-id the archive stamped (XEP-0313), so reading a
-    /// range again adds nothing.
+    /// range again adds nothing. An error is left out: it can repeat the message that failed, which its sender never wrote.
     func storeArchivedEntry(
         _ entry: ArchivedMessage, in conversation: Conversation, read: ArchiveRead, accountJID: BareJID, accountID: UUID
     ) async throws -> ArchivedEntryResult {
         let forwarded = entry.forwarded
         let message = forwarded.message
+        guard message.messageType != .error else { return .nothing }
         let roomAuthor = archivedRoomAuthor(of: message, in: conversation, roomSupportsOccupantIDs: read.roomSupportsOccupantIDs, accountID: accountID)
         if MessageAmendment.isCarried(by: message) {
             let amendment = MessageAmendment(

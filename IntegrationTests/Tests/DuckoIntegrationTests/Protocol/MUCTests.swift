@@ -138,7 +138,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
             }
         }
 
-        @Test @MainActor func `Alice sets room subject`() async throws {
+        @Test @MainActor func `Alice sets room subject, which returns once the room confirms it`() async throws {
             try await TestHarness.withHarness { harness in
                 try await harness.setUp(accounts: ["alice": TestCredentials.alice])
 
@@ -148,7 +148,9 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let aliceMUC = try await harness.module(MUCModule.self, for: "alice")
 
                 let subject = "topic-\(UUID().uuidString.prefix(8))"
+                let started = ContinuousClock.now
                 try await aliceMUC.setSubject(in: roomJID, subject: subject)
+                #expect(ContinuousClock.now - started < .seconds(3))
 
                 _ = try await alice.waitForEvent { event in
                     if case let .roomSubjectChanged(room, newSubject, _) = event,
@@ -157,6 +159,24 @@ extension DuckoIntegrationTests.ProtocolLayer {
                     }
                     return false
                 }
+            }
+        }
+
+        @Test @MainActor func `Bob's subject is refused where only moderators may change it`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: [
+                    "alice": TestCredentials.alice,
+                    "bob": TestCredentials.bob
+                ])
+
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+                try await harness.configureRoom(roomJID, setting: "muc#roomconfig_changesubject", to: "0")
+                let (bobMUC, _) = try await harness.joinRoom(roomJID, as: "bob", using: "bob")
+
+                let refusal = await #expect(throws: XMPPStanzaError.self) {
+                    try await bobMUC.setSubject(in: roomJID, subject: "topic-\(UUID().uuidString.prefix(8))")
+                }
+                #expect(refusal?.condition == .forbidden)
             }
         }
 
@@ -199,6 +219,25 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let bob = try #require(harness.accounts["bob"])
                 _ = try await bob.waitForEvent { event in
                     if case let .roomInviteReceived(invite) = event, invite.room == roomJID { return true }
+                    return false
+                }
+            }
+        }
+
+        @Test @MainActor func `Alice's invitation to an unreachable address bounces`() async throws {
+            try await TestHarness.withHarness { harness in
+                try await harness.setUp(accounts: ["alice": TestCredentials.alice])
+
+                let roomJID = try await harness.createEphemeralRoom(using: "alice")
+
+                let alice = try #require(harness.accounts["alice"])
+                let aliceMUC = try await harness.module(MUCModule.self, for: "alice")
+                let stranger = try #require(BareJID.parse(TestCredentials.makeUnreachableAddress()))
+
+                try await aliceMUC.inviteUser(stranger, to: roomJID, reason: "Join us!")
+
+                _ = try await alice.waitForEvent { event in
+                    if case let .roomInviteBounced(room, invitee, _) = event, room == roomJID, invitee == stranger { return true }
                     return false
                 }
             }

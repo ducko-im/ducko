@@ -41,6 +41,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// A join that created a room, which stays locked until its configuration is submitted. Called once per creating
     /// join, unless a leave or the end of the session cleared the mark before the join was stored.
     public var onRoomCreated: ((_ roomJID: String, _ accountID: UUID) -> Void)?
+    /// An invitation the user sent from this device that came back.
+    public var onRoomInviteBounced: ((_ bounce: RoomInviteBounce, _ accountID: UUID) -> Void)?
     /// A correction, retraction or reaction that came encrypted and was applied, as the event a plaintext one comes in,
     /// whether a device the user has not trusted sent it, and its account.
     public var onDecryptedAmendment: ((_ event: XMPPEvent, _ isFromUntrustedDevice: Bool, _ accountID: UUID) -> Void)?
@@ -267,7 +269,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Drops a single conversation from its owning account's slot and republishes. The no-op
-    /// guard keeps the union rebuild off the hot path when the id isn't cached (e.g. a destroyed
+    /// guard keeps the union rebuild off the hot path when the id isn't cached (e.g. a deleted
     /// room that was never open).
     private func removeCachedConversation(id: UUID, accountID: UUID) {
         caughtUpMessages[id] = nil
@@ -656,6 +658,12 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         await roomService.rejoinRooms(accountID: accountID, excluding: skipped)
     }
 
+    /// How the stored room was destroyed, or nil when it is not marked. Joining the address of a marked room could create
+    /// it anew.
+    public func storedDestruction(of room: BareJID, accountID: UUID) async throws -> RoomDestruction? {
+        try await roomService.storedDestruction(of: room, accountID: accountID)
+    }
+
     public func sendGroupMessage(to room: BareJID, body: String, accountID: UUID, attachments: [Attachment] = []) async throws {
         try await sendGroupMessage(
             body, inRoom: findOrCreateGroupConversation(for: room, listing: .createUnlisted, accountID: accountID), replyingTo: nil,
@@ -761,10 +769,15 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Whether the user is in the room, joining it, or out of it and why, while its account is connected. Nil while the
-    /// account is not connected, when no membership is known.
+    /// account is not connected, when no membership is known. A room marked destroyed reads so whenever the user is
+    /// neither in it nor joining it, a refused join included.
     public func roomMembership(forRoomJIDString jidString: String, accountID: UUID) -> RoomMembership? {
         guard case .connected = accountService?.connectionStates[accountID] else { return nil }
-        return roomService.membership(forRoomJIDString: jidString, accountID: accountID)
+        let membership = roomService.membership(forRoomJIDString: jidString, accountID: accountID)
+        guard membership != .joined, membership != .joining, let room = BareJID.parse(jidString),
+              let destruction = conversationsByAccount[accountID]?.first(where: { $0.jid == room && $0.type == .groupchat })?.roomDestruction
+        else { return membership }
+        return .destroyed(destruction)
     }
 
     /// Whether this process's room joins are visits, as one-shot CLI commands make them: a visit neither lists the room
@@ -798,6 +811,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         try await roomService.searchChannels(keyword: keyword, accountID: accountID, after: after)
     }
 
+    /// Sets the room's topic, which an empty `subject` clears. It returns once the room confirms the change and throws
+    /// the room's refusal. It also returns when the room gives no answer within a few seconds or the connection drops,
+    /// which leaves the outcome unknown.
     public func setRoomSubject(jidString: String, subject: String, accountID: UUID) async throws {
         try await roomService.setRoomSubject(jidString: jidString, subject: subject, accountID: accountID)
     }
@@ -852,12 +868,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         try await roomService.setAffiliation(jidString: jidString, inRoomJIDString: roomJIDString, to: affiliation, reason: reason, accountID: accountID)
     }
 
+    /// Destroys the room for everyone and marks it destroyed. `AppEnvironment.destroyRoom` also turns off its bookmark's
+    /// auto-join and takes it off the list.
     public func destroyRoom(jid: BareJID, reason: String? = nil, accountID: UUID) async throws {
         try await roomService.destroyRoom(jid: jid, reason: reason, accountID: accountID)
-    }
-
-    public func destroyRoom(jidString: String, reason: String? = nil, accountID: UUID) async throws {
-        try await roomService.destroyRoom(jidString: jidString, reason: reason, accountID: accountID)
     }
 
     public func acceptInvite(_ invite: PendingRoomInvite, nickname: String, accountID: UUID) async throws {
@@ -900,6 +914,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case timeout
         /// The archive cannot be read until its features, and in a room the user's own occupant id, are known.
         case archiveNotReady
+        /// The room refused its archive to the user, who had not joined it. Joining may open the archive.
+        case archiveNeedsJoin(XMPPStanzaError)
         /// The archive answered with a page it marks unstable (XEP-0313), whose entries may still change, so none was
         /// stored.
         case unstableArchive
@@ -952,6 +968,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             case let .emojiNotAllowed(emoji): "The room does not take \(emoji) as a reaction"
             case .timeout: "The room did not confirm the join in time"
             case .archiveNotReady: "The archive isn't ready to read yet. Try again shortly."
+            case let .archiveNeedsJoin(refusal): refusal.errorDescription
             case .unstableArchive: "The server's archive is still settling. Try again shortly."
             case .omemoNoLocalDevices:
                 "Cannot send: the contact has no OMEMO devices on their device list. They may not have OMEMO set up."
@@ -1009,9 +1026,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             roomService.handleRoomOccupantNickChanged(room: room, oldNickname: old, occupant: occupant, isSelf: isSelf, accountID: accountID)
         case let .roomSubjectChanged(room, subject, _): await handleRoomSubjectChanged(room: room, subject: subject, accountID: accountID)
         case let .roomInviteReceived(invite): roomService.handleRoomInviteReceived(invite, accountID: accountID)
+        case let .roomInviteBounced(room, invitee, error): onRoomInviteBounced?(RoomInviteBounce(room: room, invitee: invitee, error: error), accountID)
         case let .roomMessageReceived(message, author): await handleRoomMessageReceived(message, author: author, accountID: accountID)
         case let .mucPrivateMessageReceived(message, author): await handleMUCPrivateMessageReceived(message, author: author, accountID: accountID)
-        case let .roomDestroyed(room, _, _): await handleRoomDestroyed(room: room, accountID: accountID)
+        case let .roomDestroyed(room, reason, venue): await roomService.noteRoomDestroyed(room: room, destruction: RoomDestruction(reason: reason, replacement: venue), accountID: accountID)
         case let .mucSelfPingFailed(room, reason): await roomService.handleMUCSelfPingFailed(room: room, reason: reason, accountID: accountID)
         case let .roomJoinRefused(room, nickname, error): await roomService.handleRoomJoinRefused(room: room, nickname: nickname, error: error, accountID: accountID)
         case .connected: roomService.clearPendingLeaves(accountID: accountID)
@@ -1021,8 +1039,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
              .presenceReceived, .iqReceived,
              .presenceSubscriptionRequest, .presenceSubscriptionApproved, .presenceSubscriptionRevoked,
              .archivedMessagesLoaded, .messageAcknowledged,
-             .pepItemsPublished, .pepItemsRetracted,
-             .vcardAvatarHashReceived,
+             .pepItemsPublished, .pepItemsRetracted, .vcardAvatarHashReceived,
              .jingleFileTransferReceived, .jingleFileTransferCompleted,
              .jingleFileTransferFailed, .jingleFileTransferProgress,
              .jingleChecksumReceived, .callSessionChanged,
@@ -1185,12 +1202,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             return
         }
 
-        let conversation: Conversation
-        do {
-            conversation = try await findOrCreateGroupConversation(for: roomJID, listing: .createUnlisted, accountID: accountID)
-        } catch {
-            return
-        }
+        // Joining stores the room first, so a room without a conversation is one the user is not in, or one whose history
+        // was deleted meanwhile. Its message creates none.
+        guard let conversation = try? await store.fetchConversation(jid: roomJID.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
+        else { return }
 
         let ids = MessageIDs(
             serverID: serverID, stanzaID: isOwn ? metadata.originOrStanzaID : metadata.stanzaID,
@@ -1353,23 +1368,22 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         setConversations(fetched, for: accountID)
     }
 
-    /// Handles a destroyed room: clears live room state and deletes the room's conversation, so the room stops
-    /// lingering after destruction.
-    private func handleRoomDestroyed(room: BareJID, accountID: UUID) async {
-        clearRoomState(for: room, accountID: accountID)
-        try? await deleteRoomConversation(jid: room, accountID: accountID)
-    }
-
     /// Removes the room's conversation: its transcript, its store record, and the cached `openConversations` (which the
-    /// contact list and chat tabs observe). The transcript is deleted *before* the record so that a failed transcript
-    /// delete leaves the record in place — keeping the JSONL reachable by the account-purge sweep
-    /// (`deleteTranscriptsForAccount`) for retry, rather than orphaning it. Each step stops on its error.
+    /// contact list and chat tabs observe).
+    ///
+    /// The transcript goes before the record, so that a failed transcript delete leaves the record in place, and the
+    /// account purge (`deleteTranscriptsForAccount`) can still find the transcript.
+    ///
+    /// The transcript is deleted again after the record, for a message stored in between. A message recorded later
+    /// finds no record and deletes what it stored (`recordStoredMessage`). The first error ends the deletion, so when
+    /// the second transcript delete fails, that message may be left without a record.
     func deleteRoomConversation(jid room: BareJID, accountID: UUID) async throws {
         guard let conversation = try await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
         else { return }
         try await transcripts.deleteTranscripts(for: conversation.id)
         try await store.deleteConversation(conversation.id)
         removeCachedConversation(id: conversation.id, accountID: accountID)
+        try await transcripts.deleteTranscripts(for: conversation.id)
     }
 
     /// Shows or hides the room's row, keeping its history either way.
@@ -1386,11 +1400,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         guard let conversation = conversations.first(where: { $0.jid == room && $0.type == .groupchat }),
               let updated = try? await store.updateConversation(conversation.id, { $0.roomSubject = subject }) else { return }
         updateCachedConversation(updated)
-    }
-
-    /// Clears the room's occupancy state and finishes its pending join waiter without success.
-    package func clearRoomState(for jid: BareJID, accountID: UUID) {
-        roomService.clearRoomState(for: jid, accountID: accountID)
     }
 
     /// Per-account disconnect clear. Drops the account's live room state and keeps what
@@ -1920,9 +1929,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         var waiting: [MessageAmendment] = []
         var amendedIDs: Set<UUID> = []
         for _ in 0 ..< Self.maxServerHistoryPages {
-            let (archived, fin) = try await mamModule.queryMessages(
-                MAMModule.Query(to: to, with: with, end: endISO, before: page, max: limit)
-            )
+            let query = MAMModule.Query(to: to, with: with, end: endISO, before: page, max: limit)
+            let (archived, fin) = try await historyPage(query, of: conversation, from: mamModule, accountID: accountID)
             guard fin.isStable else { throw ChatServiceError.unstableArchive }
             var read = archiveRead
             read.decrypted = await decryptedEntries(of: archived, in: conversation, read: read, accountID: accountID) { [weak accountService] in
@@ -2163,7 +2171,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let stored: Conversation = if let existing {
             existing
         } else {
-            // Another message of the room can have stored it unlisted meanwhile, which is then returned.
+            // Another join or a sent message can have stored it unlisted meanwhile, which is then returned.
             try await createGroupConversation(for: room, isListed: true, nickname: nickname, occupantID: occupantID, accountID: accountID)
         }
         var updated: Conversation?

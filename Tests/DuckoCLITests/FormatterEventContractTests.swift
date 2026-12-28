@@ -81,6 +81,10 @@ struct FormatterEventContractTests {
                   "error: room@conference.example.com: Refused: Spam",
                   "\u{001B}[31merror: room@conference.example.com: Refused: Spam\(reset)",
                   ["type": "room_join_refused", "room": room.description, "condition": "forbidden", "text": "Spam", "account": account]),
+            .init(.roomInviteBounced(room: room, invitee: peer, error: XMPPStanzaError(errorType: .cancel, condition: .serviceUnavailable)),
+                  "error: alice@example.com could not be invited to room@conference.example.com: The service is unavailable",
+                  "\u{001B}[31merror: alice@example.com could not be invited to room@conference.example.com: The service is unavailable\(reset)",
+                  ["type": "room_invite_bounced", "room": room.description, "jid": peer.description, "condition": "service-unavailable", "account": account]),
             .init(.roomOccupantLeft(room: room, occupant: RoomOccupant(nickname: "bob", affiliation: .none, role: .none), reason: .kicked(actor: "alice", reason: "spam"), isSelf: false),
                   "room@conference.example.com: bob was kicked by alice: spam",
                   "\u{001B}[33mroom@conference.example.com: bob was kicked by alice: spam\(reset)",
@@ -145,6 +149,10 @@ struct FormatterEventContractTests {
                   "Room invite: alice@example.com invites you to room@conference.example.com (Join us error: forged line)",
                   "\u{001B}[33mRoom invite: alice@example.com invites you to \u{001B}[1mroom@conference.example.com\(reset)\u{001B}[33m (Join us error: forged line)\(reset)",
                   ["type": "room_invite", "room": room.description, "from": peer.description, "reason": "Join us\(forged)", "account": account]),
+            .init(.roomInviteBounced(room: room, invitee: peer, error: XMPPStanzaError(errorType: .cancel, condition: .itemNotFound, text: "No such user\(forged)")),
+                  "error: alice@example.com could not be invited to room@conference.example.com: No such user error: forged line",
+                  "\u{001B}[31merror: alice@example.com could not be invited to room@conference.example.com: No such user error: forged line\(reset)",
+                  ["type": "room_invite_bounced", "room": room.description, "jid": peer.description, "condition": "item-not-found", "text": "No such user\(forged)", "account": account]),
             // A room that hides real addresses relays an invitation from the inviter's occupant address.
             .init(.roomInviteReceived(RoomInvite(room: room, from: .full(setter))),
                   "Room invite: bob invites you to room@conference.example.com",
@@ -384,7 +392,12 @@ struct FormatterEventContractTests {
         otherMethod.from = .full(device)
         otherMethod.body = "fallback"
         otherMethod.element.addChild(DuckoXMPP.XMLElement(name: "encryption", namespace: XMPPNamespaces.eme, attributes: ["namespace": "urn:xmpp:otr:0"]))
+        // An error can repeat the text that failed.
+        var failure = XMPPMessage(type: .error, to: .full(device), id: "f1")
+        failure.from = .bare(peer)
+        failure.body = "hello"
         let events: [XMPPEvent] = [
+            .messageCarbonReceived(ForwardedMessage(message: failure, timestamp: nil)),
             .messageCarbonReceived(ForwardedMessage(message: retraction, timestamp: nil)),
             .messageCarbonSent(ForwardedMessage(message: retraction, timestamp: nil)),
             .messageCarbonReceived(ForwardedMessage(message: reaction, timestamp: nil)),

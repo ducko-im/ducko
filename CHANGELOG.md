@@ -9,14 +9,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Show Ducko's license, a link to its source code, and the open-source software it is built with in About Ducko
+- Choose whether to keep or delete a room's chat history when you destroy the room
+- Join the room that replaces a destroyed one from the destroyed room's chat
+- Add `/invite` to `ducko interactive`
 
 ### Changed
 
+- Require `keep-history` or `delete-history` with `/destroy` in `ducko interactive`
+- Refuse `/rejoin` for a destroyed room in `ducko interactive` instead of creating a new room at its address
 - Fit chat tabs to their names, so that more of them fit side by side
 - Shade the chat tab under the pointer, and more strongly while you press it
 
 ### Fixed
 
+- Keep a room and its chat history when someone else destroys the room, and show the reason they gave
 - Skip retracted messages and ones that couldn't be decrypted when `/reply` picks the message to answer in `ducko interactive`
 - Take the "New messages" line away when you react to a message below it, not only when you write back
 - Open a chat's tab also when you hold the mouse button for a moment or the pointer slips a little
@@ -24,6 +30,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Mark a one-to-one chat as read when you read it on another device that sends a read receipt, even if its app doesn't sync what you have read (XEP-0333)
 - Show what you write in a room from another device right away
 - Show emoticons you send from another device as you typed them, not turned into emoji
+- Stop showing "Couldn't load older messages" in a room's chat before the room is joined
+- Show why a room refused a new topic, and keep what you typed
+- Say so in Contacts when an invitation to a room could not be delivered
+- Delete a room's chat history completely, even when a message arrives while it is being deleted
+- Show the fetched messages with `ducko history --server` instead of "No messages found."
+- Stop showing a message that couldn't be delivered as if your contact had written it, in older history and in `ducko interactive`
 
 ## [0.25.0] - 2026-12-27
 

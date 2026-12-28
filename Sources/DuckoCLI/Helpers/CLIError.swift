@@ -1,3 +1,4 @@
+import DuckoCore
 import Foundation
 
 enum CLIError: Error, LocalizedError {
@@ -18,6 +19,7 @@ enum CLIError: Error, LocalizedError {
     case invalidDate(String)
     case noMUCService
     case noRoomSpecified
+    case roomDestroyed(String, RoomDestruction)
     case fileNotFound(String)
     case noConversationTarget
     /// An address that names none of the account's conversations.
@@ -88,6 +90,8 @@ enum CLIError: Error, LocalizedError {
             "No MUC service found on this server."
         case .noRoomSpecified:
             "No room specified. Join a room with /join or provide a room JID."
+        case let .roomDestroyed(room, destruction):
+            "\(room): \(destruction.displayText) (use /join to create a new room there)"
         case let .fileNotFound(path):
             "File not found: \(path)"
         case .noConversationTarget:
