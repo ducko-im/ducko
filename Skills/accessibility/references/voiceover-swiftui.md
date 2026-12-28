@@ -250,9 +250,11 @@ HStack {
 
 When the same view switches between `.contain` and `.combine`, give it a new identity with `.id(_:)` on the condition. Seen on macOS 27: a view that went from `.contain` to `.combine` kept its text as a separate label beside the combined value, which VoiceOver would read twice.
 
+Don't combine children that include a `Button` when the element defines its own actions. Seen on macOS 27: the merged element also listed each button's action, named after the button's label. Use `.ignore` there, and give the element its own label, traits, default action (`.accessibilityAction { … }`), and named actions, plus a value if it has one.
+
 **`.contain`** — Groups elements but still exposes each child individually. Used for containers that need a group label while preserving child navigability.
 
-**`.ignore`** — Hides all children from VoiceOver. Use for decorative containers.
+**`.ignore`** — Hides all children from VoiceOver. Use for decorative containers, and for an element that supplies its own label and actions in place of its children's.
 
 ```swift
 // Decorative divider container

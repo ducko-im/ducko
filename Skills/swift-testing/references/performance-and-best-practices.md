@@ -192,6 +192,8 @@ Code that queues a side effect and then changes its state can show the new state
 
 The sleep does not expose a test that expects no effect, or one that waits for the effect and then checks the state, so find those by reading. A suite that takes a fixed number of turns without work for the end of all work can fail only because the sleep outlasts them. Leave such a suite as it is and don't count that failure.
 
+`NSCache` drops entries when the system reports memory pressure, so a test that expects the second lookup to return the same object fails now and then when memory runs low. Repeat the check with several fresh caches, filling each and looking the entry up again before making the next, and assert that at least one kept it. A cache that never keeps anything still fails that test.
+
 ## 9) Measure before changing waits
 
 - Measure per-test wall time from the runner's own `passed after N seconds` lines before changing any wait; rank suites by that, not by grepping for `Task.sleep`. Swift Testing runs tests in parallel by default, so a suspicious duration includes sibling contention; confirm it on a serialized run (`swift test --no-parallel`).

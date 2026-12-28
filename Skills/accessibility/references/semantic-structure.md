@@ -51,7 +51,7 @@ SidebarView()
     .accessibilityLabel("Sidebar navigation")
 ```
 
-**`.ignore`** — Hides all children from VoiceOver. The container itself becomes the element (or is hidden if no label). Use for purely decorative compositions.
+**`.ignore`** — Hides all children from VoiceOver. The container itself becomes the element (or is hidden if no label). Use for decorative compositions, and for an element that supplies its own label and actions in place of its children's.
 
 ```swift
 // ✅ Decorative separator with text
