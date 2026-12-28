@@ -50,7 +50,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSCameraUsageDescription</key><string>Ducko uses your camera when you turn it on in a call.</string>
     <key>NSMicrophoneUsageDescription</key><string>Ducko uses your microphone so that people can hear you in a call.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Ducko uses your local network to connect directly to people on it for calls and file transfers.</string>
-    <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Tobias Hagemann. All rights reserved.</string>
+    <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Tobias Hagemann</string>
     <key>SUFeedURL</key><string>https://raw.githubusercontent.com/ducko-im/ducko/main/appcast.xml</string>
     <key>SUPublicEDKey</key><string>SaoWoBwGAvFPeUCkM7sp8mWO3CdwWa/Yw78vZ5xGDHk=</string>
     <key>BuildTimestamp</key><string>${BUILD_TIMESTAMP}</string>
@@ -129,6 +129,8 @@ cp "$ROOT/Resources/MenuBar/"*.png "$APP/Contents/Resources/"
 
 cp -R "$ROOT/Resources/ThirdPartyLicenses" "$APP/Contents/Resources/"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
+# The standard About panel shows this file by its name.
+cp "$ROOT/Resources/Credits.rtf" "$APP/Contents/Resources/"
 
 # Embed frameworks if any exist in the build folder.
 if compgen -G "${BIN_DIR}/"*.framework >/dev/null; then

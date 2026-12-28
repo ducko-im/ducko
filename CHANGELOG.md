@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Show Ducko's license, a link to its source code, and the open-source software it is built with in About Ducko
+
 ### Fixed
 
 - Skip retracted messages and ones that couldn't be decrypted when `/reply` picks the message to answer in `ducko interactive`
