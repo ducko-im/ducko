@@ -134,10 +134,7 @@ cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 if compgen -G "${BIN_DIR}/"*.framework >/dev/null; then
   cp -R "${BIN_DIR}/"*.framework "$APP/Contents/Frameworks/"
   chmod -R a+rX "$APP/Contents/Frameworks"
-  # WebRTC ships with an Intel slice, which would more than double its size in the app.
-  WEBRTC_BINARY="$APP/Contents/Frameworks/WebRTC.framework/Versions/A/WebRTC"
-  lipo "$WEBRTC_BINARY" -thin arm64 -output "$WEBRTC_BINARY"
-  verify_binary_arches "$WEBRTC_BINARY"
+  verify_binary_arches "$APP/Contents/Frameworks/WebRTC.framework/Versions/A/WebRTC"
   install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/$EXEC_NAME"
 fi
 

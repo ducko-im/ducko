@@ -9,14 +9,29 @@ Cut a release straight from `main`: update the changelog, then push an `X.Y.Z` t
 
 There is no version file to bump — the marketing version comes from the tag, and `CHANGELOG.md` is the only prep artifact (`version.env` holds names, not the version; the build number is the commit count).
 
-## Step 1: Run `/turbo:update-dependencies` skill
+## Step 1: Update WebRTC and the dependencies
 
-Make sure `main` is clean and current (`git checkout main && git pull origin main`). Then use `AskUserQuestion` to offer updating the dependencies before the release, since the version and the changelog in the next steps are built from what is on `main`:
+Make sure `main` is clean and current (`git checkout main && git pull origin main`). Then check whether the WebRTC build that `Package.swift` pins lacks patches from Google, since no package update moves that pin:
 
+```bash
+version=$(sed -nE 's|.*/webrtc-build/releases/download/([^/]+)/.*|\1|p' Package.swift)
+eval "$(curl -fsS "https://raw.githubusercontent.com/ducko-im/webrtc-build/${version:?}/versions.env")"
+echo "pinned: M$WEBRTC_MILESTONE $WEBRTC_COMMIT"
+echo "newest: $(git ls-remote https://webrtc.googlesource.com/src.git "refs/$WEBRTC_BRANCH" | cut -f1)"
+curl -fsS 'https://chromiumdash.appspot.com/fetch_milestones?only_branched=true&num=10' | jq -r '.[] | "M\(.milestone) \(.webrtc_branch) \(.schedule_phase)"'
+```
+
+When a commit is blank or the milestone list is empty, the check itself failed, so find the cause before judging the build. The build is behind when the two commits differ, and the newest commit then replaces it. It is also behind when its milestone's phase is `null` or the list lacks it, because Google no longer patches that milestone. In that case, the milestone in phase `stable` replaces it.
+
+Then use `AskUserQuestion` to offer updating the dependencies before the release, since the version and the changelog in the next steps are built from what is on `main`:
+
+- **Update WebRTC first** — only when the build is behind, naming what it lacks: follow "Updates" in `Resources/ThirdPartyLicenses/README.md`, then commit the result and push `main`
 - **Update dependencies first** — run the `/turbo:update-dependencies` skill on `main`, then commit the result and push `main`
 - **Release as is** — keep the current versions
 
-When the update changed files and its checks passed, commit them as `Update Swift dependencies`, naming each major upgrade and held version, and push `main`. Then watch the `ci.yml` run on that commit with `gh run watch <run-id> --exit-status` before Step 2, since a later push to `main` cancels it, and fix forward on `main` when it fails. When the update's checks still fail, use `AskUserQuestion` to offer discarding the update (`git restore .`, and deleting the files it added) and releasing as is, or ending the release here.
+When the update changed files and its checks passed, commit them as `Update WebRTC to <version>`, or as `Update Swift dependencies` naming each major upgrade and held version, and push `main`. Then watch the `ci.yml` run on that commit with `gh run watch <run-id> --exit-status` before Step 2, since a later push to `main` cancels it, and fix forward on `main` when it fails. When the update's checks still fail, use `AskUserQuestion` to offer discarding the update (`git restore .`, and deleting the files it added) and releasing as is, or ending the release here.
+
+After an update that changed nothing or whose CI run passed, ask which update to make again, without the one just made. **Skip** this when no update is left to offer.
 
 ## Step 2: Determine the version
 

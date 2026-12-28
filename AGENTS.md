@@ -70,7 +70,7 @@ Run the live-server suites in `IntegrationTests/`, a package of its own, with `z
 
 ## Packaging
 
-Ducko packages the app and embedded CLI for arm64 only. Upstream Sparkle binaries retain their supplied architecture slices, while `Scripts/package_app.sh` thins WebRTC to arm64.
+Ducko packages the app and embedded CLI for arm64 only. Upstream Sparkle binaries retain their supplied architecture slices. WebRTC comes for arm64 alone from https://github.com/ducko-im/webrtc-build, which builds Google's source. To update it, follow "Updates" in `Resources/ThirdPartyLicenses/README.md`.
 
 `version.env` is the single source of truth for app metadata (`APP_NAME`, `BUNDLE_ID`, `EXEC_NAME`, `CLI_NAME`). All scripts source it.
 

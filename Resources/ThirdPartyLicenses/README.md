@@ -21,7 +21,7 @@ SwiftNIO's CNIOAtomics target includes uSHET's `cpp_magic.h` from revision `c09e
 
 ## WebRTC
 
-DuckoApp embeds Google's WebRTC as the binary framework of https://github.com/stasel/WebRTC, unmodified except that it is thinned to arm64.
+DuckoApp embeds Google's WebRTC as the binary framework of https://github.com/ducko-im/webrtc-build, which builds Google's unmodified source for arm64.
 
 | Release | Source revision | Branch |
 |---|---|---|
@@ -29,7 +29,7 @@ DuckoApp embeds Google's WebRTC as the binary framework of https://github.com/st
 
 `WebRTC/WebRTC-LICENSE.txt` is the only licence text in the release. It and `WebRTC/WebRTC-PATENTS.txt` also cover `RTCAudioDevice.h` in Ducko's `CWebRTCAudio` target, which is WebRTC's header with its macros expanded.
 
-The framework also contains the components below. They were read from the release's debug symbols for arm64. compiler-rt leaves none and is included because `tools_webrtc/libs/generate_licenses.py`, WebRTC's own list of licences, names it. Their texts, also in `WebRTC/`, come from the revisions that WebRTC revision builds with.
+The framework also contains the components below. They were read from the release's debug symbols. compiler-rt leaves none and is included because `tools_webrtc/libs/generate_licenses.py`, WebRTC's own list of licences, names it. Their texts, also in `WebRTC/`, come from the revisions that WebRTC revision builds with.
 
 | Component | Source | Revision |
 |---|---|---|
@@ -53,4 +53,12 @@ The framework also contains the components below. They were read from the releas
 
 When updating dependencies, refresh this inventory and the unmodified upstream texts from the resolved revisions. Ducko maintainers monitor SwiftNIO SSL and its bundled BoringSSL security updates; macOS updates do not replace this statically linked TLS implementation. Rebuild and run Ducko's focused transport integration tests after upgrades.
 
-They also watch for WebRTC security releases, on https://chromereleases.googleblog.com and in the `branch-heads` of WebRTC's repository, because macOS updates do not replace the embedded framework and calls feed it data from other people's devices. `Package.swift` pins the release by URL and checksum, so no dependency update moves it. When a new release is pinned, take its checksum from the release's own `Package.swift`, compare `RTCAudioDevice.h` with WebRTC's header at the new revision, and refresh the tables and texts above.
+They also watch for WebRTC security releases, on https://chromereleases.googleblog.com and in the `branch-heads` of WebRTC's repository, because macOS updates do not replace the embedded framework and calls feed it data from other people's devices. `Package.swift` pins the release by URL and checksum, so no dependency update moves it.
+
+To pin a new release:
+
+1. Publish it in https://github.com/ducko-im/webrtc-build, as that repository's README describes.
+2. In `Package.swift`, set the release's URL and the checksum that its `checksums.txt` gives for `WebRTC.xcframework.zip`.
+3. Compare `RTCAudioDevice.h` with WebRTC's header at the new revision.
+4. Refresh the tables and texts above.
+5. Run `swift test --filter DuckoMediaTests`, then the call and camera suites in the VM with `zsh Skills/lume-vm/scripts/vm.sh itest --filter 'UICall|UICamera'`.

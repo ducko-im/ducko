@@ -25,8 +25,8 @@ let package = Package(
         .systemLibrary(name: "CWebRTCAudio", path: "Sources/CWebRTCAudio"),
         .binaryTarget(
             name: "WebRTC",
-            url: "https://github.com/stasel/WebRTC/releases/download/159.0.0/WebRTC-M159.xcframework.zip",
-            checksum: "34c3be7fbb40818e1f56215d58998811771692c8324d4583a1237ecc6fbaffa7"
+            url: "https://github.com/ducko-im/webrtc-build/releases/download/159.0.0/WebRTC.xcframework.zip",
+            checksum: "4776a8b0ad42c8d5a41d7d2c484d06dd639d2a421c9e62664e08a62a7b2a6b98"
         ),
 
         .target(name: "DuckoXMPP", dependencies: [
