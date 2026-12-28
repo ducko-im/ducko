@@ -43,7 +43,7 @@
 | API | Availability | macOS-Only? | Usage |
 |-----|-------------|:-----------:|-------|
 | `onDrag(_:)` / `draggable(_:)` | macOS 11.0+ | No | Drag image follows cursor; items draggable between apps |
-| `onDrop(of:delegate:)` / `dropDestination(for:action:)` | macOS 11.0+ | No | Accepts drops from any macOS app including Finder |
+| `onDrop(of:delegate:)` / `dropDestination(for:action:)` | macOS 11.0+ | No | Accepts drops from Finder and other apps, but `onDrop` could not load a picture dragged from Safari (see [Files another app promises](#files-another-app-promises)) |
 
 ### AppKit Interop
 
@@ -266,6 +266,14 @@ Text("Drop files here")
     }
 ```
 
+### Files another app promises
+
+A picture dragged out of a browser is a promised file, which the browser writes only when the receiver asks for it. `onDrop(of:)` with image types gets the drop but not the file: for a GIF dragged from Safari, `loadFileRepresentation` failed with "No loader block available for type com.compuserve.gif" (macOS 27.0.1, 2026-12-28).
+
+Host an `NSView` through `NSViewRepresentable` instead. Register `NSFilePromiseReceiver.readableDraggedTypes` along with the file URL and image types, read `NSFilePromiseReceiver` objects from the dragging pasteboard in `performDragOperation(_:)`, and call `receivePromisedFiles(atDestination:options:operationQueue:reader:)`. Safari 27 and Chrome 159 delivered the picture under its real name with its exact bytes this way, so a GIF stayed animated.
+
+To cover a whole view, put that `NSView` in the view's `.background`, with a `hitTest(_:)` that returns nil. An `NSTextView` in the view then keeps every drag that carries one of its `acceptableDragTypes`, and the drop view gets the rest. A browser's picture also carries its address as text, so handle promised files in the text view's `performDragOperation(_:)` too. Otherwise the text view can insert the address. In an `.overlay`, the drop view also takes a drag of text that carries a picture away from the text view. This was found with AppKit's own drag lookup in a window that was never shown, so check it with a real drag.
+
 ### Custom-UTI clipboard: `onCopyCommand`'s provider bridge drops the bytes
 
 SwiftUI's `onCopyCommand` → `NSPasteboard` bridge **advertises** a custom, LaunchServices-unregistered UTI but never materializes its data: `NSPasteboard.general.data(forType:)` later returns nil (or a stale 0-byte promise). Both provider forms fail — the lazy `registerDataRepresentation(forTypeIdentifier:visibility:loadHandler:)` and the eager `NSItemProvider(item: data as NSData, typeIdentifier:)`. Paste then silently no-ops while Edit ▸ Paste stays enabled (the type IS on the pasteboard).
@@ -418,7 +426,8 @@ struct SearchField: NSViewRepresentable {
 ### An `NSTextView` created in code
 
 - Set `allowsUndo = true`; it is off by default. When two editors share a window, return a separate `UndoManager` for each from the delegate's `undoManager(for:)`, or ⌘Z in one undoes the other's typing.
-- On macOS 27 it accepts `NSFilenamesPboardType`, `public.url`, image, PDF and file-promise drags by default, even with `isRichText = false`, and inserts a dropped file's path. Drop the file types from `acceptableDragTypes` so an ancestor's drop target gets them, or keep them and handle the drop in `performDragOperation(_:)`.
+- On macOS 27 it accepts `NSFilenamesPboardType`, `public.url`, image, PDF and file-promise drags by default, even with `isRichText = false`, and inserts a dropped file's path. Drop the file, image and promise types from `acceptableDragTypes` so a drop target around or behind it gets them, or keep them and handle the drop in `performDragOperation(_:)`.
+- In an `acceptableDragTypes` override, list `NSPasteboard.PasteboardType("NSStringPboardType")` for text. With `.string` the view refuses a drag of plain text. With the older name and `.URL`, it inserts dropped text and links at the drop point (seen in a test program without a visible window, macOS 27.3, 2026-12-28).
 - Its delegate's `textView(_:doCommandBy:)` receives Return and keypad Enter as `insertNewline:`, Shift+Return also as `insertNewline:`, Option+Return as `insertNewlineIgnoringFieldEditor:`, ↑ as `moveUp:` and Esc as `cancelOperation:`. Tell Return from Shift+Return by the modifiers of the event `keyDown(with:)` receives.
 
 ### An `NSTextView` bound to a SwiftUI binding

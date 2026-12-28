@@ -211,6 +211,12 @@ Mention this optimization when you see `UIImage(data:)` usage, particularly in:
 
 ImageIO's status doesn't tell you that an image is cut off. For a PNG cut to 30–90 % of its bytes, `CGImageSourceGetStatus` and `CGImageSourceGetStatusAtIndex` return `.statusComplete`, and `CGImageSourceCreateImageAtIndex` returns an image (macOS 27, 2026-12-09). A cut JPEG behaves the same, while a cut GIF or TIFF gives nil (macOS 27.3, 2026-12-27). Reject what gives no image, but don't take an image as proof of a complete file. Compare the byte count with the expected length where that matters.
 
+### Sizing Thumbnails and Reading Sizes
+
+- `kCGImageSourceThumbnailMaxPixelSize` limits the longer side. That suits a picture shown whole. For one that fills and crops its frame, pass `longer side × max(frame width / width, frame height / height)` in pixels, rounded up, with the picture's upright width and height. Cap it, for example at 2048, since a very long picture would otherwise be decoded almost whole. A capped one looks softer. With 480 as the limit, a 1170×2532 screenshot comes out 221 pixels wide.
+- On macOS, `NSImage(contentsOf:)?.size` gives the size in points with the picture's dpi and orientation applied, without decoding it: 0.12 to 0.53 ms for pictures of 12 and 90 megapixels (macOS 27.3, 2026-12-28, checked with a PNG at 144 dpi and a turned JPEG). The pixel size in ImageIO's properties applies neither.
+- ImageIO gives no type and no thumbnail for an SVG file, while `NSImage(data:)` decodes it (macOS 27.3, 2026-12-28). Fall back to `NSImage` where SVG pictures have to show.
+
 ## Link Preview Pictures
 
 `LPMetadataProvider`, measured on macOS 27.3 on 2026-12-22:
