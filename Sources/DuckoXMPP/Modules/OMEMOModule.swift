@@ -70,7 +70,7 @@ public final class OMEMOModule: XMPPModule, Sendable {
         var firstAttempt: SetupAttemptGate = .pending([])
         /// Set while an attempt runs or is about to, so encryptions wait for the identity it installs.
         var attemptInFlight = false
-        /// Encryptions and resets waiting for the running attempt to install an identity.
+        /// Encryptions, resets and reads of archived messages waiting for the running attempt to install an identity.
         var identityWaiters: [CheckedContinuation<Void, Never>] = []
     }
 
@@ -158,8 +158,7 @@ public final class OMEMOModule: XMPPModule, Sendable {
             state.setupCompleted = false
             state.attemptInFlight = false
             state.isSessionEstablished = false
-            var waiters = state.identityWaiters
-            state.identityWaiters.removeAll()
+            var waiters = state.takeIdentityWaiters()
             if case let .pending(attemptWaiters) = state.firstAttempt {
                 waiters += attemptWaiters
             }
@@ -476,14 +475,17 @@ public final class OMEMOModule: XMPPModule, Sendable {
         return try ConnectIdentity(identity: generateOwnIdentity(avoiding: ownList + ownLegacyList), ownList: ownList)
     }
 
-    /// Returns `nil` when no identity is pending.
+    /// Installs the pending identity and wakes the callers waiting for one. Returns `nil` when none is pending.
     @discardableResult
     private func installPendingIdentity() throws -> OwnIdentity? {
         guard let pending = state.withLock({ $0.pendingIdentity }) else { return nil }
         let identity = try restoreIdentity(from: pending)
-        state.withLock {
-            $0.pendingIdentity = nil
-            $0.ownIdentity = identity
+        let waiters = state.withLock { state in
+            state.pendingIdentity = nil
+            return state.install(identity)
+        }
+        for waiter in waiters {
+            waiter.resume()
         }
         return identity
     }

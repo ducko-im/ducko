@@ -105,7 +105,7 @@ final class SetupHarness: Sendable {
         sent.count(where: isDeviceListRead)
     }
 
-    /// Encryptions and resets parked until the running attempt installs an identity.
+    /// Callers parked until the running attempt installs an identity.
     var identityWaiters: Int {
         module.state.withLock { $0.identityWaiters.count }
     }
@@ -114,6 +114,13 @@ final class SetupHarness: Sendable {
     var firstAttemptWaiters: Int {
         module.state.withLock { state in
             if case let .pending(waiters) = state.firstAttempt { waiters.count } else { 0 }
+        }
+    }
+
+    /// Starts encrypting a message to the peer's device 5.
+    func startEncryption() -> Task<OMEMOModule.EncryptedMessageElements, any Error> {
+        Task {
+            try await module.encryptMessage(plaintext: "secret", to: recipientJID, recipientDeviceIDs: [5], ownDeviceIDs: [])
         }
     }
 
@@ -388,9 +395,7 @@ extension OMEMOModuleTests {
             try await harness.connect()
             try await eventually { persister.persisted.count == 1 }
 
-            let send = Task {
-                try await harness.module.encryptMessage(plaintext: "secret", to: recipientJID, recipientDeviceIDs: [5], ownDeviceIDs: [])
-            }
+            let send = harness.startEncryption()
             try await eventually { harness.identityWaiters == 1 }
             #expect(harness.sent.count == 2)
             await release.signal()
@@ -426,7 +431,7 @@ extension OMEMOModuleTests {
 
         // MARK: - Encrypt Gate
 
-        /// A send or reset waits for a timed retry that may create this device, then goes on with what it left.
+        /// A send or reset waits until a timed retry installs this device's identity, or ends without one.
         @Test(arguments: [true, false])
         func `An encryption or reset during a retry on a new device waits for it`(retrySucceeds: Bool) async throws {
             let release = AsyncSemaphore()
@@ -447,9 +452,7 @@ extension OMEMOModuleTests {
             try await harness.connect()
             try await eventually { harness.statuses == [.incomplete] && harness.deviceListReads == 2 }
 
-            let send = Task {
-                try await harness.module.encryptMessage(plaintext: "secret", to: recipientJID, recipientDeviceIDs: [5], ownDeviceIDs: [])
-            }
+            let send = harness.startEncryption()
             let reset = Task { try await harness.module.resetSession(jid: recipientJID, deviceID: 5, versions: [.omemo2]) }
             try await eventually { harness.identityWaiters == 2 }
             #expect(harness.sent.count == 2)
@@ -468,13 +471,43 @@ extension OMEMOModuleTests {
             }
         }
 
+        /// The attempt either generated the identity or, when it replaced another, took over the one stored for that
+        /// attempt.
+        @Test(arguments: [false, true])
+        func `An encryption waiting on a new device goes on before the device is published`(attemptIsReplaced: Bool) async throws {
+            let stored = AsyncSemaphore()
+            let published = AsyncSemaphore()
+            let persister = StubIdentityPersister(release: stored)
+            let harness = SetupHarness { iq in
+                if iq.attribute("type") == "set" {
+                    await published.wait()
+                    throw waitError
+                }
+                return deviceListItems([], answering: iq)
+            }
+            harness.module.configureIdentityPersister(persister, accountID: "acct-1")
+            try await harness.connect()
+            try await eventually { persister.persisted.count == 1 }
+            let send = harness.startEncryption()
+            try await eventually { harness.identityWaiters == 1 }
+
+            if attemptIsReplaced { #expect(harness.module.retrySetup()) }
+            await stored.signal()
+
+            // Past the identity, the recipient's bundle is asked for, and the stub server has none.
+            let sendOutcome = try #require(await boundedResult(of: send))
+            #expect(throws: OMEMOModuleError.noUsableRecipientDevices) { try sendOutcome.get() }
+            try await eventually { !harness.publishes(to: XMPPNamespaces.omemoDevices).isEmpty }
+            #expect(harness.statuses.isEmpty)
+            await published.signal()
+            try await eventually { harness.statuses == [.incomplete] }
+        }
+
         /// The connect starts the first attempt on a task of its own, so an encryption can start before that task does.
         @Test func `An encryption started before a new device's first attempt runs waits for it`() async throws {
             let harness = SetupHarness()
             harness.module.handleSessionEstablished(resumed: false)
-            let send = Task {
-                try await harness.module.encryptMessage(plaintext: "secret", to: recipientJID, recipientDeviceIDs: [5], ownDeviceIDs: [])
-            }
+            let send = harness.startEncryption()
             try await eventually { harness.identityWaiters == 1 }
 
             try await harness.module.handleConnect()
@@ -489,9 +522,7 @@ extension OMEMOModuleTests {
         @Test func `An encryption on a resumed session without an identity waits for the attempt the resume asks for`() async throws {
             let harness = SetupHarness()
             try await harness.connect(resumed: true)
-            let send = Task {
-                try await harness.module.encryptMessage(plaintext: "secret", to: recipientJID, recipientDeviceIDs: [5], ownDeviceIDs: [])
-            }
+            let send = harness.startEncryption()
             try await eventually { harness.identityWaiters == 1 }
 
             #expect(harness.module.retrySetup())
@@ -513,9 +544,7 @@ extension OMEMOModuleTests {
             }
 
             #expect(harness.module.retrySetup())
-            let send = Task {
-                try await harness.module.encryptMessage(plaintext: "secret", to: recipientJID, recipientDeviceIDs: [5], ownDeviceIDs: [])
-            }
+            let send = harness.startEncryption()
             try await eventually { harness.identityWaiters == 1 }
             await release.signal()
 

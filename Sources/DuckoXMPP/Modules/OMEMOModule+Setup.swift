@@ -24,6 +24,18 @@ extension OMEMOModule.State {
     var isConnectSettled: Bool {
         if case .settled = firstAttempt { true } else { false }
     }
+
+    /// Installs `identity` and returns the callers that waited for one. Resume them outside the lock.
+    mutating func install(_ identity: OwnIdentity) -> [CheckedContinuation<Void, Never>] {
+        ownIdentity = identity
+        return takeIdentityWaiters()
+    }
+
+    /// Removes and returns the callers waiting for an identity. Resume them outside the lock.
+    mutating func takeIdentityWaiters() -> [CheckedContinuation<Void, Never>] {
+        defer { identityWaiters.removeAll() }
+        return identityWaiters
+    }
 }
 
 /// Setting up this device's encryption on a connection without holding the session up: its identity, its entry on the
@@ -153,28 +165,33 @@ extension OMEMOModule {
         return .complete
     }
 
-    /// Stores a generated identity, when a persister is configured, then installs it while `generation` is current, and returns whether it did. An
-    /// identity stored for an attempt that was superseded meanwhile is left for the next attempt to install, so that
-    /// one does not store a second device over it.
+    /// Stores a generated identity, when a persister is configured, then installs it while `generation` is current and
+    /// wakes the callers waiting for it. Returns whether it installed the identity. An identity stored for an attempt
+    /// that was superseded meanwhile is left for the next attempt to install, so that one does not store a second
+    /// device over it.
     private func installGeneratedIdentity(_ identity: OwnIdentity, generation: UInt64) async -> Bool {
         let data = Self.identityData(of: identity)
         let (persister, accountID) = state.withLock { ($0.identityPersister, $0.identityPersisterAccountID) }
         if let persister, let accountID {
             guard await persister.persistNewIdentity(data, accountID: accountID) else { return false }
         }
-        return state.withLock { state in
+        let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>]? in
             guard state.setupGeneration == generation else {
                 state.pendingIdentity = data
-                return false
+                return nil
             }
-            state.ownIdentity = identity
-            return true
+            return state.install(identity)
         }
+        guard let waiters else { return false }
+        for waiter in waiters {
+            waiter.resume()
+        }
+        return true
     }
 
-    /// Commits the outcome of a current attempt: it ends the attempt for the encryptions waiting on it, reports a
-    /// status, and settles the first-attempt gate, which the first completion leaves to the work after it. A
-    /// superseded attempt commits nothing.
+    /// Commits the outcome of a current attempt. It ends the attempt, which lets callers still waiting go on without an
+    /// identity when the attempt installed none. It then reports a status, if there is one, and settles the
+    /// first-attempt gate, which the first completion leaves to the work after it. A superseded attempt commits nothing.
     private func commitSetupStatus(
         _ status: OMEMOSetupStatus?, generation: UInt64
     ) -> (status: OMEMOSetupStatus?, isFirstCompletion: Bool) {
@@ -186,8 +203,7 @@ extension OMEMOModule {
         let committed = state.withLock { state -> Commit? in
             guard state.setupGeneration == generation else { return nil }
             state.attemptInFlight = false
-            let waiters = state.identityWaiters
-            state.identityWaiters.removeAll()
+            let waiters = state.takeIdentityWaiters()
             let isFirstCompletion = status == .complete && !state.setupCompleted
             if isFirstCompletion {
                 state.setupCompleted = true

@@ -530,7 +530,7 @@ struct EncryptedSendHarness {
         stanza.contains(XMPPNamespaces.omemoDevices) && stanza.contains("<items") && !stanza.contains(" to=")
     }
 
-    /// Encryptions and resets parked until the account's running setup attempt installs an identity.
+    /// Callers parked until the account's running setup attempt installs an identity.
     func identityWaiters() async -> Int {
         let module = await accountService.connectedClient(for: accountID)?.module(ofType: OMEMOModule.self)
         return module?.state.withLock { $0.identityWaiters.count } ?? 0

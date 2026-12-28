@@ -43,8 +43,9 @@ extension OMEMOService {
     /// up only when `allowsKeyExchange`. Nil when the account's module is gone or the entry has nothing to show, such
     /// as one that only carries key material.
     ///
-    /// Catch-up can overtake a new device's setup, so a running setup attempt is waited for. An entry from before the
-    /// device existed then reads as not encrypted for it rather than as failed.
+    /// Catch-up can overtake a new device's setup, so this waits until a running attempt installs the device's identity
+    /// or ends without one. An entry from before the device existed then reads as not encrypted for it rather than as
+    /// failed.
     func decryptArchivedMessage(
         _ message: XMPPMessage, sender: BareJID?, isRoomPrivateMessage: Bool, allowsKeyExchange: Bool, accountID: UUID
     ) async -> EncryptedContent? {
