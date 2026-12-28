@@ -77,7 +77,7 @@ public struct CallRecord: Sendable, Equatable, Codable {
         case .missedWhileOnCall: "You were on a call"
         case .busy: "Busy"
         case .noAnswer: "No answer"
-        case .cancelled: "Cancelled"
+        case .cancelled: "Canceled"
         case .failed: problem == nil ? "Could not connect" : nil
         }
         return [ending, problem?.text].compactMap(\.self)

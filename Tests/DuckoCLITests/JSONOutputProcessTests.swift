@@ -109,7 +109,7 @@ struct JSONOutputProcessTests {
 
         let run = try await profile.run(["account", "unregister", "alice@example.com"], input: "no\n")
 
-        #expect(run.output == "Cancelled.\n", Comment(rawValue: run.output))
+        #expect(run.output == "Canceled.\n", Comment(rawValue: run.output))
         #expect(run.errors.contains("WARNING: This will permanently unregister alice@example.com from the server."), Comment(rawValue: run.errors))
         #expect(run.errors.contains("Type 'yes' to confirm:"), Comment(rawValue: run.errors))
     }

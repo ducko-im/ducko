@@ -69,7 +69,7 @@ extension DuckoIntegrationTests.CLILayer {
                 let started = ContinuousClock.now
                 let run = try await cli.run(["roster", "group", TestCredentials.bob.jid])
                 #expect(run.exitCode == 64)
-                #expect(run.stderr.contains("--set, --add, --remove or --clear"))
+                #expect(run.stderr.contains("--set, --add, --remove, or --clear"))
                 #expect(started.duration(to: .now) < .seconds(5))
             }
         }

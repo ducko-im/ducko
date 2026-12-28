@@ -51,7 +51,7 @@ struct CallNotice {
             let isBusy = reason?.condition == .busy
             return (isBusy ? "Busy" : "Declined") + (isOutgoing ? " on another device" : "")
         case let .retract(reason, isTieBreak):
-            return superseded(reason, isTieBreak: isTieBreak) ?? (isOutgoing ? "Cancelled on another device" : "Stopped calling")
+            return superseded(reason, isTieBreak: isTieBreak) ?? (isOutgoing ? "Canceled on another device" : "Stopped calling")
         case .finish: return isOutgoing ? "Call ended on another device" : "Call ended"
         }
     }

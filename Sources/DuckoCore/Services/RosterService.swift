@@ -223,7 +223,7 @@ public final class RosterService {
         do {
             try Task.checkCancellation()
         } catch {
-            throw notSent("The action was cancelled")
+            throw notSent("The action was canceled")
         }
         if let expected {
             guard let current = contact(jidString: jid.description, accountID: accountID) else {

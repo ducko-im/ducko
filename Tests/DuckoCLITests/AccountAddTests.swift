@@ -71,7 +71,7 @@ struct AccountAddTests {
         let error = #expect(throws: (any Error).self) {
             _ = try DuckoCLI.Account.Add.parse(["alice@example.com", "--sso"] + option)
         }
-        #expect(String(describing: error).contains("--sso cannot be combined with --password, --allow-plain or --no-connect."))
+        #expect(String(describing: error).contains("--sso cannot be combined with --password, --allow-plain, or --no-connect."))
     }
 
     @Test(arguments: [["--client-id", "ducko"], ["--no-browser"]])

@@ -26,7 +26,7 @@
 
 ## Features
 
-- Chats and rooms with replies, reactions, corrections and file sharing
+- Chats and rooms with replies, reactions, corrections, and file sharing
 - End-to-end encryption with OMEMO, also with Conversations and other apps that use its older format
 - Audio and video calls with screen sharing, between two people
 - Several accounts at once, with messages and read state in step with your other devices where the server supports it
@@ -89,11 +89,11 @@ DuckoStatusIconHelper  (standalone)
 
 | Module | Purpose |
 |--------|---------|
-| **DuckoXMPP** | Standalone, reusable XMPP library. Connection, stream parsing, SASL auth, stanza types, JID types, OMEMO, Jingle and other XEP modules. |
+| **DuckoXMPP** | Standalone, reusable XMPP library. Connection, stream parsing, SASL auth, stanza types, JID types, OMEMO, Jingle, and other XEP modules. |
 | **DuckoCore** | Domain layer. Account/Contact/Conversation types, service objects, message filter pipeline, transcript files, import from Adium. |
-| **DuckoData** | SwiftData store for accounts, contacts, conversations and OMEMO keys, mapped to and from domain types. |
+| **DuckoData** | SwiftData store for accounts, contacts, conversations, and OMEMO keys, mapped to and from domain types. |
 | **DuckoUI** | View layer. SwiftUI views and their state. |
-| **DuckoMedia** | Media engine for calls. Google's WebRTC, and the audio devices, cameras and shared screens it works with. |
+| **DuckoMedia** | Media engine for calls. Google's WebRTC, and the audio devices, cameras, and shared screens it works with. |
 | **DuckoApp** | GUI entry point. Dependency wiring, windows and menus, notifications, Sparkle updates. |
 | **DuckoCLI** | CLI entry point. Subcommands, interactive REPL, terminal output formatting. |
 | **DuckoStatusIconHelper** | Stub executable of the helper apps whose icons the Dock shows for the user's status. |
@@ -112,4 +112,4 @@ DuckoStatusIconHelper  (standalone)
 
 ## License
 
-Distributed under the GNU General Public License v3.0. See the [LICENSE](LICENSE) file for details. Bundled dependency licences are in [Resources/ThirdPartyLicenses](Resources/ThirdPartyLicenses).
+Distributed under the GNU General Public License v3.0. See the [LICENSE](LICENSE) file for details. Bundled dependency licenses are in [Resources/ThirdPartyLicenses](Resources/ThirdPartyLicenses).

@@ -87,7 +87,7 @@ extension DuckoIntegrationTests.CLILayer {
                     stdin: "no\n"
                 )
                 #expect(output.exitCode == 0)
-                #expect(output.stdout.contains("Cancelled."))
+                #expect(output.stdout.contains("Canceled."))
             }
         }
 

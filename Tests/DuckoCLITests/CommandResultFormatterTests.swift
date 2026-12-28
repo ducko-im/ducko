@@ -20,7 +20,7 @@ struct CommandResultFormatterTests {
     }
 
     @Test(arguments: [
-        Expectation(.unregisterCancelled, "Cancelled.", ["action": "unregister_account", "result": "cancelled"]),
+        Expectation(.unregisterCancelled, "Canceled.", ["action": "unregister_account", "result": "cancelled"]),
         Expectation(.accountUnregistered(historyDeleted: false), "Account unregistered.",
                     ["action": "unregister_account", "result": "unregistered", "history_deleted": "false"]),
         Expectation(.accountUnregistered(historyDeleted: true), "Account unregistered.\nChat history deleted.",

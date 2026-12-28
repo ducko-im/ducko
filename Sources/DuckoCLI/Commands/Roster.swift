@@ -138,7 +138,7 @@ extension DuckoCLI {
             func validate() throws {
                 let operations = [!set.isEmpty, !add.isEmpty, !remove.isEmpty, clear].filter(\.self).count
                 guard operations > 0 else {
-                    throw ValidationError("Pass --set, --add, --remove or --clear.")
+                    throw ValidationError("Pass --set, --add, --remove, or --clear.")
                 }
                 if !set.isEmpty || clear, operations > 1 {
                     throw ValidationError("\(clear ? "--clear" : "--set") can't be combined with other group options.")

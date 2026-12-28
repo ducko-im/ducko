@@ -451,7 +451,7 @@ ducko account change-password alice@example.com
 
 Unregister an account from its server via XEP-0077 and remove it locally. With `--include-history`, also deletes stored chat transcripts for the account.
 
-It asks for confirmation and accepts only the full word: pipe `yes`, since `y` prints "Cancelled." and keeps the account.
+It asks for confirmation and accepts only the full word: pipe `yes`, since `y` prints "Canceled." and keeps the account.
 
 ```
 ducko account unregister alice@example.com
@@ -611,7 +611,7 @@ ducko import adium --path ~/Library/Application\ Support/Adium\ 2.0/Users/Defaul
 
 - `This message could not be decrypted`
 - `This message was not encrypted for this device`
-- `This message could not be trusted, because its encryption names another sender, recipient or time`
+- `This message could not be trusted, because its encryption names another sender, recipient, or time`
 - `This message could not be trusted, because it claims to come from a device marked as untrusted`
 - `This message could not be trusted, because its device key does not match the stored fingerprint`
 - `This message could not be decrypted, because the room does not reveal who sent it`

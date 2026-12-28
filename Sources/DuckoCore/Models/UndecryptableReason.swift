@@ -18,7 +18,7 @@ public enum UndecryptableReason: Codable, Sendable, Equatable {
         switch self {
         case .decryptionFailed: "This message could not be decrypted"
         case .notForThisDevice: "This message was not encrypted for this device"
-        case .mismatchedEnvelope: "This message could not be trusted, because its encryption names another sender, recipient or time"
+        case .mismatchedEnvelope: "This message could not be trusted, because its encryption names another sender, recipient, or time"
         case .untrustedDevice: "This message could not be trusted, because it claims to come from a device marked as untrusted"
         case .changedIdentityKey: "This message could not be trusted, because its device key does not match the stored fingerprint"
         case .senderHidden: "This message could not be decrypted, because the room does not reveal who sent it"

@@ -27,7 +27,7 @@ public enum SSOError: Error, Equatable, LocalizedError {
         case .clientIDRequired: "The sign-in provider needs a client ID from the server's administrator"
         case .registrationUnavailable: "The sign-in provider does not let Ducko register itself"
         case .authorizationDenied: "The sign-in provider did not grant access"
-        case .cancelled: "The sign-in was cancelled"
+        case .cancelled: "The sign-in was canceled"
         case .timedOut: "The sign-in was not completed in time"
         case .browserUnavailable: "Sign-in through a browser is not available here"
         case .grantInvalid: "The browser sign-in is no longer valid, so the account needs to sign in with the browser again"

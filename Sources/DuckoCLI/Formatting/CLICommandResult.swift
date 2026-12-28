@@ -58,7 +58,7 @@ enum CLICommandResult {
 
     var message: String {
         switch self {
-        case .unregisterCancelled: "Cancelled."
+        case .unregisterCancelled: "Canceled."
         case let .accountUnregistered(historyDeleted): "Account unregistered." + (historyDeleted ? "\nChat history deleted." : "")
         case .registrationSubmitted: "Registration submitted successfully."
         case .passwordChanged: "Password changed."

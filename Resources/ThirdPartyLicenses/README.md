@@ -1,6 +1,6 @@
-# Third-party licences
+# Third-party licenses
 
-These upstream licence and notice texts accompany the components linked into Ducko and its embedded CLI. Sparkle also contains its own distribution notices. System frameworks are supplied by macOS. Ducko's GPLv3 text is in the repository LICENSE and the app's Resources/LICENSE.txt.
+These upstream license and notice texts accompany the components linked into Ducko and its embedded CLI. Sparkle also contains its own distribution notices. System frameworks are supplied by macOS. Ducko's GPLv3 text is in the repository LICENSE and the app's Resources/LICENSE.txt.
 
 | Package | Version | Revision |
 |---|---|---|
@@ -13,11 +13,11 @@ These upstream licence and notice texts accompany the components linked into Duc
 | swift-nio-ssl | 2.39.1 | 9a4d939cb1e6870fcf16a0d447e243b0aaf9aa60 |
 | swift-system | 1.9.1 | 97add3185a407c9c2a8b5a09578c49bda2706dba |
 
-SwiftNIO SSL vendors BoringSSL revision `f4fa657fc07c4a3741fc0bfd03905d7c84d147af`. Its aggregate licence is reproduced in `BoringSSL-LICENSE.txt`, taken from https://github.com/google/boringssl/tree/f4fa657fc07c4a3741fc0bfd03905d7c84d147af.
+SwiftNIO SSL vendors BoringSSL revision `f4fa657fc07c4a3741fc0bfd03905d7c84d147af`. Its aggregate license is reproduced in `BoringSSL-LICENSE.txt`, taken from https://github.com/google/boringssl/tree/f4fa657fc07c4a3741fc0bfd03905d7c84d147af.
 
 The Ducko source repository records each Swift package's source URL and exact revision in `Package.resolved`: https://github.com/ducko-im/ducko.
 
-SwiftNIO's CNIOAtomics target includes uSHET's `cpp_magic.h` from revision `c09e0acafd86720efe42dc15c63e0cc228244c32`. Its upstream aggregate licence is reproduced in `uSHET-LICENSE.txt`: https://github.com/18sg/uSHET/blob/c09e0acafd86720efe42dc15c63e0cc228244c32/LICENSE.
+SwiftNIO's CNIOAtomics target includes uSHET's `cpp_magic.h` from revision `c09e0acafd86720efe42dc15c63e0cc228244c32`. Its upstream aggregate license is reproduced in `uSHET-LICENSE.txt`: https://github.com/18sg/uSHET/blob/c09e0acafd86720efe42dc15c63e0cc228244c32/LICENSE.
 
 ## WebRTC
 
@@ -27,9 +27,9 @@ DuckoApp embeds Google's WebRTC as the binary framework of https://github.com/du
 |---|---|---|
 | 159.0.0 (M159) | e4a7ca72d35873b589b3b5cb85bb016c60b2534d | branch-heads/8154 |
 
-`WebRTC/WebRTC-LICENSE.txt` is the only licence text in the release. It and `WebRTC/WebRTC-PATENTS.txt` also cover `RTCAudioDevice.h` in Ducko's `CWebRTCAudio` target, which is WebRTC's header with its macros expanded.
+`WebRTC/WebRTC-LICENSE.txt` is the only license text in the release. It and `WebRTC/WebRTC-PATENTS.txt` also cover `RTCAudioDevice.h` in Ducko's `CWebRTCAudio` target, which is WebRTC's header with its macros expanded.
 
-The framework also contains the components below. They were read from the release's debug symbols. compiler-rt leaves none and is included because `tools_webrtc/libs/generate_licenses.py`, WebRTC's own list of licences, names it. Their texts, also in `WebRTC/`, come from the revisions that WebRTC revision builds with.
+The framework also contains the components below. They were read from the release's debug symbols. compiler-rt leaves none and is included because `tools_webrtc/libs/generate_licenses.py`, WebRTC's own list of licenses, names it. Their texts, also in `WebRTC/`, come from the revisions that WebRTC revision builds with.
 
 | Component | Source | Revision |
 |---|---|---|

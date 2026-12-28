@@ -500,7 +500,7 @@ struct FormatterEventContractTests {
               ["type": "call_declined", "reason": "expired", "tie_break": "true"]),
         .init(.reject(CallEndReason(.expired)), .carbonReceived, "Replaced by a newer call (id: c1) [carbon]", ["type": "call_declined", "reason": "expired"]),
         .init(.retract(CallEndReason(.cancel)), .incoming, "Stopped calling (id: c1)", ["type": "call_cancelled", "reason": "cancel"]),
-        .init(.retract(CallEndReason(.cancel)), .carbonSent, "Cancelled on another device (id: c1) [carbon]", ["type": "call_cancelled", "reason": "cancel"]),
+        .init(.retract(CallEndReason(.cancel)), .carbonSent, "Canceled on another device (id: c1) [carbon]", ["type": "call_cancelled", "reason": "cancel"]),
         .init(.retract(CallEndReason(.expired), isTieBreak: true), .incoming, "Merged with the call the other way (id: c1)",
               ["type": "call_cancelled", "reason": "expired", "tie_break": "true"]),
         .init(.finish(CallEndReason(.success)), .carbonReceived, "Call ended (id: c1) [carbon]", ["type": "call_ended", "reason": "success"]),

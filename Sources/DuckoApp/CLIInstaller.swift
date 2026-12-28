@@ -36,8 +36,8 @@ enum CLIInstaller {
                         )
                     } else {
                         showAlert(
-                            title: "Installation Cancelled",
-                            message: "CLI installation was cancelled or failed."
+                            title: "Installation Canceled",
+                            message: "CLI installation was canceled or failed."
                         )
                     }
                 }

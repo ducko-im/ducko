@@ -69,7 +69,7 @@ extension DuckoCLI {
 
             func validate() throws {
                 if sso, password != nil || allowPlain || noConnect {
-                    throw ValidationError("--sso cannot be combined with --password, --allow-plain or --no-connect.")
+                    throw ValidationError("--sso cannot be combined with --password, --allow-plain, or --no-connect.")
                 }
                 if !sso, browserSignIn.clientID != nil || browserSignIn.noBrowser {
                     throw ValidationError("--client-id and --no-browser need --sso.")
@@ -290,7 +290,7 @@ extension DuckoCLI {
                 }
                 printToStandardError("Type 'yes' to confirm:")
                 guard readLine()?.trimmingCharacters(in: .whitespaces) == "yes" else {
-                    print("Cancelled.")
+                    print(PlainFormatter().formatCommandResult(.unregisterCancelled))
                     return
                 }
 
