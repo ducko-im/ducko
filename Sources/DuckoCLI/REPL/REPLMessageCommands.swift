@@ -121,15 +121,13 @@ func handleReplyREPLCommand(_ arguments: String, context: REPLContext) async {
     do {
         let conversation = try await namedConversation(jidString, context: context)
         let messages = try await recentMessages(in: conversation, context: context)
-        guard let lastIncoming = messages.last(where: { !$0.isOutgoing && $0.replyReference != nil }),
-              let replyReference = lastIncoming.replyReference
-        else {
+        guard let lastIncoming = messages.last(where: { !$0.isOutgoing && $0.isReplyable }) else {
             print(context.formatter.formatEmptyResult(.recentMessage(.reply)))
             return
         }
         try await context.environment.chatService.sendMessage(body, in: conversation, replyingTo: lastIncoming, accountID: context.accountID)
         print(context.formatter.formatMessage(ChatMessage.displayPlaceholder(
-            fromJID: jidString, body: body, replyToID: replyReference
+            fromJID: jidString, body: body, replyToID: lastIncoming.replyReference
         ), accountJID: context.accountJID, liveSendState: nil))
     } catch {
         print(context.formatter.formatError(error))

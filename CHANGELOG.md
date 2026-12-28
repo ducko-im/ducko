@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Skip retracted messages and ones that couldn't be decrypted when `/reply` picks the message to answer in `ducko interactive`
+
 ## [0.25.0] - 2026-12-27
 
 ### Added

@@ -24,7 +24,7 @@ struct MessageHoverArea: ViewModifier {
                     if windowState.canReact(to: message) {
                         Button("React", action: pickReaction)
                     }
-                    if MessageAction.canReply(to: message) {
+                    if message.isReplyable {
                         Button("Reply") { windowState.startReply(to: message) }
                     }
                 }

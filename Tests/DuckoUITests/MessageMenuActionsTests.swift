@@ -29,7 +29,7 @@ struct MessageMenuActionsTests {
         var actions: [MessageAction] {
             let message = message
             return MessageAction.applying(
-                to: message, canReact: MessageAction.canReply(to: message) && message.errorText == nil, isGroupchat: type == "groupchat",
+                to: message, canReact: message.isReplyable && message.errorText == nil, isGroupchat: type == "groupchat",
                 isModerator: isModerator
             )
         }

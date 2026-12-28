@@ -155,7 +155,7 @@ extension ChatService {
 
     /// Whether `message` can be reacted to in `conversation`, whatever limits a room sets.
     private func takesReactions(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> Bool {
-        guard message.replyReference != nil, !message.isRetracted, !message.isUndecryptable, message.errorText == nil else { return false }
+        guard message.isReplyable, message.errorText == nil else { return false }
         return conversation.isDirectChat
             || roomAdvertises(XMPPNamespaces.occupantID, room: conversation.jid, accountID: accountID)
             || roomAdvertises(XMPPNamespaces.mucNonAnonymous, room: conversation.jid, accountID: accountID)

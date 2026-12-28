@@ -19,7 +19,7 @@ enum MessageAction: CaseIterable {
             case .copy:
                 !message.isRetracted && !message.isUndecryptable && message.call == nil
             case .reply:
-                canReply(to: message)
+                message.isReplyable
             case .react:
                 canReact
             case .revealInFinder:
@@ -33,10 +33,5 @@ enum MessageAction: CaseIterable {
                 !message.isOutgoing && !message.isRetracted && message.serverID != nil && isGroupchat && isModerator
             }
         }
-    }
-
-    /// A room message is replied to by the stanza-id the room assigns once it echoes the message.
-    static func canReply(to message: ChatMessage) -> Bool {
-        !message.isRetracted && !message.isUndecryptable && message.replyReference != nil
     }
 }

@@ -8,51 +8,6 @@ import Testing
 /// `/react` adds an emoji to the newest recent message that takes a reaction, or removes it there.
 @MainActor
 struct ReactREPLTests {
-    private static let chatID = UUID()
-
-    /// Runs `body` in a connected JSON session of `alice@example.com` whose chat with bob holds `messages`, oldest first.
-    private static func withSession(
-        messages: [ChatMessage], isEncryptedForLegacyDevice: Bool = false, _ body: (REPLContext, MockTransport) async throws -> Void
-    ) async throws {
-        let transport = MockTransport()
-        await replyWithLegacyOMEMODevice(of: "bob@example.com", on: transport)
-        let pep = PEPModule()
-        let store = MockPersistenceStore()
-        let transcripts = MockTranscriptStore()
-        let environment = try await AppEnvironment(
-            store: store, transcripts: transcripts, credentialStore: NullCredentialStore(),
-            omemoStore: MockOMEMOStore.trustingLegacyDevice(of: "bob@example.com", for: "alice@example.com"),
-            clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatModule(), pep, OMEMOModule(pepModule: pep)])
-        )
-        let accountService = environment.accountService
-        let accountID = try await accountService.createAccount(jidString: "alice@example.com", host: "example.com", port: 5222)
-        try await store.addConversation(Conversation(
-            id: chatID, accountID: accountID, jid: #require(BareJID.parse("bob@example.com")), type: .chat, isMuted: false, unreadCount: 0,
-            encryptionEnabled: isEncryptedForLegacyDevice, createdAt: Date()
-        ))
-        try await transcripts.appendMessages(messages)
-        let connection = Task { @MainActor in try await accountService.connect(accountID: accountID, password: "secret") }
-        await signInWithoutTLS(on: transport)
-        try await awaitConnected(accountID, on: accountService)
-        try await body(
-            REPLContext(formatter: JSONFormatter(), environment: environment, accountID: accountID, accountJID: #require(BareJID.parse("alice@example.com"))),
-            transport
-        )
-        await accountService.disconnect(accountID: accountID)
-        _ = await connection.result
-    }
-
-    private static func message(
-        _ stanzaID: String, at offset: TimeInterval, outgoing: Bool = false, errorText: String? = nil,
-        retracted: Bool = false, undecryptable: Bool = false
-    ) -> ChatMessage {
-        ChatMessage(
-            id: UUID(), conversationID: chatID, stanzaID: stanzaID, fromJID: outgoing ? "alice@example.com" : "bob@example.com", body: "Hi",
-            timestamp: Date(timeIntervalSince1970: 1_700_000_000 + offset), isOutgoing: outgoing, isDelivered: false, isEdited: false,
-            type: "chat", errorText: errorText, isRetracted: retracted, isEncrypted: undecryptable, isUndecryptable: undecryptable
-        )
-    }
-
     private static func react(_ arguments: String, context: REPLContext) async throws -> [String: String] {
         let line = await reactREPLLine(arguments, context: context)
         return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: String])
@@ -63,7 +18,7 @@ struct ReactREPLTests {
     }
 
     @Test func `the newest message gets the emoji, also an own one, and loses it the second time`() async throws {
-        try await Self.withSession(messages: [Self.message("m1", at: 0), Self.message("m2", at: 1, outgoing: true)]) { context, transport in
+        try await withBobsChat(messages: [bobsChatMessage("m1", at: 0), bobsChatMessage("m2", at: 1, outgoing: true)]) { context, transport in
             let added = try await Self.react("bob@example.com 👍", context: context)
             let removed = try await Self.react("bob@example.com 👍", context: context)
 
@@ -79,9 +34,9 @@ struct ReactREPLTests {
     }
 
     @Test func `messages that take no reaction are skipped`() async throws {
-        try await Self.withSession(messages: [
-            Self.message("m1", at: 0), Self.message("m2", at: 1, outgoing: true, errorText: "Refused"),
-            Self.message("m3", at: 2, undecryptable: true), Self.message("m4", at: 3, retracted: true)
+        try await withBobsChat(messages: [
+            bobsChatMessage("m1", at: 0), bobsChatMessage("m2", at: 1, outgoing: true, errorText: "Refused"),
+            bobsChatMessage("m3", at: 2, undecryptable: true), bobsChatMessage("m4", at: 3, retracted: true)
         ]) { context, _ in
             let record = try await Self.react("bob@example.com 👍", context: context)
 
@@ -90,7 +45,7 @@ struct ReactREPLTests {
     }
 
     @Test func `a chat without a message that takes a reaction is reported and nothing is sent`() async throws {
-        try await Self.withSession(messages: [Self.message("m1", at: 0, retracted: true)]) { context, transport in
+        try await withBobsChat(messages: [bobsChatMessage("m1", at: 0, retracted: true)]) { context, transport in
             let record = try await Self.react("bob@example.com 👍", context: context)
 
             #expect(record == ["type": "recent_message_empty", "purpose": "react"])
@@ -103,7 +58,7 @@ struct ReactREPLTests {
         ("bob@example.com", "Usage: /react <jid> <emoji>"), ("bob@example.com 👍 🎉", "Usage: /react <jid> <emoji>")
     ])
     func `anything but one emoji is refused and nothing is sent`(arguments: String, message: String) async throws {
-        try await Self.withSession(messages: [Self.message("m1", at: 0)]) { context, transport in
+        try await withBobsChat(messages: [bobsChatMessage("m1", at: 0)]) { context, transport in
             let record = try await Self.react(arguments, context: context)
 
             #expect(record == ["type": "error", "message": message])
@@ -113,7 +68,7 @@ struct ReactREPLTests {
 
     /// It says so in its result, where the app asks first.
     @Test func `a reaction that goes out in the clear from an encrypted chat is sent at once and reported so`() async throws {
-        try await Self.withSession(messages: [Self.message("m1", at: 0)], isEncryptedForLegacyDevice: true) { context, transport in
+        try await withBobsChat(messages: [bobsChatMessage("m1", at: 0)], isEncryptedForLegacyDevice: true) { context, transport in
             let record = try await Self.react("bob@example.com 👍", context: context)
 
             #expect(record["added"] == "true")
@@ -124,7 +79,7 @@ struct ReactREPLTests {
     }
 
     @Test func `a reaction refused before its send ends is reported as refused, not as removed`() async throws {
-        try await Self.withSession(messages: [Self.message("m1", at: 0)]) { context, transport in
+        try await withBobsChat(messages: [bobsChatMessage("m1", at: 0)]) { context, transport in
             await transport.blockSends { $0.hasPrefix("<message") }
             let line = Task { try await Self.react("bob@example.com 👍", context: context) }
             try #require(await boundedOutcome(timeout: arrivalTimeout) { await transport.waitForBlockedSend() } != nil)

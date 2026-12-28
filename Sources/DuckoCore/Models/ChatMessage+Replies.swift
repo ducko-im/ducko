@@ -9,6 +9,12 @@ public extension ChatMessage {
         type == "groupchat" ? serverID : stanzaID
     }
 
+    /// Whether the user can reply to this message: one with an id for the reply to name and a text to quote. A message
+    /// sent to a room gets that id when the room echoes it, and never in a room that assigns none (XEP-0359).
+    var isReplyable: Bool {
+        !isRetracted && !isUndecryptable && replyReference != nil
+    }
+
     /// Whether this message is the one `reply` answers. Outside rooms an id is unique only per sender, so the message
     /// also has to be by the author the reply names, when it names one.
     func isQuoted(by reply: ChatMessage) -> Bool {
