@@ -36,7 +36,8 @@ extension AppAccessor {
         URL.applicationSupportDirectory.appending(path: "Ducko-Dev-\(profile)")
     }
 
-    /// Has `caller` call `callee`, signed in as bob, who accepts, and waits until the call runs.
+    /// Has `caller` call `callee`, who is signed in as bob and accepts. Returns once the call runs and both apps show it in
+    /// the menu bar.
     static func connectCall(from caller: AppAccessor, to callee: AppAccessor) async throws {
         try await caller.waitForContactRow(TestCredentials.bob)
         try await callee.waitForContactRow(TestCredentials.alice)
@@ -44,6 +45,10 @@ extension AppAccessor {
         try await caller.contextMenuItem(identifier: "contact-context-call")
         try await callee.pressOnCallSurface(identifier: "incoming-call-accept")
         try await caller.waitForRunningTime()
+        // Each app's item moves the other's, so a click before both are there can miss.
+        for app in [caller, callee] {
+            try await app.waitForCallMenuBarItem { $0.hasSuffix("seconds") }
+        }
     }
 
     /// Waits until the log of an app that takes calls holds `text` `count` times.
@@ -227,10 +232,9 @@ extension AppAccessor {
 
     /// Clicks `identifier` with the mouse, once its window is in front.
     func clickWithMouse(identifier: String) async throws {
-        let center = try await unoccludedCenter(of: axDriver.resolveElement(identifier: identifier), identifier: identifier)
-        axDriver.postMove(to: center)
-        try await Task.sleep(for: .milliseconds(100))
-        axDriver.postClickPair(at: center, clickState: 1)
+        let element = try axDriver.resolveElement(identifier: identifier)
+        _ = try await unoccludedCenter(of: element, identifier: identifier)
+        try await clickWithMouse(element, identifier: identifier)
     }
 
     /// Waits until the window of the video has the keyboard, or no longer has it.
@@ -240,9 +244,15 @@ extension AppAccessor {
     }
 
     private func clickWithMouse(_ element: AXUIElement?, identifier: String) async throws {
-        guard let element, let center = axDriver.elementCenter(of: element) else { throw TestHarnessError.elementNotFound(identifier: identifier) }
-        axDriver.postMove(to: center)
-        try await Task.sleep(for: .milliseconds(100))
+        guard let element, var center = axDriver.elementCenter(of: element) else { throw TestHarnessError.elementNotFound(identifier: identifier) }
+        // A new item in the menu bar can be read before it has reached its place.
+        try await pollUntil(timeout: TestTimeout.uiElement) {
+            self.axDriver.postMove(to: center)
+            try await Task.sleep(for: .milliseconds(100))
+            guard let newCenter = self.axDriver.elementCenter(of: element) else { throw TestHarnessError.elementNotFound(identifier: identifier) }
+            defer { center = newCenter }
+            return newCenter == center
+        }
         axDriver.postClickPair(at: center, clickState: 1)
     }
 

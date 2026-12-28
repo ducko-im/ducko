@@ -88,7 +88,6 @@ extension DuckoIntegrationTests.UILayer {
             try await UISeededApp.withCallApps([TestCredentials.alice, TestCredentials.bob]) { apps in
                 let (alice, bob) = (apps[0], apps[1])
                 try await AppAccessor.connectCall(from: alice, to: bob)
-                try await bob.waitForCallMenuBarItem { $0.hasSuffix("seconds") }
 
                 try await Self.openPreview(in: alice)
                 try await alice.click(identifier: "camera-preview-confirm")

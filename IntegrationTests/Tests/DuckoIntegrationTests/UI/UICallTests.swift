@@ -59,10 +59,6 @@ extension DuckoIntegrationTests.UILayer {
                     try await app.waitForCallMenuBarItemAbsence()
                 }
                 try await AppAccessor.connectCall(from: alice, to: bob)
-                // Each item takes its place in the menu bar beside the other's.
-                for app in apps {
-                    try await app.waitForCallMenuBarItem { $0.hasSuffix("seconds") }
-                }
                 try await bob.openCallPopover()
             }
         }
