@@ -49,13 +49,8 @@ struct ChatTabStrip: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, newOffset in
                 offset = newOffset
             }
-            // Keep the bar a container that vends each chip as its own accessibility
-            // element. Without this, SwiftUI merges a lone tab chip (which combines
-            // its own children and adds an `.isButton` trait) up into the bar, so the
-            // bar surfaces as a single AXButton and each chip's element — with its
-            // per-tab `chat-tab-<jid>` identifier — disappears, leaving neither
-            // VoiceOver (which navigates the element) nor UI automation (which
-            // targets the identifier) able to address an individual tab.
+            // Without a container, SwiftUI merges a lone chip into the bar, which then reads as a single button. VoiceOver
+            // and UI automation could no longer reach the tab or its `chat-tab-<jid>` identifier.
             .containerAccessibilityIdentifier("chat-tab-bar")
             .coordinateSpace(viewportSpace)
             .frame(width: layout.viewportWidth)
@@ -96,13 +91,17 @@ struct ChatTabStrip: View {
                     accountLabel: accountLabels[tab.key],
                     sharesAddress: sharedAddresses.contains(tab.key.jid),
                     isLifted: isDragged,
-                    canShowClose: drag == nil,
-                    onSelect: { container.select(tab.key) },
+                    allowsHover: drag == nil,
+                    onSelect: {
+                        // A drag released over its tab also clicks it, before `press` resets.
+                        if drag == nil { container.select(tab.key) }
+                    },
                     onClose: { container.close(tab.key) },
                     moveLeft: moveAction(for: tab.key, by: -1),
                     moveRight: moveAction(for: tab.key, by: 1)
                 )
-                .gesture(dragGesture(for: tab.key))
+                // The chip is a button, which would keep a plain gesture from starting.
+                .simultaneousGesture(dragGesture(for: tab.key))
                 // Moves the chip as one. Without it, a close button that appears during a glide is drawn where
                 // the glide ends.
                 .geometryGroup()

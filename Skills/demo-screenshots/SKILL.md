@@ -343,7 +343,7 @@ After a rebuild of the copy from changed sources, or a change of `content.json`,
 
 Copy `out` to the host (`zsh Skills/lume-vm/scripts/vm.sh pull /Users/lume/work/out <host folder>`) and read every PNG. Accessibility asserts your own status, the badges and typing on tabs, in view or not, and on contact and room rows, the tab overflow control, the input text, the edited message's editor, the reply bar, the buttons beside a message, the phone in the chat header, the selected row, collapsed groups, the empty chat, the key window, the first tab's last message, the last outgoing message's delivery mark and the Dock badge. Only the PNGs show the rest:
 
-- hover effects: the status picker's fill, the traffic lights' glyphs, Marco's tab close button
+- hover effects: the status picker's fill, the traffic lights' glyphs, the fill and close button of Marco's tab
 - the accent selection in `contacts-selected-key`, `chat-text-selected-key` and `chat-text-selected-outgoing`, and the unemphasized one in `contacts-selected-inactive` and `chat-text-selected-inactive`
 - the "Edited" label inside the edited bubble's corner
 - in `chat-editing`, the edit bubble's accent outline and size, and the other messages dimmed around it

@@ -11,7 +11,7 @@ struct ChatTabChip: View {
     private static let slotSpacing = leadingPadding
     /// Fixed width around the label.
     static let chrome = leadingSlotSize + slotSpacing + leadingPadding + trailingPadding
-    /// How far into the chip the leading slot reaches, which holds the close button.
+    /// How far into the chip the leading slot reaches. The close button covers it.
     static let leadingSlotRange = leadingPadding ... leadingPadding + leadingSlotSize
 
     @Environment(AppEnvironment.self) private var environment
@@ -25,7 +25,8 @@ struct ChatTabChip: View {
     let sharesAddress: Bool
     /// Whether the chip is being dragged above the others.
     let isLifted: Bool
-    let canShowClose: Bool
+    /// Whether the chip reacts to the pointer over it, which it does not while a tab is dragged.
+    let allowsHover: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
     /// Moves the tab one place left, or nil when it is first.
@@ -95,38 +96,49 @@ struct ChatTabChip: View {
 
     var body: some View {
         let activity = activity
-        HStack(spacing: Self.slotSpacing) {
-            leadingSlot(activity)
+        Button(action: onSelect) {
+            HStack(spacing: Self.slotSpacing) {
+                // The close button and the resting content replace each other at once. Without `.identity`, the glide of
+                // a released tab would fade one into the other. The stack keeps the slot's room while it is empty.
+                ZStack {
+                    if !showsHover {
+                        activity
+                            .transition(.identity)
+                    }
+                }
                 .frame(width: Self.leadingSlotSize, height: Self.leadingSlotSize)
 
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(displayName)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(displayName)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
 
-                if let accountLabel {
-                    // Two tabs of one address usually share their name, so the label gets no lower layout priority than the name.
-                    AccountLabelText(label: accountLabel)
+                    if let accountLabel {
+                        // Two tabs of one address usually share their name, so the label gets no lower layout priority than the name.
+                        AccountLabelText(label: accountLabel)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, Self.leadingPadding)
+            .padding(.trailing, Self.trailingPadding)
+            .padding(.vertical, 5)
+            .frame(width: width)
         }
-        .padding(.leading, Self.leadingPadding)
-        .padding(.trailing, Self.trailingPadding)
-        .padding(.vertical, 5)
-        .frame(width: width)
-        .background { chipBackground }
-        .contentShape(Rectangle())
-        .onTapGesture { onSelect() }
+        .buttonStyle(ChatTabChipStyle(isSelected: isSelected, isHovered: showsHover, isLifted: isLifted))
+        .overlay(alignment: .leading) {
+            if showsHover {
+                closeButton
+            }
+        }
         .onHover { isHovered = $0 }
         .tooltip(title)
-        .accessibilityElement(children: .combine)
+        // Combining the children would add their buttons as further actions, so the chip names its actions itself.
+        .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityLabel(title)
         .accessibilityValue(activity.accessibilityDescription)
         .accessibilityAction { onSelect() }
-        // The close button only appears on hover, so expose closing as a named action
-        // for keyboard and VoiceOver users.
         .accessibilityAction(named: "Close Tab") { onClose() }
         .accessibilityActions {
             if let moveLeft {
@@ -139,41 +151,49 @@ struct ChatTabChip: View {
         .accessibilityIdentifier("chat-tab-\(accessibilityKey)")
     }
 
-    private var fillColor: Color {
-        if isSelected { return .accentColor.opacity(0.15) }
-        return isLifted ? .primary.opacity(0.06) : .clear
+    private var showsHover: Bool {
+        isHovered && allowsHover
     }
 
-    private var chipBackground: some View {
+    private var closeButton: some View {
+        Button {
+            onClose()
+        } label: {
+            Image(systemName: "xmark.circle.fill")
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .frame(width: Self.leadingSlotSize, height: Self.leadingSlotSize)
+        .padding(.leading, Self.leadingPadding)
+        .transition(.identity)
+    }
+}
+
+private struct ChatTabChipStyle: ButtonStyle {
+    let isSelected: Bool
+    let isHovered: Bool
+    let isLifted: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        return shape
-            .fill(fillColor)
+        configuration.label
             .background {
                 if isLifted {
                     shape
                         .fill(Color(nsColor: .windowBackgroundColor))
                         .shadow(color: .black.opacity(0.3), radius: 2.5, y: 1)
                 }
+                shape.fill(isSelected ? Color.accentColor.opacity(0.15) : .clear)
+                shape.fill(.primary.opacity(shade(isPressed: configuration.isPressed)))
             }
+            .contentShape(Rectangle())
     }
 
-    /// The close button and the resting content replace each other at once. Without `.identity`, the glide of a released
-    /// tab would fade one into the other.
-    @ViewBuilder
-    private func leadingSlot(_ activity: ConversationActivitySlot) -> some View {
-        if isHovered, canShowClose {
-            Button {
-                onClose()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("chat-tab-close-\(accessibilityKey)")
-            .transition(.identity)
-        } else {
-            activity
-                .transition(.identity)
-        }
+    /// How strongly the chip is shaded over its selection color. A selected chip already stands out, so only a press
+    /// shades it.
+    private func shade(isPressed: Bool) -> Double {
+        if isPressed, !isLifted { return 0.12 }
+        if isSelected { return 0 }
+        return isHovered || isLifted ? 0.06 : 0
     }
 }

@@ -13,7 +13,7 @@ struct ChatTabChipTests {
     private func chip(width: CGFloat, accountLabel: String) -> some View {
         ChatTabChip(
             key: ConversationKey(accountID: nil, jid: "engineering@conference.example.com"), state: nil, isSelected: false, width: width,
-            accountLabel: accountLabel, sharesAddress: true, isLifted: false, canShowClose: false, onSelect: {}, onClose: {},
+            accountLabel: accountLabel, sharesAddress: true, isLifted: false, allowsHover: false, onSelect: {}, onClose: {},
             moveLeft: nil, moveRight: nil
         )
         .environment(environment)

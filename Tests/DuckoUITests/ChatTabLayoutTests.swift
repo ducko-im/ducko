@@ -75,9 +75,9 @@ struct ChatTabLayoutTests {
         let layout = Self.layout([100, 400, 50], barWidth: 600)
 
         #expect(layout.tabs.map(\.key) == [Self.a, Self.b, Self.c])
-        #expect(layout.tabs.map(\.width) == [100, 320, 90])
+        #expect(layout.tabs.map(\.width) == [100, 320, 56])
         #expect(layout.tabs.map(\.leadingX) == [0, 104, 428])
-        #expect(layout.contentWidth == 518)
+        #expect(layout.contentWidth == 484)
         #expect(layout.viewportWidth == 600)
         #expect(!layout.scrolls)
     }
@@ -98,13 +98,21 @@ struct ChatTabLayoutTests {
         #expect(Self.layout([200, 200, 200], barWidth: 277).scrolls)
     }
 
+    @Test func `tabs narrower than 90 points leave their room to the longer names before the bar scrolls`() {
+        let narrowest = Self.layout([60, 200, 70], barWidth: 228)
+        #expect(narrowest.tabs.map(\.width) == [60, 90, 70])
+        #expect(!narrowest.scrolls)
+
+        #expect(Self.layout([60, 200, 70], barWidth: 227).scrolls)
+    }
+
     @Test func `tabs keep their natural width within the limits while the bar scrolls`() {
         let layout = Self.layout([400, 50, 120, 100, 200], barWidth: 338)
 
         #expect(layout.scrolls)
         #expect(layout.viewportWidth == 308)
-        #expect(layout.tabs.map(\.width) == [320, 90, 120, 100, 200])
-        #expect(layout.contentWidth == 846)
+        #expect(layout.tabs.map(\.width) == [320, 56, 120, 100, 200])
+        #expect(layout.contentWidth == 812)
     }
 
     @Test func `a bar without a size yet has an empty viewport and does not scroll`() {

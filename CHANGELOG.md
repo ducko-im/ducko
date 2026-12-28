@@ -10,10 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Show Ducko's license, a link to its source code, and the open-source software it is built with in About Ducko
 
+### Changed
+
+- Fit chat tabs to their names, so that more of them fit side by side
+- Shade the chat tab under the pointer, and more strongly while you press it
+
 ### Fixed
 
 - Skip retracted messages and ones that couldn't be decrypted when `/reply` picks the message to answer in `ducko interactive`
 - Take the "New messages" line away when you react to a message below it, not only when you write back
+- Open a chat's tab also when you hold the mouse button for a moment or the pointer slips a little
 
 ## [0.25.0] - 2026-12-27
 

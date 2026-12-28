@@ -52,8 +52,10 @@ struct ChatTabLayout: Equatable {
         }
     }
 
-    /// Below this a tab can't show a usable label, so the bar scrolls rather than shrinking tabs past legibility.
-    private static let minTabWidth: CGFloat = 90
+    /// Room to click a tab with a very short name beside its close button.
+    private static let minTabWidth: CGFloat = 56
+    /// Below this a shortened name is no longer usable, so the bar scrolls rather than shrinking tabs past legibility.
+    private static let minShrunkWidth: CGFloat = 90
     /// Cap so one very long name can't crowd everything else out; a name wider than this truncates even when the bar
     /// has room.
     private static let maxTabWidth: CGFloat = 320
@@ -87,7 +89,7 @@ struct ChatTabLayout: Equatable {
     /// tab's name in full; the layout applies the limits.
     init(keys: [ConversationKey], barWidth: CGFloat, naturalWidth: (ConversationKey) -> CGFloat) {
         let naturalWidths = keys.map { min(Self.maxTabWidth, max(Self.minTabWidth, naturalWidth($0))) }
-        let smallestContent = CGFloat(keys.count) * Self.minTabWidth + Self.gaps(keys.count)
+        let smallestContent = naturalWidths.reduce(Self.gaps(keys.count)) { $0 + min($1, Self.minShrunkWidth) }
         self.scrolls = keys.count > 1 && barWidth > 0 && smallestContent > barWidth
         self.viewportWidth = max(0, scrolls ? barWidth - Self.controlWidth : barWidth)
 
@@ -220,7 +222,7 @@ struct ChatTabLayout: Equatable {
         var remaining = budget
         for (index, width) in naturalWidths.sorted().enumerated() {
             let share = remaining / CGFloat(naturalWidths.count - index)
-            if width > share { return max(minTabWidth, share) }
+            if width > share { return max(minShrunkWidth, share) }
             remaining -= width
         }
         return maxTabWidth
