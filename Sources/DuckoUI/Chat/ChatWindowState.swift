@@ -14,8 +14,8 @@ public final class ChatWindowState {
     /// The timeline notes from the oldest loaded message on. Assigned only by `publish`.
     private(set) var notes: [TimelineNote] = []
     var isLoading = false
-    /// The first message the user had not seen, which a line is drawn above until they send something, leave the chat,
-    /// or read the new messages on another device.
+    /// The first message the user had not seen, which a line is drawn above until they send something, call, react to a
+    /// message below it or leave the chat, or until the new messages are read on another device or retracted.
     private(set) var newMessagesStart: UUID?
 
     /// Whether this is the selected tab of an open window. Only then does a refresh draw the line above the new messages.
@@ -372,8 +372,9 @@ public final class ChatWindowState {
     }
 
     /// Reads the newest messages again and merges them into the window. In the selected chat, it also draws the line
-    /// above the first unread one and has the transcript show them from there on. A call made while one is running does
-    /// not run beside it: the running one goes round once more when it is done.
+    /// above the first unread one and has the transcript show them from there on. A reaction the user added to a message
+    /// below that line takes it away. A call made while one is running does not run beside it: the running one goes round
+    /// once more when it is done.
     func refreshMessages() async {
         guard let conversationID = conversation?.id else { return }
         guard runningRefresh == nil else {
@@ -409,7 +410,10 @@ public final class ChatWindowState {
         await loadStoredPreviews(for: reloaded.filter { !loadedIDs.contains($0.id) })
 
         // Older pages and scrolling interleave at every wait above. The window is therefore put together only now,
-        // from the state as it is, with nothing waited for until it is published.
+        // from the state as it is, with nothing waited for until it is published. An answered line goes in that same step.
+        if addsReactionBelowLine(reloaded + olderReactedTo.values) {
+            answerNewMessagesInPlace()
+        }
         let readingFrom = isAtNewest ? nil : messages.first
         var newStart: UUID?
         // No line for a start that does not show yet, that the user answered, or that was read on another device or
@@ -454,13 +458,36 @@ public final class ChatWindowState {
 
     /// Takes the line away because the user sends something or calls, and goes to the newest message.
     func answerNewMessages() {
-        answeredMessages = Set(messages.map(\.id))
-        newMessagesStart = nil
+        removeAnsweredLine()
         scroller.scrollToNewest()
     }
 
-    /// The messages the window held when the user answered. No line comes back above one of them before the chat counts as
-    /// read.
+    /// Whether `reloaded` adds a reaction of the user's to an already loaded message below the line.
+    private func addsReactionBelowLine(_ reloaded: [ChatMessage]) -> Bool {
+        guard let newMessagesStart else { return false }
+        // The window loses its oldest messages at the newest one, the line's too. All that is left is below the line then.
+        let start = messages.firstIndex { $0.id == newMessagesStart } ?? messages.startIndex
+        let loadedKeys = Dictionary(messages[start...].map { ($0.id, $0.ownReactionKeys) }) { $1 }
+        return reloaded.contains { message in
+            guard let keys = loadedKeys[message.id] else { return false }
+            return !message.ownReactionKeys.isSubset(of: keys)
+        }
+    }
+
+    /// Takes the line away because the user reacted to a message below it. The view keeps its place, since there can be
+    /// more to read after that message.
+    private func answerNewMessagesInPlace() {
+        removeAnsweredLine()
+        scroller.cancelNewMessages()
+    }
+
+    private func removeAnsweredLine() {
+        answeredMessages = Set(messages.map(\.id))
+        newMessagesStart = nil
+    }
+
+    /// The messages the window held when the user answered. They can still be unread, but no line comes back above one of
+    /// them until the user leaves the chat.
     @ObservationIgnored private var answeredMessages: Set<UUID> = []
 
     /// Takes the line away once the new messages were read on another device or retracted, and goes to the newest one unless
@@ -1089,5 +1116,12 @@ public final class ChatWindowState {
     private func showPlaintextRequestBlockingFiles(requester: String, reason: String?) {
         clearSendError()
         plaintextRequest = (requester, reason)
+    }
+}
+
+private extension ChatMessage {
+    /// The emoji the user has on the message, each as the key all its spellings share.
+    var ownReactionKeys: Set<String> {
+        Set(reactions.first(where: \.reactor.isOwn)?.emojis.map(ReactionEmoji.key(of:)) ?? [])
     }
 }

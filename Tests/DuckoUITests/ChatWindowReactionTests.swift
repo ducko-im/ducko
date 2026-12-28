@@ -144,6 +144,121 @@ struct ChatWindowReactionTests {
         #expect(suggestions.counts == beforeFailing)
     }
 
+    // MARK: - New Messages
+
+    /// A connected chat of five messages, which shows the line above the fourth. All of them fit in its list. With
+    /// `reactsBefore`, the user reacted to the fourth before the line was drawn.
+    private func chatWithNewMessages(reactsBefore: Bool = false) async throws -> (fixture: ChatWindowFixture, list: StandInTranscriptList) {
+        let (fixture, _) = try await connectedChat(messages: 5)
+        let windowState = fixture.windowState
+        if reactsBefore {
+            await windowState.toggleReaction("👍", on: windowState.messages[3], acceptsUnencrypted: false)
+        }
+        try await fixture.store.updateConversation(fixture.conversationID) { $0.unreadCount = 2 }
+        try await fixture.environment.chatService.loadConversations(for: fixture.accountID)
+        let list = StandInTranscriptList(attachedTo: windowState.scroller)
+        windowState.isShown = true
+        await windowState.showNewMessages()
+        try #require(windowState.newMessagesStart == windowState.messages[3].id)
+        list.arrive(at: .newest)
+        return (fixture, list)
+    }
+
+    @Test(arguments: [(2, true), (3, false), (4, false)])
+    func `only a reaction to a message below the line takes it away, and the view and the unread count stay as they are`(index: Int, staysDrawn: Bool) async throws {
+        let (fixture, list) = try await chatWithNewMessages()
+        let windowState = fixture.windowState
+        let start = windowState.messages[3].id
+
+        await windowState.toggleReaction("👍", on: windowState.messages[index], acceptsUnencrypted: false)
+        await windowState.refreshMessages()
+
+        #expect(windowState.messages[index].shownReactions.map(\.emoji) == ["👍"])
+        #expect(windowState.newMessagesStart == (staysDrawn ? start : nil))
+        #expect(list.takenRequests == [.showNewMessages(start)])
+        #expect(windowState.scroller.positionToKeep == (staysDrawn ? .newMessages(from: start) : .newest))
+        #expect(windowState.unreadCount == 2)
+    }
+
+    /// Storing the reaction asks for a refresh of its own, which can be under way when the send ends.
+    @Test func `the line goes in one step with the reaction showing`() async throws {
+        let (fixture, _) = try await chatWithNewMessages()
+        let windowState = fixture.windowState
+        let message = windowState.messages[4]
+        let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+        await fixture.transcripts.installFetchNotesGate(entered: entered, release: release)
+        let refresh = Task { await windowState.refreshMessages() }
+        try #require(try await boundedOutcome { await entered.wait() } != nil)
+
+        // The refresh under way read the messages before the reaction was stored, so the reaction shows only once it goes
+        // round again.
+        await windowState.toggleReaction("👍", on: message, acceptsUnencrypted: false)
+        #expect(windowState.messages[4].shownReactions.isEmpty)
+        #expect(windowState.newMessagesStart != nil)
+        await release.signal()
+        await refresh.value
+
+        #expect(!windowState.messages[4].shownReactions.isEmpty)
+        #expect(windowState.newMessagesStart == nil)
+    }
+
+    @Test func `a message that arrives together with the reaction gets a line of its own`() async throws {
+        let (fixture, _) = try await chatWithNewMessages()
+        let windowState = fixture.windowState
+        // The earlier ones were read, and this one was not when it came.
+        let arrived = ChatMessage(
+            id: UUID(), conversationID: fixture.conversationID, stanzaID: "m5", fromJID: "bob@example.com", body: "Hi",
+            timestamp: Date(timeIntervalSince1970: 1_772_400_005), isOutgoing: false, isDelivered: false, isEdited: false, type: "chat"
+        )
+        try await fixture.transcripts.appendMessage(arrived)
+        try await fixture.store.updateConversation(fixture.conversationID) { $0.unreadCount = 1 }
+        try await fixture.environment.chatService.loadConversations(for: fixture.accountID)
+
+        await windowState.toggleReaction("👍", on: windowState.messages[4], acceptsUnencrypted: false)
+
+        #expect(!windowState.messages[4].shownReactions.isEmpty)
+        #expect(windowState.newMessagesStart == arrived.id)
+    }
+
+    @Test func `the line goes as well when its message is no longer loaded`() async throws {
+        let count = MessageWindow.restingCount + 20
+        let (fixture, _) = try await connectedChat(messages: count)
+        let windowState = fixture.windowState
+        func setUnreadCount(_ unread: Int) async throws {
+            try await fixture.store.updateConversation(fixture.conversationID) { $0.unreadCount = unread }
+            try await fixture.environment.chatService.loadConversations(for: fixture.accountID)
+        }
+        try await setUnreadCount(count - 1)
+        let list = StandInTranscriptList(attachedTo: windowState.scroller)
+        windowState.isShown = true
+        await windowState.showNewMessages()
+        let start = try #require(windowState.newMessagesStart)
+        // Read up to the newest one, where a refresh cuts the window back.
+        list.arrive(at: .newest)
+        try await setUnreadCount(0)
+        await windowState.refreshMessages()
+        try #require(!windowState.messages.contains { $0.id == start })
+
+        let newest = try #require(windowState.messages.last)
+        await windowState.toggleReaction("👍", on: newest, acceptsUnencrypted: false)
+
+        #expect(windowState.newMessagesStart == nil)
+    }
+
+    @Test func `a reaction that fails or is taken back leaves the line`() async throws {
+        let (fixture, _) = try await chatWithNewMessages(reactsBefore: true)
+        let windowState = fixture.windowState
+        let message = windowState.messages[3]
+        try #require(message.shownReactions.map(\.emoji) == ["👍"])
+
+        await windowState.toggleReaction("no emoji", on: message, acceptsUnencrypted: false)
+        #expect(windowState.newMessagesStart == message.id)
+        await windowState.toggleReaction("👍", on: message, acceptsUnencrypted: false)
+
+        #expect(windowState.messages[3].shownReactions.isEmpty)
+        #expect(windowState.newMessagesStart == message.id)
+    }
+
     // MARK: - Encryption
 
     @Test func `reactions are said to go out in the clear only where the chat or the message is encrypted, and only in the chat asked about`() async throws {

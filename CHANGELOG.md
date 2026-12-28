@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Skip retracted messages and ones that couldn't be decrypted when `/reply` picks the message to answer in `ducko interactive`
+- Take the "New messages" line away when you react to a message below it, not only when you write back
 
 ## [0.25.0] - 2026-12-27
 
