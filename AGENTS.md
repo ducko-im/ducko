@@ -15,7 +15,7 @@ A native, open-source XMPP client for the Mac.
 ```
 DuckoXMPP   # standalone XMPP library, depends on CLibxml2 + CDnssd (system libs), swift-log, SwiftNIO + NIOSSL
 DuckoCore   # depends on DuckoXMPP only
-DuckoData   # depends on DuckoCore
+DuckoData   # depends on DuckoCore, DuckoXMPP
 DuckoUI     # depends on DuckoCore
 DuckoMedia  # depends on DuckoCore, WebRTC (binary target) + CWebRTCAudio (system lib); only DuckoApp links it
 DuckoApp    # depends on all + Sparkle
@@ -23,7 +23,7 @@ DuckoCLI    # depends on DuckoCore, DuckoData, DuckoXMPP + swift-argument-parser
 DuckoStatusIconHelper   # standalone, no dependencies; the executable of the bundled status icon apps
 ```
 
-These boundaries are strict. The build can let a forbidden import through, so the `*_module_imports` rules in `.swiftlint.yml` check DuckoXMPP, DuckoCore, DuckoUI and DuckoCLI for the modules they must not import.
+These boundaries are strict. The build can let a forbidden import through, so the `*_module_imports` rules in `.swiftlint.yml` check DuckoXMPP, DuckoCore, DuckoData, DuckoUI and DuckoCLI for the modules they must not import.
 
 ## Feature Parity
 

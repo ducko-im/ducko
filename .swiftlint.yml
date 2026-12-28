@@ -80,6 +80,12 @@ custom_rules:
     regex: '\bimport\s+(?:\w+\s+)?(?:Ducko(?:Data|Media|UI))\b'
     excluded_match_kinds: [comment, doccomment, string]
     message: "DuckoCore does not know its consumers. Declare a protocol in DuckoCore that the other module implements."
+  duckodata_module_imports:
+    name: DuckoData Module Imports
+    included: "Sources/DuckoData/.*\\.swift"
+    regex: '\bimport\s+(?:\w+\s+)?(?:Ducko(?:Media|UI))\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "DuckoData only knows DuckoCore and DuckoXMPP. Move what it needs from another module to DuckoCore."
   duckoui_module_imports:
     name: DuckoUI Module Imports
     included: "Sources/DuckoUI/.*\\.swift"

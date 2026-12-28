@@ -47,7 +47,7 @@ let package = Package(
         .target(name: "DuckoTestSupport", dependencies: ["DuckoCore", "DuckoXMPP"], path: "Sources/DuckoTestSupport"),
         .testTarget(name: "DuckoCoreTests", dependencies: ["DuckoCore", "DuckoTestSupport"]),
 
-        .target(name: "DuckoData", dependencies: ["DuckoCore"]),
+        .target(name: "DuckoData", dependencies: ["DuckoCore", "DuckoXMPP"]),
         .testTarget(name: "DuckoDataTests", dependencies: ["DuckoData", "DuckoTestSupport"]),
 
         .target(name: "DuckoUI", dependencies: [
