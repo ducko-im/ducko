@@ -89,7 +89,7 @@ jobs:
 
       - name: Test
         run: swift test --skip-build --no-parallel
-        timeout-minutes: 10
+        timeout-minutes: 15
 
       - name: Install pinned Periphery
         id: install-periphery

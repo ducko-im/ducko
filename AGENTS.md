@@ -52,7 +52,7 @@ Note: `swift build` only compiles executable and library targets. Use `swift bui
 
 After `swift build`, binaries are directly runnable from `.build/debug/` (e.g., `.build/debug/DuckoCLI`).
 
-Bound every full `swift test` with `timeout -s INT -k 30`, as CI bounds its test step to 10 minutes; the local bound also covers the build. A hung run otherwise never ends. Every later `swift` command in the same tree then waits on its `.build` lock ("Another instance of SwiftPM is already running"), so never start a second `swift` command in a tree while one runs.
+Bound every full `swift test` with `timeout -s INT -k 30`, as CI bounds its test step to 15 minutes; the local bound also covers the build. A hung run otherwise never ends. Every later `swift` command in the same tree then waits on its `.build` lock ("Another instance of SwiftPM is already running"), so never start a second `swift` command in a tree while one runs.
 
 SIGINT also ends the run's `swiftpm-testing-helper`, while a run ended by SIGTERM or SIGKILL can leave it idle for up to an hour. After such a run, check `pgrep -fl swiftpm-testing-helper` and kill a helper under this checkout's `.build` before the next run. CI runs the suite with `--no-parallel`, so rerun a failure seen only in a parallel local run that way before blaming the change.
 
