@@ -6,6 +6,7 @@ public final class AppEnvironment {
     public nonisolated let store: any PersistenceStore
     public nonisolated let transcripts: any TranscriptStore
     public nonisolated let credentialStore: any CredentialStore
+    public nonisolated let sessionFiles: SessionFiles
     public let accountService: AccountService
     public let chatService: ChatService
     public let presenceService: PresenceService
@@ -38,7 +39,8 @@ public final class AppEnvironment {
         omemoStore: (any OMEMOStore)? = nil,
         linkPreviewFetcher: any LinkPreviewFetcher = NoOpLinkPreviewFetcher(),
         downloadsDirectory: URL = .downloadsDirectory,
-        encryptedFileDownload: @escaping FileTransferService.RemoteFileDownload = FileTransferService.fetchEncryptedFile,
+        sessionFiles: SessionFiles = SessionFiles(),
+        uncachedFileDownload: @escaping FileTransferService.RemoteFileDownload = FileTransferService.fetchUncachedFile,
         clientFactory: any XMPPClientFactory = DefaultXMPPClientFactory(),
         networkPath: NetworkPathSource? = nil,
         browserAuthorizer: any BrowserAuthorizer = NoOpBrowserAuthorizer(),
@@ -62,7 +64,9 @@ public final class AppEnvironment {
         readStateService.syncsReadState = true
         let avatarService = AvatarService(store: store)
         let profileService = ProfileService()
-        let fileTransferService = FileTransferService(downloadsDirectory: downloadsDirectory, encryptedFileDownload: encryptedFileDownload)
+        let fileTransferService = FileTransferService(
+            downloadsDirectory: downloadsDirectory, sessionFiles: sessionFiles, uncachedFileDownload: uncachedFileDownload
+        )
         let linkPreviewService = LinkPreviewService(fetcher: linkPreviewFetcher, store: store)
         let omemoService = OMEMOService(omemoStore: omemoStore ?? NoOpOMEMOStore())
         let callService = CallService(engine: callEngine, preferences: .shared)
@@ -70,6 +74,7 @@ public final class AppEnvironment {
         self.store = store
         self.transcripts = transcripts
         self.credentialStore = resolvedCredentialStore
+        self.sessionFiles = sessionFiles
         self.accountService = accountService
         self.chatService = chatService
         self.presenceService = presenceService

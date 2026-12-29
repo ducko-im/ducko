@@ -19,6 +19,8 @@ final class ComposerTextView: NSTextView {
     var onUpArrow: @MainActor () -> Bool = { false }
     var onAttachments: @MainActor (ComposerPasteboard.Attachment) -> Void = { _ in }
     var onMoveToWindow: @MainActor () -> Void = {}
+    /// Whether a drop of the drag over the field would add an attachment rather than insert text.
+    private var attachesDrag = false
 
     static let font = NSFont.preferredFont(forTextStyle: .body)
 
@@ -181,22 +183,39 @@ final class ComposerTextView: NSTextView {
 
     // MARK: - Drops
 
-    /// Text and files only, where a plain text view also takes address and image drags. `performDragOperation`
-    /// attaches a dropped file rather than inserting its path.
+    /// Text and links, which the text view inserts itself. A file and a browser's picture come with an address, so drags of
+    /// them arrive here too. The text view matches text only by its older type name: with `.string` it refuses a drag of
+    /// text.
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        [.string, .fileURL]
+        [NSPasteboard.PasteboardType("NSStringPboardType"), .URL]
     }
 
-    override func dragOperation(for dragInfo: any NSDraggingInfo, type: NSPasteboard.PasteboardType) -> NSDragOperation {
-        ComposerPasteboard.files(on: dragInfo.draggingPasteboard).isEmpty ? super.dragOperation(for: dragInfo, type: type) : .copy
+    /// Asks the text view only about a drag that attaches nothing, since it refuses files. The answer holds until the drag
+    /// leaves.
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        attachesDrag = ComposerPasteboard.offersDroppedAttachment(sender.draggingPasteboard)
+        return attachesDrag ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        attachesDrag ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        attachesDrag || super.prepareForDragOperation(sender)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         onWillEdit()
-        let files = ComposerPasteboard.files(on: sender.draggingPasteboard)
-        guard !files.isEmpty else { return super.performDragOperation(sender) }
-        onAttachments(.files(files))
+        guard case let .attachment(attachment) = ComposerPasteboard.drop(on: sender.draggingPasteboard) else {
+            return super.performDragOperation(sender)
+        }
+        onAttachments(attachment)
         return true
+    }
+
+    override func concludeDragOperation(_ sender: (any NSDraggingInfo)?) {
+        if !attachesDrag { super.concludeDragOperation(sender) }
     }
 
     // MARK: - Window

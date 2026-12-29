@@ -43,7 +43,10 @@ extension ChatWindowState {
 
     /// Everything the user can do with `message`, as its menu lists it.
     func actions(on message: ChatMessage) -> [MessageAction] {
-        MessageAction.applying(to: message, canReact: canReact(to: message), isGroupchat: isGroupchat, isModerator: myRoomRole == .moderator)
+        MessageAction.applying(
+            to: message, sentFiles: transcriptAttachments.sentFiles, canReact: canReact(to: message), isGroupchat: isGroupchat,
+            isModerator: myRoomRole == .moderator
+        )
     }
 
     /// What the bar at `message` holds, or nil for no bar: nothing can be done with the message, or one is being edited.

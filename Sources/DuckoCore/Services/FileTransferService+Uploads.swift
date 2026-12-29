@@ -65,7 +65,7 @@ extension FileTransferService {
             throw FileTransferError.uploadFailed("The chat service is not available")
         }
         updateRow(row.id) { $0.isSendingMessage = true }
-        let attachment = Attachment(id: UUID(), url: downloadURL, mimeType: file.mimeType, fileName: file.name, fileSize: file.size)
+        let attachment = Attachment.uploaded(id: UUID(), url: downloadURL, file: file)
         try await chatService.sendUploadedFile(attachment, inConversation: conversationID, messageID: messageID, accountID: row.accountID)
         return downloadURL
     }

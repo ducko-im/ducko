@@ -10,5 +10,7 @@
 
 - Always attach `confirmationDialog()` to the user interface that triggers the dialog. This allows Liquid Glass animations to move from the correct source.
 - If an alert has only a single “OK” button that does nothing but dismiss the alert, it can be omitted entirely: `.alert("Dismiss Me", isPresented: $isShowingAlert) { }`.
+- On macOS, give a lone OK button that you do write no role. With `role: .cancel`, Escape and a click closed the alert, but Return did nothing. Without a role, Return and Space closed it, but Escape did not (macOS 27.0.1, 2026-12-28).
+- An open alert keeps its text when the state behind it changes, so a message that arrives meanwhile is never shown. Queue it, and present it in a new main-actor task after the dismissal, as `TranscriptAttachments.dismissSaveError()` does. The second alert then appeared within a quarter of a second (macOS 27.0.1, 2026-12-28).
 - If a sheet is designed to present an optional piece of data, prefer `sheet(item:)` over `sheet(isPresented:)` so the optional is safely unwrapped.
 - When using `sheet(item:)` with a view that accepts the item as its only initializer parameter, prefer `sheet(item: $someItem, content: SomeView.init)` over `sheet(item: $someItem) { someItem in SomeView(item: someItem) }`.

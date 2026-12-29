@@ -49,6 +49,29 @@ struct SentMessageFormatterTests {
         #expect(record.filter { ["sent", "unconfirmed", "delivered", "read"].contains($0.key) } == row.json)
     }
 
+    /// The terminal keeps a shared file's link, which is the only way to reach the file from there.
+    @Test func `a shared file's link is printed once, on the sender line and in the warning`() throws {
+        let link = "https://upload.example.com/x7/photo.png"
+        let accountID = UUID()
+        let conversation = try Conversation(
+            id: UUID(), accountID: accountID, jid: #require(BareJID.parse("bob@example.com")), type: .chat, isMuted: false, unreadCount: 0,
+            createdAt: Date()
+        )
+        let message = ChatMessage(
+            id: UUID(), conversationID: conversation.id, stanzaID: "m1", fromJID: "bob@example.com", body: link, timestamp: Date(),
+            isOutgoing: true, isDelivered: false, isEdited: false, type: "chat", attachments: [Attachment(id: UUID(), url: link)]
+        )
+        for formatter in [PlainFormatter(), ANSIFormatter()] as [any CLIFormatter] {
+            for output in [
+                formatter.formatMessage(message, accountJID: nil, liveSendState: nil),
+                formatter.formatUnconfirmedSend(message, in: conversation, accountID: accountID)
+            ] {
+                #expect(output.components(separatedBy: link).count == 2)
+                #expect(!output.contains("\n"))
+            }
+        }
+    }
+
     enum Chat: CaseIterable {
         case contact, room, privateChat
     }

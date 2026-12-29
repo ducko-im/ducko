@@ -1,6 +1,6 @@
-import DuckoCore
 import Foundation
 import Testing
+@testable import DuckoCore
 @testable import DuckoUI
 
 struct TranscriptRowsTests {
@@ -772,5 +772,24 @@ struct TranscriptRowsTests {
         stored[2].errorText = "The server refused the message"
 
         #expect(rows(stored).map(\.id) == [stored[0].id, stored[2].id])
+    }
+
+    @Test func `a quote of a shared file names it, and an upload's row carries the file that stands for its link`() {
+        let link = "https://upload.example.com/x7/photo.png"
+        var shared = message(at: 0, body: link, isOutgoing: true)
+        shared.attachments = [Attachment(id: UUID(), url: link, mimeType: "image/png")]
+        var reply = message(at: 200)
+        reply.replyToID = shared.stanzaID
+        let attachmentID = shared.attachments[0].id
+        let file = SentFile(path: "/tmp/photo.png", size: 1, modificationDate: .distantPast)
+
+        let rows = TranscriptRows.chat(
+            items: [shared, reply].map(TimelineItem.message), details: TranscriptRows.Details(), transfers: TranscriptRows.Transfers(),
+            liveSendState: { _ in nil }, linkPreview: { _ in nil }, sentFiles: [attachmentID: file, UUID(): file]
+        )
+
+        let messages = rows.compactMap { row -> TranscriptRow.Message? in if case let .message(message) = row.kind { message } else { nil } }
+        #expect(messages.map(\.sentFiles) == [[attachmentID: file], [:]])
+        #expect(messages.last?.replyQuote?.previewText == "photo.png")
     }
 }

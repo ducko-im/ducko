@@ -52,7 +52,7 @@ struct MessageContentLayoutTests {
         let drawn = { (senderName: String) in
             let quote = TranscriptRow.ReplyQuote(senderName: senderName, previewText: "Hi")
             let bubble = Self.bubble(message, replyQuote: quote, linkPreview: Self.linkPreview())
-            return try NSBitmapImageRep(cgImage: image(of: bubble.frame(width: 400).environment(fixture.environment).environment(RemoteImageConsent())))
+            return try NSBitmapImageRep(cgImage: image(of: bubble.frame(width: 400).environment(fixture.environment).environment(TranscriptAttachments())))
         }
         let (first, second) = try (drawn("Ann"), drawn("Eve"))
 
@@ -74,7 +74,7 @@ struct MessageContentLayoutTests {
         let height = { (highlight: String?) in
             let content = MessageContentView(
                 message: message, isGroupchatIncoming: false, actionSenderName: "",
-                loadsIncomingImagesOnSight: false, transferStatus: nil, sendState: nil, highlight: highlight
+                loadsIncomingImagesOnSight: false, transferStatus: nil, sendState: nil, sentFiles: [:], highlight: highlight
             )
             return NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: 400, height: 2000)).height
         }
@@ -92,7 +92,7 @@ struct MessageContentLayoutTests {
             )
             let content = MessageContentView(
                 message: message, isGroupchatIncoming: false, actionSenderName: "",
-                loadsIncomingImagesOnSight: false, transferStatus: nil, sendState: nil
+                loadsIncomingImagesOnSight: false, transferStatus: nil, sendState: nil, sentFiles: [:]
             )
             return NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: 400, height: 2000)).height
         }
@@ -109,7 +109,7 @@ struct MessageContentLayoutTests {
             )
             let content = MessageContentView(
                 message: message, isGroupchatIncoming: false, actionSenderName: "",
-                loadsIncomingImagesOnSight: false, transferStatus: nil, sendState: nil
+                loadsIncomingImagesOnSight: false, transferStatus: nil, sendState: nil, sentFiles: [:]
             )
             return NSHostingController(rootView: content).sizeThatFits(in: CGSize(width: 400, height: 2000)).height
         }
@@ -218,7 +218,7 @@ struct MessageContentLayoutTests {
     ) -> MessageContentView {
         MessageContentView(
             message: message, isGroupchatIncoming: false, actionSenderName: "", loadsIncomingImagesOnSight: false,
-            transferStatus: nil, sendState: sendState, replyQuote: replyQuote, linkPreview: linkPreview, highlight: highlight
+            transferStatus: nil, sendState: sendState, replyQuote: replyQuote, linkPreview: linkPreview, sentFiles: [:], highlight: highlight
         )
     }
 
@@ -341,7 +341,7 @@ struct MessageContentLayoutTests {
                 Color.clear.frame(width: 32, height: 100)
                 MessageContentView(
                     message: Self.message(isOutgoing: false), isGroupchatIncoming: false, actionSenderName: "", loadsIncomingImagesOnSight: false,
-                    transferStatus: nil, sendState: nil, reactions: reactions
+                    transferStatus: nil, sendState: nil, sentFiles: [:], reactions: reactions
                 )
             }.fixedSize(horizontal: false, vertical: true), width: 400).height
         }

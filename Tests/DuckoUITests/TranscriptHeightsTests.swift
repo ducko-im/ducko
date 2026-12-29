@@ -9,7 +9,7 @@ import Testing
 @MainActor
 private final class HeightsFixture {
     private let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
-    private let consent = RemoteImageConsent()
+    private let consent = TranscriptAttachments()
     private let preferences = PreferencesFixture()
     private let measurer = TranscriptRowMeasurer()
     private(set) var measureCount = 0
@@ -27,7 +27,7 @@ private final class HeightsFixture {
         heights.prepare(width: width)
         if !heights.isMeasured(row) {
             measureCount += 1
-            let content = TranscriptRowView(row: row, context: context, environment: environment, remoteImageConsent: consent, callVideo: nil)
+            let content = TranscriptRowView(row: row, context: context, environment: environment, transcriptAttachments: consent, callVideo: nil)
             _ = heights.record(measurer.height(of: content, width: width), for: row)
         }
         return heights.height(of: row.id)

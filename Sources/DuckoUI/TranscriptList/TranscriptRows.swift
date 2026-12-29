@@ -52,7 +52,8 @@ enum TranscriptRows {
         details chat: Details,
         transfers: Transfers,
         liveSendState: (UUID) -> ChatService.LiveSendState?,
-        linkPreview: (ChatMessage) -> LinkPreview?
+        linkPreview: (ChatMessage) -> LinkPreview?,
+        sentFiles: [UUID: SentFile] = [:]
     ) -> [TranscriptRow] {
         let (sending, replacedIDs) = shownUploads(transfers.sending, loadedIn: items)
         let items = items.filter { item in
@@ -86,6 +87,7 @@ enum TranscriptRows {
                     reactions: reactions(on: message, contactName: chat.contactName),
                     listsAllReactions: message.id == chat.listedMessageID,
                     linkPreview: linkPreview(message),
+                    sentFiles: message.sentFiles(among: sentFiles),
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: chat.displayName),
                     sendState: message.sendState(live: liveSendState(message.id)),
                     actionSenderName: actionSenderName(of: message, chat: chat),
@@ -254,7 +256,8 @@ enum TranscriptRows {
         positions: [UUID: MessagePosition],
         details: Details,
         transfers: [FileTransferService.ActiveTransfer],
-        liveSendState: (UUID) -> ChatService.LiveSendState?
+        liveSendState: (UUID) -> ChatService.LiveSendState?,
+        sentFiles: [UUID: SentFile] = [:]
     ) -> [TranscriptRow] {
         let transfersByID = Dictionary(transfers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return items.map { item in
@@ -268,6 +271,7 @@ enum TranscriptRows {
                     replyQuote: nil,
                     reactions: reactions(on: message, contactName: details.contactName),
                     linkPreview: nil,
+                    sentFiles: message.sentFiles(among: sentFiles),
                     transferStatus: .resolve(for: message, transfer: transfersByID[message.id], recipientName: details.displayName),
                     sendState: message.sendState(live: liveSendState(message.id)),
                     actionSenderName: actionSenderName(of: message, chat: details),

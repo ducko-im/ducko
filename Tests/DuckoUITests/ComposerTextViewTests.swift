@@ -177,7 +177,7 @@ struct ComposerTextViewTests {
 
         fixture.textView.paste(nil)
 
-        #expect(tab.attachments == [.image(image)])
+        #expect(tab.attachments == [.image(image, name: "Pasted Image")])
         #expect(tab.text.isEmpty)
     }
 

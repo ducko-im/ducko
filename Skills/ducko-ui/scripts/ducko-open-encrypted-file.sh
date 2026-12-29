@@ -1,7 +1,7 @@
 #!/bin/bash
-# Press the open button on an encrypted file's card in the active chat. The card shows for a file other than an image
-# shared in an encrypted message as an aesgcm:// link. The press decrypts the file, saves it to the
-# Downloads folder and opens it in Quick Look, or shows why it failed in place of the card's "Encrypted file" caption.
+# Press the open button on an encrypted file's card in the active chat. A file shared in an encrypted message as an
+# aesgcm:// link shows as such a card unless it is a picture. An SVG counts as a file. The press decrypts the file, saves it
+# to the Downloads folder, and opens it in Quick Look, or shows why it failed in place of the card's "Encrypted file" caption.
 # Usage: ducko-open-encrypted-file.sh [FILE_NAME]
 #   No args:     presses the first open button the chat window lists
 #   FILE_NAME:   also waits up to 30 seconds for ~/Downloads/FILE_NAME and prints its path. A name already taken there

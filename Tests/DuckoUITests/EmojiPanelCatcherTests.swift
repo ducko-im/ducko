@@ -112,7 +112,7 @@ struct EmojiPanelCatcherTests {
             row.reactions = reactions
             return TranscriptListView(
                 rows: [TranscriptRow(id: message.id, kind: .message(row))], scroller: windowState.scroller, context: .chat(windowState),
-                remoteImageConsent: windowState.remoteImageConsent, restsShortContentAtEnd: true, bottomPadding: 0, showsJumpToNewest: false
+                transcriptAttachments: windowState.transcriptAttachments, restsShortContentAtEnd: true, bottomPadding: 0, showsJumpToNewest: false
             )
             .environment(fixture.environment)
         }

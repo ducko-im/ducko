@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// A file shared in an encrypted chat as an `aesgcm://` link (XEP-0454): the address of the encrypted file, with the
 /// IV and key that open it in the fragment. Whoever holds the link can read the file, so the link itself is never
 /// shown, copied, linkified or handed to a browser.
-public struct EncryptedFileLink: Sendable, Equatable {
+public struct EncryptedFileLink: Sendable, Hashable {
     /// The link as the sender wrote it, which the file's attachment keeps so it can be opened later.
     private let link: String
     /// Where the encrypted file is downloaded from: the link's address over HTTPS, without its fragment.

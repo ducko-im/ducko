@@ -14,10 +14,10 @@ struct AttachmentViewTests {
             attachment: DuckoCore.Attachment(
                 id: UUID(), url: "https://upload.example.com/plan", mimeType: mimeType, fileName: "Ground floor plan, final version.pdf", fileSize: fileSize
             ),
-            isOutgoing: false, loadsIncomingImageOnSight: false, isInEncryptedMessage: false
+            isOutgoing: false, loadsIncomingImageOnSight: false, isInEncryptedMessage: false, sentFile: nil
         )
         .environment(environment)
-        .environment(RemoteImageConsent())
+        .environment(TranscriptAttachments())
     }
 
     /// Two files that differ only in their symbol look alike exactly where none is shown.

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import DuckoCore
 
 enum AttachmentModelTests {
@@ -24,10 +25,13 @@ enum AttachmentModelTests {
             let png = makeAttachment(mimeType: "image/png")
             let jpeg = makeAttachment(mimeType: "image/jpeg")
             let gif = makeAttachment(mimeType: "image/gif")
+            // A peer spells the type as it likes.
+            let spelledDifferently = ["Image/PNG", "image/jpeg; q=1", " image/png\n"].map { makeAttachment(mimeType: $0).isImage }
 
             #expect(png.isImage)
             #expect(jpeg.isImage)
             #expect(gif.isImage)
+            #expect(spelledDifferently == [true, true, true])
         }
 
         @Test
@@ -37,6 +41,13 @@ enum AttachmentModelTests {
 
             #expect(!pdf.isImage)
             #expect(!text.isImage)
+        }
+
+        /// Shown as a file, since a tiny one can take minutes to draw. A peer spells the type as it likes.
+        @Test(arguments: [UTType.svg.preferredMIMEType, "image/SVG+XML", "image/svg+xml; charset=utf-8", "image/svg+xml ;x=y", "image/svg+xml\n"])
+        func `Returns false for an SVG, received or queued`(mimeType: String?) throws {
+            #expect(!makeAttachment(mimeType: mimeType).isImage)
+            #expect(try !DraftAttachment(url: URL(filePath: "/tmp/logo.svg"), fileName: "logo.svg", mimeType: #require(mimeType)).isImage)
         }
 
         @Test
@@ -206,6 +217,43 @@ enum AttachmentModelTests {
             )
             #expect(message.attachments.count == 1)
             #expect(message.attachments[0].isImage)
+        }
+    }
+
+    struct SentFileReference {
+        @Test func `a record written before the reference existed decodes, and an upload is no direct send`() throws {
+            let record = Data(#"{"id":"6A0F4F0A-6B0C-4C0B-9D8E-0C6B5B1F0A11","url":"https://example.com/a.png","savedOrigin":"remote"}"#.utf8)
+
+            #expect(try JSONDecoder().decode(DuckoCore.Attachment.self, from: record).sentFile == nil)
+
+            let file = try FileTransferService.FileInfo(readingAttributesAt: URL(filePath: "/bin/ls"))
+            let upload = DuckoCore.Attachment.uploaded(id: UUID(), url: "https://example.com/ls", file: file)
+            #expect(upload.localFileURL == nil && upload.origin == .remote)
+            #expect(try JSONDecoder().decode(DuckoCore.Attachment.self, from: JSONEncoder().encode(upload)) == upload)
+        }
+    }
+
+    struct PreviewText {
+        private static let link = "https://example.com/x7/photo.png"
+
+        /// A message sharing `link`, with `body` behind the first `quoteLength` scalars of a reply's quote.
+        private static func message(_ body: String, quoteLength: Int? = nil) -> ChatMessage {
+            ChatMessage(
+                id: UUID(), conversationID: UUID(), fromJID: "bob@example.com", body: body, timestamp: Date(), isOutgoing: false,
+                isDelivered: false, isEdited: false, type: "chat", replyToID: quoteLength.map { _ in "m1" },
+                replyFallbackRange: quoteLength.map { 0 ..< $0 }, attachments: [makeAttachment(url: link)]
+            )
+        }
+
+        @Test func `a message whose own text is only its file's link reads as the file's name`() {
+            #expect(Self.message(Self.link).previewText == "photo.png")
+            #expect(Self.message(" \n\(Self.link)\n").previewText == "photo.png")
+            #expect(Self.message("> Hi\n\(Self.link)", quoteLength: 5).previewText == "photo.png")
+        }
+
+        @Test func `a message with text of its own reads as that`() {
+            #expect(Self.message("look: \(Self.link)").previewText == "look: \(Self.link)")
+            #expect(Self.message("> Hi\nnice", quoteLength: 5).previewText == "> Hi\nnice")
         }
     }
 }

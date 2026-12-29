@@ -4,6 +4,8 @@ import SwiftUI
 /// Read-only message bubble for the history window.
 /// Simplified variant of MessageBubbleView without reply/edit/retract actions.
 struct TranscriptBubbleView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(TranscriptAttachments.self) private var transcriptAttachments
     let row: TranscriptRow.Message
     @State private var listsAllReactions = false
 
@@ -29,6 +31,7 @@ struct TranscriptBubbleView: View {
                         loadsIncomingImagesOnSight: row.loadsIncomingImagesOnSight,
                         transferStatus: row.transferStatus,
                         sendState: row.sendState,
+                        sentFiles: row.sentFiles,
                         highlight: row.searchMatch?.query,
                         reactions: row.reactions,
                         listAllReactions: listAllReactions
@@ -37,6 +40,20 @@ struct TranscriptBubbleView: View {
                         if !message.isRetracted, !message.isUndecryptable {
                             Button(message.bodyIsAttachmentLink ? "Copy Link" : "Copy Text") {
                                 copyToPasteboard(message.body)
+                            }
+                            if message.hasLocalFile(among: row.sentFiles) {
+                                Button("Reveal in Finder") {
+                                    Task { await revealInFinder(transcriptAttachments.currentLocalFiles(of: message)) }
+                                }
+                            }
+                            if !message.downloadableAttachments(besides: row.sentFiles).isEmpty {
+                                Button("Save to Downloads") {
+                                    Task {
+                                        if let failure = await message.saveSharedFiles(besides: row.sentFiles, with: environment.fileTransferService) {
+                                            transcriptAttachments.noteSaveFailure(failure)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

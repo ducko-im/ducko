@@ -1,12 +1,15 @@
 import AppKit
+import DuckoCore
 import ImageIO
 import UniformTypeIdentifiers
 
-/// What a paste or a drop into a chat's text holds: text, files, or the data of an image.
+/// What a paste or a drop into a chat holds: text, files, files another app only promises, or the data of an image.
 enum ComposerPasteboard {
     enum Attachment: Equatable {
         case files([URL])
-        case image(Data)
+        /// Files another app writes only once they are asked for.
+        case promises([NSFilePromiseReceiver])
+        case image(Data, name: String)
         /// An image type is on the pasteboard, but its data cannot be read.
         case unreadableImage
     }
@@ -15,14 +18,14 @@ enum ComposerPasteboard {
         case unreadable
         case unknownFormat
         case undecodable
-        case unwritable
+        case unwritable(any Error)
 
         var errorDescription: String? {
             switch self {
-            case .unreadable: "The pasted image could not be read"
-            case .unknownFormat: "The pasted image is in a format Ducko can't read"
-            case .undecodable: "The pasted image is damaged"
-            case .unwritable: "The pasted image could not be saved for sending"
+            case .unreadable: "The image could not be read"
+            case .unknownFormat: "The image is in a format Ducko can't read"
+            case .undecodable: "The image is damaged"
+            case .unwritable: "The image could not be saved for sending"
             }
         }
     }
@@ -43,7 +46,7 @@ enum ComposerPasteboard {
         return types.contains { textTypes.contains($0) }
     }
 
-    /// What a paste inserts.
+    /// What a paste or a drop inserts.
     enum Paste: Equatable {
         case text(String)
         case attachment(Attachment)
@@ -53,24 +56,74 @@ enum ComposerPasteboard {
     /// carries its name as text. Meaningful text, that of the first item with any, then wins over an image, which a
     /// browser's or a document's copy carries alongside. Text that is only whitespace is pasted when nothing else is.
     static func paste(on board: NSPasteboard) -> Paste? {
+        content(of: board, takesPromises: false)?.paste(imageName: "Pasted Image")
+    }
+
+    /// The types a drop view registers for: files, files another app promises, and images.
+    static var droppableTypes: [NSPasteboard.PasteboardType] {
+        [.fileURL] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+            + NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }
+    }
+
+    /// What a drop of `board` inserts, or nil when it holds nothing to insert. As for a paste, except that files another app
+    /// promises come before text, since a browser's picture carries its address beside the promise.
+    static func drop(on board: NSPasteboard) -> Paste? {
+        content(of: board, takesPromises: true)?.paste(imageName: "Image")
+    }
+
+    /// Whether a drop of `board` would attach something rather than insert text. An image's data is not read for this.
+    static func offersDroppedAttachment(_ board: NSPasteboard) -> Bool {
+        switch content(of: board, takesPromises: true) {
+        case .files, .promises, .image: true
+        case .text, nil: false
+        }
+    }
+
+    private static func promises(on board: NSPasteboard) -> [NSFilePromiseReceiver] {
+        board.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver] ?? []
+    }
+
+    /// What of a pasteboard is taken.
+    private enum Content {
+        case files([URL])
+        case promises([NSFilePromiseReceiver])
+        case text(String)
+        case image(item: NSPasteboardItem, type: NSPasteboard.PasteboardType)
+
+        /// Reads the image's data.
+        func paste(imageName: String) -> Paste {
+            switch self {
+            case let .files(urls): .attachment(.files(urls))
+            case let .promises(receivers): .attachment(.promises(receivers))
+            case let .text(text): .text(text)
+            case let .image(item, type): .attachment(item.data(forType: type).map { .image($0, name: imageName) } ?? .unreadableImage)
+            }
+        }
+    }
+
+    private static func content(of board: NSPasteboard, takesPromises: Bool) -> Content? {
         let fileURLs = files(on: board)
-        if !fileURLs.isEmpty { return .attachment(.files(fileURLs)) }
-        var imageItem: (item: NSPasteboardItem, type: NSPasteboard.PasteboardType)?
+        if !fileURLs.isEmpty { return .files(fileURLs) }
+        let promises = takesPromises ? promises(on: board) : []
+        if !promises.isEmpty { return .promises(promises) }
+        return textOrImage(on: board)
+    }
+
+    private static func textOrImage(on board: NSPasteboard) -> Content? {
+        var image: Content?
         var whitespace: String?
         for item in board.pasteboardItems ?? [] {
             let text = plainText(of: item)
             if let meaningful = meaningfulText(text, of: item) { return .text(meaningful) }
-            if imageItem == nil, let type = imageType(of: item) {
-                imageItem = (item, type)
+            // The first type is the original. Safari lists a TIFF after it.
+            if image == nil, let type = imageType(of: item) {
+                image = .image(item: item, type: type)
             }
             if whitespace == nil, let text, !text.isEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 whitespace = text
             }
         }
-        if let imageItem {
-            return .attachment(imageItem.item.data(forType: imageItem.type).map(Attachment.image) ?? .unreadableImage)
-        }
-        return whitespace.map(Paste.text)
+        return image ?? whitespace.map(Content.text)
     }
 
     /// Every file on the pasteboard, in item order, whatever name or path text the items also carry.
@@ -79,22 +132,20 @@ enum ComposerPasteboard {
         return urls ?? []
     }
 
-    /// Writes `data` to a file of its own, named after the image's actual format, so the attachment is sent with the
-    /// matching type.
-    static func writeImage(_ data: Data) throws -> URL {
+    /// Writes `data` to a session file called `name`, with the extension of the image's actual format, so the attachment is
+    /// sent with the matching type.
+    static func writeImage(_ data: Data, named name: String, in sessionFiles: SessionFiles) throws -> URL {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
               let fileExtension = type.preferredFilenameExtension else { throw ImageError.unknownFormat }
-        guard CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { throw ImageError.undecodable }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let url = folder.appendingPathComponent("Pasted Image").appendingPathExtension(fileExtension)
+        guard PictureThumbnail.isPicture(data) else { throw ImageError.undecodable }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = try sessionFiles.makeFolder().appendingPathComponent(name).appendingPathExtension(fileExtension)
             try data.write(to: url)
+            return url
         } catch {
-            throw ImageError.unwritable
+            throw ImageError.unwritable(error)
         }
-        return url
     }
 
     // MARK: - Items

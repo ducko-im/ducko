@@ -15,7 +15,7 @@ struct TranscriptListInputs {
     var rows: [TranscriptRow]
     var scroller: TranscriptScroller
     var context: TranscriptRowContext
-    var remoteImageConsent: RemoteImageConsent
+    var transcriptAttachments: TranscriptAttachments
     var environment: AppEnvironment
     /// Nil where the rows of open calls have no controls, as in Chat History.
     var callVideo: CallVideoModel?
@@ -37,7 +37,7 @@ struct TranscriptListView: NSViewRepresentable {
     let rows: [TranscriptRow]
     let scroller: TranscriptScroller
     let context: TranscriptRowContext
-    let remoteImageConsent: RemoteImageConsent
+    let transcriptAttachments: TranscriptAttachments
     var accessibilityIdentifier: String?
     var restsShortContentAtEnd = false
     var bottomPadding: CGFloat
@@ -63,7 +63,7 @@ struct TranscriptListView: NSViewRepresentable {
             rows: rows,
             scroller: scroller,
             context: self.context,
-            remoteImageConsent: remoteImageConsent,
+            transcriptAttachments: transcriptAttachments,
             environment: environment,
             callVideo: callVideo,
             accessibilityIdentifier: accessibilityIdentifier,

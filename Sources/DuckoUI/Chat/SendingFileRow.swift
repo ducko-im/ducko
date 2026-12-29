@@ -36,10 +36,16 @@ struct SendingFileRow: View {
                 transferStatus: file.status,
                 sendState: nil,
                 fileGroup: file.fileGroup,
+                sentFiles: [:],
                 stopTransfer: file.canStop ? { Task { await windowState.cancelTransfer(id: id) } } : nil,
                 retryTransfer: file.canRetry ? { Task { await windowState.retryTransfer(id: id) } } : nil,
                 removeTransfer: file.canRemove ? { windowState.removeTransfer(id: id) } : nil
             )
+            .contextMenu {
+                if let fileURL = file.fileURL {
+                    Button("Reveal in Finder") { revealInFinder([fileURL]) }
+                }
+            }
         }
         .containerAccessibilityIdentifier("sending-file-row")
     }

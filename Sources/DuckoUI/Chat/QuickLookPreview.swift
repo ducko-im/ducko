@@ -44,8 +44,10 @@ final class QuickLookHostView: NSView, @preconcurrency QLPreviewPanelDataSource,
     }
 
     func showPanel() {
-        guard let panel = QLPreviewPanel.shared() else { return }
-        window?.makeFirstResponder(self)
+        guard let window else { return }
+        window.makeFirstResponder(self)
+        // The panel zooms out of this view, so there is none for a view that is not on screen.
+        guard window.isVisible, let panel = QLPreviewPanel.shared() else { return }
         guard panel.isVisible else {
             panel.makeKeyAndOrderFront(nil)
             return

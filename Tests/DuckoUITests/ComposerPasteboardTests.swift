@@ -1,4 +1,6 @@
 import AppKit
+import DuckoCore
+import DuckoTestSupport
 import Testing
 import UniformTypeIdentifiers
 @testable import DuckoUI
@@ -74,7 +76,7 @@ struct ComposerPasteboardTests {
         let image = try Self.image(.png)
         board.write([[.png: image, .URL: Self.text(Self.imageAddress), .string: Self.text(Self.imageAddress)]])
 
-        #expect(ComposerPasteboard.paste(on: board.pasteboard) == .attachment(.image(image)))
+        #expect(ComposerPasteboard.paste(on: board.pasteboard) == .attachment(.image(image, name: "Pasted Image")))
     }
 
     @Test func `an image item with empty text is attached`() throws {
@@ -82,7 +84,7 @@ struct ComposerPasteboardTests {
         let image = try Self.image(.png)
         board.write([[.png: image, .string: Self.text(" \n")]])
 
-        #expect(ComposerPasteboard.paste(on: board.pasteboard) == .attachment(.image(image)))
+        #expect(ComposerPasteboard.paste(on: board.pasteboard) == .attachment(.image(image, name: "Pasted Image")))
     }
 
     @Test(arguments: [false, true])
@@ -138,20 +140,38 @@ struct ComposerPasteboardTests {
 
     @Test(arguments: [(UTType.tiff, "tiff", "image/tiff"), (.png, "png", "image/png")])
     func `a pasted image is saved under the extension and type of its format`(type: UTType, fileExtension: String, mimeType: String) async throws {
-        let url = try ComposerPasteboard.writeImage(Self.image(type))
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let fixture = try await ChatWindowFixture.make()
+        try await withTemporaryDirectory { folder in
+            let url = try ComposerPasteboard.writeImage(Self.image(type), named: "Pasted Image", in: SessionFiles(root: folder))
+            let fixture = try await ChatWindowFixture.make()
 
-        fixture.windowState.addAttachment(url: url)
+            fixture.windowState.addAttachment(url: url)
 
-        #expect(url.pathExtension == fileExtension)
-        #expect(fixture.windowState.pendingAttachments.first?.mimeType == mimeType)
+            #expect(url.lastPathComponent == "Pasted Image.\(fileExtension)")
+            #expect(fixture.windowState.pendingAttachments.first?.mimeType == mimeType)
+        }
+    }
+
+    /// An image from the web can be made to keep ImageIO busy. It is attached as it is.
+    @Test func `an image made to keep ImageIO busy is saved at once`() throws {
+        try withTemporaryDirectory { folder in
+            for (data, pathExtension) in try [(CraftedPictures.pngWithSlowMetadata(), "png"), (CraftedPictures.tiff(pages: 100_000), "tiff")] {
+                let file = try CraftedPictures.expectAtOnce {
+                    try ComposerPasteboard.writeImage(data, named: "Pasted Image", in: SessionFiles(root: folder))
+                }
+                #expect(file.pathExtension == pathExtension)
+                #expect(try Data(contentsOf: file) == data)
+            }
+        }
     }
 
     @Test(arguments: [Data("not an image".utf8), Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])])
-    func `data that is no decodable image is not saved`(data: Data) {
-        #expect(throws: ComposerPasteboard.ImageError.self) {
-            try ComposerPasteboard.writeImage(data)
+    func `data that is no decodable image is not saved`(data: Data) throws {
+        try withTemporaryDirectory { folder in
+            #expect(throws: ComposerPasteboard.ImageError.self) {
+                try ComposerPasteboard.writeImage(data, named: "Pasted Image", in: SessionFiles(root: folder))
+            }
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(files.isEmpty)
         }
     }
 }

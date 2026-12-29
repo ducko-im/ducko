@@ -73,7 +73,7 @@ public struct RegistrationCaptcha: Sendable {
         let contentIDs = images.compactMap { $0.uri.lowercased().hasPrefix("cid:") ? String($0.uri.dropFirst(4)) : nil }
         for contentID in contentIDs {
             guard let data = bitsOfBinary.first(where: { $0.cid == contentID }),
-                  let format = CaptchaImageFormat(signatureOf: data.bytes), format.mimeType == mediaType(of: data.type)
+                  let format = CaptchaImageFormat(signatureOf: data.bytes), format.mimeType == data.type.bareMediaType
             else { continue }
             return .inline(Data(data.bytes), format: format)
         }
@@ -81,11 +81,6 @@ public struct RegistrationCaptcha: Sendable {
             return .link(link)
         }
         return contentIDs.isEmpty ? nil : .unavailable
-    }
-
-    /// A MIME type's type and subtype, lowercased and without the parameters XEP-0231 lets it carry.
-    private static func mediaType(of mimeType: String) -> String {
-        String(mimeType.prefix { $0 != ";" }).trimmingCharacters(in: .whitespaces).lowercased()
     }
 
     // MARK: - Satisfiability

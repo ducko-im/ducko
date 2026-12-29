@@ -163,7 +163,13 @@ func accountSecurityText(_ account: Account) -> String {
 
 /// The line the human-readable formatters print for a message that may not have been sent, with its text on one line.
 func unconfirmedSendLine(_ message: ChatMessage, in conversation: Conversation) -> String {
-    "\(ChatMessage.unconfirmedNotice) to \(conversation.chatAddress): \(message.previewText.collapsedToOneLine ?? "")"
+    "\(ChatMessage.unconfirmedNotice) to \(conversation.chatAddress): \(senderLineText(message).collapsedToOneLine ?? "")"
+}
+
+/// What a message's sender line says after the sender: the body as it is, a shared file's link included. A file received
+/// directly has no body, so the line names the file rather than reading as empty.
+func senderLineText(_ message: ChatMessage) -> String {
+    message.body.isEmpty ? message.previewText : message.body
 }
 
 /// `message` with its sender written as a room line names them: `room/nick` in a room, after `[PM]` in a room's private
@@ -409,7 +415,7 @@ func printsFromEvent(carbon message: XMPPMessage) -> Bool {
 }
 
 /// The attachments a message's sender line has not already named, each printed on a line of its own. An attachment
-/// whose URL is the body is named by the body, and the first attachment of an empty body by `previewText`.
+/// whose URL is the body is named by the body, and the first attachment of an empty body by `senderLineText`.
 func attachmentsBelowSenderLine(_ message: ChatMessage) -> [Attachment] {
     message.attachments.enumerated()
         .filter { index, attachment in attachment.url != message.body && !(message.body.isEmpty && index == 0) }

@@ -140,6 +140,10 @@ public final class FileTransferService {
         case fileReadFailed(String)
         case fileSaveFailed(String)
         case downloadFailed(String)
+        /// A download over its size limit, by its declared length or by the bytes that arrived.
+        case fileTooLarge
+        /// A download that could not start, since no file could be made for it on this Mac.
+        case downloadNotStored
         /// An encrypted file whose bytes do not open with the key its link carries.
         case decryptionFailed
         case offerNotFound
@@ -158,6 +162,8 @@ public final class FileTransferService {
             case let .fileReadFailed(reason): "Could not read the file: \(reason)"
             case let .fileSaveFailed(reason): "Could not save the file: \(reason)"
             case let .downloadFailed(reason): "Could not download the file: \(reason)"
+            case .fileTooLarge: "Could not download the file: The file is too large"
+            case .downloadNotStored: "Could not download the file: The download could not be stored"
             case .decryptionFailed: "Could not decrypt the file"
             case .offerNotFound: "The file offer is no longer waiting"
             case .noClient: notConnectedDescription
@@ -205,6 +211,8 @@ public final class FileTransferService {
         let name: String
         let size: Int64
         let mimeType: String
+        /// The file as the chat's record of an upload names it.
+        let sentFile: SentFile
 
         init(readingAttributesAt url: URL) throws(FileTransferError) {
             let attributes: [FileAttributeKey: Any]
@@ -221,6 +229,7 @@ public final class FileTransferService {
             self.name = url.lastPathComponent
             self.size = (attributes[.size] as? Int64) ?? 0
             self.mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            self.sentFile = SentFile(path: url.path, size: size, modificationDate: attributes[.modificationDate] as? Date ?? .distantPast)
         }
     }
 
@@ -315,12 +324,18 @@ public final class FileTransferService {
     /// The running attempt of each upload, by its row's id. An attempt removes its own entry once it ends.
     var uploadTasks: [UUID: Task<String, any Error>] = [:]
 
-    /// How an encrypted file's bytes are fetched before they are decrypted.
-    nonisolated let encryptedFileDownload: RemoteFileDownload
+    /// How pictures and encrypted files are fetched.
+    nonisolated let uncachedFileDownload: RemoteFileDownload
+    /// The pictures downloaded in this run.
+    public nonisolated let pictures: PictureStore
 
-    public init(downloadsDirectory: URL = .downloadsDirectory, encryptedFileDownload: @escaping RemoteFileDownload = FileTransferService.fetchEncryptedFile) {
+    public init(
+        downloadsDirectory: URL = .downloadsDirectory, sessionFiles: SessionFiles = SessionFiles(),
+        uncachedFileDownload: @escaping RemoteFileDownload = FileTransferService.fetchUncachedFile
+    ) {
         self.downloadsDirectory = downloadsDirectory
-        self.encryptedFileDownload = encryptedFileDownload
+        self.uncachedFileDownload = uncachedFileDownload
+        self.pictures = PictureStore(sessionFiles: sessionFiles, download: uncachedFileDownload)
     }
 
     // MARK: - Wiring
@@ -853,21 +868,11 @@ public final class FileTransferService {
 
     // MARK: - Received Files
 
-    /// Fetches a remote image and saves it the way an accepted transfer is saved: same folder, a free name rather than
-    /// an overwrite, and quarantined.
-    public func saveRemoteImage(from url: URL, named name: String) async throws -> URL {
-        try await Self.downloadRemoteFile(from: url, named: name, into: downloadsDirectory).fileURL
-    }
-
-    /// Decrypts the file `link` shares and saves it the way `saveDecryptedFile` does. Nothing is written when it cannot
-    /// be decrypted.
+    /// Decrypts the file `link` shares and saves it to the downloads folder. Nothing is written when it cannot be
+    /// decrypted.
     public nonisolated func saveEncryptedFile(_ link: EncryptedFileLink, named name: String) async throws -> URL {
-        try await saveDecryptedFile(decryptEncryptedFile(link), named: name)
-    }
-
-    /// Saves the bytes an encrypted file was decrypted to the way `saveRemoteImage` saves a fetched image.
-    public nonisolated func saveDecryptedFile(_ bytes: [UInt8], named name: String) async throws -> URL {
-        try await Self.saveReceivedFile(bytes, named: name, in: downloadsDirectory)
+        let data = try await decryptEncryptedFile(link)
+        return try Self.saveReceivedFile(data, named: name, in: downloadsDirectory)
     }
 
     // MARK: - Private: Jingle Transfer

@@ -28,10 +28,13 @@ public struct FilterContext: Sendable {
     /// Whether filters may rewrite the message body (e.g. emoticon→emoji). Passed `true` only for a text this device is
     /// about to send. Filters leave any other body as they were given it, and derive only the display-only `htmlBody`.
     public let allowBodyMutation: Bool
+    /// The addresses of the message's pictures, which are not previewed.
+    public let pictureAddresses: Set<URL>
 
-    public init(accountJID: BareJID, allowLinkPreviewFetches: Bool = true, allowBodyMutation: Bool = false) {
+    public init(accountJID: BareJID, allowLinkPreviewFetches: Bool = true, allowBodyMutation: Bool = false, pictureAddresses: Set<URL> = []) {
         self.accountJID = accountJID
         self.allowLinkPreviewFetches = allowLinkPreviewFetches
+        self.pictureAddresses = pictureAddresses
         self.allowBodyMutation = allowBodyMutation
     }
 }

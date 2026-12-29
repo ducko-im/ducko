@@ -119,6 +119,24 @@ extension ChatServiceReplyTests {
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
 
+        @Test
+        @MainActor
+        func `A reply to a shared file quotes the file's name`() async throws {
+            let harness = try await makeFilterHarness(modules: [ChatModule()], filters: [])
+            let conversation = try await seedPlaintextChat(harness)
+            let link = "https://upload.example.com/x7/photo.png"
+            let quoted = ChatMessage(
+                id: UUID(), conversationID: conversation.id, stanzaID: "c1", fromJID: contactJID.description, body: link,
+                timestamp: Date(), isOutgoing: false, isDelivered: false, isEdited: false, type: "chat", attachments: [Attachment(id: UUID(), url: link)]
+            )
+
+            try await harness.chatService.sendMessage("nice", in: conversation, replyingTo: quoted, accountID: harness.accountID)
+
+            let sent = try #require(await harness.transport.waitForSent { $0.contains("<reply") })
+            #expect(sent.contains("<body>&gt; photo.png\nnice</body>"))
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+
         /// The quote would carry the encrypted message's text in the clear. XEP-0461 leaves the quote out as an option.
         @Test(arguments: ConversationKind.allCases)
         @MainActor

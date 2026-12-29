@@ -35,6 +35,7 @@ struct ReceivingFileRow: View {
                 loadsIncomingImagesOnSight: false,
                 transferStatus: file.status,
                 sendState: nil,
+                sentFiles: [:],
                 stopTransfer: file.canStop ? { Task { await windowState.cancelTransfer(id: id) } } : nil
             )
 

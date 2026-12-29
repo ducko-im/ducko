@@ -18,13 +18,8 @@ struct MessageHoverAnchors {
 }
 
 extension View {
-    /// Has the message's hover bar stand beside this view. With `keepsImage`, a saved image within that reported itself
-    /// stays the one, since it can be narrower than the frame it is drawn in.
-    func messageHoverAnchor(keepsImage: Bool = false) -> some View {
-        transformAnchorPreference(key: MessageHoverAnchors.Key.self, value: .bounds) { anchors, bounds in
-            if !keepsImage || anchors.bubble == nil {
-                anchors.bubble = bounds
-            }
-        }
+    /// Has the message's hover bar stand beside this view.
+    func messageHoverAnchor() -> some View {
+        transformAnchorPreference(key: MessageHoverAnchors.Key.self, value: .bounds) { $0.bubble = $1 }
     }
 }

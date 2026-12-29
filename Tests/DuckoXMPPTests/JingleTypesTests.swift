@@ -311,11 +311,37 @@ enum JingleTypesTests {
             ("report.pdf ", "report.pdf"),
             ("a:b.txt", "a-b.txt"),
             ("invoice\u{202E}fdp.exe", "invoicefdp.exe"),
-            ("line\nbreak.txt", "linebreak.txt")
+            ("line\nbreak.txt", "linebreak.txt"),
+            ("line\u{2028}break\u{2029}.txt", "linebreak.txt"),
+            ("folder/\u{301}evil.txt", "evil.txt"),
+            ("folder\\\u{FE0F}evil.txt", "evil.txt"),
+            (".\u{301}hidden", "hidden"),
+            ("\u{200B}.\u{FE0F} \u{301}.hidden", "hidden"),
+            ("\u{301}\u{301}", "unnamed"),
+            ("\u{3164}\u{115F}\u{1160}\u{FFA0}", "unnamed"),
+            ("photo.jpg\u{3164}\u{3164}.app", "photo.jpg.app"),
+            ("\u{2764}\u{FE0F}.txt", "\u{2764}\u{FE0F}.txt"),
+            ("no\u{FFFF}thing\u{378}.txt", "nothing.txt"),
+            ("cafe\u{301}: menu.txt", "cafe\u{301}- menu.txt")
         ])
         func `sanitizeFileName keeps one visible file name`(input: String, expected: String) {
             let result = JingleFileDescription.sanitizeFileName(input)
-            #expect(result == expected)
+            #expect(Array(result.unicodeScalars) == Array(expected.unicodeScalars))
+        }
+
+        @Test func `sanitizeFileName cuts an overlong name and keeps a real extension`() {
+            let long = String(repeating: "a", count: 300)
+
+            #expect(JingleFileDescription.sanitizeFileName(long + ".tar.gz") == long.prefix(252) + ".gz")
+            #expect(JingleFileDescription.sanitizeFileName("b." + long) == "b." + long.prefix(253))
+        }
+
+        @Test func `sanitizeFileName keeps a few marks in a row, each time they start over`() {
+            let marks = String(repeating: "\u{301}\u{300}", count: 30000)
+
+            let result = JingleFileDescription.sanitizeFileName("a\(marks)b\u{301}.txt")
+
+            #expect(Array(result.unicodeScalars) == Array("a\(String(repeating: "\u{301}\u{300}", count: 5))b\u{301}.txt".unicodeScalars))
         }
 
         @Test

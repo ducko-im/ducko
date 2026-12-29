@@ -17,7 +17,7 @@ struct SaveFileREPLTests {
         let transcripts = MockTranscriptStore()
         let environment = AppEnvironment(
             store: MockPersistenceStore(), transcripts: transcripts, credentialStore: NullCredentialStore(),
-            downloadsDirectory: downloads, encryptedFileDownload: fixture.download
+            downloadsDirectory: downloads, uncachedFileDownload: fixture.download
         )
         let accountID = UUID()
         let conversation = try await environment.chatService.openConversation(jidString: "bob@example.com", accountID: accountID)

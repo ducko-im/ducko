@@ -4,7 +4,7 @@ import Foundation
 /// bounded first. LinkPresentation has by then decoded the page's picture itself, at its full size.
 package enum LinkPreviewPicture {
     /// The longest side of a preview's picture, which fills the end of a two-line card on Retina.
-    static let maxPixelSize = 240
+    package static let maxPixelSize = 240
     static let maxBytes = AvatarLimits.maxBytes
     /// Decoding takes time in proportion to the pixels, and a few megabytes of PNG can hold billions of them.
     static let maxSourcePixels = 50_000_000

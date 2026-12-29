@@ -23,6 +23,8 @@ struct DirectTransferHarness {
     let store: MockPersistenceStore
     let transcripts: MockTranscriptStore
     let transport: MockTransport
+    /// The service holds it weakly.
+    let presenceService: PresenceService
     let accountService: AccountService
     let accountID: UUID
     let conversation: Conversation
@@ -33,9 +35,13 @@ struct DirectTransferHarness {
     ///   - takesLinkOffers: Whether the account also takes the peer's links (XEP-0066), whose offers reach the service
     ///     like a file's.
     ///   - senderConfirmationWait: How long a finished send waits for the peer to confirm the file.
+    ///   - fileTranscripts: Stores the messages in place of `transcripts`, for tests of what a real store does with a file.
+    ///   - announcesFileTransfers: Whether the peer is online with a device that says it takes files, which a send without
+    ///     a named device looks for.
     static func connect(
         downloadsDirectory: URL = FileManager.default.temporaryDirectory, takesLinkOffers: Bool = false,
-        senderConfirmationWait: Duration = .milliseconds(100)
+        senderConfirmationWait: Duration = .milliseconds(100), fileTranscripts: FileTranscriptStore? = nil,
+        announcesFileTransfers: Bool = false
     ) async throws -> DirectTransferHarness {
         let store = MockPersistenceStore()
         let account = try Account(
@@ -47,14 +53,24 @@ struct DirectTransferHarness {
         let jingleModule = JingleModule(
             timing: JingleTiming(senderConfirmationWait: senderConfirmationWait, peerEndGrace: .milliseconds(100))
         )
-        let modules: [any XMPPModule] = takesLinkOffers ? [jingleModule, OOBModule()] : [jingleModule]
+        var modules: [any XMPPModule] = takesLinkOffers ? [jingleModule, OOBModule()] : [jingleModule]
+        if announcesFileTransfers {
+            await transport.answerDiscoInfo(of: testJIDString)
+            await transport.answerDiscoInfo(of: peerJID, features: [XMPPNamespaces.jingle, XMPPNamespaces.jingleFileTransfer])
+            modules += [ServiceDiscoveryModule(), CapsModule()]
+        }
         let accountService = makeAccountService(store: store, clientFactory: MockXMPPClientFactory(transport: transport, modules: modules))
         try await accountService.loadAccounts()
         let service = FileTransferService(downloadsDirectory: downloadsDirectory)
         service.setAccountService(accountService)
         let transcripts = MockTranscriptStore()
-        let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
+        let chatService = ChatService(store: store, transcripts: fileTranscripts ?? transcripts, filterPipeline: MessageFilterPipeline())
         service.setChatService(chatService)
+        let presenceService = PresenceService()
+        if announcesFileTransfers {
+            presenceService.setAccountService(accountService)
+            service.setPresenceService(presenceService)
+        }
         let failureEvents = EventLog()
         accountService.onEvent = { [weak service] event, accountID in
             if case .jingleFileTransferReceived = event { service?.handleJingleEvent(event, accountID: accountID) }
@@ -67,9 +83,13 @@ struct DirectTransferHarness {
             id: UUID(), accountID: account.id, jid: #require(BareJID.parse("bob@example.com")), type: .chat,
             isMuted: false, unreadCount: 0, createdAt: Date()
         )
+        if announcesFileTransfers {
+            let presence = try XMPPEvent.presenceUpdated(from: .full(#require(FullJID.parse(peerJID))), presence: XMPPPresence())
+            await presenceService.handleEvent(presence, accountID: account.id)
+        }
         return DirectTransferHarness(
             service: service, chatService: chatService, store: store, transcripts: transcripts, transport: transport,
-            accountService: accountService, accountID: account.id, conversation: conversation, connectTask: connectTask,
+            presenceService: presenceService, accountService: accountService, accountID: account.id, conversation: conversation, connectTask: connectTask,
             failureEvents: failureEvents
         )
     }
@@ -224,7 +244,7 @@ struct DirectTransferHarness {
 
     func tearDown() async {
         // The service holds its chat service weakly, so the harness keeps it alive until here.
-        withExtendedLifetime(chatService) {}
+        withExtendedLifetime((chatService, presenceService)) {}
         connectTask.cancel()
         await accountService.disconnectAll()
     }

@@ -254,18 +254,49 @@ public struct JingleFileDescription: Sendable, Hashable {
         return description
     }
 
+    /// The most scalars a file name keeps. The file system's own limit counts UTF-16 units, so a name can need another cut
+    /// before it is stored.
+    private static let maxFileNameLength = 255
+    /// The longest extension that an overlong name keeps when it is cut.
+    private static let maxFileExtensionLength = 64
+    /// The most marks a file name keeps in a row. No language stacks as many. APFS refuses a name with more than 31, counted
+    /// after decomposition, which can make several of one.
+    private static let maxMarksInARow = 10
+
     /// Reduces a peer's filename to one visible file name (XEP-0234 §9). Path components are stripped so the file can't land
-    /// outside its directory, and leading dots, control and format characters are dropped so it can't be hidden or disguised.
+    /// outside its directory. Leading dots, line breaks, control and format characters, invisible letters, and unassigned code
+    /// points are dropped so it can't be hidden or disguised.
+    ///
+    /// It goes by scalars: a mark after a slash or a dot forms one `Character` with it, which no longer equals either.
     public static func sanitizeFileName(_ name: String) -> String {
-        let lastComponent = name.split { $0 == "/" || $0 == "\\" }.last ?? ""
-        let visible = lastComponent.replacing(":", with: "-").filter { character in
-            !character.unicodeScalars.contains { [.control, .format].contains($0.properties.generalCategory) }
+        let lastComponent = name.unicodeScalars.split { $0 == "/" || $0 == "\\" }.last ?? []
+        var visible: [Unicode.Scalar] = []
+        var marksInARow = 0
+        for scalar in lastComponent {
+            switch scalar.properties.generalCategory {
+            case .control, .format, .unassigned, .lineSeparator, .paragraphSeparator:
+                continue
+            case .nonspacingMark, .spacingMark, .enclosingMark:
+                marksInARow += 1
+                // Without a character before it, a mark would join whatever the name is put after.
+                if visible.isEmpty || marksInARow > maxMarksInARow { continue }
+            default:
+                // Such as the Hangul fillers.
+                if scalar.properties.isDefaultIgnorableCodePoint { continue }
+                marksInARow = 0
+                if visible.isEmpty, scalar == "." || scalar.properties.isWhitespace { continue }
+            }
+            visible.append(scalar == ":" ? "-" : scalar)
         }
-        var result = String(visible.drop { $0 == "." || $0.isWhitespace })
-        while result.last?.isWhitespace == true {
-            result.removeLast()
+        if visible.count > maxFileNameLength {
+            let extensionLength = visible.lastIndex(of: ".").map { visible.count - $0 } ?? 0
+            let endingLength = extensionLength <= maxFileExtensionLength ? extensionLength : 0
+            visible.removeSubrange(maxFileNameLength - endingLength ..< visible.count - endingLength)
         }
-        return result.isEmpty ? "unnamed" : result
+        while visible.last?.properties.isWhitespace == true {
+            visible.removeLast()
+        }
+        return visible.isEmpty ? "unnamed" : String(String.UnicodeScalarView(visible))
     }
 }
 

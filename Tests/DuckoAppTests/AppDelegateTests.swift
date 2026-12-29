@@ -125,6 +125,22 @@ enum AppDelegateTests {
 
         @Test
         @MainActor
+        func `performShutdown removes the files kept for this run`() async throws {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let environment = AppEnvironment(
+                store: EmptyPersistenceStore(), transcripts: FileTranscriptStore(baseDirectory: root.appending(path: "Transcripts")),
+                credentialStore: InMemoryCredentialStore(), sessionFiles: SessionFiles(root: root)
+            )
+            let folder = try environment.sessionFiles.makeFolder()
+
+            await AppDelegate.performShutdown(environment)
+
+            #expect(!FileManager.default.fileExists(atPath: folder.deletingLastPathComponent().path))
+        }
+
+        @Test
+        @MainActor
         func `disconnectDeadline matches the documented bound`() {
             // Locks down the 3 s budget cited in `AppDelegate`'s comment so
             // a contributor who tightens or loosens it does so deliberately.

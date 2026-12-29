@@ -96,6 +96,13 @@ struct MessageLinksTests {
         #expect(String(MessageLinks.hidingLink(to: previewed, in: text).characters) == rest)
     }
 
+    /// As when the first link is a picture shown in the message, which has no preview.
+    @Test func `the previewed link goes when it is not the first one`() {
+        let text = MessageLinks.linked("https://example.com/photo.png\n\(Self.page)")
+
+        #expect(String(MessageLinks.hidingLink(to: Self.page, in: text).characters) == "https://example.com/photo.png")
+    }
+
     @Test(arguments: [
         "see \(page)",
         "see: \(page)\n",

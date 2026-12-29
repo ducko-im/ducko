@@ -23,7 +23,7 @@ public final class ChatWindowState {
 
     /// Where the transcript is scrolled to. Kept here so the tab has its place back when it is selected again.
     let scroller = TranscriptScroller()
-    let remoteImageConsent = RemoteImageConsent()
+    let transcriptAttachments = TranscriptAttachments()
     let reactions: ChatReactions
 
     var isAtNewest: Bool {
@@ -273,6 +273,13 @@ public final class ChatWindowState {
         publish(messages: window, fetchedNotes: notes)
     }
 
+    /// Saves the message's shared files to the downloads folder. The send error lists those that failed.
+    func saveToDownloads(_ message: ChatMessage) async {
+        if let failure = await message.saveSharedFiles(besides: transcriptAttachments.sentFiles, with: environment.fileTransferService) {
+            lastSendError = failure
+        }
+    }
+
     /// Takes a failed upload's bubble out of the chat.
     func removeTransfer(id: UUID) {
         environment.fileTransferService.removeUpload(id: id)
@@ -424,6 +431,7 @@ public final class ChatWindowState {
         let fetchedNotes = await chatService.fetchNotes(for: conversationID, since: reloaded.first?.timestamp)
         let loadedIDs = Set(messages.map(\.id))
         await loadStoredPreviews(for: reloaded.filter { !loadedIDs.contains($0.id) })
+        let sentFiles = await reloaded.currentSentFiles()
 
         // Older pages and scrolling interleave at every wait above. The window is therefore put together only now,
         // from the state as it is, with nothing waited for until it is published. An answered line goes in that same step.
@@ -444,6 +452,7 @@ public final class ChatWindowState {
         if let newStart, !window.contains(where: { $0.id == newStart }) {
             window = reloaded
         }
+        transcriptAttachments.noteSentFiles(sentFiles, of: reloaded)
         publish(messages: window.map { olderReactedTo[$0.id] ?? $0 }, fetchedNotes: fetchedNotes)
         // In one step with the messages, so the view goes to the line at once.
         if let newStart, newStart != newMessagesStart {
@@ -741,6 +750,7 @@ public final class ChatWindowState {
                 for: conversationID, since: older.page.first?.timestamp ?? older.anchor?.timestamp
             )
             await loadStoredPreviews(for: older.page)
+            await transcriptAttachments.noteSentFiles(older.page.currentSentFiles(), of: older.page)
             lastLoadHistoryError = nil
             scroller.performWhenAtRest { [weak self] in
                 self?.insert(older, fetchedNotes: fetchedNotes)
@@ -963,22 +973,22 @@ public final class ChatWindowState {
     /// of the link detector, which building the rows would otherwise repeat for every loaded message.
     @ObservationIgnored private var previewURLs: [UUID: (body: String, url: String?)] = [:]
 
-    /// A body that only repeats an attachment's link has no preview: fetching one would request the file on sight,
-    /// which is the attachment's decision to make. A reply is taken without its quote, whose link belongs to the message
-    /// it answers.
+    /// A body that only repeats an attachment's link has no preview: fetching one would request the file on sight, which is the
+    /// attachment's decision to make. For the same reason, a link to one of the message's pictures has none within other text.
+    /// A reply is taken without its quote, whose link belongs to the message it answers.
     private func previewURL(of message: ChatMessage) -> String? {
         let message = message.hidingReplyFallback()
         if let known = previewURLs[message.id], known.body == message.body { return known.url }
-        let url = message.bodyIsAttachmentLink ? nil : Self.extractFirstURL(from: message.body)
+        let url = message.bodyIsAttachmentLink ? nil : Self.previewableURL(in: message.body, besides: message.attachments.pictureAddresses)
         previewURLs[message.id] = (message.body, url)
         return url
     }
 
-    private static func extractFirstURL(from body: String) -> String? {
+    private static func previewableURL(in body: String, besides pictures: Set<URL>) -> String? {
         let range = NSRange(body.startIndex..., in: body)
         return MessageLinks.detector.matches(in: body, range: range).lazy
             .compactMap(\.url)
-            .first(where: \.isPreviewable)?
+            .firstPreviewable(besides: pictures)?
             .absoluteString
     }
 
@@ -1025,22 +1035,6 @@ public final class ChatWindowState {
             sendsAttachmentsDirectly = false
         }
         pendingAttachments.append(draft)
-    }
-
-    func loadFileURL(from provider: NSItemProvider) {
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
-            let url: URL? = if let data = item as? Data {
-                URL(dataRepresentation: data, relativeTo: nil)
-            } else if let nsURL = item as? URL {
-                nsURL
-            } else {
-                nil
-            }
-            guard let url else { return }
-            Task { @MainActor in
-                self.addAttachment(url: url)
-            }
-        }
     }
 
     func removeAttachment(id: UUID) {

@@ -69,7 +69,7 @@ struct LinkPreviewCard: View {
         }
         .background { openButton }
         .task(id: preview.imageData) {
-            picture = preview.imageData.flatMap(NSImage.init(data:))
+            picture = preview.imageData.flatMap { AvatarImageDecoder.decode($0, maxPixelSize: LinkPreviewPicture.maxPixelSize) }
         }
     }
 

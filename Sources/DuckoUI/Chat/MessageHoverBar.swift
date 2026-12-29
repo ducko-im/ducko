@@ -77,7 +77,7 @@ struct MessageHoverBar: View {
             .tooltip("Reply")
             .accessibilityLabel("Reply")
             .accessibilityIdentifier("message-hover-reply")
-        case .copy, .revealInFinder, .edit, .retract, .moderate:
+        case .copy, .revealInFinder, .saveToDownloads, .edit, .retract, .moderate:
             EmptyView()
         }
     }

@@ -32,7 +32,7 @@ struct ImageGridRowTests {
         return ImageGridRow(grid: TranscriptRow.ImageGrid(tiles: tiles), windowState: windowState)
             .fixedSize()
             .environment(environment)
-            .environment(RemoteImageConsent())
+            .environment(TranscriptAttachments())
     }
 
     @Test(arguments: [0, 1])

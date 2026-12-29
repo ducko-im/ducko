@@ -14,7 +14,7 @@ private final class ListHarness {
         styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: true
     )
     let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
-    let consent = RemoteImageConsent()
+    let consent = TranscriptAttachments()
     var restsShortContentAtEnd = true
     var bottomPadding: CGFloat = 0
     var showsJumpToNewest = true
@@ -27,7 +27,7 @@ private final class ListHarness {
 
     func show(_ rows: [TranscriptRow], scroller: TranscriptScroller) {
         coordinator.update(TranscriptListInputs(
-            rows: rows, scroller: scroller, context: context, remoteImageConsent: consent, environment: environment,
+            rows: rows, scroller: scroller, context: context, transcriptAttachments: consent, environment: environment,
             accessibilityIdentifier: "message-list", restsShortContentAtEnd: restsShortContentAtEnd, bottomPadding: bottomPadding, showsJumpToNewest: showsJumpToNewest,
             onNearOldest: { [unowned self] in nearOldestCalls += 1 }
         ))

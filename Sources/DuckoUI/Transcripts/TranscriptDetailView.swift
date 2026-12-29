@@ -27,6 +27,13 @@ struct TranscriptDetailView: View {
         }
         .navigationTitle(state.shownTitle ?? "Chat History")
         .navigationSubtitle(subtitle)
+        // The text already names each file and why it failed, so the alert has no message of its own.
+        .alert(state.transcriptAttachments.saveError ?? "", isPresented: Binding(
+            get: { state.transcriptAttachments.saveError != nil },
+            set: { if !$0 { state.transcriptAttachments.dismissSaveError() } }
+        )) {
+            Button("OK") {}
+        }
     }
 
     // MARK: - Day List
@@ -69,7 +76,8 @@ struct TranscriptDetailView: View {
                 currentSearchResult: state.currentMatchID
             ),
             transfers: environment.fileTransferService.activeTransfers,
-            liveSendState: { environment.chatService.liveSendState(messageID: $0) }
+            liveSendState: { environment.chatService.liveSendState(messageID: $0) },
+            sentFiles: state.transcriptAttachments.sentFiles
         )
     }
 
@@ -98,7 +106,7 @@ struct TranscriptDetailView: View {
                 rows: rows,
                 scroller: state.scroller,
                 context: .history,
-                remoteImageConsent: state.remoteImageConsent,
+                transcriptAttachments: state.transcriptAttachments,
                 bottomPadding: 16
             )
             .overlay {

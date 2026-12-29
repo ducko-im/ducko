@@ -52,6 +52,12 @@ custom_rules:
     included: "Sources/.*\\.swift"
     regex: '\bProgressView\s*\([^)\n]*\bvalue\s*:'
     message: "A determinate ProgressView hangs the app while an accessibility client watches the window. Use ProgressBar (Sources/DuckoUI/Shared/ProgressBar.swift)."
+  appkit_picture_reading:
+    name: Picture Read by AppKit
+    included: "Sources/.*\\.swift"
+    regex: '\bNSImage(?:\s*\.\s*init)?\s*\(\s*(?:contentsOf|contentsOfFile|data|dataIgnoringOrientation|byReferencing|byReferencingFile)\s*:'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "NSImage also draws an SVG, even one named as another format, and an SVG can hang the app. Read pictures with PictureThumbnail or PictureDecoder."
   # The module boundaries. SwiftPM can compile an import of a module that is only reachable through another target, so
   # the build does not catch every forbidden one.
   duckoxmpp_module_imports:

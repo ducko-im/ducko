@@ -50,7 +50,6 @@ public final class EncryptedFileFixture: Sendable {
             )
             recorded.withLock { $0.append(fetch) }
             try Data(encrypted).write(to: fileURL)
-            return Int64(encrypted.count)
         }
     }
 }

@@ -31,8 +31,7 @@ struct ANSIFormatter: CLIFormatter {
         } else if message.body.hasPrefix("/me ") {
             "* \(displayJID) \(message.body.dropFirst(4))"
         } else {
-            // A received file has no text of its own, so the sender line names the file rather than reading as empty.
-            "\(message.fromJID): \(styledBody(message.previewText))"
+            "\(message.fromJID): \(styledBody(senderLineText(message)))"
         }
         var line = "\(Color.dim)[\(timestamp)]\(Color.reset) \(color)\(direction) \(body)\(Color.reset)"
         if message.isEncrypted {

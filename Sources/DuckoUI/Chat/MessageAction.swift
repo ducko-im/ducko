@@ -1,4 +1,5 @@
 import DuckoCore
+import Foundation
 
 /// What the user can do with a message, in the order its menu lists it.
 enum MessageAction: CaseIterable {
@@ -6,14 +7,17 @@ enum MessageAction: CaseIterable {
     case reply
     case react
     case revealInFinder
+    case saveToDownloads
     case edit
     case retract
     /// Removes someone else's message from a room.
     case moderate
 
     /// The actions that apply to `message`, all of which its right-click menu lists. `canReact` and `isModerator` say what
-    /// the chat allows the user.
-    static func applying(to message: ChatMessage, canReact: Bool, isGroupchat: Bool, isModerator: Bool) -> [Self] {
+    /// the chat allows the user, and `sentFiles` holds the files the user uploaded that stand for their links.
+    static func applying(
+        to message: ChatMessage, sentFiles: [UUID: SentFile], canReact: Bool, isGroupchat: Bool, isModerator: Bool
+    ) -> [Self] {
         allCases.filter { action in
             switch action {
             case .copy:
@@ -23,7 +27,9 @@ enum MessageAction: CaseIterable {
             case .react:
                 canReact
             case .revealInFinder:
-                message.attachments.contains { $0.localFileURL != nil }
+                message.hasLocalFile(among: sentFiles)
+            case .saveToDownloads:
+                !message.downloadableAttachments(besides: sentFiles).isEmpty
             case .edit:
                 message.isEditable
             case .retract:

@@ -11,7 +11,7 @@ struct MessageListView: View {
             rows: rows,
             scroller: windowState.scroller,
             context: .chat(windowState),
-            remoteImageConsent: windowState.remoteImageConsent,
+            transcriptAttachments: windowState.transcriptAttachments,
             accessibilityIdentifier: "message-list",
             restsShortContentAtEnd: true,
             bottomPadding: 8,
@@ -62,7 +62,8 @@ struct MessageListView: View {
                 isRunning: { environment.fileTransferService.isTransferRunning(id: $0) }
             ),
             liveSendState: { environment.chatService.liveSendState(messageID: $0) },
-            linkPreview: { windowState.linkPreview(for: $0) }
+            linkPreview: { windowState.linkPreview(for: $0) },
+            sentFiles: windowState.transcriptAttachments.sentFiles
         )
     }
 }

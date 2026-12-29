@@ -3,40 +3,72 @@ import DuckoCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Cuts a picture off at its frame, for the eye and for clicks, which would otherwise land on it beside what is drawn.
+private struct CroppedPicture: ViewModifier {
+    var cornerRadius: CGFloat = 8
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(.rect(cornerRadius: cornerRadius))
+            .contentShape(.rect)
+    }
+}
+
 struct AttachmentView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Environment(RemoteImageConsent.self) private var remoteImageConsent
+    @Environment(TranscriptAttachments.self) private var transcriptAttachments
     let attachment: Attachment
     let isOutgoing: Bool
     /// Whether a received remote image is fetched without the viewer asking for it.
     let loadsIncomingImageOnSight: Bool
+    /// The file the user uploaded, or nil when it can't stand for what was sent.
+    private let sentFile: SentFile?
     /// Whether an image fills the frame it is given, cropped, as a tile of a grid does, rather than being shown whole.
     private let fillsFrame: Bool
-    /// The encrypted file the attachment shares (XEP-0454), which is decrypted here and never handed to a browser.
-    private let encryptedFile: EncryptedFileLink?
+    /// What the attachment's link leads to. An encrypted file (XEP-0454) is decrypted here and never handed to a browser.
+    private let remoteFile: RemoteFile?
     @State private var showQuickLook = false
-    @State private var showSheet = false
     @State private var isHovering = false
-    /// Where an encrypted file opened from this card was saved.
-    @State private var savedEncryptedFileURL: URL?
-    @State private var isOpeningEncryptedFile = false
+    /// The file Quick Look shows for an attachment that has none on this Mac: a downloaded picture, or where an encrypted
+    /// file opened from this card was saved.
+    @State private var openedFileURL: URL?
+    @State private var isOpening = false
     @State private var encryptedFileFailure: String?
 
     /// `isInEncryptedMessage` says whether the message holding the attachment came encrypted. Only such a message can
-    /// share an encrypted file: the same link sent in the clear is inert, since the server could read its key.
+    /// share an encrypted file.
     init(
-        attachment: Attachment, isOutgoing: Bool, loadsIncomingImageOnSight: Bool, isInEncryptedMessage: Bool, fillsFrame: Bool = false
+        attachment: Attachment, isOutgoing: Bool, loadsIncomingImageOnSight: Bool, isInEncryptedMessage: Bool, sentFile: SentFile?,
+        fillsFrame: Bool = false
     ) {
         self.attachment = attachment
         self.isOutgoing = isOutgoing
         self.loadsIncomingImageOnSight = loadsIncomingImageOnSight
+        self.sentFile = sentFile
         self.fillsFrame = fillsFrame
-        self.encryptedFile = isInEncryptedMessage ? EncryptedFileLink(link: attachment.url) : nil
+        self.remoteFile = attachment.remoteFile(isInEncryptedMessage: isInEncryptedMessage)
     }
 
-    /// Your own image is a link you chose, so fetching it tells nobody anything new.
-    private var showsRemoteImage: Bool {
-        isOutgoing || loadsIncomingImageOnSight || remoteImageConsent.isRequested(attachment.id)
+    /// The file on this Mac: one that was received or sent directly, or the one the user uploaded.
+    private var localFileURL: URL? {
+        attachment.localFileURL ?? sentFile?.url
+    }
+
+    private var encryptedFile: EncryptedFileLink? {
+        guard case let .encrypted(link) = remoteFile?.source else { return nil }
+        return link
+    }
+
+    private var pictureSource: TranscriptAttachments.PictureSource? {
+        if let file = attachment.localFileURL { return .local(file) }
+        return sentFile.map { .sent($0) } ?? remoteFile.map { .remote($0) }
+    }
+
+    /// Whether the picture is drawn, rather than waiting for the viewer's click. Rendering a peer's link on sight would
+    /// fetch it, telling the sender the recipient's address and the moment they read the message, so unless told
+    /// otherwise the viewer asks first. Your own image is a link you chose, so fetching it tells nobody anything new.
+    private var showsPicture: Bool {
+        localFileURL != nil || isOutgoing || loadsIncomingImageOnSight || transcriptAttachments.isRequested(attachment.id)
     }
 
     nonisolated static let maxImageSize: CGFloat = 240
@@ -50,191 +82,200 @@ struct AttachmentView: View {
             }
         }
         .background {
-            if localFileURL != nil || encryptedFile != nil {
-                QuickLookPreview(fileURL: localFileURL ?? savedEncryptedFileURL, isPresented: $showQuickLook)
+            if localFileURL != nil || encryptedFile != nil || (attachment.isImage && remoteFile != nil) {
+                QuickLookPreview(fileURL: localFileURL ?? openedFileURL, isPresented: $showQuickLook)
             }
         }
         .onHover { isHovering = $0 }
-        .sheet(isPresented: $showSheet) {
-            ImagePreviewSheet(attachment: attachment, decryptedImage: decryptedImage)
-        }
         .containerAccessibilityIdentifier("attachment-view")
     }
 
-    /// A saved file opens the system Quick Look panel. A remote image that is not shown yet is fetched by the first
-    /// tap, and one that is shown opens the in-app sheet. An encrypted image opens the sheet once it is decrypted, and
-    /// a tap on one that failed tries again.
-    private func openPreview() {
-        if localFileURL != nil {
-            showQuickLook = true
-        } else if attachment.isImage, let encryptedFile {
-            if !showsRemoteImage {
-                remoteImageConsent.request(attachment.id)
-            } else if decryptedImage != nil {
-                showSheet = true
-            } else if case .failed = remoteImageConsent.encryptedImage(attachment.id) {
-                Task { await loadEncryptedImage(encryptedFile) }
-            }
-        } else if attachment.isImage, attachment.remoteURL != nil, !showsRemoteImage {
-            remoteImageConsent.request(attachment.id)
-        } else if attachment.isImage {
-            showSheet = true
-        }
+    // MARK: - Pictures
+
+    /// What loading the picture depends on, so it starts once the picture is to be shown, when the cache let go of it, and
+    /// when it is to come from the link after all.
+    private struct PictureLoad: Equatable {
+        let isNeeded: Bool
+        let sentFile: SentFile?
     }
 
     private var imageAttachment: some View {
         Group {
             if fillsFrame {
                 Color.clear
-                    .overlay {
-                        if let localFileURL {
-                            filledLocalImage(localFileURL)
-                        } else {
-                            remoteImage
-                        }
-                    }
-                    .clipped()
-                    // A cropped image still takes clicks where it spills over, which would land on the next tile.
-                    .contentShape(.rect)
-                    .task(id: showsRemoteImage) { await loadEncryptedImageIfShown() }
-            } else if let localFileURL {
-                localImage(localFileURL)
-                    // Aligned to the message's own side: the cap is a maximum, so a smaller image would otherwise
-                    // float in the middle of the capped frame.
-                    .frame(maxWidth: Self.maxImageSize, maxHeight: Self.maxImageSize, alignment: isOutgoing ? .trailing : .leading)
+                    .overlay { picture }
+                    // A grid rounds its own outer corners.
+                    .modifier(CroppedPicture(cornerRadius: 0))
+            } else if let localFileURL, let size = transcriptAttachments.size(ofLocalPicture: localFileURL, for: attachment.id) {
+                localPicture(size: size)
             } else {
-                // One frame whatever a remote image's state, so its row keeps its height while the image waits for
-                // a click, loads, or fails. The image has no size to read until it has loaded.
+                // One frame whatever a remote image's state, so its row keeps its height while the image waits for a click,
+                // loads, or fails. Its size is not known until it has loaded. A file on this Mac gets the same frame when its
+                // size can't be read.
                 Color.clear
                     .aspectRatio(4 / 3, contentMode: .fit)
                     .frame(maxWidth: Self.maxImageSize)
-                    .overlay { remoteImage }
-                    .task(id: showsRemoteImage) { await loadEncryptedImageIfShown() }
+                    .overlay { picture }
+                    .modifier(CroppedPicture())
             }
         }
-        // A grid rounds its own outer corners.
-        .clipShape(.rect(cornerRadius: fillsFrame ? 0 : 8))
-        .onTapGesture { openPreview() }
+        .overlay {
+            if isOpening { ProgressView() }
+        }
+        .task(id: PictureLoad(isNeeded: showsPicture && transcriptAttachments.needsLoading(attachment.id), sentFile: sentFile)) {
+            if showsPicture, transcriptAttachments.needsLoading(attachment.id) { loadPicture() }
+        }
+        .onTapGesture { openPicture() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(attachment.displayFileName)
+        .accessibilityValue(pictureStatus)
+        .accessibilityAddTraits(pictureSource == nil ? .isImage : [.isImage, .isButton])
+        .accessibilityAction { openPicture() }
+        .accessibilityIdentifier(showsPicture || pictureSource == nil ? "attachment-picture" : "attachment-load-image")
         .overlay(alignment: .topTrailing) {
-            if let localFileURL, isHovering {
-                revealButton(localFileURL)
+            if isHovering, hasRoomForRevealButton {
+                revealButton
                     .padding(6)
             }
         }
     }
 
-    @ViewBuilder
-    private var remoteImage: some View {
-        if encryptedFile != nil {
-            encryptedImage
-        } else if let imageURL = attachment.remoteURL {
-            // Rendering a peer's URL on sight would fetch it, telling the sender the recipient's address and the
-            // moment they read the message, so unless told otherwise the viewer asks first.
-            if showsRemoteImage {
-                AsyncImage(url: imageURL) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .accessibilityLabel(attachment.displayFileName)
-                    case .failure:
-                        imagePlaceholder(systemName: "photo.badge.exclamationmark")
-                    case .empty:
-                        imagePlaceholder(systemName: "photo")
-                            .overlay { ProgressView() }
-                    @unknown default:
-                        imagePlaceholder(systemName: "photo")
-                    }
-                }
-            } else {
-                imagePlaceholder(systemName: "photo.badge.arrow.down")
-                    .accessibilityIdentifier("attachment-load-image")
-            }
-        } else {
-            imagePlaceholder(systemName: "photo")
+    private func loadPicture() {
+        guard let pictureSource else { return }
+        transcriptAttachments.loadPicture(attachment.id, from: pictureSource, in: environment.fileTransferService.pictures)
+    }
+
+    /// Opens the picture in Quick Look, or first fetches one that waits for the click. One that failed is tried again, and one
+    /// that is loading takes no click. A file received or sent directly opens whatever became of its picture.
+    private func openPicture() {
+        if attachment.localFileURL != nil {
+            if case .failed = transcriptAttachments.picture(attachment.id) { loadPicture() }
+            showQuickLook = true
+            return
+        }
+        guard pictureSource != nil, !isOpening else { return }
+        guard showsPicture else {
+            transcriptAttachments.request(attachment.id)
+            return
+        }
+        switch transcriptAttachments.picture(attachment.id) {
+        case .loading, nil: return
+        case .failed: loadPicture()
+        case .loaded, .tooLargeToShow: openShownPicture()
         }
     }
 
-    /// An encrypted image, shown from the bytes decrypted in memory under the same consent as a remote image. It is
-    /// never written to disk to be shown.
+    private func openShownPicture() {
+        isOpening = true
+        let store = environment.fileTransferService.pictures
+        Task {
+            defer { isOpening = false }
+            if await transcriptAttachments.currentLocalFile(of: attachment) == nil {
+                guard let remoteFile else { return }
+                do {
+                    openedFileURL = try await store.openableFile(for: remoteFile)
+                } catch {
+                    transcriptAttachments.failPicture(attachment.id, error)
+                    return
+                }
+            }
+            showQuickLook = true
+        }
+    }
+
+    /// The picture as it fills the frame it is given, or what stands in for it.
     @ViewBuilder
-    private var encryptedImage: some View {
-        if showsRemoteImage {
-            switch remoteImageConsent.encryptedImage(attachment.id) {
-            case let .loaded(decrypted):
-                Image(nsImage: decrypted.image)
-                    .resizable()
-                    .scaledToFill()
-                    .accessibilityLabel(attachment.displayFileName)
+    private var picture: some View {
+        if let thumbnail = transcriptAttachments.thumbnail(attachment.id) {
+            filling(thumbnail)
+        } else if pictureSource == nil {
+            imagePlaceholder(systemName: "photo")
+        } else if !showsPicture {
+            imagePlaceholder(systemName: "photo.badge.arrow.down")
+        } else {
+            switch transcriptAttachments.picture(attachment.id) {
             case .failed:
                 imagePlaceholder(systemName: "photo.badge.exclamationmark")
-            case .loading, nil:
+            case .tooLargeToShow:
                 imagePlaceholder(systemName: "photo")
-                    .overlay { ProgressView() }
+            case .loading, .loaded, nil:
+                imagePlaceholder(systemName: nil)
             }
-        } else {
-            imagePlaceholder(systemName: "photo.badge.arrow.down")
-                .accessibilityIdentifier("attachment-load-image")
         }
     }
 
-    private var decryptedImage: DecryptedImage? {
-        guard case let .loaded(decrypted) = remoteImageConsent.encryptedImage(attachment.id) else { return nil }
-        return decrypted
+    private func filling(_ thumbnail: NSImage) -> some View {
+        Image(nsImage: thumbnail)
+            .resizable()
+            .scaledToFill()
     }
 
-    private func loadEncryptedImageIfShown() async {
-        guard showsRemoteImage, let encryptedFile else { return }
-        await loadEncryptedImage(encryptedFile)
+    /// What a picture that is not drawn waits for, or why it isn't.
+    private var pictureStatus: String {
+        guard pictureSource != nil, transcriptAttachments.thumbnail(attachment.id) == nil else { return "" }
+        guard showsPicture else { return "Not loaded" }
+        return switch transcriptAttachments.picture(attachment.id) {
+        case .failed: "Couldn't be loaded"
+        case .tooLargeToShow: "Too large to show"
+        case .loading, .loaded, nil: "Loading"
+        }
     }
 
-    private func loadEncryptedImage(_ file: EncryptedFileLink) async {
-        let service = environment.fileTransferService
-        await remoteImageConsent.loadEncryptedImage(attachment.id) { try await service.decryptEncryptedFile(file) }
+    /// A picture on this Mac, shown whole. Its frame follows the picture's own size, which is known before the picture is
+    /// decoded, so the row keeps its height while it loads.
+    private func localPicture(size: CGSize) -> some View {
+        let drawnSize = drawnSize(ofLocalPicture: size)
+        return Color.clear
+            .aspectRatio(size, contentMode: .fit)
+            .overlay { localPictureContent }
+            .modifier(CroppedPicture())
+            .alignmentGuide(.imageLeading) { $0[.leading] }
+            // No wider than the picture, since the Reveal in Finder button stands in the frame's corner.
+            .frame(maxWidth: drawnSize.width, maxHeight: drawnSize.height)
     }
 
-    /// A saved file is read from disk: `AsyncImage` fetches through URLSession, which does not load `file://` URLs, so
-    /// it would show its failure placeholder for every file this app itself saved.
+    /// A small picture is shown as it is rather than blown up to fill the frame.
+    private func drawnSize(ofLocalPicture size: CGSize) -> CGSize {
+        let scale = min(1, Self.maxImageSize / size.width, Self.maxImageSize / size.height)
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    /// The shortest side of a picture that Reveal in Finder leaves room to click on. A smaller one has it in its context menu.
+    private static let minSideWithRevealButton: CGFloat = 60
+
+    private var hasRoomForRevealButton: Bool {
+        guard let localFileURL else { return false }
+        guard !fillsFrame, let size = transcriptAttachments.size(ofLocalPicture: localFileURL, for: attachment.id) else { return true }
+        let drawnSize = drawnSize(ofLocalPicture: size)
+        return min(drawnSize.width, drawnSize.height) >= Self.minSideWithRevealButton
+    }
+
+    /// The thumbnail, or a plain fill while it loads, since a small picture has no room for a placeholder's symbol and name.
+    /// One that can't be shown gets the placeholder all the same, which says so.
     @ViewBuilder
-    private func localImage(_ url: URL) -> some View {
-        if let image = NSImage(contentsOf: url) {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFit()
-                .alignmentGuide(.imageLeading) { $0[.leading] }
-                .messageHoverAnchor()
-                .accessibilityLabel(attachment.displayFileName)
-                // Bounded by the image's own size as well as the cap, so a small one is shown as it is rather than
-                // blown up to fill the frame. A remote image has no size to read until it loads, so it only gets the cap.
-                .frame(maxWidth: min(image.size.width, Self.maxImageSize), maxHeight: min(image.size.height, Self.maxImageSize))
+    private var localPictureContent: some View {
+        if let thumbnail = transcriptAttachments.thumbnail(attachment.id) {
+            // The file can have been edited since its size was read.
+            filling(thumbnail)
         } else {
-            // The saved file was moved, deleted, or cannot be decoded.
-            imagePlaceholder(systemName: "photo.badge.exclamationmark")
-                .frame(minWidth: 120, maxWidth: Self.maxImageSize, minHeight: 80)
-                .fixedSize()
+            switch transcriptAttachments.picture(attachment.id) {
+            case .failed, .tooLargeToShow: picture
+            case .loading, .loaded, nil: Palette.bubble(isOutgoing: isOutgoing)
+            }
         }
     }
 
-    @ViewBuilder
-    private func filledLocalImage(_ url: URL) -> some View {
-        if let image = NSImage(contentsOf: url) {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
-                .accessibilityLabel(attachment.displayFileName)
-        } else {
-            imagePlaceholder(systemName: "photo.badge.exclamationmark")
-        }
-    }
-
-    /// Drawn as a bubble of its own, since an image-only message has none around it and a bare icon would float on the
-    /// chat background. A tile takes a file card's fill instead. The file's name is all that says what the image is
-    /// while it is not shown. Fills the frame it is given.
-    private func imagePlaceholder(systemName: String) -> some View {
+    /// Drawn as a bubble of its own, since an image-only message has none around it and a bare icon would float on the chat
+    /// background. The file's name is all that says what the image is while it is not shown. Without a symbol, a spinner takes
+    /// its place. Fills the frame it is given.
+    private func imagePlaceholder(systemName: String?) -> some View {
         VStack(spacing: 6) {
-            Image(systemName: systemName)
-                .font(.largeTitle)
+            if let systemName {
+                Image(systemName: systemName)
+                    .font(.largeTitle)
+            } else {
+                ProgressView()
+            }
 
             FileNameText(name: attachment.displayFileName)
                 .font(.caption)
@@ -245,6 +286,8 @@ struct AttachmentView: View {
         // A tile sits inside the bubble, so it takes a file card's fill to stand apart from it.
         .background(fillsFrame ? Palette.fileCard(isOutgoing: isOutgoing) : Palette.bubble(isOutgoing: isOutgoing), in: .rect(cornerRadius: fillsFrame ? 0 : 8))
     }
+
+    // MARK: - Files
 
     /// The narrowest card that shows its file symbol. A narrower one leaves the room to the name.
     private static let minWidthWithSymbol: CGFloat = 180
@@ -259,9 +302,9 @@ struct AttachmentView: View {
 
     private func fileCard(showsSymbol: Bool) -> some View {
         HStack(spacing: 8) {
-            if let localFileURL {
+            if localFileURL != nil {
                 Button {
-                    openPreview()
+                    openLocalFile()
                 } label: {
                     fileSummary(showsSymbol: showsSymbol)
                 }
@@ -271,7 +314,7 @@ struct AttachmentView: View {
                 // Shown by presence rather than by opacity: an invisible button still takes clicks and still answers
                 // to VoiceOver.
                 if isHovering {
-                    revealButton(localFileURL)
+                    revealButton
                 }
             } else {
                 fileSummary(showsSymbol: showsSymbol)
@@ -284,11 +327,11 @@ struct AttachmentView: View {
                             .font(.title3)
                     }
                     .buttonStyle(.plain)
-                    .disabled(isOpeningEncryptedFile)
+                    .disabled(isOpening)
                     .tooltip("Open")
                     .accessibilityLabel("Open")
                     .accessibilityIdentifier("encrypted-file-open-button")
-                } else if let remoteURL = attachment.remoteURL {
+                } else if case let .web(remoteURL) = remoteFile?.source {
                     Button {
                         NSWorkspace.shared.open(remoteURL)
                     } label: {
@@ -355,30 +398,33 @@ struct AttachmentView: View {
             .accessibilityHidden(true)
     }
 
-    private var localFileURL: URL? {
-        attachment.localFileURL
-    }
-
     private var encryptedFileStatus: String {
         if let encryptedFileFailure { return encryptedFileFailure }
-        return isOpeningEncryptedFile ? "Opening…" : "Encrypted file"
+        return isOpening ? "Opening…" : "Encrypted file"
+    }
+
+    /// Opens the file in Quick Look. An uploaded one that is gone gives way to its link.
+    private func openLocalFile() {
+        Task {
+            showQuickLook = await transcriptAttachments.currentLocalFile(of: attachment) != nil
+        }
     }
 
     /// Decrypts the file, saves it to the downloads folder and opens it in Quick Look. Nothing is written when it cannot
     /// be decrypted. Once saved, the card opens that copy again.
     private func openEncryptedFile(_ file: EncryptedFileLink) {
-        if savedEncryptedFileURL != nil {
+        if openedFileURL != nil {
             showQuickLook = true
             return
         }
-        isOpeningEncryptedFile = true
+        isOpening = true
         encryptedFileFailure = nil
         let service = environment.fileTransferService
         let name = attachment.displayFileName
         Task {
-            defer { isOpeningEncryptedFile = false }
+            defer { isOpening = false }
             do {
-                savedEncryptedFileURL = try await service.saveEncryptedFile(file, named: name)
+                openedFileURL = try await service.saveEncryptedFile(file, named: name)
                 showQuickLook = true
             } catch {
                 encryptedFileFailure = error.localizedDescription
@@ -386,9 +432,13 @@ struct AttachmentView: View {
         }
     }
 
-    private func revealButton(_ url: URL) -> some View {
+    private var revealButton: some View {
         Button {
-            revealInFinder([url])
+            Task {
+                if let file = await transcriptAttachments.currentLocalFile(of: attachment) {
+                    revealInFinder([file])
+                }
+            }
         } label: {
             Image(systemName: "folder")
         }
@@ -400,7 +450,7 @@ struct AttachmentView: View {
     }
 
     private var fileIcon: String {
-        guard let mimeType = attachment.mimeType,
+        guard let mimeType = attachment.mimeType?.bareMediaType,
               let utType = UTType(mimeType: mimeType) else {
             return "doc"
         }

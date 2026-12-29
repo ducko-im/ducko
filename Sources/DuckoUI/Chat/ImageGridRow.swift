@@ -92,7 +92,7 @@ private struct ImageGridTile: View {
                 AttachmentView(
                     attachment: message.attachments[0], isOutgoing: message.isOutgoing,
                     loadsIncomingImageOnSight: row.loadsIncomingImagesOnSight, isInEncryptedMessage: message.isEncrypted,
-                    fillsFrame: true
+                    sentFile: row.sentFiles[message.attachments[0].id], fillsFrame: true
                 )
                 .overlay {
                     TransferSlotView(
@@ -127,7 +127,7 @@ private struct ImageGridTile: View {
         case let .sendingFile(id, file):
             AttachmentView(
                 attachment: file.attachment(id: id), isOutgoing: true, loadsIncomingImageOnSight: false,
-                isInEncryptedMessage: false, fillsFrame: true
+                isInEncryptedMessage: false, sentFile: nil, fillsFrame: true
             )
             .overlay {
                 TransferSlotView(

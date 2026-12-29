@@ -31,7 +31,13 @@ struct MessageContextMenu: View {
                 Button("React…", action: pickReaction)
             case .revealInFinder:
                 Button("Reveal in Finder") {
-                    revealInFinder(message.attachments.compactMap(\.localFileURL))
+                    Task { await revealInFinder(windowState.transcriptAttachments.currentLocalFiles(of: message)) }
+                }
+            case .saveToDownloads:
+                Button("Save to Downloads") {
+                    Task {
+                        await windowState.saveToDownloads(message)
+                    }
                 }
             case .edit:
                 Button("Edit") {

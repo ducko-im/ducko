@@ -198,7 +198,8 @@ enum ChatServiceSearchTests {
             let marked = "report x" + String(repeating: "\u{301}", count: SearchableText.characterLimit) + " final"
             var message = makeMessage(in: UUID(), body: inFileName ? "" : marked, day: 0)
             if inFileName {
-                message.attachments = [Attachment(id: UUID(), url: "file:///tmp/report.pdf", fileName: marked)]
+                // The name of the user's own file, since one from a peer keeps only a few marks.
+                message.attachments = [.locallySaved(id: UUID(), fileURL: URL(filePath: "/tmp/\(marked)"))]
             }
 
             #expect(message.matchesSearch("final"))

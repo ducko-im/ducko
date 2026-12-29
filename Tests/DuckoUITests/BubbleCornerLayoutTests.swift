@@ -82,7 +82,7 @@ struct BubbleCornerLayoutTests {
             let textHeight = try Self.drawnSize(of: shownText.textRenderer(LastLineReader { lastLineEnd = $0 }), width: textWidth).height
             let bubble = try Self.drawnSize(of: MessageContentView(
                 message: message, isGroupchatIncoming: false, actionSenderName: "", loadsIncomingImagesOnSight: false, transferStatus: nil,
-                sendState: nil
+                sendState: nil, sentFiles: [:]
             ), width: textWidth + 2 * BubbleChrome.horizontalPadding)
             let isBeside = bubble.height <= textHeight + 2 * BubbleChrome.verticalPadding + 1
 

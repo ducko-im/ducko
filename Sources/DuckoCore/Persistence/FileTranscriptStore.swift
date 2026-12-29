@@ -61,8 +61,15 @@ public actor FileTranscriptStore: TranscriptStore {
     public func appendMessage(_ message: ChatMessage) throws {
         let dateString = Self.dateString(for: message.timestamp)
         let fileURL = transcriptFileURL(conversationID: message.conversationID, dateString: dateString)
-        let record = TranscriptRecord.from(message)
-        try appendRecord(record, to: fileURL, conversationID: message.conversationID)
+        // Copied before the record is written: once the record exists, the message can be retracted, also by another process,
+        // and the copy has to be there to be removed.
+        let (message, keptFiles) = keepingSentFiles(of: message)
+        do {
+            try appendRecord(TranscriptRecord.from(message), to: fileURL, conversationID: message.conversationID)
+        } catch {
+            if let keptFiles { try? FileManager.default.removeItem(at: keptFiles) }
+            throw error
+        }
         indexEntry(id: message.id, stanzaID: message.stanzaID, serverID: message.serverID, conversationID: message.conversationID, dateString: dateString)
     }
 
@@ -113,6 +120,9 @@ public actor FileTranscriptStore: TranscriptStore {
             log.warning("Amendment target not found (action=\(amendment.action.rawValue))")
             log.debug("Amendment target not found in conversation \(conversationID): messageID=\(amendment.targetMessageID?.uuidString ?? "nil") stanzaID=\(amendment.targetStanzaID ?? "nil") serverID=\(amendment.targetServerID ?? "nil")")
             return
+        }
+        if amendment.action == .retract, let messageID = amendment.targetMessageID {
+            removeKeptFiles(ofMessage: messageID, conversationID: conversationID)
         }
         let fileURL = transcriptFileURL(conversationID: conversationID, dateString: dateString)
         let record = TranscriptRecord.from(amendment)
@@ -227,6 +237,60 @@ public actor FileTranscriptStore: TranscriptStore {
         guard let id else { return }
         if let indexedDate = index[id], indexedDate > dateString { return }
         index[id] = dateString
+    }
+
+    // MARK: - Sent Files
+
+    /// Copies the files that Ducko itself will remove into the message's own folder, which goes with the message: those the
+    /// user sent from a session folder or from another message's kept files.
+    ///
+    /// Returns the message as it is to be stored, and that folder when a file was copied. When a file can't be copied, an
+    /// upload is stored without it. A direct send keeps the path, which the running transfer still reads.
+    private func keepingSentFiles(of message: ChatMessage) -> (message: ChatMessage, folder: URL?) {
+        guard message.isOutgoing else { return (message, nil) }
+        let folder = keptFilesFolder(ofMessage: message.id, conversationID: message.conversationID)
+        var stored = message
+        var hasCopies = false
+        for (index, attachment) in message.attachments.enumerated() {
+            guard let file = attachment.fileSentFromHere, SessionFiles.contains(file) || isKept(file) else { continue }
+            do {
+                try ensureDirectoryExists(for: message.conversationID)
+                try FileManager.default.createOwnerOnlyDirectory(at: folder)
+                let copy = folder.appending(path: file.lastPathComponent, directoryHint: .notDirectory)
+                // Copied from what a link points at, since the link's target can go too.
+                try FileManager.default.copyItem(at: file.resolvingSymlinksInPath(), to: copy)
+                stored.attachments[index] = attachment.keepingSentFile(at: copy)
+                hasCopies = true
+            } catch {
+                log.warning("A sent file could not be kept with its message")
+                log.debug("Keeping a sent file failed with: \(error)")
+                if !hasCopies { try? FileManager.default.removeItem(at: folder) }
+                stored.attachments[index] = attachment.keepingSentFile(at: nil)
+            }
+        }
+        return (stored, hasCopies ? folder : nil)
+    }
+
+    /// Whether `file` lies in this store, as a file kept with a message does.
+    private func isKept(_ file: URL) -> Bool {
+        file.resolvingSymlinksInPath().path.hasPrefix(baseDirectory.resolvingSymlinksInPath().path + "/")
+    }
+
+    private func removeKeptFiles(ofMessage messageID: UUID, conversationID: UUID) {
+        let folder = keptFilesFolder(ofMessage: messageID, conversationID: conversationID)
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: folder)
+        } catch {
+            log.warning("The kept file of a retracted message could not be removed")
+            log.debug("Removing the kept file of a retracted message failed with: \(error)")
+        }
+    }
+
+    private func keptFilesFolder(ofMessage messageID: UUID, conversationID: UUID) -> URL {
+        conversationDirectory(for: conversationID)
+            .appending(path: "Attachments", directoryHint: .isDirectory)
+            .appending(path: messageID.uuidString, directoryHint: .isDirectory)
     }
 
     // MARK: - Read

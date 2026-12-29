@@ -161,9 +161,11 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     }
 
     /// What the message reads as wherever one line stands for it — a conversation's last-message preview, a
-    /// notification. A received file arrives with no text, so the file's name is what it says.
+    /// notification. A file received directly arrives with no text, and a shared one with its link as its only text, so
+    /// the file's name is what either says.
     public var previewText: String {
         if isUndecryptable { return undecryptableNotice }
+        if let file = attachments.linked(by: hidingReplyFallback().body) { return file.displayFileName }
         return body.isEmpty ? attachments.first?.displayFileName ?? "" : body
     }
 
@@ -188,8 +190,8 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
             || attachments.contains { SearchableText($0.displayFileName).contains(query) }
     }
 
-    /// The file this account sent directly from this device, or nil for any other message: only such a file is kept on
-    /// this device as the attachment's own.
+    /// The file this account sent directly from this device, or nil for any other message. An upload has none: its file is the
+    /// attachment's `sentFile`.
     public var directlySentFileURL: URL? {
         guard isOutgoing else { return nil }
         return attachments.lazy.compactMap(\.localFileURL).first

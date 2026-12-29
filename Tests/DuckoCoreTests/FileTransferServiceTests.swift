@@ -1120,6 +1120,48 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
             }
         }
 
+        /// 230 UTF-16 units leave room for the number within the 255 that APFS takes of a decomposed name, in which the
+        /// Greek letter takes four.
+        @Test(arguments: ["a", "ü", "\u{1F82}", "\u{6C60}"].map { String(repeating: $0, count: 300) })
+        func `A name too long for the file system is cut and keeps its extension`(stem: String) async throws {
+            try await withTemporaryDirectory { directory in
+                let first = try await FileTransferService.saveReceivedFile([1], named: stem + ".pdf", in: directory)
+                let second = try await FileTransferService.saveReceivedFile([2], named: stem + ".pdf", in: directory)
+                let withoutExtension = try await FileTransferService.saveReceivedFile([3], named: "a." + stem, in: directory)
+
+                #expect((227 ... 230).contains(first.lastPathComponent.decomposedStringWithCanonicalMapping.utf16.count))
+                #expect(stem.hasPrefix(first.deletingPathExtension().lastPathComponent))
+                #expect(first.pathExtension == "pdf")
+                #expect(second.lastPathComponent == first.deletingPathExtension().lastPathComponent + " 2.pdf")
+                #expect(withoutExtension.lastPathComponent.hasPrefix("a." + stem.prefix(50)))
+            }
+        }
+
+        /// APFS refuses more than 31 marks in a row, of which U+0344 holds two, and code points without a character. A name
+        /// of consonants alone is a single character, and U+2F800 is shorter once decomposed.
+        @Test(arguments: [("a", "\u{301}"), ("a", "\u{344}"), ("pond", "\u{FFFF}"), ("pond", "\u{378}"), ("", "\u{1100}"), ("", "\u{2F800}")])
+        func `A name of odd characters is stored and keeps its extension`(start: String, repeated: String) async throws {
+            try await withTemporaryDirectory { directory in
+                let name = start + String(repeating: repeated, count: 250) + ".png"
+                let saved = try await FileTransferService.saveReceivedFile([1], named: name, in: directory)
+
+                #expect(saved.pathExtension == "png")
+                #expect(!saved.lastPathComponent.hasPrefix("."))
+                #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 1)
+            }
+        }
+
+        @Test
+        func `A failed save tells macOS's reason and not the file's name`() throws {
+            try withTemporaryDirectory { directory in
+                let cause = CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: directory.path, NSLocalizedFailureReasonErrorKey: "No permission"])
+                let error = #expect(throws: FileTransferService.FileTransferError.self) {
+                    try FileTransferService.placeReceivedFile(named: "pond.png", in: directory) { _ in throw cause }
+                }
+                #expect(error?.localizedDescription.hasSuffix("No permission") == true)
+            }
+        }
+
         /// The name reaches this writer from a peer, and `appending(path:)` honours separators, so containment rests on
         /// the reduction rather than on the caller.
         @Test(arguments: [
@@ -1128,6 +1170,8 @@ enum FileTransferServiceTests { // swiftlint:disable:this type_body_length
             ("sub/dir/inner.txt", "inner.txt"),
             ("..", "unnamed"),
             (".hidden", "hidden"),
+            ("sub/\u{301}inner.txt", "inner.txt"),
+            (".\u{301}hidden", "hidden"),
             ("", "unnamed")
         ])
         func `A peer's name cannot place the file outside its directory`(name: String, expected: String) async throws {

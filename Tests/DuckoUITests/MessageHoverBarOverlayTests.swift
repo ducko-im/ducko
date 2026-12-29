@@ -56,7 +56,7 @@ struct MessageHoverBarOverlayTests {
                 row: row, windowState: windowState, isTile: false, isHovering: showsBar, offer: .constant(nil), pickReaction: {}
             ))
             .environment(fixture.environment)
-            .environment(RemoteImageConsent())
+            .environment(TranscriptAttachments())
         let height = NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: Self.width, height: .greatestFiniteMagnitude)).height
         let window = showInWindow(view, size: CGSize(width: Self.width, height: height))
         let content = try #require(window.contentView)
@@ -176,16 +176,6 @@ struct MessageHoverBarOverlayTests {
 
         #expect(abs(bar.minX - 4) < 1 && abs(bar.minY - 4) < 1)
         #expect(bar.maxX < 118 - MessageHoverBar.buttonSize - 4)
-    }
-
-    @Test func `the bar stands beside an image narrower than the frame it is drawn in`() async throws {
-        let image = Color.clear.frame(width: 60, height: 100).messageHoverAnchor().frame(width: 200)
-
-        let besideFrame = try await barFrame(on: image.messageHoverAnchor().frame(width: 390, alignment: .leading), isTile: false)
-        let besideImage = try await barFrame(on: image.messageHoverAnchor(keepsImage: true).frame(width: 390, alignment: .leading), isTile: false)
-
-        // The image is centered in its frame.
-        #expect(abs(besideFrame.minX - besideImage.minX - 70) < 1)
     }
 
     @Test func `reactions below the bubble do not move the bar`() async throws {

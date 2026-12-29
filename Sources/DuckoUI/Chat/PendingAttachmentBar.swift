@@ -71,8 +71,10 @@ struct PendingAttachmentBar: View {
 private struct PendingAttachmentChip: View {
     private static let thumbnailSize: CGFloat = 24
 
+    @Environment(AppEnvironment.self) private var environment
     let attachment: DraftAttachment
     let onRemove: () -> Void
+    @State private var picture: PictureDecoder.Outcome?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -96,12 +98,16 @@ private struct PendingAttachmentChip: View {
         .padding(.trailing, 6)
         .padding(.vertical, 4)
         .background(.quaternary, in: .rect(cornerRadius: 8))
+        .task {
+            guard attachment.isImage else { return }
+            picture = try? await environment.fileTransferService.pictures.read(localFile: attachment.url, PictureDecoder.decode)
+        }
     }
 
     @ViewBuilder
     private var thumbnail: some View {
-        if attachment.isImage, let nsImage = NSImage(contentsOf: attachment.url) {
-            Image(nsImage: nsImage)
+        if case let .image(image) = picture {
+            Image(nsImage: image)
                 .resizable()
                 .scaledToFill()
                 .frame(width: Self.thumbnailSize, height: Self.thumbnailSize)

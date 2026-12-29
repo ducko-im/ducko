@@ -91,7 +91,9 @@ enum ChatServiceTests {
     /// moment the message arrives, which is the attachment's decision to make.
     struct SharedFileLinkPreview {
         @MainActor
-        private func receive(body: String) async throws -> (message: ChatMessage, fetcher: CountingLinkPreviewFetcher) {
+        private func receive(
+            body: String, url: String = "https://example.com/photo.png"
+        ) async throws -> (message: ChatMessage, fetcher: CountingLinkPreviewFetcher) {
             let fetcher = CountingLinkPreviewFetcher()
             let pipeline = MessageFilterPipeline()
             await pipeline.register(LinkDetectionFilter())
@@ -100,7 +102,7 @@ enum ChatServiceTests {
             let transcripts = makeTranscripts()
             let service = ChatService(store: store, transcripts: transcripts, filterPipeline: pipeline)
 
-            let message = makeIncomingOOBMessage(from: contactJID, url: "https://example.com/photo.png", body: body)
+            let message = makeIncomingOOBMessage(from: contactJID, url: url, body: body)
             await service.handleEvent(.messageReceived(message), accountID: testAccountID)
 
             let conversation = try #require(try await store.fetchConversations(for: testAccountID).first)
@@ -124,11 +126,47 @@ enum ChatServiceTests {
 
         @Test
         @MainActor
-        func `A body with text of its own still previews its link`() async throws {
+        func `A picture's link in a caption fetches no preview`() async throws {
             let (message, fetcher) = try await receive(body: "look at https://example.com/photo.png")
 
             #expect(!message.bodyIsAttachmentLink)
-            #expect(await pollUntil({ await fetcher.invocationCount == 1 }, timeout: .seconds(5)))
+            await leaveTimeForUnwantedWork()
+            #expect(await fetcher.invocationCount == 0)
+        }
+
+        /// The link detector percent-encodes what it finds, and a fragment is never requested.
+        @Test(arguments: [
+            (url: "https://example.com/photo.png", body: "https://example.com/photo.png from https://example.com/page"),
+            (url: "https://example.com/Föhn.png", body: "https://example.com/Föhn.png from https://example.com/page"),
+            (url: "https://example.com/photo.png", body: "https://example.com/photo.png#top from https://example.com/page")
+        ])
+        @MainActor
+        func `Another link beside a picture's is previewed`(url: String, body: String) async throws {
+            let (_, fetcher) = try await receive(body: body, url: url)
+
+            #expect(await pollUntil({ await !fetcher.requestedURLs.isEmpty }, timeout: arrivalTimeout))
+            #expect(await fetcher.requestedURLs == ["https://example.com/page"])
+        }
+
+        @Test(arguments: ["https://example.com/report.pdf", "https://example.com/page"])
+        @MainActor
+        func `The link of an attached page or document in a caption is previewed`(url: String) async throws {
+            let (_, fetcher) = try await receive(body: "look at \(url)", url: url)
+
+            #expect(await pollUntil({ await !fetcher.requestedURLs.isEmpty }, timeout: arrivalTimeout))
+            #expect(await fetcher.requestedURLs == [url])
+        }
+
+        @Test
+        @MainActor
+        func `A shared file's chat previews as the file's name`() async throws {
+            let store = makeStore()
+            let service = makeChatService(store: store, transcripts: makeTranscripts())
+            let link = "https://example.com/photo.png"
+
+            await service.handleEvent(.messageReceived(makeIncomingOOBMessage(from: contactJID, url: link, body: link)), accountID: testAccountID)
+
+            #expect(try await store.fetchConversations(for: testAccountID).first?.lastMessagePreview == "photo.png")
         }
     }
 

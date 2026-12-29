@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Choose whether to keep or delete a room's chat history when you destroy the room
 - Join the room that replaces a destroyed one from the destroyed room's chat
 - Add `/invite` to `ducko interactive`
+- Drag a picture from a browser, or a file from another app, straight into a chat
+- Save files that were shared as a link from a message's menu, in chats and in Chat History
+- Show a file from Chat History in Finder with the message's right-click menu
 
 ### Changed
 
@@ -19,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Refuse `/rejoin` for a destroyed room in `ducko interactive` instead of creating a new room at its address
 - Fit chat tabs to their names, so that more of them fit side by side
 - Shade the chat tab under the pointer, and more strongly while you press it
+- Open pictures that were shared as a link in Quick Look, where you can zoom in, instead of a window that scales them down
+- Open your own file when you click one you uploaded, instead of offering to download it
+- Name a shared file in notifications, quotes, and the reply bar instead of showing its link
+- Show an SVG as a file instead of drawing it in the chat, since a small one can keep a Mac busy for minutes
 
 ### Fixed
 
@@ -36,6 +43,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Delete a room's chat history completely, even when a message arrives while it is being deleted
 - Show the fetched messages with `ducko history --server` instead of "No messages found."
 - Stop showing a message that couldn't be delivered as if your contact had written it, in older history and in `ducko interactive`
+- Download a picture that was shared as a link once, however often you view, open, or save it before you quit
+- Keep a picture you pasted or dragged into a chat visible after its temporary file is gone
+- Keep a picture that was made to overload the Mac from freezing the app
+- Save received files whose names contain unusual characters, and always directly in the Downloads folder
+- Insert text and links that you drop on the message field
 
 ## [0.25.0] - 2026-12-27
 

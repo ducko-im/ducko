@@ -107,7 +107,18 @@ final class LoopbackHTTPServer: Sendable {
             head.append(byte)
             if head.suffix(4) == [13, 10, 13, 10] { break }
         }
-        return String(decoding: head, as: UTF8.self)
+        let text = String(decoding: head, as: UTF8.self)
+        skipRequestBody(client, declaredIn: text)
+        return text
+    }
+
+    /// Reads an upload's body, since closing a connection with unread bytes can cost the client the response.
+    private func skipRequestBody(_ client: Int32, declaredIn head: String) {
+        guard let length = head.lowercased().firstMatch(of: /content-length: (\d+)/).flatMap({ Int($0.output.1) }) else { return }
+        var byte: UInt8 = 0
+        for _ in 0 ..< length where recv(client, &byte, 1, 0) != 1 {
+            return
+        }
     }
 
     private func write(_ response: Response, to client: Int32) {

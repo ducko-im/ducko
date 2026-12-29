@@ -17,6 +17,8 @@ struct MessageContentView: View {
     var showsRunTime = false
     var replyQuote: TranscriptRow.ReplyQuote?
     var linkPreview: LinkPreview?
+    /// The files the user uploaded with the message that stand for their links, by attachment id.
+    let sentFiles: [UUID: SentFile]
     /// Stop, Retry and Remove for the transfer `transferStatus` reports on. The History window has none to give.
     var stopTransfer: (() -> Void)?
     var retryTransfer: (() -> Void)?
@@ -108,7 +110,7 @@ struct MessageContentView: View {
                         quoteView
                     }
 
-                    withReactions(contentBubble.messageHoverAnchor(keepsImage: isBareImage), at: .bubbleEdge)
+                    withReactions(contentBubble.messageHoverAnchor(), at: .bubbleEdge)
                 }
             }
             // The mark is centered on the message without the reactions below it.
@@ -157,8 +159,16 @@ struct MessageContentView: View {
         }
     }
 
+    /// The least room an image on its own gets, so its time stays readable. A smaller image stands in the top corner at the
+    /// message's own side, clear of the time, which would take the clicks meant for the image.
+    private static let minBareImageSize = CGSize(width: 80, height: 56)
+
     private var bareImage: some View {
         attachmentView(message.attachments[0])
+            .frame(
+                minWidth: Self.minBareImageSize.width, minHeight: Self.minBareImageSize.height,
+                alignment: message.isOutgoing ? .topTrailing : .topLeading
+            )
             .overlay(alignment: .bottomTrailing) {
                 ImageTimeStrip(message: message, sendState: sendState)
             }
@@ -170,6 +180,8 @@ struct MessageContentView: View {
 
             ForEach(message.attachments) { attachment in
                 withReactions(attachmentView(attachment), at: .image)
+                    // At the message's own side, so a narrow image stays in place when the bubble goes after its upload.
+                    .frame(maxWidth: attachment.isImage ? AttachmentView.maxImageSize : nil, alignment: message.isOutgoing ? .trailing : .leading)
             }
             if showsFileSlot {
                 TransferSlotView(
@@ -263,7 +275,7 @@ struct MessageContentView: View {
     private func attachmentView(_ attachment: Attachment) -> AttachmentView {
         AttachmentView(
             attachment: attachment, isOutgoing: message.isOutgoing, loadsIncomingImageOnSight: loadsIncomingImagesOnSight,
-            isInEncryptedMessage: message.isEncrypted
+            isInEncryptedMessage: message.isEncrypted, sentFile: sentFiles[attachment.id]
         )
     }
 

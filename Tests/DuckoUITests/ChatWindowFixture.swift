@@ -29,6 +29,9 @@ struct ChatWindowFixture {
         callEngine: (any CallMediaEngine)? = nil,
         requireTLS: Bool = true,
         omemoStore: (any OMEMOStore)? = nil,
+        downloadsDirectory: URL = .downloadsDirectory,
+        sessionFiles: SessionFiles = SessionFiles(),
+        uncachedFileDownload: @escaping FileTransferService.RemoteFileDownload = FileTransferService.fetchUncachedFile,
         loads: Bool = true
     ) async throws -> ChatWindowFixture {
         let store = MockPersistenceStore()
@@ -62,6 +65,9 @@ struct ChatWindowFixture {
             credentialStore: NullCredentialStore(),
             omemoStore: omemoStore,
             linkPreviewFetcher: linkPreviewFetcher,
+            downloadsDirectory: downloadsDirectory,
+            sessionFiles: sessionFiles,
+            uncachedFileDownload: uncachedFileDownload,
             clientFactory: clientFactory,
             callEngine: callEngine
         )

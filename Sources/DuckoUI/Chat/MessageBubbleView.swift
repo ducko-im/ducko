@@ -72,6 +72,7 @@ struct MessageBubbleView: View {
                         showsRunTime: row.showsRunTime,
                         replyQuote: row.replyQuote,
                         linkPreview: row.linkPreview,
+                        sentFiles: row.sentFiles,
                         stopTransfer: { Task { await windowState.cancelTransfer(id: message.id) } },
                         retryTransfer: row.canRetry ? { Task { await windowState.retryTransfer(id: message.id) } } : nil,
                         highlight: row.searchMatch?.query,

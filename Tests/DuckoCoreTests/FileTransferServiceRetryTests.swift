@@ -153,4 +153,36 @@ struct FileTransferServiceRetryTests {
             #expect(!errors.contains { $0 == nil })
         }
     }
+
+    /// As after a relaunch, which leaves nothing of the session's own files.
+    @Test func `a pasted file sent directly goes out again from the copy kept with its message`() async throws {
+        try await withTemporaryDirectory { directory in
+            let transcripts = FileTranscriptStore(baseDirectory: directory.appending(path: "Transcripts"))
+            let sender = try await DirectTransferHarness.connect(fileTranscripts: transcripts, announcesFileTransfers: true)
+            let sessionFiles = SessionFiles(root: directory)
+            let fileURL = try sessionFiles.makeFolder().appending(path: "notes.txt")
+            try Data("pasted".utf8).write(to: fileURL)
+            let (sendTask, sid) = try await sender.send(fileURL)
+            try await sender.awaitAnsweredOffer(sid: sid)
+            await sender.peerTerminates(sid: sid, reason: "decline")
+            let first = try #require(try await boundedOutcome { try await sendTask.value })
+            #expect(throws: (any Error).self) { try first.get() }
+            let conversation = try #require(try await sender.store.fetchConversations(for: sender.accountID).first)
+            let message = try #require(try await transcripts.fetchMessages(for: conversation.id, before: nil, limit: 1).first)
+            sessionFiles.removeAll()
+            await sender.transport.clearSentBytes()
+
+            let keptURL = try #require(message.directlySentFileURL)
+            sender.service.retryDirectTransfer(messageID: message.id, fileURL: keptURL, in: conversation, accountID: sender.accountID)
+            let initiate = try await sentStanza(on: sender.transport, containing: "session-initiate")
+            let retrySID = try String(#require(initiate.firstMatch(of: /\ssid=["']([^"']+)["']/)?.output.1))
+            try await sender.awaitAnsweredOffer(sid: retrySID)
+            try await sender.switchToIBB(sid: retrySID)
+
+            let data = try await sentStanza(on: sender.transport, containing: "<data")
+            #expect(data.contains(Data("pasted".utf8).base64EncodedString()))
+            #expect(initiate.contains("<name>notes.txt</name>"))
+            await sender.tearDown()
+        }
+    }
 }

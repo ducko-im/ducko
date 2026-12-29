@@ -19,12 +19,12 @@ struct EncryptedFileDecryptionTests {
         let fixture = try EncryptedFileFixture(plaintext: Self.plaintext, tampersWithTag: tampersWithTag)
         try await withTemporaryDirectory { directory in
             let downloads = directory.appending(path: "Downloads")
-            let service = FileTransferService(downloadsDirectory: downloads, encryptedFileDownload: fixture.download)
+            let service = FileTransferService(downloadsDirectory: downloads, uncachedFileDownload: fixture.download)
 
             let file = try link(fixture)
             let outcome: String
             do {
-                outcome = try await service.decryptEncryptedFile(file) == Self.plaintext ? "opened" : "opened wrong"
+                outcome = try await service.decryptEncryptedFile(file) == Data(Self.plaintext) ? "opened" : "opened wrong"
             } catch {
                 outcome = error.localizedDescription
             }
@@ -46,9 +46,9 @@ struct EncryptedFileDecryptionTests {
         let server = try #require(LoopbackHTTPServer(responses: [.init(status: 200, body: fixture.encrypted)]))
         defer { server.stop() }
         let caps = OSAllocatedUnfairLock<[Int64]>(initialState: [])
-        let service = FileTransferService(encryptedFileDownload: { _, fileURL, maxSize in
+        let service = FileTransferService(uncachedFileDownload: { _, fileURL, maxSize in
             caps.withLock { $0.append(maxSize) }
-            return try await FileTransferService.fetchEncryptedFile(from: server.url(), into: fileURL, maxSize: Int64(fixture.encrypted.count) - 1)
+            try await FileTransferService.fetchUncachedFile(from: server.url(), into: fileURL, maxSize: Int64(fixture.encrypted.count) - 1)
         })
 
         await #expect {
@@ -56,7 +56,7 @@ struct EncryptedFileDecryptionTests {
         } throws: { error in
             error.localizedDescription == "Could not download the file: The file is too large"
         }
-        #expect(caps.withLock { $0 } == [FileTransferService.maxEncryptedFileSize])
+        #expect(caps.withLock { $0 } == [FileTransferService.maxInMemoryFileSize])
     }
 
     /// The encrypted bytes are kept only in the staging file, so a response the server marks cacheable is fetched
@@ -66,12 +66,12 @@ struct EncryptedFileDecryptionTests {
         let cacheable = LoopbackHTTPServer.Response(status: 200, body: fixture.encrypted, extraHeaders: ["Cache-Control: max-age=3600"])
         let server = try #require(LoopbackHTTPServer(responses: [cacheable]))
         defer { server.stop() }
-        let service = FileTransferService(encryptedFileDownload: { _, fileURL, maxSize in
-            try await FileTransferService.fetchEncryptedFile(from: server.url(), into: fileURL, maxSize: maxSize)
+        let service = FileTransferService(uncachedFileDownload: { _, fileURL, maxSize in
+            try await FileTransferService.fetchUncachedFile(from: server.url(), into: fileURL, maxSize: maxSize)
         })
 
         for _ in 0 ..< 2 {
-            #expect(try await service.decryptEncryptedFile(link(fixture)) == Self.plaintext)
+            #expect(try await service.decryptEncryptedFile(link(fixture)) == Data(Self.plaintext))
         }
         #expect(server.requests.count == 2)
     }

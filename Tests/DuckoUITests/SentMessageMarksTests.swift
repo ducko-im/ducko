@@ -62,7 +62,7 @@ struct SentMessageMarksTests {
         let width = { (state: ChatMessage.SendState) in
             NSHostingController(rootView: MessageContentView(
                 message: Self.message, isGroupchatIncoming: false, actionSenderName: "", loadsIncomingImagesOnSight: false,
-                transferStatus: nil, sendState: state
+                transferStatus: nil, sendState: state, sentFiles: [:]
             )).sizeThatFits(in: CGSize(width: 400, height: 2000)).width
         }
 

@@ -713,6 +713,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         await environment.accountService.disconnectAll(within: disconnectDeadline)
         log.info("disconnectAll completed (or timed out); cancelling service tasks")
         await environment.shutdown(within: disconnectDeadline)
+        // Last, since what still runs above can write there. A file written after this goes at the next launch.
+        environment.sessionFiles.removeAll()
         log.info("service shutdown completed; replying terminate")
     }
 
@@ -720,6 +722,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// window opens, which collides with the chat tab commands and mangles the SwiftUI Window menu group.
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        // Not awaited by the launch: runs that ended without quitting can have left much to delete.
+        Task.detached(priority: .background) { SessionFiles.sweepAbandoned() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

@@ -60,13 +60,12 @@ enum MessageLinks {
     /// `text` without its link to `previewedURL`, for a bubble that shows a preview of that link. It is empty when the
     /// link was all there was, and `text` itself when the link has to stay.
     ///
-    /// Only the first previewable link goes, since that is the one a message is previewed by. Beside other text it has
+    /// Only the first link to that address goes, since that is the one a message is previewed by. Beside other text it has
     /// to be a spelled-out address on the first or last line, with that line to itself. Anywhere else it may be part of a
     /// sentence, which would be left hanging, and `example.com` may be a name rather than a link. An imported link also
     /// stays when its label says anything but its address.
     static func hidingLink(to previewedURL: String, in text: AttributedString) -> AttributedString {
-        let previewedLink = text.runs[\.link].first { link, _ in link?.isPreviewable == true }
-        guard let (link, range) = previewedLink, link?.absoluteString == previewedURL else { return text }
+        guard let (_, range) = text.runs[\.link].first(where: { link, _ in link?.absoluteString == previewedURL }) else { return text }
         // Compared by code point, since a link can end within a character, as before a combining accent.
         let scalars = text.unicodeScalars
         let label = String(String.UnicodeScalarView(scalars[range]))

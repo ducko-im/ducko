@@ -21,11 +21,12 @@ struct IncomingNoticeTests {
     }
 
     private static func messageNotice(
-        in conversation: Conversation, contact: Contact? = nil, body: String = "hi", attachments: [DuckoCore.Attachment] = []
+        in conversation: Conversation, contact: Contact? = nil, body: String = "hi", quoteLength: Int? = nil, attachments: [DuckoCore.Attachment] = []
     ) -> IncomingNotice {
         let message = ChatMessage(
             id: UUID(), conversationID: conversation.id, fromJID: conversation.jid.description, body: body,
-            timestamp: Date(), isOutgoing: false, isDelivered: false, isEdited: false, type: "chat", attachments: attachments
+            timestamp: Date(), isOutgoing: false, isDelivered: false, isEdited: false, type: "chat", replyToID: quoteLength.map { _ in "m1" },
+            replyFallbackRange: quoteLength.map { 0 ..< $0 }, attachments: attachments
         )
         return .forMessage(message, in: conversation, contact: contact)
     }
@@ -66,6 +67,9 @@ struct IncomingNoticeTests {
         let file = DuckoCore.Attachment(id: UUID(), url: "https://example.com/pond.pdf", fileName: "pond.pdf")
 
         #expect(Self.messageNotice(in: Self.conversation(), body: "", attachments: [file]).body == "pond.pdf")
+        #expect(Self.messageNotice(in: Self.conversation(), body: file.url, attachments: [file]).body == "pond.pdf")
+        let reply = Self.messageNotice(in: Self.conversation(), body: "> Hi\n\(file.url)", quoteLength: 5, attachments: [file])
+        #expect(reply.body == "pond.pdf")
     }
 
     @Test func `a room's notice is titled with the room, whatever contact has its address`() {

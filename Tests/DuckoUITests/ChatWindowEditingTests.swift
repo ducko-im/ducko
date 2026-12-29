@@ -307,11 +307,11 @@ struct ChatWindowEditingTests {
         #expect(windowState.lastSendError == nil)
     }
 
-    @Test(arguments: [ComposerPasteboard.Attachment.unreadableImage, .image(Data("not an image".utf8))])
-    func `a pasted image that cannot be read or saved shows as a send error`(attachment: ComposerPasteboard.Attachment) async throws {
+    @Test(arguments: [nil, Data("not an image".utf8)])
+    func `a pasted image that cannot be read or saved shows as a send error`(data: Data?) async throws {
         let fixture = try await ChatWindowFixture.make()
 
-        fixture.windowState.addPastedContent(attachment)
+        fixture.windowState.addPastedContent(data.map { .image($0, name: "Image") } ?? .unreadableImage)
 
         try await eventually { fixture.windowState.lastSendError != nil }
         #expect(fixture.windowState.pendingAttachments.isEmpty)

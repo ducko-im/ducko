@@ -14,7 +14,7 @@ struct TranscriptListViewTests {
         let showsHeader: Bool
         let rows: [TranscriptRow]
         let scroller: TranscriptScroller
-        let consent: RemoteImageConsent
+        let consent: TranscriptAttachments
 
         var body: some View {
             VStack(spacing: 0) {
@@ -22,7 +22,7 @@ struct TranscriptListViewTests {
                     Color.clear.frame(height: TranscriptListViewTests.headerHeight)
                 }
                 TranscriptListView(
-                    rows: rows, scroller: scroller, context: .history, remoteImageConsent: consent,
+                    rows: rows, scroller: scroller, context: .history, transcriptAttachments: consent,
                     restsShortContentAtEnd: true, bottomPadding: 0, showsJumpToNewest: true
                 )
             }
@@ -39,7 +39,7 @@ struct TranscriptListViewTests {
         let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
         let rows = (0 ..< count).map { _ in makeTranscriptRow() }
         let scroller = TranscriptScroller()
-        let consent = RemoteImageConsent()
+        let consent = TranscriptAttachments()
         func column(showsHeader: Bool) -> some View {
             Column(showsHeader: showsHeader, rows: rows, scroller: scroller, consent: consent).environment(environment)
         }

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Press one of a file transfer's buttons in the active chat window: Stop, Retry or Remove. The wrappers
-# ducko-stop-transfer.sh, ducko-retry-transfer.sh and ducko-remove-transfer.sh name the button.
+# Press one of a file transfer's buttons in the active chat window, Stop, Retry, or Remove, or a picture. The wrappers
+# ducko-stop-transfer.sh, ducko-retry-transfer.sh, ducko-remove-transfer.sh, and ducko-open-picture.sh name the button.
 # Usage: ducko-transfer-button.sh <identifier> <done-label> [TEXT]
 #   No TEXT:   presses the bottom-most such button
 #   TEXT:      presses the button of the first bubble that shows TEXT (e.g. the file name)
@@ -9,6 +9,7 @@
 # the one inside the smallest bubble, uploading row or receiving row enclosing TEXT. Its rank among all such buttons,
 # from the top and then from the left on one line, is then pressed through System Events, which orders the buttons the
 # same way by their own positions.
+# A button in a row scrolled far out of view has no size, so Peekaboo and System Events both leave it out of their count.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -42,7 +43,8 @@ def walk(node):
             x, y = bounds.get("x", 0), bounds.get("y", 0)
             width, height = bounds.get("width", 0), bounds.get("height", 0)
             if ident == identifier:
-                buttons.append((y + height / 2, x + width / 2))
+                if width > 0 and height > 0:
+                    buttons.append((y + height / 2, x + width / 2))
             elif ident.startswith("message-bubble") or ident in ("sending-file-row", "receiving-file-row"):
                 rows.append((y, height, x, width))
             if text and text in label:
@@ -85,7 +87,7 @@ rm -rf "$SHOT_DIR"
 PICK=$(printf '%s' "$ELEMENTS" | python3 -c "$BUTTON_PICKER" "$TEXT" "$IDENTIFIER" 2>/dev/null || true)
 
 if [[ -z "$PICK" ]]; then
-    echo "ERROR: no matching transfer shows that button" >&2
+    echo "ERROR: no matching message or transfer shows that button" >&2
     exit 1
 fi
 read -r RANK COUNT <<< "$PICK"
@@ -99,7 +101,7 @@ on collectByAttr(el, attrName, attrValue, depth, maxDepth)
         try
             repeat with c in (UI elements of el)
                 try
-                    if (value of attribute attrName of c) is attrValue then set end of acc to contents of c
+                    if (value of attribute attrName of c) is attrValue and (size of c as list) is not {0, 0} then set end of acc to contents of c
                 end try
                 set acc to acc & (my collectByAttr(c, attrName, attrValue, depth + 1, maxDepth))
             end repeat
@@ -119,7 +121,7 @@ on run argv
             $(ducko_as_raise_scene_window "chat" "no chat window found" "chatWin")
 
             set stopButtons to my collectByAttr(chatWin, "AXIdentifier", buttonIdentifier, 0, 30)
-            if (count of stopButtons) is not countSeen then return "ERROR: the transfers changed while the window was read"
+            if (count of stopButtons) is not countSeen then return "ERROR: the messages changed while the window was read"
 
             repeat with candidate in stopButtons
                 set candidatePosition to position of candidate as list
@@ -137,7 +139,7 @@ on run argv
                     return "ok"
                 end if
             end repeat
-            return "ERROR: no matching transfer shows that button"
+            return "ERROR: no matching message or transfer shows that button"
         end tell
     end tell
 end run

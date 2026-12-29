@@ -1,6 +1,6 @@
-import DuckoCore
 import Foundation
 import Testing
+@testable import DuckoCore
 @testable import DuckoUI
 
 /// What the right-click menu lists for a message, and how the bar at it splits that between its buttons and "…".
@@ -13,14 +13,18 @@ struct MessageMenuActionsTests {
         var type = "chat"
         var isModerator = false
         var file: String?
+        /// A file shared as this link, and whether the user's own copy of it is still there.
+        var link: String?
+        var isSentFileThere = false
         var change: @Sendable (inout ChatMessage) -> Void = { _ in }
         let menu: [MessageAction]
 
         var message: ChatMessage {
             var message = ChatMessage(
                 id: UUID(), conversationID: UUID(), stanzaID: stanzaID, serverID: serverID, fromJID: "bob@example.com",
-                body: file.map { "file://\($0)" } ?? "Hi", timestamp: Date(), isOutgoing: isOutgoing, isDelivered: false, isEdited: false, type: type,
-                attachments: file.map { [Attachment.locallySaved(id: UUID(), fileURL: URL(fileURLWithPath: $0))] } ?? []
+                body: link ?? file.map { "file://\($0)" } ?? "Hi", timestamp: Date(), isOutgoing: isOutgoing, isDelivered: false, isEdited: false, type: type,
+                attachments: link.map { [Attachment(id: UUID(), url: $0)] }
+                    ?? file.map { [Attachment.locallySaved(id: UUID(), fileURL: URL(fileURLWithPath: $0))] } ?? []
             )
             change(&message)
             return message
@@ -28,12 +32,17 @@ struct MessageMenuActionsTests {
 
         var actions: [MessageAction] {
             let message = message
+            let sentFile = SentFile(path: "/tmp/a.png", size: 1, modificationDate: .distantPast)
+            let sentFiles = isSentFileThere ? Dictionary(uniqueKeysWithValues: message.attachments.map { ($0.id, sentFile) }) : [:]
             return MessageAction.applying(
-                to: message, canReact: message.isReplyable && message.errorText == nil, isGroupchat: type == "groupchat",
+                to: message, sentFiles: sentFiles, canReact: message.isReplyable && message.errorText == nil, isGroupchat: type == "groupchat",
                 isModerator: isModerator
             )
         }
     }
+
+    private static let fileLink = "https://upload.example.com/a.png"
+    private static let encryptedLink = "aesgcm://upload.example.com/a.png#" + String(repeating: "ab", count: 44)
 
     private static let kinds = [
         Kind(testDescription: "received", menu: [.copy, .reply, .react]),
@@ -41,6 +50,14 @@ struct MessageMenuActionsTests {
         Kind(testDescription: "received without an id", stanzaID: nil, menu: [.copy]),
         Kind(testDescription: "received file", file: "/tmp/a.png", menu: [.copy, .reply, .react, .revealInFinder]),
         Kind(testDescription: "sent file", isOutgoing: true, file: "/tmp/a.png", menu: [.copy, .reply, .react, .revealInFinder, .retract]),
+        Kind(testDescription: "received link to a file", link: fileLink, menu: [.copy, .reply, .react, .saveToDownloads]),
+        Kind(
+            testDescription: "uploaded file that is still there", isOutgoing: true, link: fileLink, isSentFileThere: true,
+            menu: [.copy, .reply, .react, .revealInFinder, .retract]
+        ),
+        Kind(testDescription: "uploaded file that is gone", isOutgoing: true, link: fileLink, menu: [.copy, .reply, .react, .saveToDownloads, .retract]),
+        Kind(testDescription: "encrypted file", link: encryptedLink, change: { $0.isEncrypted = true }, menu: [.copy, .reply, .react, .saveToDownloads]),
+        Kind(testDescription: "encrypted file's link in the clear", link: encryptedLink, menu: [.copy, .reply, .react]),
         Kind(testDescription: "sent and failed", isOutgoing: true, change: { $0.errorText = "Refused" }, menu: [.copy, .reply, .edit, .retract]),
         Kind(testDescription: "undecryptable", change: { $0.isUndecryptable = true }, menu: []),
         Kind(testDescription: "retracted", serverID: "s1", type: "groupchat", isModerator: true, change: { $0.isRetracted = true }, menu: []),

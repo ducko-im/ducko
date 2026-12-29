@@ -1574,7 +1574,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let context = FilterContext(
             accountJID: accountJID,
             allowLinkPreviewFetches: allowLinkPreviewFetches && !attachments.areLinked(by: body),
-            allowBodyMutation: allowBodyMutation
+            allowBodyMutation: allowBodyMutation,
+            pictureAddresses: attachments.pictureAddresses
         )
         return await filterPipeline.process(content, direction: direction, context: context)
     }

@@ -61,7 +61,7 @@ public final class TranscriptViewerState {
     /// Counts the requests to put the cursor in the toolbar search field.
     private(set) var searchFieldFocusRequests = 0
 
-    let remoteImageConsent = RemoteImageConsent()
+    let transcriptAttachments = TranscriptAttachments()
     /// One scroller for the window, across days: each day shows from its first message.
     let scroller = TranscriptScroller()
 
@@ -420,9 +420,11 @@ public final class TranscriptViewerState {
         let dayNotes = await environment.chatService.fetchNotes(
             for: day.conversationID, since: day.date, before: day.date.addingTimeInterval(24 * 60 * 60)
         )
+        let sentFiles = await dayMessages.currentSentFiles()
         guard revision == selectionRevision else { return }
         if read > publishedDayRead {
             publishedDayRead = read
+            transcriptAttachments.noteSentFiles(sentFiles, of: dayMessages)
             messages = dayMessages
             notes = dayNotes
             positions = computeMessagePositions(timelineItems)

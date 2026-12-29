@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct FileDropOverlay: ViewModifier {
     let windowState: ChatWindowState
@@ -7,6 +6,10 @@ struct FileDropOverlay: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Behind the chat, so its text views keep the drags they take themselves.
+            .background {
+                ChatDropTarget(isTargeted: $isTargeted, onDrop: windowState.addPastedContent)
+            }
             .overlay {
                 if isTargeted {
                     VStack(spacing: 12) {
@@ -23,18 +26,6 @@ struct FileDropOverlay: ViewModifier {
                     .accessibilityIdentifier("file-drop-overlay")
                 }
             }
-            .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
-                handleDrop(providers)
-            }
-    }
-
-    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        var handled = false
-        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            windowState.loadFileURL(from: provider)
-            handled = true
-        }
-        return handled
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import DuckoTestSupport
 import Foundation
 import Testing
 @testable import DuckoUI
@@ -27,5 +28,16 @@ struct AvatarImageDecoderTests {
         #expect(image.size.width > 0)
         #expect(image.size.width <= 64)
         #expect(image.size.height <= 64)
+    }
+
+    @Test func `an avatar of too many pixels is refused`() throws {
+        #expect(try AvatarImageDecoder.decode(PictureDecoderTests.png(width: 7100, height: 7100), maxPixelSize: 64) == nil)
+        #expect(try AvatarImageDecoder.decode(PictureDecoderTests.png(width: 7000, height: 7000), maxPixelSize: 64) != nil)
+    }
+
+    @Test func `an avatar made to keep ImageIO busy is decoded at once`() throws {
+        for avatar in try [CraftedPictures.pngWithSlowMetadata(), CraftedPictures.tiff(pages: 70000)] {
+            #expect(CraftedPictures.expectAtOnce { AvatarImageDecoder.decode(avatar, maxPixelSize: 64) } != nil)
+        }
     }
 }

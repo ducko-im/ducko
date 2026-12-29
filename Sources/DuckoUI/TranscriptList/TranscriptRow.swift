@@ -19,6 +19,9 @@ struct TranscriptRow: Identifiable, Equatable {
         /// Whether all reactions are listed, as "+N" opens them, which keeps the row's height when the last one goes.
         var listsAllReactions = false
         let linkPreview: LinkPreview?
+        /// The files the user uploaded with the message that stand for their links, by attachment id. A picture is drawn
+        /// from its file at another height than from its link.
+        var sentFiles: [UUID: SentFile] = [:]
         let transferStatus: TransferStatus?
         let sendState: ChatMessage.SendState?
         /// Who a `/me` line names.

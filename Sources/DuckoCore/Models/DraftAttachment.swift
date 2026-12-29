@@ -7,7 +7,7 @@ public struct DraftAttachment: Sendable, Identifiable {
     public let mimeType: String
 
     public var isImage: Bool {
-        mimeType.hasPrefix("image/")
+        Attachment.isPicture(mimeType: mimeType)
     }
 
     public init(id: UUID = UUID(), url: URL, fileName: String, mimeType: String) {
