@@ -6,9 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-29
+
 ### Added
 
-- Show Ducko's license, a link to its source code, and the open-source software it is built with in About Ducko
+- Show Ducko's license, a link to its source code, and the open-source software it uses in About Ducko
 - Choose whether to keep or delete a room's chat history when you destroy the room
 - Join the room that replaces a destroyed one from the destroyed room's chat
 - Add `/invite` to `ducko interactive`
@@ -22,19 +24,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Refuse `/rejoin` for a destroyed room in `ducko interactive` instead of creating a new room at its address
 - Fit chat tabs to their names, so that more of them fit side by side
 - Shade the chat tab under the pointer, and more strongly while you press it
-- Open pictures that were shared as a link in Quick Look, where you can zoom in, instead of a window that scales them down
+- Open pictures that were shared as a link in Quick Look, where you can zoom in
 - Open your own file when you click one you uploaded, instead of offering to download it
 - Name a shared file in notifications, quotes, and the reply bar instead of showing its link
-- Show an SVG as a file instead of drawing it in the chat, since a small one can keep a Mac busy for minutes
+- Show an SVG as a file instead of drawing it, since it can keep a Mac busy for minutes
 
 ### Fixed
 
-- Keep a room and its chat history when someone else destroys the room, and show the reason they gave
-- Skip retracted messages and ones that couldn't be decrypted when `/reply` picks the message to answer in `ducko interactive`
-- Take the "New messages" line away when you react to a message below it, not only when you write back
-- Open a chat's tab also when you hold the mouse button for a moment or the pointer slips a little
-- Mark a chat as read up to your message or call when you write or call from another device
-- Mark a one-to-one chat as read when you read it on another device that sends a read receipt, even if its app doesn't sync what you have read (XEP-0333)
+- Keep a room and its chat history when someone else destroys the room, and show their reason
+- Skip retracted and undecryptable messages when `/reply` picks the message to answer in `ducko interactive`
+- Take the "New messages" line away when you react to a message below it
+- Open a chat's tab also when you hold the mouse button briefly or the pointer slips a little
+- Mark a chat as read up to the message you send or the call you make from another device
+- Mark a one-to-one chat as read when another of your devices sends a read receipt for it (XEP-0333)
 - Show what you write in a room from another device right away
 - Show emoticons you send from another device as you typed them, not turned into emoji
 - Stop showing "Couldn't load older messages" in a room's chat before the room is joined
@@ -42,8 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Say so in Contacts when an invitation to a room could not be delivered
 - Delete a room's chat history completely, even when a message arrives while it is being deleted
 - Show the fetched messages with `ducko history --server` instead of "No messages found."
-- Stop showing a message that couldn't be delivered as if your contact had written it, in older history and in `ducko interactive`
-- Download a picture that was shared as a link once, however often you view, open, or save it before you quit
+- Stop showing your undelivered messages as if your contact had written them, in older history and in `ducko interactive`
+- Download a picture shared as a link only once until you quit, even when you open or save it
 - Keep a picture you pasted or dragged into a chat visible after its temporary file is gone
 - Keep a picture that was made to overload the Mac from freezing the app
 - Save received files whose names contain unusual characters, and always directly in the Downloads folder
@@ -948,7 +950,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.25.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.26.0...HEAD
+[0.26.0]: https://github.com/ducko-im/ducko/compare/0.25.0...0.26.0
 [0.25.0]: https://github.com/ducko-im/ducko/compare/0.24.0...0.25.0
 [0.24.0]: https://github.com/ducko-im/ducko/compare/0.23.0...0.24.0
 [0.23.0]: https://github.com/ducko-im/ducko/compare/0.22.0...0.23.0
