@@ -1219,6 +1219,40 @@ vm gui '/bin/rm -rf "$HOME/Library/Application Support/Ducko-Dev-update-check"'
 
 - The check first shows a "Software Update" progress window, then the result in a separate untitled window. The VM's build folder has no `.git`, so the copy is version 0.0.0 build 1, and the check offers the latest release. The fresh profile's Welcome window is listed too.
 
+To see how an `appcast.xml` looks in the update window before it is pushed, let a published release read it. This needs no build, and shows what users of that version get:
+
+```bash
+vm() { zsh Skills/lume-vm/scripts/vm.sh "$@"; }
+
+# 1. On the Mac: a copy of a release older than the feed's newest one (WORK is a scratch folder)
+gh release download X.Y.Z -p 'Ducko-X.Y.Z.zip' -D "$WORK" && ditto -xk "$WORK/Ducko-X.Y.Z.zip" "$WORK"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier im.ducko.feedcheck" \
+  -c "Set :SUFeedURL http://127.0.0.1:8765/appcast.xml" -c "Add :SUEnableAutomaticChecks bool false" \
+  -c "Add :NSAppTransportSecurity dict" -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" \
+  "$WORK/Ducko.app/Contents/Info.plist"
+codesign --force -s - --entitlements Resources/Entitlements.plist "$WORK/Ducko.app"
+
+# 2. In the VM: serve the feed and launch the copy. Stop when the first command fails: the copy uses
+#    that folder, and the cleanup deletes it
+vm sh '[ ! -e "$HOME/Library/Application Support/Ducko" ]'
+vm sync && mkdir -p .build/vm-exchange/ducko-ui
+vm sh 'mkdir -p /Users/lume/work/feedcheck/feed'
+vm push "$WORK/Ducko.app" /Users/lume/work/feedcheck/Ducko.app
+vm push appcast.xml /Users/lume/work/feedcheck/feed/appcast.xml
+vm gui 'cd /Users/lume/work/feedcheck && { nohup python3 -m http.server 8765 --bind 127.0.0.1 -d feed >http.log 2>&1 & echo $! >http.pid; nohup Ducko.app/Contents/MacOS/DuckoApp >app.log 2>&1 & echo $! >app.pid; }'
+
+# 3. Check for updates and capture the window as in steps 3 and 4 of the block above, with "DuckoApp"
+#    in place of "DuckoUITest"
+
+# 4. Cleanup
+vm sh 'cd /Users/lume/work/feedcheck && kill $(cat app.pid) $(cat http.pid)'
+vm sh '/bin/rm -rf /Users/lume/work/feedcheck "$HOME/Library/Application Support/Ducko"; defaults delete im.ducko.feedcheck; /bin/rm -f ~/Library/Preferences/im.ducko.feedcheck.plist'
+```
+
+- A release build ignores `DUCKO_PROFILE` and always uses `~/Library/Application Support/Ducko`.
+- To scroll the release notes, post scroll wheel `CGEvent`s over them from a small Swift tool. System Events does not find their scroll bar as `scroll bar 1 of scroll area 1` of the window.
+- Up to 0.2.1, the menu item is "Check for Updates..." with three dots.
+
 ### Reconnect (app disconnected)
 
 The app retries a lost or failed connection by itself with growing backoff, and holds the retries while there is no network route. To connect at once instead of waiting out the backoff, restart it to trigger auto-connect:

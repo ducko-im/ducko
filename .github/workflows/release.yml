@@ -75,6 +75,12 @@ jobs:
           echo "MARKETING_VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
+      # Before the build, so a version without a changelog section fails right away.
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          ./Scripts/release_notes.sh "$MARKETING_VERSION" > release_notes.txt
+          cat release_notes.txt
+
       - name: Import code signing certificate
         env:
           P12_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
@@ -112,61 +118,12 @@ jobs:
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          source version.env
-          SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
-
           # generate_appcast needs the private key as a file.
           KEY_FILE=$(mktemp)
+          trap 'rm -f "$KEY_FILE"' EXIT
           echo "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
-
-          # Stage the zip in a temp dir so generate_appcast can read it.
-          RELEASE_DIR=$(mktemp -d)
-          cp "${APP_NAME}-${MARKETING_VERSION}.zip" "$RELEASE_DIR/"
-
-          # `-o` pins the output name (otherwise Sparkle derives it from
-          # SUFeedURL.lastPathComponent) and updates the checked-out appcast.xml in place,
-          # so earlier releases stay in the feed.
-          "$SPARKLE_BIN/generate_appcast" \
-            --ed-key-file "$KEY_FILE" \
-            --maximum-versions 0 \
-            --download-url-prefix "https://github.com/ducko-im/ducko/releases/download/${MARKETING_VERSION}/" \
-            -o appcast.xml \
-            "$RELEASE_DIR"
-          # Sparkle infers hardware requirements from the packaged Mach-O.
-          python3 - <<'PY'
-          import os
-          import xml.etree.ElementTree as ET
-          ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
-          items = ET.parse("appcast.xml").findall("channel/item")
-          current = [item for item in items if item.findtext("sparkle:shortVersionString", namespaces=ns) == os.environ["MARKETING_VERSION"]]
-          assert len(current) == 1, "Expected one new release item"
-          assert current[0].findtext("sparkle:hardwareRequirements", namespaces=ns) == "arm64", "Missing Apple Silicon update requirement"
-          PY
-          rm -rf "$RELEASE_DIR"
-
-          rm -f "$KEY_FILE"
-
-      - name: Extract release notes from CHANGELOG.md
-        run: |
-          # Extract the section for this version (between ## headings) for both
-          # tag pushes and `workflow_dispatch` runs that publish; the file is
-          # consumed by the next step's `gh release create --notes-file`.
-          # Must run before checking out main so we read the tagged commit's file.
-          if [[ -f CHANGELOG.md ]]; then
-            # Match the version's section heading, whether bare (## 0.1.0 ...) or the
-            # bracketed Keep a Changelog form (## [0.1.0] ...). Stop at the next ## heading
-            # or at the trailing link-reference block ([0.1.0]: ...) so neither leaks in.
-            awk -v ver="$MARKETING_VERSION" '
-              /^## / { if (found) exit; if ($2 == ver || $2 == "[" ver "]") found=1; next }
-              found && /^\[[^]]+\]:/ { exit }
-              found { print }
-            ' CHANGELOG.md > release_notes.txt
-          fi
-          if [[ ! -s release_notes.txt ]]; then
-            printf '%s release\n' "$MARKETING_VERSION" > release_notes.txt
-          fi
-          cat release_notes.txt
+          ./Scripts/generate_appcast.sh "$KEY_FILE"
 
       - name: Create GitHub Release
         id: publish

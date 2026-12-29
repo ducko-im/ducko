@@ -44,23 +44,15 @@ This produces `Ducko-x.y.z.zip` and `Ducko-x.y.z.dmg` (both signed, notarized, a
 ### 4. Generate Appcast
 
 ```bash
-SPARKLE_BIN=".build/artifacts/sparkle/Sparkle/bin"
-
-RELEASE_DIR=$(mktemp -d)
-cp Ducko-x.y.z.zip "$RELEASE_DIR/"
-
-"$SPARKLE_BIN/generate_appcast" \
-  --ed-key-file /path/to/sparkle_private.key \
-  --download-url-prefix "https://github.com/ducko-im/ducko/releases/download/x.y.z/" \
-  -o appcast.xml \
-  "$RELEASE_DIR"
-rm -rf "$RELEASE_DIR"
+MARKETING_VERSION=x.y.z ./Scripts/generate_appcast.sh /path/to/sparkle_private.key
 ```
+
+This adds `Ducko-x.y.z.zip` to `appcast.xml`, with its changelog section as the release notes.
 
 The private key is in the macOS Keychain under the `ducko` account (stored by `generate_keys --account ducko`). Export with:
 
 ```bash
-"$SPARKLE_BIN/generate_keys" --account ducko -x /path/to/sparkle_private.key
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account ducko -x /path/to/sparkle_private.key
 ```
 
 ### 5. Publish
@@ -75,7 +67,7 @@ gh release create x.y.z \
   Ducko-x.y.z.dmg \
   appcast.xml \
   --title "Ducko x.y.z" \
-  --notes-file <(awk -v ver="x.y.z" '/^## / { if (found) exit; if ($2 == ver || $2 == "[" ver "]") found=1; next } found && /^\[[^]]+\]:/ { exit } found { print }' CHANGELOG.md)
+  --notes-file <(./Scripts/release_notes.sh x.y.z)
 
 gh workflow run deploy.yml -R ducko-im/ducko-im.github.io --ref main -f version=x.y.z
 ```
