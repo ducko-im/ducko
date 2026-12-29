@@ -706,39 +706,19 @@ enum PresenceServiceTests {
     struct IdleTransitions {
         @Test
         @MainActor
-        func `idle past timeout activates auto-away from the held presence`() async {
+        func `idle past timeout turns Available into Away until the return to activity`() async {
             let service = makePresenceService()
             #expect(service.myPresence == .available)
             await service.applyIdleTransition(idleTime: 400, timeout: 300)
             #expect(service.myPresence == .away)
-        }
-
-        @Test
-        @MainActor
-        func `return to activity restores the held presence`() async {
-            let service = makePresenceService()
-            service.myPresence = .dnd
-            await service.applyIdleTransition(idleTime: 400, timeout: 300)
-            #expect(service.myPresence == .away)
             await service.applyIdleTransition(idleTime: 0, timeout: 300)
-            #expect(service.myPresence == .dnd)
-        }
-
-        @Test
-        @MainActor
-        func `idle does not promote a deliberately offline user to away`() async {
-            let service = makePresenceService()
-            service.goOffline(accountID: UUID())
-            #expect(service.myPresence == .offline)
-            await service.applyIdleTransition(idleTime: 400, timeout: 300)
-            #expect(service.myPresence == .offline)
+            #expect(service.myPresence == .available)
         }
 
         @Test
         @MainActor
         func `going offline during auto-away cancels the pending restore`() async {
             let service = makePresenceService()
-            // Idle activates auto-away, holding the prior Available.
             await service.applyIdleTransition(idleTime: 400, timeout: 300)
             #expect(service.myPresence == .away)
             // The user deliberately goes Offline while still idle.
@@ -753,13 +733,12 @@ enum PresenceServiceTests {
         @MainActor
         func `a manual status change during auto-away survives the idle return`() async {
             let service = makePresenceService()
-            // Idle activates auto-away, holding the prior Available.
             await service.applyIdleTransition(idleTime: 400, timeout: 300)
             #expect(service.myPresence == .away)
             // The user manually picks a non-offline status while still idle.
             await service.setPresence(.dnd, message: nil, accountID: testAccountID)
             #expect(service.myPresence == .dnd)
-            // Returning to activity must not clobber the manual choice with the stale held presence.
+            // Returning to activity must not replace the manual choice with Available.
             await service.applyIdleTransition(idleTime: 0, timeout: 300)
             #expect(service.myPresence == .dnd)
         }
@@ -768,13 +747,12 @@ enum PresenceServiceTests {
         @MainActor
         func `a status change via the GUI applyPresence path during auto-away survives the idle return`() async {
             let service = makePresenceService()
-            // Idle activates auto-away, holding the prior Available.
             await service.applyIdleTransition(idleTime: 400, timeout: 300)
             #expect(service.myPresence == .away)
             // The user picks a non-offline status through the GUI path (StatusBarView/MenuBarStatusView → applyPresence).
             await service.applyPresence(.dnd, message: nil, accountID: testAccountID, connect: { _ in }, disconnect: { _ in })
             #expect(service.myPresence == .dnd)
-            // Returning to activity must not clobber the GUI choice with the stale held presence.
+            // Returning to activity must not replace the picked status with Available.
             await service.applyIdleTransition(idleTime: 0, timeout: 300)
             #expect(service.myPresence == .dnd)
         }
@@ -804,14 +782,15 @@ enum PresenceServiceTests {
             #expect(!service.isAutoAwayApplied(to: testAccountID))
         }
 
-        @Test(arguments: [(PresenceService.PresenceStatus.away, false), (.xa, true), (.dnd, true)])
-        func `an Away picked before going idle stays the user's own`(_ picked: PresenceService.PresenceStatus, isAutoAway: Bool) async {
+        @Test(arguments: [PresenceService.PresenceStatus.away, .xa, .dnd, .offline])
+        func `a status picked before going idle stays the user's own`(_ picked: PresenceService.PresenceStatus) async {
             let service = makePresenceService()
             await service.applyGlobalPresence(picked, message: nil, connect: { _ in }, disconnect: { _ in })
 
             await service.applyIdleTransition(idleTime: 400, timeout: 300)
 
-            #expect(service.isAutoAwayApplied(to: testAccountID) == isAutoAway)
+            #expect(service.myPresence == picked)
+            #expect(!service.isAutoAwayApplied(to: testAccountID))
         }
 
         @Test

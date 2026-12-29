@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Show what's new in a version when Ducko offers to update to it
 
+### Fixed
+
+- Keep Do Not Disturb and Extended Away while you are away from the Mac, instead of switching to Away
+
 ## [0.26.0] - 2026-12-29
 
 ### Added

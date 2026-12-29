@@ -104,7 +104,6 @@ public final class PresenceService {
     private weak var accountService: AccountService?
     private var idleMonitorTask: Task<Void, Never>?
     private var autoAwayActive: Bool = false
-    private var previousPresence: PresenceStatus?
     /// Bumped by every global pick. A pick's per-account connects and teardowns start only while it is the latest, so
     /// an older pick still working through its accounts can't undo a newer one.
     private var globalPickGeneration = 0
@@ -263,12 +262,10 @@ public final class PresenceService {
         myStatusMessage = nil
     }
 
-    /// Cancels a pending auto-away restore. Any deliberate presence change (offline, away, a custom status)
-    /// supersedes the held auto-away state, so a later idle-return must not flip back to it and broadcast
-    /// that stale presence to the still-connected accounts.
+    /// Cancels a pending auto-away restore. A global status the user picks supersedes auto-away, so a later idle-return
+    /// must not flip back to Available and broadcast that to the still-connected accounts.
     private func cancelAutoAway() {
         autoAwayActive = false
-        previousPresence = nil
     }
 
     // MARK: - Event Handling
@@ -369,19 +366,17 @@ public final class PresenceService {
         idleMonitorTask = nil
     }
 
-    /// Applies one idle poll's state transition. Activates auto-away once idle past `timeout`, unless the user picked
-    /// `.offline` or `.away`. Restores the held presence on the return to activity. Both transitions broadcast to every
-    /// account.
+    /// Applies one idle poll's state transition. Activates auto-away once idle past `timeout`, but only from
+    /// `.available`, since any other status is the user's own word on their availability. Restores `.available` on the
+    /// return to activity. Both transitions broadcast to every account.
     func applyIdleTransition(idleTime: TimeInterval, timeout: TimeInterval) async {
-        if idleTime >= timeout, !autoAwayActive, myPresence != .offline, myPresence != .away {
-            previousPresence = myPresence
+        if idleTime >= timeout, myPresence == .available {
             autoAwayActive = true
             myPresence = .away
             await broadcastPresenceToAllAccounts()
         } else if idleTime < timeout, autoAwayActive {
             autoAwayActive = false
-            myPresence = previousPresence ?? .available
-            previousPresence = nil
+            myPresence = .available
             await broadcastPresenceToAllAccounts()
         }
     }
