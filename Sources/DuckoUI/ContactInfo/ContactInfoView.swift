@@ -93,9 +93,13 @@ struct ContactInfoView: View {
                 HStack(spacing: 4) {
                     PresenceIndicator(display: state.presenceDisplay)
                     Text(state.statusMessage ?? state.presenceDisplay.label)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+
+                    if let idleSince = state.idleSince {
+                        IdleTimeLabel(since: idleSince, style: .spelledOut)
+                    }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
         }

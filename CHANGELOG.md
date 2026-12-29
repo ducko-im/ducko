@@ -9,10 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Show what's new in a version when Ducko offers to update to it
+- Show how long a contact has been idle in Contacts, in the chat, in their info, and in `ducko roster list`
+- Let contacts see how long you have been idle while Ducko has you automatically Away, unless you turn both off in Settings ▸ Status
 
 ### Fixed
 
 - Keep Do Not Disturb and Extended Away while you are away from the Mac, instead of switching to Away
+- Show a contact's status from the right account in their info when two of your accounts have them
 
 ## [0.26.0] - 2026-12-29
 

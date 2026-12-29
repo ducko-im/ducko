@@ -18,7 +18,7 @@ protocol CLIFormatter: Sendable {
     func formatAccount(_ account: Account) -> String
     func formatPresence(jid: BareJID, status: String, message: String?) -> String
     /// `conversation` is the contact's direct chat on the contact's account, when there is one.
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, idleSince: Date?, conversation: Conversation?) -> String
     func formatGroupHeader(_ group: ContactGroup) -> String
     func formatError(_ error: any Error) -> String
     /// `isFromUntrustedDevice` marks a correction, retraction or reaction that came encrypted from a device the user has not trusted.
@@ -391,6 +391,12 @@ func searchDayText(jid: JID, day: Date, matchCount: Int) -> String {
 
 func iso8601Day(_ date: Date) -> String {
     date.formatted(Date.ISO8601FormatStyle().year().month().day())
+}
+
+/// Such as " idle 12 min", or empty when the contact has not been idle for a full minute.
+func idleSuffix(_ idleSince: Date?) -> String {
+    guard let idleSince, let time = IdleTime(since: idleSince) else { return "" }
+    return " idle \(time.shortText)"
 }
 
 func iso8601(_ date: Date) -> String {

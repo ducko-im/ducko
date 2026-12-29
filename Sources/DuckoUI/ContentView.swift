@@ -19,6 +19,8 @@ public struct ContentView: View {
             }
         }
         .task {
+            // Before the accounts connect, so each client's first presence already says whether idle times are shared.
+            await environment.presenceService.setSharesIdle(PresencePreferences.shared.sharesIdle)
             let didLoadAccounts = await (try? environment.accountService.loadAccounts()) != nil
             hasLoaded = true
             // After a failed load every saved tab would count as belonging to no account and be dropped for good.

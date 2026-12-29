@@ -217,12 +217,12 @@ struct FormatterEventContractTests {
         aliased.localAlias = raw
 
         for contact in [named, aliased] {
-            #expect(PlainFormatter().formatContactWithPresence(contact, presence: nil, conversation: nil) == "[ ] Bob error: forged line (alice@example.com) [both]")
-            let ansi = ANSIFormatter().formatContactWithPresence(contact, presence: nil, conversation: nil)
+            #expect(PlainFormatter().formatContactWithPresence(contact, presence: nil, idleSince: nil, conversation: nil) == "[ ] Bob error: forged line (alice@example.com) [both]")
+            let ansi = ANSIFormatter().formatContactWithPresence(contact, presence: nil, idleSince: nil, conversation: nil)
             #expect(ansi.contains("\u{001B}[1mBob error: forged line\u{001B}[0m (alice@example.com)"))
         }
         func json(_ contact: Contact) throws -> [String: String] {
-            try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatContactWithPresence(contact, presence: nil, conversation: nil).utf8))
+            try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatContactWithPresence(contact, presence: nil, idleSince: nil, conversation: nil).utf8))
         }
         #expect(try json(named)["name"] == raw)
         #expect(try json(aliased)["local_alias"] == raw)
@@ -238,6 +238,18 @@ struct FormatterEventContractTests {
         #expect(json["name"] == name)
     }
 
+    @Test func `every formatter gives a contact's idle time`() throws {
+        let contact = Contact(id: UUID(), accountID: UUID(), jid: peer, subscription: .both, groups: [], isBlocked: false, createdAt: Date())
+        let idleSince = Date(timeIntervalSinceNow: -12 * 60 - 30)
+        let time = try #require(IdleTime(since: idleSince)).shortText
+
+        #expect(PlainFormatter().formatContactWithPresence(contact, presence: .away, idleSince: idleSince, conversation: nil).hasSuffix("[both] idle \(time)"))
+        #expect(ANSIFormatter().formatContactWithPresence(contact, presence: .away, idleSince: idleSince, conversation: nil).hasSuffix(" idle \(time)"))
+        let json = JSONFormatter().formatContactWithPresence(contact, presence: .away, idleSince: idleSince, conversation: nil)
+        let record = try JSONDecoder().decode([String: String].self, from: Data(json.utf8))
+        #expect(record["idle_since"] == JSONFormatter().formatTimestamp(idleSince))
+    }
+
     @Test(arguments: [false, true])
     func `a contact's pinned, muted and blocked markers show in every format`(isMarked: Bool) throws {
         let accountID = UUID()
@@ -248,9 +260,9 @@ struct FormatterEventContractTests {
         let markers = isMarked ? " [pinned] [muted] [blocked]" : ""
         let dimMarkers = isMarked ? ["pinned", "muted", "blocked"].map { " \u{001B}[2m[\($0)]\u{001B}[0m" }.joined() : ""
 
-        #expect(PlainFormatter().formatContactWithPresence(contact, presence: nil, conversation: chat) == "[ ] alice@example.com (alice@example.com) [both]\(markers)")
-        #expect(ANSIFormatter().formatContactWithPresence(contact, presence: nil, conversation: chat).hasSuffix("[both]\u{001B}[0m\(dimMarkers)"))
-        let json = try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatContactWithPresence(contact, presence: nil, conversation: chat).utf8))
+        #expect(PlainFormatter().formatContactWithPresence(contact, presence: nil, idleSince: nil, conversation: chat) == "[ ] alice@example.com (alice@example.com) [both]\(markers)")
+        #expect(ANSIFormatter().formatContactWithPresence(contact, presence: nil, idleSince: nil, conversation: chat).hasSuffix("[both]\u{001B}[0m\(dimMarkers)"))
+        let json = try JSONDecoder().decode([String: String].self, from: Data(JSONFormatter().formatContactWithPresence(contact, presence: nil, idleSince: nil, conversation: chat).utf8))
         let flag = isMarked ? "true" : "false"
         #expect(json["pinned"] == flag)
         #expect(json["muted"] == flag)

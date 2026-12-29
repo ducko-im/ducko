@@ -2,7 +2,7 @@
 # Toggle a preference checkbox by its accessibility identifier.
 # Usage: ducko-toggle-preference.sh IDENTIFIER
 #   IDENTIFIER: e.g., chatStatesToggle, displayedMarkersToggle, encryptByDefaultToggle,
-#               tofuToggle, automaticallyCheckForUpdatesToggle, automaticallyDownloadUpdatesToggle
+#               tofuToggle, sharesIdleToggle, automaticallyCheckForUpdatesToggle, automaticallyDownloadUpdatesToggle
 # Set the account toggles with ducko-account-setting.sh instead. It confirms the save, and it
 # expands the collapsed Advanced that holds requireTLSToggle and allowPlainToggle.
 set -euo pipefail

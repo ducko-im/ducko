@@ -88,12 +88,13 @@ func pinsREPLLines(context: REPLContext) async -> [String] {
     do {
         let (pins, contacts) = try await listablePins(context: context)
         guard !pins.isEmpty else { return [context.formatter.formatEmptyResult(.pins(accountID: context.accountID))] }
-        let presences = await MainActor.run { context.environment.presenceService.contactPresences }
-        return pins.map { conversation in
-            if conversation.isDirectChat, let contact = contacts[conversation.jid] {
-                context.formatter.formatContactWithPresence(contact, presence: presences[contact.jid], conversation: conversation)
-            } else {
-                context.formatter.formatListedRoom(conversation)
+        return await MainActor.run {
+            pins.map { conversation in
+                if conversation.isDirectChat, let contact = contacts[conversation.jid] {
+                    context.formatter.contactLine(for: contact, presenceService: context.environment.presenceService, conversation: conversation)
+                } else {
+                    context.formatter.formatListedRoom(conversation)
+                }
             }
         }
     } catch {

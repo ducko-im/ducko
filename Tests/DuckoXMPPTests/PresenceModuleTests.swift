@@ -85,52 +85,7 @@ enum PresenceModuleTests {
         }
     }
 
-    struct PresenceTracking {
-        @Test
-        func `Available presence is tracked in map`() async throws {
-            let mock = MockTransport()
-            let client = try await makeConnectedClient(mock: mock)
-            let module = try #require(await client.module(ofType: PresenceModule.self))
-
-            await mock.simulateReceive(
-                "<presence from='contact@example.com/mobile'><show>away</show></presence>"
-            )
-            try? await Task.sleep(for: .milliseconds(100))
-
-            let bareJID = try #require(BareJID.parse("contact@example.com"))
-            let presences = module.presences(for: bareJID)
-            #expect(presences.count == 1)
-            #expect(presences.first?.show == .away)
-
-            await disconnectFast(client)
-        }
-
-        @Test
-        func `Unavailable presence removes entry from map`() async throws {
-            let mock = MockTransport()
-            let client = try await makeConnectedClient(mock: mock)
-            let module = try #require(await client.module(ofType: PresenceModule.self))
-
-            // First make contact available
-            await mock.simulateReceive(
-                "<presence from='contact@example.com/mobile'/>"
-            )
-            try? await Task.sleep(for: .milliseconds(100))
-
-            let bareJID = try #require(BareJID.parse("contact@example.com"))
-            #expect(!module.presences(for: bareJID).isEmpty)
-
-            // Now make unavailable
-            await mock.simulateReceive(
-                "<presence type='unavailable' from='contact@example.com/mobile'/>"
-            )
-            try? await Task.sleep(for: .milliseconds(100))
-
-            #expect(module.presences(for: bareJID).isEmpty)
-
-            await disconnectFast(client)
-        }
-
+    struct PresenceEvents {
         @Test
         func `presenceUpdated event is emitted`() async throws {
             let mock = MockTransport()
@@ -178,46 +133,6 @@ enum PresenceModuleTests {
                 throw XMPPClientError.unexpectedStreamState("Expected presenceSubscriptionRequest")
             }
             #expect(from.description == "stranger@example.com")
-
-            await disconnectFast(client)
-        }
-
-        @Test
-        func `handleDisconnect clears presence map`() async throws {
-            let mock = MockTransport()
-            let client = try await makeConnectedClient(mock: mock)
-            let module = try #require(await client.module(ofType: PresenceModule.self))
-
-            await mock.simulateReceive(
-                "<presence from='contact@example.com/mobile'/>"
-            )
-            try? await Task.sleep(for: .milliseconds(100))
-
-            let bareJID = try #require(BareJID.parse("contact@example.com"))
-            #expect(!module.presences(for: bareJID).isEmpty)
-
-            await disconnectFast(client)
-
-            #expect(module.presences(for: bareJID).isEmpty)
-        }
-
-        @Test
-        func `presences(for:) returns all resources for a bare JID`() async throws {
-            let mock = MockTransport()
-            let client = try await makeConnectedClient(mock: mock)
-            let module = try #require(await client.module(ofType: PresenceModule.self))
-
-            await mock.simulateReceive(
-                "<presence from='contact@example.com/mobile'/>"
-            )
-            await mock.simulateReceive(
-                "<presence from='contact@example.com/desktop'><show>chat</show></presence>"
-            )
-            try? await Task.sleep(for: .milliseconds(100))
-
-            let bareJID = try #require(BareJID.parse("contact@example.com"))
-            let presences = module.presences(for: bareJID)
-            #expect(presences.count == 2)
 
             await disconnectFast(client)
         }

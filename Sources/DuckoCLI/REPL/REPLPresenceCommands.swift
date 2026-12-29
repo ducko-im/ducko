@@ -36,26 +36,22 @@ func handleWhoCommand(context: REPLContext) async {
         print(context.formatter.formatError(error))
         return
     }
-    let (presences, conversations) = await MainActor.run {
-        (environment.presenceService.contactPresences, environment.chatService.openConversations)
+    let lines = await MainActor.run {
+        contacts.filter { environment.presenceService.presence(for: $0.jid, accountID: $0.accountID) != nil }
+            .sorted { $0.jid.description < $1.jid.description }
+            .map { contact in
+                let conversation = environment.chatService.openConversations.directChat(with: contact.jid, accountID: contact.accountID)
+                return context.formatter.contactLine(for: contact, presenceService: environment.presenceService, conversation: conversation)
+            }
     }
 
-    var onlineContacts: [(Contact, PresenceService.PresenceStatus)] = []
-    for contact in contacts {
-        if let presence = presences[contact.jid], presence != .offline {
-            onlineContacts.append((contact, presence))
-        }
-    }
-    onlineContacts.sort { $0.0.jid.description < $1.0.jid.description }
-
-    guard !onlineContacts.isEmpty else {
+    guard !lines.isEmpty else {
         print(context.formatter.formatEmptyResult(.onlineContacts))
         return
     }
 
-    for (contact, presence) in onlineContacts {
-        let conversation = conversations.directChat(with: contact.jid, accountID: contact.accountID)
-        print(context.formatter.formatContactWithPresence(contact, presence: presence, conversation: conversation))
+    for line in lines {
+        print(line)
     }
 }
 

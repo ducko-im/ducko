@@ -269,7 +269,9 @@ ducko roster list --account <uuid>
 
 Plain output shows `[+]` available, `[~]` away/xa, `[-]` dnd, `[ ]` offline. ANSI uses colored dots. JSON outputs one line per contact/group header.
 
-After the subscription, Plain and ANSI print `[pinned]` and `[muted]` when the contact's chat is pinned or muted, and `[blocked]` when the contact is blocked. JSON carries `pinned`, `muted` and `blocked` as `"true"`/`"false"` on every contact record. A pin or mute made from a running app shows here at once, since the CLI reads the stored state, but a running app shows one made from the CLI only after it relaunches. A block goes through the server, so a connected app shows one made from the CLI as soon as the server announces it.
+After the subscription, Plain and ANSI print how long the contact has been idle, such as `idle 12 min`, once that is at least a minute. JSON carries since when as `idle_since`, and leaves the key out for a contact who is active or does not share it.
+
+After that, Plain and ANSI print `[pinned]` and `[muted]` when the contact's chat is pinned or muted, and `[blocked]` when the contact is blocked. JSON carries `pinned`, `muted` and `blocked` as `"true"`/`"false"` on every contact record. A pin or mute made from a running app shows here at once, since the CLI reads the stored state, but a running app shows one made from the CLI only after it relaunches. A block goes through the server, so a connected app shows one made from the CLI as soon as the server announces it.
 
 No format prints a contact's status message, so assert on the presence marker instead.
 

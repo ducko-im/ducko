@@ -7,7 +7,7 @@ struct ContactRow: View {
     let isCompact: Bool
 
     private var display: ContactPresenceDisplay {
-        ContactPresenceDisplay.resolve(for: contact, accountID: contact.accountID, presenceService: environment.presenceService)
+        ContactPresenceDisplay.resolve(for: contact, presenceService: environment.presenceService)
     }
 
     private var marks: ConversationMarks {
@@ -26,6 +26,10 @@ struct ContactRow: View {
 
     private var caption: ContactCaption {
         ContactCaption.resolve(for: contact, isCompact: isCompact, presenceService: environment.presenceService)
+    }
+
+    private var idleSince: Date? {
+        environment.presenceService.idleSince(for: contact.jid, accountID: contact.accountID)
     }
 
     /// The disambiguation label shown when this contact's JID is on more than one account; nil otherwise.
@@ -66,10 +70,16 @@ struct ContactRow: View {
 
                 switch caption {
                 case let .status(statusText):
-                    Text(joiningLines: statusText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .singleLine()
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(joiningLines: statusText)
+                            .singleLine()
+
+                        if let idleSince {
+                            IdleTimeLabel(since: idleSince, style: .symbol)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 case .pendingApproval:
                     Text("Pending approval")
                         .font(.caption)
@@ -84,8 +94,7 @@ struct ContactRow: View {
                     EmptyView()
                 }
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if !isCompact {
                 AvatarView(contact: contact)

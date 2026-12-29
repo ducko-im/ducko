@@ -12,12 +12,10 @@ public struct PresenceResumeState: Sendable {
     fileprivate let resourcesWithoutAvatarUpdate: Set<String>
 }
 
-/// Tracks presence for contacts and sends initial available presence on connect.
+/// Reports contacts' presence and sends the user's own, starting with an available one on connect.
 public final class PresenceModule: XMPPModule, Sendable {
     private struct State {
         var context: ModuleContext?
-        /// Presence map keyed by bare JID → resource → presence.
-        var presences: [BareJID: [String: XMPPPresence]] = [:]
         /// Own avatar for vCard-based avatar presence broadcasts (XEP-0153).
         var ownAvatar = OwnAvatar.notReady
         /// How often the last resource that withheld the hash stopped. That resource may have changed the vCard unseen.
@@ -27,6 +25,8 @@ public final class PresenceModule: XMPPModule, Sendable {
         var resourcesWithoutAvatarUpdate: Set<String> = []
         /// The own avatar a resume carried over, advertised once the session turns out resumed.
         var resumedAvatar: OwnAvatar?
+        /// Whether the client's features list idle times.
+        var announcesIdleTime = false
     }
 
     fileprivate enum OwnAvatar {
@@ -42,6 +42,11 @@ public final class PresenceModule: XMPPModule, Sendable {
 
     private let state: OSAllocatedUnfairLock<State>
     private let capsModule: CapsModule?
+
+    /// XEP-0319 asks for no announcement, but some clients show a contact's idle time only when it is announced.
+    public var features: [String] {
+        state.withLock { $0.announcesIdleTime } ? [XMPPNamespaces.idle] : []
+    }
 
     /// A resumed session applies the own avatar `resuming` carried. A fresh one drops all of it
     /// (`handleSessionEstablished`).
@@ -81,12 +86,6 @@ public final class PresenceModule: XMPPModule, Sendable {
         log.info("Sent initial available presence")
     }
 
-    /// Keeps what it knows about the account's own avatar and other resources, which a resume carries over
-    /// (`resumeState`).
-    public func handleDisconnect() async {
-        state.withLock { $0.presences.removeAll() }
-    }
-
     // MARK: - Dispatch
 
     public func handlePresence(_ presence: XMPPPresence) throws {
@@ -97,17 +96,11 @@ public final class PresenceModule: XMPPModule, Sendable {
             return
         }
 
-        let bareJID = from.bareJID
-        let resource: String = switch from {
-        case let .full(fullJID): fullJID.resourcePart
-        case .bare: ""
-        }
-
         let vcardUpdate = presence.element.child(named: "x", namespace: XMPPNamespaces.vcardAvatarUpdate)
         let otherOwnResource = otherOwnResource(from, connectedJID: context?.connectedJID())
 
-        state.withLock { state in
-            if let otherOwnResource {
+        if let otherOwnResource {
+            state.withLock { state in
                 if presence.presenceType == nil, vcardUpdate == nil {
                     state.resourcesWithoutAvatarUpdate.insert(otherOwnResource)
                 } else if state.resourcesWithoutAvatarUpdate.remove(otherOwnResource) != nil, state.resourcesWithoutAvatarUpdate.isEmpty {
@@ -116,15 +109,6 @@ public final class PresenceModule: XMPPModule, Sendable {
                     state.ownAvatar = .notReady
                     state.withholdingEnds += 1
                 }
-            }
-            if presence.presenceType == .unavailable {
-                state.presences[bareJID]?.removeValue(forKey: resource)
-                if state.presences[bareJID]?.isEmpty == true {
-                    state.presences.removeValue(forKey: bareJID)
-                }
-            } else if presence.presenceType == nil {
-                // nil type means available
-                state.presences[bareJID, default: [:]][resource] = presence
             }
         }
 
@@ -209,24 +193,24 @@ public final class PresenceModule: XMPPModule, Sendable {
         presence.element.addChild(x)
     }
 
-    /// Returns all known presences for a bare JID (one per resource).
-    public func presences(for bareJID: BareJID) -> [XMPPPresence] {
-        state.withLock { state in
-            guard let resources = state.presences[bareJID] else { return [] }
-            return Array(resources.values)
-        }
+    /// Sets whether the client's features list idle times. The next presence sent carries the change to contacts.
+    public func setAnnouncesIdleTime(_ announces: Bool) {
+        state.withLock { $0.announcesIdleTime = announces }
     }
 
-    /// Broadcasts a presence update to all contacts. `onAccepted` runs once the client has taken the presence for its
-    /// session, as for `ModuleContext.sendStanza`.
+    /// Broadcasts a presence update to all contacts. `idleSince` is the time of the user's last interaction, as an
+    /// XEP-0082 timestamp. `onAccepted` runs once the client has taken the presence for its session, as for
+    /// `ModuleContext.sendStanza`.
     public func broadcastPresence(
-        show: XMPPPresence.Show? = nil, status: String? = nil, priority: Int? = nil, onAccepted: ModuleContext.StanzaAcceptanceHandler? = nil
+        show: XMPPPresence.Show? = nil, status: String? = nil, priority: Int? = nil, idleSince: String? = nil,
+        onAccepted: ModuleContext.StanzaAcceptanceHandler? = nil
     ) async throws {
         guard let context = state.withLock({ $0.context }) else { return }
         var presence = XMPPPresence()
         presence.show = show
         presence.status = status
         if let priority { presence.priority = priority }
+        presence.idleSince = idleSince
         decorate(&presence)
         try await context.sendStanza(presence, onAccepted: onAccepted)
     }

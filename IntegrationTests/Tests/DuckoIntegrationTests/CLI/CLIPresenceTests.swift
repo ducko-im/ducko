@@ -130,7 +130,7 @@ extension DuckoIntegrationTests.CLILayer {
                     // main actor because `presenceService` is `@MainActor`-
                     // isolated and the surrounding sending closure is not.
                     try await bob.waitForCondition({ @MainActor in
-                        harness.environment.presenceService.contactPresences[aliceJID] == .away
+                        harness.environment.presenceService.presence(for: aliceJID, accountID: bob.accountID) == .away
                     }, timeout: TestTimeout.event)
                 }
             }

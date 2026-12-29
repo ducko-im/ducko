@@ -71,4 +71,29 @@ public struct XMPPPresence: XMPPStanza {
         get { element.childText(named: "priority").flatMap(Int.init) ?? 0 }
         set { element.setChildText(named: "priority", to: String(newValue)) }
     }
+
+    // MARK: - Idle
+
+    /// The time of the sender's last interaction (XEP-0319), as an XEP-0082 timestamp. `nil` when they are active or do
+    /// not share it.
+    public var idleSince: String? {
+        get { element.child(named: "idle", namespace: XMPPNamespaces.idle)?.attribute("since") }
+        set {
+            element.children.removeAll {
+                guard case let .element(child) = $0 else { return false }
+                return child.name == "idle" && child.namespace == XMPPNamespaces.idle
+            }
+            if let newValue {
+                element.addChild(XMLElement(name: "idle", namespace: XMPPNamespaces.idle, attributes: ["since": newValue]))
+            }
+        }
+    }
+
+    // MARK: - Room Occupant
+
+    /// Whether a room sent this for one of its occupants, which its `muc#user` element says (XEP-0045 §7.2.2). The
+    /// `from` address alone looks like a contact's.
+    public var isFromRoomOccupant: Bool {
+        element.child(named: "x", namespace: XMPPNamespaces.mucUser) != nil
+    }
 }

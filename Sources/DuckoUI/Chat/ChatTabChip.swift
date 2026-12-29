@@ -80,7 +80,7 @@ struct ChatTabChip: View {
         guard let contact = state?.contact else {
             return .unknown
         }
-        return ContactPresenceDisplay.resolve(for: contact, accountID: key.accountID, presenceService: environment.presenceService)
+        return ContactPresenceDisplay.resolve(for: contact, presenceService: environment.presenceService)
     }
 
     /// The name and account label as one text, since VoiceOver and the tooltip each take one for the whole chip.

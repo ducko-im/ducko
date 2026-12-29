@@ -102,6 +102,8 @@ public final class AccountService {
     /// The sessions that carry an account's calls from one of its clients to the next. Without any, its clients neither
     /// take calls nor advertise them. Read each time a client is built.
     var callSessions: ((UUID) -> JingleCallSessions?)?
+    /// Whether contacts see when the user is idle.
+    var sharesIdle: (() -> Bool)?
     /// Fired at the start of a user-initiated `disconnect(accountID:)`, before the per-account event task is
     /// cancelled. `AppEnvironment` first cancels that account's dispatch tasks, then purges its feature caches
     /// synchronously, so stale events cannot repopulate cleared state. The contact list keeps the account's contacts,
@@ -701,6 +703,7 @@ public final class AccountService {
         connectionResources[accountID]?.disco = disco
         connectionResources[accountID]?.presence = presence
         connectionResources[accountID]?.caps = caps
+        presence?.setAnnouncesIdleTime(sharesIdle?() ?? false)
         onRosterSessionStarted?(accountID, attemptID, client)
         startEventConsumption(for: accountID, client: client)
         return true

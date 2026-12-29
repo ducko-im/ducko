@@ -116,7 +116,7 @@ struct JSONFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: .available, conversation: nil)
+        let output = formatter.formatContactWithPresence(contact, presence: .available, idleSince: nil, conversation: nil)
         expectSnakeCaseKeys(output)
         let data = try #require(output.data(using: .utf8))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
@@ -139,7 +139,7 @@ struct JSONFormatterTests {
             isBlocked: false,
             createdAt: Date()
         )
-        let output = formatter.formatContactWithPresence(contact, presence: nil, conversation: nil)
+        let output = formatter.formatContactWithPresence(contact, presence: nil, idleSince: nil, conversation: nil)
         expectSnakeCaseKeys(output)
         let data = try #require(output.data(using: .utf8))
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])

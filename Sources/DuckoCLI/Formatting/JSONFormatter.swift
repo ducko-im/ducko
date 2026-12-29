@@ -187,7 +187,7 @@ struct JSONFormatter: CLIFormatter {
         ])
     }
 
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String {
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, idleSince: Date?, conversation: Conversation?) -> String {
         var dict: [String: String] = [
             "type": "contact",
             "jid": contact.jid.description,
@@ -205,6 +205,9 @@ struct JSONFormatter: CLIFormatter {
         }
         if !contact.groups.isEmpty {
             dict["groups"] = contact.groups.joined(separator: ",")
+        }
+        if let idleSince {
+            dict["idle_since"] = formatTimestamp(idleSince)
         }
         return encode(dict)
     }

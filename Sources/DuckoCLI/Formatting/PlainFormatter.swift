@@ -87,7 +87,7 @@ struct PlainFormatter: CLIFormatter {
         "\(account.jid) (\(account.id)) \(accountSecurityText(account))"
     }
 
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String {
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, idleSince: Date?, conversation: Conversation?) -> String {
         let indicator = switch presence {
         case .available:
             "[+]"
@@ -99,7 +99,7 @@ struct PlainFormatter: CLIFormatter {
             "[ ]"
         }
         let markers = conversationMarkers(isPinned: conversation?.isPinned == true, isMuted: conversation?.isMuted == true, isBlocked: contact.isBlocked)
-        return "\(indicator) \(contact.displayName) (\(contact.jid)) [\(contact.subscription.rawValue)]" + markedSuffix(markers)
+        return "\(indicator) \(contact.displayName) (\(contact.jid)) [\(contact.subscription.rawValue)]" + idleSuffix(idleSince) + markedSuffix(markers)
     }
 
     private func markedSuffix(_ markers: [String]) -> String {

@@ -102,7 +102,7 @@ struct ANSIFormatter: CLIFormatter {
         "\(Color.bold)\(account.jid)\(Color.reset) \(Color.dim)(\(account.id)) \(accountSecurityText(account))\(Color.reset)"
     }
 
-    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, conversation: Conversation?) -> String {
+    func formatContactWithPresence(_ contact: Contact, presence: PresenceService.PresenceStatus?, idleSince: Date?, conversation: Conversation?) -> String {
         let isOffline = presence == .offline || presence == nil
         let dot = isOffline ? "○" : "●"
         let color = switch presence {
@@ -117,7 +117,7 @@ struct ANSIFormatter: CLIFormatter {
         }
         let markers = conversationMarkers(isPinned: conversation?.isPinned == true, isMuted: conversation?.isMuted == true, isBlocked: contact.isBlocked)
         return "\(color)\(dot)\(Color.reset) \(Color.bold)\(contact.displayName)\(Color.reset) (\(contact.jid)) \(Color.dim)[\(contact.subscription.rawValue)]\(Color.reset)"
-            + markedSuffix(markers)
+            + idleSuffix(idleSince) + markedSuffix(markers)
     }
 
     /// Each marker in brackets, dimmed like the subscription bracket.

@@ -8,12 +8,14 @@ private let testAccountID = UUID()
 private let contactJID = BareJID(localPart: "contact", domainPart: "example.com")!
 
 private func makePresence(
-    show: XMPPPresence.Show? = nil, type: XMPPPresence.PresenceType? = nil, status: String? = nil, priority: Int? = nil
+    show: XMPPPresence.Show? = nil, type: XMPPPresence.PresenceType? = nil, status: String? = nil, priority: Int? = nil,
+    idleSince: String? = nil
 ) -> XMPPPresence {
     var presence = XMPPPresence(type: type)
     presence.show = show
     presence.status = status
     if let priority { presence.priority = priority }
+    presence.idleSince = idleSince
     return presence
 }
 
@@ -87,7 +89,7 @@ enum PresenceServiceTests {
             let from = try JID.full(#require(FullJID(bareJID: contactJID, resourcePart: "res")))
             await service.handleEvent(.presenceUpdated(from: from, presence: presence), accountID: testAccountID)
 
-            #expect(service.contactPresences[contactJID] == .away)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == .away)
         }
 
         @Test
@@ -99,12 +101,12 @@ enum PresenceServiceTests {
             let available = makePresence()
             let from = try JID.full(#require(FullJID(bareJID: contactJID, resourcePart: "res")))
             await service.handleEvent(.presenceUpdated(from: from, presence: available), accountID: testAccountID)
-            #expect(service.contactPresences[contactJID] == .available)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == .available)
 
             // Then unavailable — entry is removed (absent means offline)
             let unavailable = makePresence(type: .unavailable)
             await service.handleEvent(.presenceUpdated(from: from, presence: unavailable), accountID: testAccountID)
-            #expect(service.contactPresences[contactJID] == nil)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == nil)
         }
 
         @Test(
@@ -123,7 +125,7 @@ enum PresenceServiceTests {
             let from = try JID.full(#require(FullJID(bareJID: contactJID, resourcePart: "res")))
             await service.handleEvent(.presenceUpdated(from: from, presence: presence), accountID: testAccountID)
 
-            #expect(service.contactPresences[contactJID] == expected)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == expected)
         }
     }
 
@@ -140,7 +142,7 @@ enum PresenceServiceTests {
             )
 
             #expect(service.statusMessage(for: contactJID) == "Out to lunch")
-            #expect(service.contactStatusMessages[contactJID] == "Out to lunch")
+            #expect(service.statusMessage(for: contactJID, accountID: testAccountID) == "Out to lunch")
         }
 
         @Test
@@ -212,10 +214,10 @@ enum PresenceServiceTests {
                 .presenceUpdated(from: from, presence: makePresence(status: "Working")),
                 accountID: testAccountID
             )
-            try #require(!service.contactStatusMessages.isEmpty)
+            try #require(service.statusMessage(for: contactJID, accountID: testAccountID) != nil)
 
             await service.handleEvent(.disconnected(.requested), accountID: testAccountID)
-            #expect(service.contactStatusMessages.isEmpty)
+            #expect(service.statusMessage(for: contactJID, accountID: testAccountID) == nil)
         }
     }
 
@@ -248,6 +250,59 @@ enum PresenceServiceTests {
 
             try await deliver(makePresence(type: .unavailable), from: "phone", to: service)
             #expect(service.presence(for: contactJID, accountID: testAccountID) == nil)
+        }
+
+        @Test(arguments: ["2026-12-29T10:00:00Z", "2026-12-29T12:00:00.250+02:00"])
+        func `A contact shows since when they are idle until they are back`(since: String) async throws {
+            let service = makePresenceService()
+            try await deliver(makePresence(show: .dnd), from: "desk", to: service)
+            #expect(service.idleSince(for: contactJID, accountID: testAccountID) == nil)
+
+            try await deliver(makePresence(show: .dnd, idleSince: since), from: "desk", to: service)
+            let idleSince = try #require(service.idleSince(for: contactJID, accountID: testAccountID))
+            #expect(Int(idleSince.timeIntervalSince1970) == 1_798_538_400)
+
+            try await deliver(makePresence(show: .dnd), from: "desk", to: service)
+            #expect(service.idleSince(for: contactJID, accountID: testAccountID) == nil)
+        }
+
+        @Test
+        func `The idle time is the one of the session whose status shows`() async throws {
+            let service = makePresenceService()
+            try await deliver(makePresence(priority: 5), from: "phone", to: service)
+            try await deliver(makePresence(idleSince: "2026-12-29T10:00:00Z"), from: "desk", to: service)
+            #expect(service.idleSince(for: contactJID, accountID: testAccountID) == nil)
+
+            try await deliver(makePresence(type: .unavailable), from: "phone", to: service)
+            #expect(service.idleSince(for: contactJID, accountID: testAccountID) != nil)
+        }
+
+        @Test
+        func `An idle time in the future counts as now`() async throws {
+            let service = makePresenceService()
+            try await deliver(makePresence(idleSince: "2999-01-01T00:00:00Z"), from: "desk", to: service)
+
+            let idleSince = try #require(service.idleSince(for: contactJID, accountID: testAccountID))
+            #expect(idleSince <= Date())
+        }
+
+        @Test
+        func `A room's occupants are not kept as sessions of a contact`() async throws {
+            let service = makePresenceService()
+            var wentOffline: [BareJID] = []
+            service.onContactWentOffline = { jid, _ in wentOffline.append(jid) }
+            let room = try #require(BareJID.parse("room@conference.example.com"))
+            var joined = makePresence()
+            joined.element.addChild(DuckoXMPP.XMLElement(name: "x", namespace: XMPPNamespaces.mucUser))
+            var left = makePresence(type: .unavailable)
+            left.element.addChild(DuckoXMPP.XMLElement(name: "x", namespace: XMPPNamespaces.mucUser))
+
+            try await deliver(joined, from: "carol", of: room, to: service)
+            #expect(service.onlineResources(of: room, accountID: testAccountID).isEmpty)
+            #expect(service.presence(for: room, accountID: testAccountID) == nil)
+
+            try await deliver(left, from: "carol", of: room, to: service)
+            #expect(wentOffline.isEmpty)
         }
 
         @Test
@@ -329,14 +384,14 @@ enum PresenceServiceTests {
         @Test
         func `A resumed stream shows contacts as they were, updated by what was replayed`() async throws {
             let service = try await makeServiceAfterDrop()
-            #expect(service.contactPresences.isEmpty)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == nil)
 
             // The server replays what was missed, which can arrive before the resume is announced.
             try await deliver(makePresence(type: .unavailable), from: "res", of: otherJID, to: service)
-            #expect(service.contactPresences.isEmpty)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == nil)
             await service.handleEvent(.streamResumed(ownJID), accountID: testAccountID)
 
-            #expect(service.contactPresences == [contactJID: .away])
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == .away)
         }
 
         @Test
@@ -346,7 +401,8 @@ enum PresenceServiceTests {
             await service.handleEvent(.connected(ownJID), accountID: testAccountID)
             try await deliver(makePresence(), from: "res", of: otherJID, to: service)
 
-            #expect(service.contactPresences == [otherJID: .available])
+            #expect(service.presence(for: otherJID, accountID: testAccountID) == .available)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == nil)
         }
 
         @Test
@@ -357,7 +413,7 @@ enum PresenceServiceTests {
             await service.handleEvent(.disconnected(.requested), accountID: testAccountID)
             await service.handleEvent(.streamResumed(ownJID), accountID: testAccountID)
 
-            #expect(service.contactPresences.isEmpty)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == nil)
         }
 
         @Test
@@ -433,7 +489,7 @@ enum PresenceServiceTests {
     struct Disconnect {
         @Test
         @MainActor
-        func `A requested disconnect clears contactPresences and pending subscription requests`() async throws {
+        func `A requested disconnect clears contacts' presence and pending subscription requests`() async throws {
             let service = makePresenceService()
 
             // Set some presence and a pending subscription request
@@ -441,12 +497,12 @@ enum PresenceServiceTests {
             let from = try JID.full(#require(FullJID(bareJID: contactJID, resourcePart: "res")))
             await service.handleEvent(.presenceUpdated(from: from, presence: presence), accountID: testAccountID)
             await service.handleEvent(.presenceSubscriptionRequest(from: contactJID), accountID: testAccountID)
-            #expect(!service.contactPresences.isEmpty)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) != nil)
             #expect(!service.pendingSubscriptionRequests(accountID: testAccountID).isEmpty)
 
             // A requested disconnect clears both
             await service.handleEvent(.disconnected(.requested), accountID: testAccountID)
-            #expect(service.contactPresences.isEmpty)
+            #expect(service.presence(for: contactJID, accountID: testAccountID) == nil)
             #expect(service.pendingSubscriptionRequests(accountID: testAccountID).isEmpty)
         }
     }
@@ -471,53 +527,18 @@ enum PresenceServiceTests {
             await service.handleEvent(.presenceUpdated(from: otherFrom, presence: makePresence(show: .dnd)), accountID: account2)
             await service.handleEvent(.presenceSubscriptionRequest(from: otherJID), accountID: account2)
 
-            #expect(service.contactPresences.count == 2)
+            #expect(service.presence(for: contactJID, accountID: account1) == .away)
+            #expect(service.presence(for: otherJID, accountID: account2) == .dnd)
             #expect(service.pendingSubscriptionRequests(accountID: account1) == [contactJID])
             #expect(service.pendingSubscriptionRequests(accountID: account2) == [otherJID])
             #expect(service.pendingSubscriptionRequests(accountID: UUID()).isEmpty)
 
             // Disconnect account 1 — account 2's state remains
             await service.handleEvent(.disconnected(.requested), accountID: account1)
-            #expect(service.contactPresences.count == 1)
-            #expect(service.contactPresences[otherJID] == .dnd)
+            #expect(service.presence(for: contactJID, accountID: account1) == nil)
+            #expect(service.presence(for: otherJID, accountID: account2) == .dnd)
             #expect(service.pendingSubscriptionRequests(accountID: account1).isEmpty)
             #expect(service.pendingSubscriptionRequests(accountID: account2) == [otherJID])
-        }
-
-        @Test
-        @MainActor
-        func `Aggregate contactPresences merges all accounts`() async throws {
-            let service = makePresenceService()
-            let account1 = UUID()
-            let account2 = UUID()
-
-            let from = try JID.full(#require(FullJID(bareJID: contactJID, resourcePart: "res")))
-            let otherJID = try #require(BareJID(localPart: "other", domainPart: "example.com"))
-            let otherFrom = try JID.full(#require(FullJID(bareJID: otherJID, resourcePart: "res")))
-
-            await service.handleEvent(.presenceUpdated(from: from, presence: makePresence(show: .away)), accountID: account1)
-            await service.handleEvent(.presenceUpdated(from: otherFrom, presence: makePresence(show: .xa)), accountID: account2)
-
-            #expect(service.contactPresences[contactJID] == .away)
-            #expect(service.contactPresences[otherJID] == .xa)
-        }
-
-        @Test
-        @MainActor
-        func `Aggregate contactStatusMessages merges all accounts`() async throws {
-            let service = makePresenceService()
-            let account1 = UUID()
-            let account2 = UUID()
-
-            let from = try JID.full(#require(FullJID(bareJID: contactJID, resourcePart: "res")))
-            let otherJID = try #require(BareJID(localPart: "other", domainPart: "example.com"))
-            let otherFrom = try JID.full(#require(FullJID(bareJID: otherJID, resourcePart: "res")))
-
-            await service.handleEvent(.presenceUpdated(from: from, presence: makePresence(show: .away, status: "On A")), accountID: account1)
-            await service.handleEvent(.presenceUpdated(from: otherFrom, presence: makePresence(show: .xa, status: "On B")), accountID: account2)
-
-            #expect(service.contactStatusMessages[contactJID] == "On A")
-            #expect(service.contactStatusMessages[otherJID] == "On B")
         }
     }
 
@@ -671,35 +692,104 @@ enum PresenceServiceTests {
 
         @Test
         @MainActor
-        func `an idle transition broadcasts the resulting presence to a connected account`() async throws {
-            let store = MockPersistenceStore()
-            let credentials = MockCredentialStore()
-            let transport = MockTransport()
-            let factory = MockXMPPClientFactory(
-                transportForAccount: { _ in transport },
-                modulesForAccount: { _ in [PresenceModule(), CapsModule()] }
-            )
-            let accountService = AccountService(store: store, credentialStore: credentials, clientFactory: factory)
-            let presenceService = PresenceService()
-            presenceService.setAccountService(accountService)
+        func `automatic Away tells contacts since when, but not on an account with a status of its own`() async throws {
+            let fixture = try await makeTwoConnectedAccounts()
+            let service = fixture.presenceService
+            await service.applyAccountPresence(.dnd, message: nil, accountID: fixture.bobID, connect: { _ in }, disconnect: { _ in })
+            await fixture.aliceTransport.clearSentBytes()
+            await fixture.bobTransport.clearSentBytes()
 
-            let accountID = try await accountService.createAccount(jidString: "alice@example.com", host: "example.com", port: 5222)
-            let (_, task) = try await driveMockConnect(accountService, accountID: accountID, transport: transport, awaitInitialPresence: true)
-            await transport.clearSentBytes()
+            let idleSince = Date(timeIntervalSinceNow: -400)
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+            let away = try await lastBroadcastPresence(on: fixture.aliceTransport)
+            #expect(away.contains("<show>away</show>"))
+            let since = try #require(away.firstMatch(of: /<idle xmlns="urn:xmpp:idle:1" since="([^"]+)"/)?.1)
+            let sent = try #require(Date(xmppTimestamp: String(since)))
+            #expect(abs(sent.timeIntervalSince(idleSince)) < 5)
+            let overridden = try await lastBroadcastPresence(on: fixture.bobTransport)
+            #expect(!overridden.contains("<idle"))
 
-            // Idling past the timeout must drive the transition AND broadcast the resulting away presence.
-            await presenceService.applyIdleTransition(idleTime: 400, timeout: 300)
-            let awaySent = await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
-            #expect(awaySent.contains { $0.contains("<presence") && $0.contains("away") })
+            await fixture.aliceTransport.clearSentBytes()
+            await service.applyIdleTransition(idleTime: 0, timeout: 300)
+            let back = try await lastBroadcastPresence(on: fixture.aliceTransport)
+            #expect(!back.contains("<idle"))
 
-            // Returning to activity must broadcast the restored presence.
-            await transport.clearSentBytes()
-            await presenceService.applyIdleTransition(idleTime: 0, timeout: 300)
-            let restoreSent = await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
-            #expect(restoreSent.contains { $0.contains("<presence") })
+            await fixture.teardown()
+        }
 
-            task.cancel()
-            await accountService.disconnect(accountID: accountID)
+        @Test
+        @MainActor
+        func `a status picked by the user is sent without an idle time`() async throws {
+            let fixture = try await makeTwoConnectedAccounts()
+            let service = fixture.presenceService
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+            await fixture.aliceTransport.clearSentBytes()
+
+            await service.setPresence(.away, message: nil, accountID: fixture.aliceID)
+
+            let picked = try await lastBroadcastPresence(on: fixture.aliceTransport)
+            #expect(picked.contains("away"))
+            #expect(!picked.contains("<idle"))
+
+            await fixture.teardown()
+        }
+
+        @Test
+        @MainActor
+        func `turning idle sharing off while automatically Away makes the user Available and ends the announcement`() async throws {
+            let fixture = try await makeTwoConnectedAccounts()
+            let service = fixture.presenceService
+            let client = try #require(fixture.accountService.connectedClient(for: fixture.aliceID))
+            let module = try #require(await client.module(ofType: PresenceModule.self))
+            #expect(!service.sharesIdle)
+
+            await service.setSharesIdle(true)
+            #expect(module.features == [XMPPNamespaces.idle])
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+            await fixture.aliceTransport.clearSentBytes()
+
+            await service.setSharesIdle(false)
+
+            #expect(service.myPresence == .available)
+            #expect(module.features.isEmpty)
+            let back = try await lastBroadcastPresence(on: fixture.aliceTransport)
+            #expect(!back.contains("away"))
+            #expect(!back.contains("<idle"))
+
+            await fixture.teardown()
+        }
+
+        @Test
+        @MainActor
+        func `a new session announces it from the start, and one still signing in takes a change`() async throws {
+            let services = try await makeTwoAccountServices()
+            let presenceService = services.presenceService
+            services.accountService.sharesIdle = { [weak presenceService] in presenceService?.sharesIdle ?? false }
+            await presenceService.setSharesIdle(true)
+
+            let connect = Task { try await services.accountService.connect(accountID: services.aliceID, password: "secret") }
+            await services.aliceTransport.waitForSent(count: 1)
+            let module = try #require(services.accountService.presenceModule(for: services.aliceID))
+            #expect(services.accountService.connectedClient(for: services.aliceID) == nil)
+            #expect(module.features == [XMPPNamespaces.idle])
+
+            await presenceService.setSharesIdle(false)
+            #expect(module.features.isEmpty)
+
+            connect.cancel()
+            await services.accountService.disconnect(accountID: services.aliceID)
+        }
+
+        @Test
+        @MainActor
+        func `turning idle sharing off keeps a status the user picked`() async {
+            let service = makePresenceService()
+            await service.setSharesIdle(true)
+            service.myPresence = .away
+
+            await service.setSharesIdle(false)
+
+            #expect(service.myPresence == .away)
         }
     }
 

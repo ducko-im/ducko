@@ -7,16 +7,18 @@ import struct os.OSAllocatedUnfairLock
 public final class PresenceService {
     public var myPresence: PresenceStatus = .available
     public var myStatusMessage: String?
-    private var contactPresencesByAccount: [UUID: [BareJID: PresenceStatus]] = [:]
-    private var contactStatusMessagesByAccount: [UUID: [BareJID: String]] = [:]
     private var pendingRequestsByAccount: [UUID: [BareJID]] = [:]
 
     /// One of a contact's sessions, as its latest presence described it.
-    private struct ContactSession {
+    private struct ContactSession: Equatable {
         var status: PresenceStatus
         var message: String?
         var priority: Int
+        var idleSince: Date?
     }
+
+    /// The session each online contact shows.
+    private var shownSessionsByAccount: [UUID: [BareJID: ContactSession]] = [:]
 
     /// Every online session of each contact, keyed by resource. A contact running several clients sends presence for
     /// each, so the contact is offline only once the last of them has gone. Presence from a bare JID is kept under the
@@ -41,34 +43,27 @@ public final class PresenceService {
         var message: String?
     }
 
-    /// Cross-account merge of every account's peer presences (last-account-wins on JID collision).
-    /// Stored (not computed) so `@Observable` tracks it and the merge runs once per mutation, not per read;
-    /// the per-account fast path stays `presence(for:accountID:)`. Maintained by the rebuild helpers below.
-    public private(set) var contactPresences: [BareJID: PresenceStatus] = [:]
-
-    /// Cross-account merge of every account's peer status messages, the structural twin of `contactPresences`.
-    /// Stored for the same reason; the per-account fast path stays `statusMessage(for:accountID:)`.
-    public private(set) var contactStatusMessages: [BareJID: String] = [:]
-
     public func statusMessage(for jid: BareJID) -> String? {
-        // Search per-account directly rather than materializing the merged dictionary
-        // for a single-key read — this runs per contact row on every roster render.
-        for messages in contactStatusMessagesByAccount.values {
-            if let message = messages[jid] { return message }
+        for sessions in shownSessionsByAccount.values {
+            if let message = sessions[jid]?.message { return message }
         }
         return nil
     }
 
-    /// Account-scoped presence lookup. Prefer this when the account is known: the merged
-    /// `contactPresences` collapses every account's map last-account-wins on JID collision,
-    /// so it resolves the wrong account when the same peer JID is on two.
+    /// The status the contact shows on this account. The same address can be a contact of two accounts.
     public func presence(for jid: BareJID, accountID: UUID) -> PresenceStatus? {
-        contactPresencesByAccount[accountID]?[jid]
+        shownSessionsByAccount[accountID]?[jid]?.status
     }
 
     /// Account-scoped status-message lookup. Mirror of `presence(for:accountID:)`.
     public func statusMessage(for jid: BareJID, accountID: UUID) -> String? {
-        contactStatusMessagesByAccount[accountID]?[jid]
+        shownSessionsByAccount[accountID]?[jid]?.message
+    }
+
+    /// When the contact last used the device whose status they show. `nil` while they are active or offline, or when they
+    /// do not share it.
+    public func idleSince(for jid: BareJID, accountID: UUID) -> Date? {
+        shownSessionsByAccount[accountID]?[jid]?.idleSince
     }
 
     /// Read from the kept sessions rather than from what is shown, so it holds while the account's stream is suspended.
@@ -102,8 +97,14 @@ public final class PresenceService {
     }
 
     private weak var accountService: AccountService?
+    private static let autoAwayTimeout: TimeInterval = 300
     private var idleMonitorTask: Task<Void, Never>?
-    private var autoAwayActive: Bool = false
+    /// When the user last used the Mac, while automatic Away is on.
+    private var myIdleSince: Date?
+    private var autoAwayActive: Bool {
+        myIdleSince != nil
+    }
+
     /// Bumped by every global pick. A pick's per-account connects and teardowns start only while it is the latest, so
     /// an older pick still working through its accounts can't undo a newer one.
     private var globalPickGeneration = 0
@@ -265,7 +266,7 @@ public final class PresenceService {
     /// Cancels a pending auto-away restore. A global status the user picks supersedes auto-away, so a later idle-return
     /// must not flip back to Available and broadcast that to the still-connected accounts.
     private func cancelAutoAway() {
-        autoAwayActive = false
+        myIdleSince = nil
     }
 
     // MARK: - Event Handling
@@ -281,6 +282,8 @@ public final class PresenceService {
         case .streamResumed:
             resumeContactSessions(for: accountID)
         case let .presenceUpdated(from, presence):
+            // `RoomService` keeps the occupants.
+            guard !presence.isFromRoomOccupant else { return }
             if handlePresenceUpdated(from: from, presence: presence, accountID: accountID) {
                 await onContactWentOffline?(from.bareJID, accountID)
             }
@@ -347,23 +350,42 @@ public final class PresenceService {
 
     // MARK: - Idle Monitoring
 
-    /// Opt-in idle monitoring (GUI calls this, CLI doesn't). A single global
-    /// monitor that, on each transition, broadcasts to every account.
-    public func startIdleMonitoring(timeout: TimeInterval = 300) {
-        stopIdleMonitoring()
+    /// Whether contacts see when the user is idle: automatic Away, and since when. Only the app turns it on.
+    public var sharesIdle: Bool {
+        idleMonitorTask != nil
+    }
 
+    /// Turning it off while automatic Away is on makes the user Available again.
+    public func setSharesIdle(_ shares: Bool) async {
+        guard shares != sharesIdle else { return }
+        if shares {
+            startIdleMonitoring()
+        } else {
+            idleMonitorTask?.cancel()
+            idleMonitorTask = nil
+            returnFromAutoAway()
+        }
+        for account in accountService?.accounts ?? [] {
+            accountService?.presenceModule(for: account.id)?.setAnnouncesIdleTime(shares)
+        }
+        await broadcastPresenceToAllAccounts()
+    }
+
+    /// A single global monitor that, on each transition, broadcasts to every account.
+    private func startIdleMonitoring() {
         idleMonitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 guard !Task.isCancelled, let self else { return }
-                await applyIdleTransition(idleTime: idleTimeSource.secondsSinceLastUserInput(), timeout: timeout)
+                await applyIdleTransition(idleTime: idleTimeSource.secondsSinceLastUserInput(), timeout: Self.autoAwayTimeout)
             }
         }
     }
 
-    public func stopIdleMonitoring() {
-        idleMonitorTask?.cancel()
-        idleMonitorTask = nil
+    private func returnFromAutoAway() {
+        guard autoAwayActive else { return }
+        cancelAutoAway()
+        myPresence = .available
     }
 
     /// Applies one idle poll's state transition. Activates auto-away once idle past `timeout`, but only from
@@ -371,12 +393,11 @@ public final class PresenceService {
     /// return to activity. Both transitions broadcast to every account.
     func applyIdleTransition(idleTime: TimeInterval, timeout: TimeInterval) async {
         if idleTime >= timeout, myPresence == .available {
-            autoAwayActive = true
+            myIdleSince = Date(timeIntervalSinceNow: -idleTime)
             myPresence = .away
             await broadcastPresenceToAllAccounts()
         } else if idleTime < timeout, autoAwayActive {
-            autoAwayActive = false
-            myPresence = .available
+            returnFromAutoAway()
             await broadcastPresenceToAllAccounts()
         }
     }
@@ -429,7 +450,8 @@ public final class PresenceService {
             contactSessionsByAccount[accountID, default: [:]][bareJID, default: [:]][resource ?? ""] = ContactSession(
                 status: status,
                 message: trimmedStatus?.isEmpty == false ? trimmedStatus : nil,
-                priority: presence.priority
+                priority: presence.priority,
+                idleSince: presence.idleSince.flatMap(Date.init(xmppTimestamp:)).map { min($0, Date()) }
             )
         } else if let resource {
             contactSessionsByAccount[accountID]?[bareJID]?.removeValue(forKey: resource)
@@ -443,8 +465,8 @@ public final class PresenceService {
 
         // Synchronous handler (no store await to bracket), so the caches are recomputed inline — no
         // load-generation guard is needed here, unlike the suspending roster-load handlers.
-        if !suspendedAccounts.contains(accountID), publishPresence(of: bareJID, accountID: accountID) {
-            rebuildMergedContactCaches()
+        if !suspendedAccounts.contains(accountID) {
+            publishPresence(of: bareJID, accountID: accountID)
         }
         return wasOnline && !hasOnlineSession(bareJID, accountID: accountID)
     }
@@ -459,15 +481,12 @@ public final class PresenceService {
         return onlineResources(of: jid, accountID: accountID)
     }
 
-    /// Sets what one contact shows from its sessions and reports whether that changed, so a stanza from a session that
-    /// is not the one shown costs no republish.
-    private func publishPresence(of jid: BareJID, accountID: UUID) -> Bool {
+    /// Sets what one contact shows from its sessions. It writes only a change, so a stanza from a session that is not the
+    /// one shown redraws nothing.
+    private func publishPresence(of jid: BareJID, accountID: UUID) {
         let shown = contactSessionsByAccount[accountID]?[jid]?.min(by: Self.isShownBefore)?.value
-        guard contactPresencesByAccount[accountID]?[jid] != shown?.status
-            || contactStatusMessagesByAccount[accountID]?[jid] != shown?.message else { return false }
-        contactPresencesByAccount[accountID, default: [:]][jid] = shown?.status
-        contactStatusMessagesByAccount[accountID, default: [:]][jid] = shown?.message
-        return true
+        guard shownSessionsByAccount[accountID]?[jid] != shown else { return }
+        shownSessionsByAccount[accountID, default: [:]][jid] = shown
     }
 
     /// The session a contact shows is its highest-priority one, ties going to the most available. The resource name
@@ -493,9 +512,8 @@ public final class PresenceService {
     private func resumeContactSessions(for accountID: UUID) {
         guard suspendedAccounts.remove(accountID) != nil else { return }
         for jid in (contactSessionsByAccount[accountID] ?? [:]).keys {
-            _ = publishPresence(of: jid, accountID: accountID)
+            publishPresence(of: jid, accountID: accountID)
         }
-        rebuildMergedContactCaches()
     }
 
     /// Drops what is kept of an account's contacts while its stream may still resume: their sessions and the
@@ -521,28 +539,9 @@ public final class PresenceService {
 
     // MARK: - Presence Cache
 
-    /// Drops what one account shows of its contacts (presence, status) and republishes the merged caches.
+    /// Drops what one account shows of its contacts.
     private func clearShownContactState(for accountID: UUID) {
-        contactPresencesByAccount.removeValue(forKey: accountID)
-        contactStatusMessagesByAccount.removeValue(forKey: accountID)
-        rebuildMergedContactCaches()
-    }
-
-    private func rebuildMergedContactCaches() {
-        rebuildContactPresences()
-        rebuildContactStatusMessages()
-    }
-
-    private func rebuildContactPresences() {
-        contactPresences = contactPresencesByAccount.values.reduce(into: [:]) { result, dict in
-            result.merge(dict) { _, new in new }
-        }
-    }
-
-    private func rebuildContactStatusMessages() {
-        contactStatusMessages = contactStatusMessagesByAccount.values.reduce(into: [:]) { result, dict in
-            result.merge(dict) { _, new in new }
-        }
+        shownSessionsByAccount.removeValue(forKey: accountID)
     }
 
     private func handleSubscriptionRequest(from: BareJID, accountID: UUID) {
@@ -639,7 +638,8 @@ public final class PresenceService {
         accountsWithUnsentPresence.remove(accountID)
         let accepted = OSAllocatedUnfairLock(initialState: false)
         if let client = accountService?.connectedClient(for: accountID), let presenceModule = await client.module(ofType: PresenceModule.self) {
-            try? await presenceModule.broadcastPresence(show: effectiveShow(for: accountID), status: effective.message) {
+            let sharedIdleSince = isAutoAwayApplied(to: accountID) ? myIdleSince?.formatted(.iso8601) : nil
+            try? await presenceModule.broadcastPresence(show: effectiveShow(for: accountID), status: effective.message, idleSince: sharedIdleSince) {
                 accepted.withLock { $0 = true }
             }
         }

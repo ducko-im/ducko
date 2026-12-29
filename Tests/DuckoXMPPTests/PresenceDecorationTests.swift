@@ -47,6 +47,33 @@ enum PresenceDecorationTests {
         return (mock, client)
     }
 
+    @Test
+    static func `only a broadcast given an idle time carries one`() async throws {
+        let presenceModule = PresenceModule()
+        let (mock, client) = try await connectedClient(registering: [presenceModule])
+
+        try await presenceModule.broadcastPresence(show: .away, idleSince: "2026-12-29T10:00:00Z")
+        try await presenceModule.broadcastPresence()
+
+        let sent = await mock.sentBytes.suffix(2).map { String(decoding: $0, as: UTF8.self) }
+        #expect(sent.first?.contains("<idle xmlns=\"urn:xmpp:idle:1\" since=\"2026-12-29T10:00:00Z\"/>") == true)
+        #expect(sent.last?.contains("<idle") == false)
+
+        await disconnectFast(client)
+    }
+
+    @Test
+    static func `the features list idle times only while they are announced`() {
+        let presenceModule = PresenceModule()
+        #expect(presenceModule.features.isEmpty)
+
+        presenceModule.setAnnouncesIdleTime(true)
+        #expect(presenceModule.features == [XMPPNamespaces.idle])
+
+        presenceModule.setAnnouncesIdleTime(false)
+        #expect(presenceModule.features.isEmpty)
+    }
+
     @Test(arguments: PresenceSource.allCases)
     static func `an available presence carries both caps forms and the avatar update element`(source: PresenceSource) async throws {
         let capsModule = CapsModule()

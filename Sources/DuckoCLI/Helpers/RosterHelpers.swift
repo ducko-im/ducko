@@ -12,13 +12,23 @@ func settledContact(_ jid: BareJID, accountID: UUID, environment: AppEnvironment
 }
 
 /// `conversations` holds the contacts' chats, which give their pinned and muted markers.
-func printRoster(groups: [ContactGroup], presences: [BareJID: PresenceService.PresenceStatus], conversations: [Conversation], formatter: any CLIFormatter) {
+@MainActor
+func printRoster(groups: [ContactGroup], presenceService: PresenceService, conversations: [Conversation], formatter: any CLIFormatter) {
     for group in groups {
         print(formatter.formatGroupHeader(group))
         for contact in group.contacts {
-            let presence = presences[contact.jid]
             let conversation = conversations.directChat(with: contact.jid, accountID: contact.accountID)
-            print(formatter.formatContactWithPresence(contact, presence: presence, conversation: conversation))
+            print(formatter.contactLine(for: contact, presenceService: presenceService, conversation: conversation))
         }
+    }
+}
+
+@MainActor
+extension CLIFormatter {
+    func contactLine(for contact: Contact, presenceService: PresenceService, conversation: Conversation?) -> String {
+        formatContactWithPresence(
+            contact, presence: presenceService.presence(for: contact.jid, accountID: contact.accountID),
+            idleSince: presenceService.idleSince(for: contact.jid, accountID: contact.accountID), conversation: conversation
+        )
     }
 }

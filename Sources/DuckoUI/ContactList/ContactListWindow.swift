@@ -89,11 +89,6 @@ struct ContactListWindow: View {
                 try? await environment.rosterService.loadContacts(for: accountID)
             }
         }
-        // Idle monitoring is a single global monitor that broadcasts to every
-        // connected account, so it is started once rather than per account.
-        .task {
-            environment.presenceService.startIdleMonitoring()
-        }
         // The state outlives the window, but closing it ends the selection, the search and the invite field. The table
         // drops its selected row when it sees the selection cleared.
         .onDisappear {

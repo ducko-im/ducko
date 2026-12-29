@@ -1,10 +1,12 @@
 import DuckoCore
 import SwiftUI
 
-/// Manages the saved custom statuses that appear in the Contacts "me" header dropdown — Adium's Status
-/// preferences pane. Edits the shared `StatusBarPreferences`, so the header reflects changes live.
+/// The switch for automatic Away and sharing idle times, and the saved custom statuses of the status menu. Edits to those
+/// go to the shared `StatusBarPreferences`, so the menu shows them at once.
 struct StatusPreferencesView: View {
+    @Environment(AppEnvironment.self) private var environment
     @Environment(StatusBarPreferences.self) private var preferences
+    @State private var presencePreferences = PresencePreferences.shared
     @State private var selection: SavedStatus.ID?
     @State private var isShowingAddSheet = false
 
@@ -24,6 +26,27 @@ struct StatusPreferencesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            GroupBox {
+                Toggle(isOn: Bindable(presencePreferences).sharesIdle) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Let contacts see when I’m idle")
+                        Text("After 5 minutes without input, you turn from Available to Away, and your contacts see how long you’ve been idle.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .accessibilityIdentifier("sharesIdleToggle")
+                .padding(4)
+            }
+            .padding(.bottom, 12)
+            .onChange(of: presencePreferences.sharesIdle) { _, sharesIdle in
+                Task { await environment.presenceService.setSharesIdle(sharesIdle) }
+            }
+
             List(savedStatuses, selection: $selection) { saved in
                 HStack(spacing: 8) {
                     PresenceIndicator(status: saved.status)

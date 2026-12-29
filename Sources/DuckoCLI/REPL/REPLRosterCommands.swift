@@ -13,16 +13,15 @@ func handleRosterCommand(context: REPLContext) async {
         print(context.formatter.formatError(error))
         return
     }
-    let (presences, conversations) = await MainActor.run {
-        (environment.presenceService.contactPresences, environment.chatService.openConversations)
-    }
-
     guard !contacts.isEmpty else {
         print(context.formatter.formatEmptyResult(.roster(accountID: context.accountID)))
         return
     }
 
-    printRoster(groups: ContactGroup.grouping(contacts), presences: presences, conversations: conversations, formatter: context.formatter)
+    await printRoster(
+        groups: ContactGroup.grouping(contacts), presenceService: environment.presenceService, conversations: environment.chatService.openConversations,
+        formatter: context.formatter
+    )
 }
 
 func handleAddCommand(_ arguments: String, context: REPLContext) async {

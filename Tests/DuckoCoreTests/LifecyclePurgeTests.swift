@@ -61,8 +61,7 @@ enum LifecyclePurgeTests {
             )
 
             #expect(!env.rosterService.groups.isEmpty)
-            #expect(!env.presenceService.contactPresences.isEmpty)
-            #expect(!env.presenceService.contactStatusMessages.isEmpty)
+            #expect(env.presenceService.presence(for: peerJID, accountID: accountID) != nil)
             #expect(!env.chatService.pendingInvites.isEmpty)
             #expect(!env.bookmarksService.bookmarks.isEmpty)
             #expect(env.avatarService.ownAvatarHash(for: accountID) != nil)
@@ -75,8 +74,8 @@ enum LifecyclePurgeTests {
         @MainActor
         private func expectAllPurged(_ env: AppEnvironment, _ accountID: UUID, contactsListed: Bool) {
             #expect(env.rosterService.groups.isEmpty == !contactsListed)
-            #expect(env.presenceService.contactPresences.isEmpty)
-            #expect(env.presenceService.contactStatusMessages.isEmpty)
+            #expect(env.presenceService.onlineResources(ofJIDString: "bob@example.com", accountID: accountID).isEmpty)
+            #expect(env.presenceService.statusMessage(for: BareJID(localPart: "bob", domainPart: "example.com")!, accountID: accountID) == nil)
             #expect(env.chatService.pendingInvites.isEmpty)
             #expect(env.bookmarksService.bookmarks.isEmpty)
             #expect(env.avatarService.ownAvatarHash(for: accountID) == nil)

@@ -125,6 +125,7 @@ public final class AppEnvironment {
         omemoService.setAccountService(accountService)
         omemoService.setChatService(chatService)
         accountService.setOMEMOService(omemoService)
+        accountService.sharesIdle = { [weak presenceService] in presenceService?.sharesIdle ?? false }
         accountService.onRosterSessionStarted = { [weak rosterService] accountID, sessionID, client in
             rosterService?.beginSession(accountID: accountID, sessionID: sessionID, client: client)
         }

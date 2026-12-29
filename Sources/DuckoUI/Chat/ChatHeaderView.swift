@@ -137,13 +137,14 @@ struct ChatHeaderView: View {
         // presence is genuinely unknown rather than offline. Reads are scoped to the
         // conversation's own account so a same-JID peer on two accounts shows the right one.
         let display = contact.map {
-            ContactPresenceDisplay.resolve(for: $0, accountID: conversation.accountID, presenceService: environment.presenceService)
+            ContactPresenceDisplay.resolve(for: $0, presenceService: environment.presenceService)
         } ?? .unknown
         let statusMessage: String? = if let accountID = conversation.accountID {
             environment.presenceService.statusMessage(for: conversation.jid, accountID: accountID)
         } else {
             environment.presenceService.statusMessage(for: conversation.jid)
         }
+        let idleSince = conversation.accountID.flatMap { environment.presenceService.idleSince(for: conversation.jid, accountID: $0) }
 
         return HStack(spacing: 8) {
             if let knownContact {
@@ -162,10 +163,14 @@ struct ChatHeaderView: View {
                     PresenceIndicator(display: display)
 
                     Text(joiningLines: statusMessage ?? display.label)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                         .singleLine()
+
+                    if let idleSince {
+                        IdleTimeLabel(since: idleSince, style: .spelledOut)
+                    }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
     }

@@ -71,7 +71,11 @@ public final class ContactInfoWindowState {
     }
 
     var statusMessage: String? {
-        contact.flatMap { environment.presenceService.statusMessage(for: $0.jid) }
+        contact.flatMap { environment.presenceService.statusMessage(for: $0.jid, accountID: $0.accountID) }
+    }
+
+    var idleSince: Date? {
+        contact.flatMap { environment.presenceService.idleSince(for: $0.jid, accountID: $0.accountID) }
     }
 
     var hasInboundRequest: Bool {

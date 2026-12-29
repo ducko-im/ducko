@@ -23,6 +23,7 @@ public enum XMPPNamespaces {
     public static let stanzaID = "urn:xmpp:sid:0"
     public static let receipts = "urn:xmpp:receipts"
     public static let chatMarkers = "urn:xmpp:chat-markers:0"
+    public static let idle = "urn:xmpp:idle:1"
     public static let chatStates = "http://jabber.org/protocol/chatstates"
     public static let messageCorrect = "urn:xmpp:message-correct:0"
     public static let messageReply = "urn:xmpp:reply:0"
