@@ -24,6 +24,26 @@ VStack {
 
 **Why**: Hard-coded values don't account for different screen sizes, orientations, or dynamic content (like status bars during phone calls).
 
+## Text Beside a Trailing View
+
+**Let the text column fill the row instead of pushing the trailing view away with a `Spacer`.** In a stack with an explicit `spacing`, the `Spacer` takes its minimum length plus a second spacing, so in a narrow row the text is cut off before it reaches the trailing view.
+
+```swift
+// Good - the text gets all the room up to the avatar
+HStack(spacing: 8) {
+    VStack(alignment: .leading) { nameAndStatus }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    avatar
+}
+
+// Avoid - 16 pt more of the row stay empty beside cut-off text
+HStack(spacing: 8) {
+    VStack(alignment: .leading) { nameAndStatus }
+    Spacer()
+    avatar
+}
+```
+
 ## Context-Agnostic Views
 
 **Views should work in any context.** Never assume presentation style or screen size.

@@ -290,7 +290,7 @@ Clients on the Mac reach the test servers by the VM's IP, which `vm status` show
   - With the emulator's storage nearly full, Android empties the app's cache within seconds, so avatars vanish: set the globals `sys_storage_threshold_percentage` to 1 and `sys_storage_threshold_max_bytes` to 50000000. When the run is over, run `adb shell settings delete global <key>` for both, and for `hide_error_dialogs` when you set it.
 - **Profanity** on the Mac (`brew install profanity`), driven in a tmux server of its own (`tmux -L <name>`): `/connect <interop jid> server <vm ip>`, then `/tls allow` (or `always`) at its certificate prompt. Nothing is added to the Mac keychain. Version 0.20.0 is a legacy-only OMEMO device and doesn't show a room's archive on join, so check room history with Conversations.
 
-Before judging how a message, its ids, a reaction, the read state, or a call's signaling behaves between Ducko and another client, read [references/interop-client-behavior.md](references/interop-client-behavior.md).
+Before judging how a message, its ids, a reaction, the read state, idle time, or a call's signaling behaves between Ducko and another client, read [references/interop-client-behavior.md](references/interop-client-behavior.md).
 
 ### Calls with other apps
 

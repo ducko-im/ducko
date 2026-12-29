@@ -33,6 +33,14 @@ Read in the sources on 2026-12-28, not tried live:
 - In rooms, Conversations and Gajim follow the user's own displayed marker everywhere, and Monal only in private groups, not in channels. Dino 0.5.1 follows it, but its development source has ignored it since 2026-08-02.
 - Kaidan sends its displayed markers inside the OMEMO 2 envelope. Ducko reads a contact's when it arrives live, but not one in a carbon or an archive, so the user's own marker from Kaidan doesn't mark the chat as read.
 
+## Idle time (XEP-0319)
+
+Read in the sources on 2026-12-29, not tried live:
+
+- Gajim sends the user's idle time by default, but only after it has turned the user away by itself.
+- Monal sends it by default while its app is not in use. It shows a contact's idle time only when the contact's client lists `urn:xmpp:idle:1` among its features, which XEP-0319 doesn't ask for.
+- Conversations sends it while it is in the background, and lists the feature, only with "Show last seen" on. That is off by default, and on in Quicksy.
+
 ## Call signalling
 
 Read in the sources of Conversations and Dino on 2026-12-24. What live calls with them showed is in `SKILL.md`, "Calls with other apps".

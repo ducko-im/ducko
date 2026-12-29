@@ -126,6 +126,15 @@ Text(date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
 // Output: "14:30"
 ```
 
+### Duration Formatting
+
+```swift
+Text(Duration.seconds(7250), format: .units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 1))
+// Output: "2 hr" in en_US, "2 hrs" in en_GB
+```
+
+The plural of an abbreviated unit depends on the locale, even among English ones, so a test that runs in the current locale compares only the start, such as with `hasPrefix("2 hr")`. The `.wide` width gives "2 hours" in all of them.
+
 ### Relative Date Formatting
 
 ```swift
