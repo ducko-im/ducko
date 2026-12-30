@@ -264,10 +264,27 @@ Marketing shots are landscape desktop scenes: windows arranged on a wallpaper, c
 5. Arrange each scene with `/Users/lume/mkt/bin/drive`, which `stage` compiles:
    - `drive <pid> place <contacts|chat|transcripts> <x> <y> <w> <h>` moves and resizes a window, in points. Contacts keeps its fitted width, and `place` prints the frame it took.
    - A room's participant list: `drive <pid> press toggle-participant-sidebar`.
-   - Chat History: `drive <pid> menu File "Chat History"`, then `drive <pid> menu Edit "Search All Conversations"` and `drive <pid> type <query> --focused`. Select a result row with `drive click <x> <y>`.
-   - Finish with `drive <pid> focus <scene>` on the window that should show colored traffic lights, then `drive hover <x> <y>` with a point outside the crop, so neither the pointer nor a hover effect shows. A `click` makes its own window key, so it comes before both.
-6. Capture with `mkdir -p /Users/lume/mkt/shots && screencapture -x -R<x>,<y>,<w>,<h> /Users/lume/mkt/shots/<name>.png`, in points, which writes 2x pixels. Leave the menu bar (the top 30 points) and the Dock out of the rectangle, and keep it landscape, close to 16:10. Switch appearance with `zsh Skills/lume-vm/scripts/vm.sh appearance dark|light` for a dark variant. Pull each PNG with `vm.sh pull` and read it for cut-off rows, gray traffic lights and a visible pointer.
-7. Afterwards stop the copy and the stub with `pkill -f "^/Users/lume/mkt/DuckoDemo.app/"` and `pkill -f "stub.py 5311 "`, set the appearance back to light, and keep or remove the profile and the work folder as Step 7 says, with `marketing` and `im.ducko.marketing` in place of `demo-screenshots` and `im.ducko.demo`.
+   - Chat History: `drive <pid> menu File "Chat History"`, then `drive <pid> menu Edit "Search All Conversations"` and `drive <pid> type <query> --focused`. Select a result row with `drive click <x> <y>`. macOS reopens this window at every later launch of the copy, where it shows behind the next scene. Take its scene last, and close the window afterwards with `drive <pid> focus transcripts` and `drive <pid> menu File Close`.
+   - A macOS notice in the top right corner stays until it is closed: `drive hover` over it, then `drive click` the × that appears at its corner.
+   - Finish with `drive <pid> focus <scene>` on the window that should show colored traffic lights, then `drive hover <x> <y>` with a point on the desktop outside the crop, such as `40 450`, so neither the pointer nor a hover effect shows. Over the Dock, the icon under the pointer would show its label. A `click` makes its own window key, so it comes before both.
+6. Capture with `mkdir -p /Users/lume/mkt/shots && screencapture -x -R<x>,<y>,<w>,<h> /Users/lume/mkt/shots/<name>.png`, in points, which writes 2x pixels. Leave the menu bar (the top 30 points) and the Dock out of the rectangle, and keep it landscape, close to 16:10. Switch appearance with `zsh Skills/lume-vm/scripts/vm.sh appearance dark|light` for a dark variant. Pull each PNG with `vm.sh pull` and read it for cut-off rows, gray traffic lights, a visible pointer, windows of an earlier scene and notices. When it replaces an older picture with the same crop, also run `swift scripts/compare.swift <old> <new> <diff.png>` and check that only what changed in the app differs.
+7. Compress a PNG for the web without changing a pixel. With `sharp`, use `keepIccProfile().png({ compressionLevel: 9 })` and leave out `effort`, which reduces the colors to a palette. Against the original, `compare.swift` must print `differing 0` and `max 0`.
+8. Afterwards stop the copy and the stub with `pkill -f "^/Users/lume/mkt/DuckoDemo.app/"` and `pkill -f "stub.py 5311 "`, set the appearance back to light, and keep or remove the profile and the work folder as [Step 7](#step-7-clean-up) says, with `marketing` and `im.ducko.marketing` in place of `demo-screenshots` and `im.ducko.demo`.
+
+### The Website's Listing Pictures
+
+The website's `public/screenshots/` holds four pictures that app listings and Ducko's README link to. Retake them with these frames, on the `Sonoma.heic` wallpaper, so only the app's changes show. Values are in points, as `drive place` and `screencapture -R` take them. "Key" marks the window to `focus` last. "Behind" is a frame that the key window covers. All but the dark one are in Light.
+
+| Picture | `stage` | Windows | Crop |
+|---|---|---|---|
+| `contacts-and-chats.png` | `lena,pondclub,marco` with `{"jonas": 1, "pondclub": 2}` | contacts `290 148 200 555`, chat `510 120 640 610`, key | `120,60,1200,750` |
+| `contacts-and-chats-dark.png` | the same, in Dark | the same | the same |
+| `group-chat.png` | `pondclub,lena,marco` | chat `270 80 900 700`, key, with the participant list, contacts behind at `320 150 200 555` | `96,40,1248,780` |
+| `chat-history.png` | none, goes on from `group-chat.png` | transcripts `160 90 1040 660`, key, searched for `picnic`, first result clicked at `560 171`, chat behind at `300 200 500 450` | `100,50,1160,725` |
+
+Their conversations are in the `content.json` of the VM's kept `/Users/lume/mkt`. Pull a copy first, since item 3's `cp` would overwrite it, as resetting the VM would. Then skip item 2, and of item 3 only start the stub, `bootstrap` and `stage`: the account carries over.
+
+The account is Sam (`sam@pond.example`) with the duck, and Daniel has a koala. Render the avatars into `/Users/lume/mkt/avatars` from a copy of `scripts/avatars.swift` that names the duck `sam` and adds `("daniel", "🐨", 0xDFF8A4, 0xABE435)`.
 
 ## Reference Mode for the Website
 
@@ -291,7 +308,7 @@ Tell the user that R3 needs the VM to itself for about five minutes, measured wi
 
 ### R2: Set Up the Work Folder
 
-In a work folder kept from an earlier round, run `zsh Skills/lume-vm/scripts/vm.sh gui '/bin/rm -rf /Users/lume/work/DuckoDemo.app'` between item 1's `start` and `push`, since `push` merges into an existing bundle. Of item 2, only copy `content.json` and start the stub: the account carries over, since `bootstrap` restores the folder's first snapshot. Skip item 3, whose setting lasts until the VM is reset. Then repeat item 4.
+In a work folder kept from an earlier round, run `zsh Skills/lume-vm/scripts/vm.sh gui '/bin/rm -rf /Users/lume/work/DuckoDemo.app'` between item 1's `start` and `push`, since `push` merges into an existing bundle. Of item 2, only copy `content.json`, render the avatars and start the stub: the account carries over, since `bootstrap` restores the folder's first snapshot. Skip item 3, whose setting lasts until the VM is reset. Then repeat item 4.
 
 That snapshot is the store as it was when the folder was first bootstrapped. An account setting the app gained since then takes its migration default, and a default that refuses what the stub offers (such as PLAIN sign-in) breaks the run. `bootstrap` then fails with "no conversation record for … after 30 s", `stub.log` shows the connection closing right after the stream features, and `DUCKO_PROFILE=demo-screenshots DuckoDemo.app/Contents/Resources/ducko account list`, run in the work folder, prints `PLAIN: refused`. Set the folder up again from scratch:
 
