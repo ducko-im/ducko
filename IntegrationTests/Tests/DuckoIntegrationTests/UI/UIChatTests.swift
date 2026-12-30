@@ -484,6 +484,24 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
+        @MainActor func `a tab's menu moves the tab and closes it`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                let (bobTab, carolTab) = try await Self.openTwoTabs(app: app)
+
+                try await app.rightClick(identifier: bobTab)
+                try await app.contextMenuItem(title: "Move Tab Right")
+                try await Self.waitForTabs([carolTab, bobTab], app: app)
+
+                try await app.rightClick(identifier: bobTab)
+                try await app.contextMenuItem(title: "Close Tab")
+                try await app.waitForAbsence(identifier: bobTab)
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
         @MainActor func `a drag that starts on a tab's close button neither moves nor closes a tab`() async throws {
             try await UISeededApp.withSeededApp { app in
                 let (bobTab, carolTab) = try await Self.openTwoTabs(app: app)

@@ -123,6 +123,28 @@ struct ChatContainerStateTests {
         Issue.record("tab \(jid) did not finish loading within budget")
     }
 
+    @Test func `a tab's badge counts unread messages, none while its chat is muted or closed`() async throws {
+        let fixture = try await Self.makeFixture()
+        // The tab in a focused window would mark its chat as read.
+        fixture.container.isWindowFocused = false
+        for jid in ["bob@example.com", "carol@example.com"] {
+            await openAndAwaitLoad(fixture.container, jid, fixture.accountID)
+        }
+        let carol = try #require(fixture.container.state(for: key("carol@example.com", fixture.accountID))?.conversation)
+        for conversation in fixture.environment.chatService.openConversations {
+            try await fixture.store.updateConversation(conversation.id) {
+                $0.unreadCount = 3
+                $0.isMuted = conversation.id == carol.id
+            }
+        }
+        try await fixture.environment.chatService.loadConversations(for: fixture.accountID)
+
+        #expect(fixture.container.badgedUnreadCount(of: key("bob@example.com", fixture.accountID)) == 3)
+        #expect(fixture.container.state(for: key("carol@example.com", fixture.accountID))?.unreadCount == 3)
+        #expect(fixture.container.badgedUnreadCount(of: key("carol@example.com", fixture.accountID)) == 0)
+        #expect(fixture.container.badgedUnreadCount(of: key("dave@example.com", fixture.accountID)) == 0)
+    }
+
     /// Each instance writes all its counts, so two would overwrite each other's.
     @Test
     func `All tabs share one set of emoji suggestions`() async throws {

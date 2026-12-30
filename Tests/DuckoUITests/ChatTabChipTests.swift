@@ -10,10 +10,10 @@ struct ChatTabChipTests {
         store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore()
     )
 
-    private func chip(width: CGFloat, accountLabel: String) -> some View {
+    private func chip(width: CGFloat = 120, accountLabel: String? = nil, isSelected: Bool = false, isTouched: Bool = false) -> some View {
         ChatTabChip(
-            key: ConversationKey(accountID: nil, jid: "engineering@conference.example.com"), state: nil, isSelected: false, width: width,
-            accountLabel: accountLabel, sharesAddress: true, isLifted: false, allowsHover: false, onSelect: {}, onClose: {},
+            key: ConversationKey(accountID: nil, jid: "engineering@conference.example.com"), state: nil, isSelected: isSelected, width: width,
+            accountLabel: accountLabel, sharesAddress: true, isLifted: false, allowsHover: true, isTouched: isTouched, onSelect: {}, onClose: {},
             moveLeft: nil, moveRight: nil
         )
         .environment(environment)
@@ -23,5 +23,12 @@ struct ChatTabChipTests {
     @Test(arguments: [90, 120, 200])
     func `a narrow tab shortens its name before a short account label`(width: CGFloat) throws {
         #expect(try picture(of: chip(width: width, accountLabel: "alice")) != picture(of: chip(width: width, accountLabel: "alicx")))
+    }
+
+    @Test(arguments: [true, false])
+    func `touch brings up the close button on the selected tab only`(isSelected: Bool) throws {
+        let untouched = try picture(of: chip(isSelected: isSelected))
+
+        #expect(try (picture(of: chip(isSelected: isSelected, isTouched: true)) != untouched) == isSelected)
     }
 }

@@ -35,7 +35,7 @@ struct ChatTabLayout: Equatable {
         /// or when `start` gives no drag. That is settled at the first move, while `press` is still nil, since the tabs
         /// can shift under a held pointer.
         static func continuing(
-            _ press: Press?, to pointerX: CGFloat, ignoring ignoredRange: ClosedRange<CGFloat>, start: () -> Drag?
+            _ press: Press?, to pointerX: CGFloat, ignoring ignoredRange: ClosedRange<CGFloat>?, start: () -> Drag?
         ) -> Press {
             var drag: Drag
             switch press {
@@ -44,7 +44,7 @@ struct ChatTabLayout: Equatable {
             case let .dragging(current):
                 drag = current
             case nil:
-                guard let started = start(), !ignoredRange.contains(started.grabOffset) else { return .ignored }
+                guard let started = start(), ignoredRange?.contains(started.grabOffset) != true else { return .ignored }
                 drag = started
             }
             drag.pointerX = pointerX
@@ -64,6 +64,9 @@ struct ChatTabLayout: Equatable {
     private static let controlWidth: CGFloat = 30
     /// A tab cut off by less than this counts as in view, since a scroll view rounds its offset to whole pixels.
     private static let viewTolerance: CGFloat = 1
+    /// A mark closer than this to an edge with hidden tabs is all but lost in the fade. The leading slot of a tab that counts
+    /// as in view is never that close.
+    private static let fadedMargin: CGFloat = 3
     /// Shows a piece of the neighbor beside a revealed tab. A wide tab gets at most half of the room it leaves.
     private static let revealMargin: CGFloat = 26
     private static let edgeZone: CGFloat = 34
@@ -111,6 +114,19 @@ struct ChatTabLayout: Equatable {
         }.map(\.key)
     }
 
+    /// The tabs whose `slot`, a range from their leading edge, is out of view or all but lost in the fade at an edge. The
+    /// dragged tab counts where it is held.
+    func tabs(hiding slot: ClosedRange<CGFloat>, at offset: CGFloat, during drag: Drag? = nil) -> [ConversationKey] {
+        let hiddenEdges = hiddenEdges(at: offset)
+        return tabs.filter { tab in
+            let leadingX = leadingX(of: tab, at: offset, during: drag) - offset
+            let leading = leadingX + slot.lowerBound
+            let trailing = leadingX + slot.upperBound
+            return hiddenEdges.contains(.leading) && leading < Self.fadedMargin
+                || hiddenEdges.contains(.trailing) && trailing > viewportWidth - Self.fadedMargin
+        }.map(\.key)
+    }
+
     /// The edges beyond which tabs are hidden.
     func hiddenEdges(at offset: CGFloat) -> HorizontalEdge.Set {
         var edges: HorizontalEdge.Set = []
@@ -155,6 +171,12 @@ struct ChatTabLayout: Equatable {
             startX: pointerX,
             pointerX: pointerX
         )
+    }
+
+    /// Where the tab is drawn: in its place, or where it is held if it is the dragged one.
+    func leadingX(of tab: Tab, at offset: CGFloat, during drag: Drag?) -> CGFloat {
+        guard let drag, drag.key == tab.key else { return tab.leadingX }
+        return leadingX(of: drag, at: offset) ?? tab.leadingX
     }
 
     /// Where the dragged tab sits: under the pointer, but inside the content and no farther out of view than it was

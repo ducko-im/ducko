@@ -33,6 +33,10 @@ struct AccessibilityTree {
         element(identifier).flatMap { read("accessibilityValue", of: $0) as? String }
     }
 
+    func isEnabled(_ identifier: String) -> Bool? {
+        element(identifier).flatMap { $0.value(forKey: "accessibilityEnabled") as? Bool }
+    }
+
     func press(_ identifier: String) -> Bool {
         guard let element = element(identifier) else { return false }
         _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))

@@ -35,6 +35,11 @@ struct ChatTabLayoutTests {
         let edges: HorizontalEdge.Set
     }
 
+    struct SlotCase {
+        let offset: CGFloat
+        let hidden: [ConversationKey]
+    }
+
     struct RevealCase {
         let key: ConversationKey
         let from: CGFloat
@@ -133,6 +138,43 @@ struct ChatTabLayoutTests {
     // MARK: - Scrolling
 
     @Test(arguments: [
+        SlotCase(offset: 0, hidden: [d, e, f]),
+        // The slot of tab d ends at 332, which is 3 points before the trailing edge for an offset of 27.
+        SlotCase(offset: 26, hidden: [a, d, e, f]),
+        SlotCase(offset: 27, hidden: [a, e, f]),
+        // The slot of tab b starts at 108, which is 3 points after the leading edge for an offset of 105.
+        SlotCase(offset: 105, hidden: [a, e, f]),
+        SlotCase(offset: 106, hidden: [a, b, e, f]),
+        SlotCase(offset: 312, hidden: [a, b, c])
+    ])
+    func `a tab's mark is hidden once it is cut off or lost in the fade, also while the rest of the tab is in view`(slot: SlotCase) {
+        #expect(Self.scrolling.tabs(hiding: 4 ... 20, at: slot.offset) == slot.hidden)
+    }
+
+    /// The menu lists the tabs not fully in view, so its button must not count one it leaves out.
+    @MainActor @Test func `a tab in view hides no mark at any offset`() {
+        for offset in stride(from: CGFloat(0), through: 312, by: 0.5) {
+            let inMenu = Set(Self.scrolling.tabsNotFullyInView(at: offset))
+            let withoutMark = Self.scrolling.tabs(hiding: ChatTabChip.leadingSlotRange, at: offset)
+            #expect(inMenu.isSuperset(of: withoutMark))
+        }
+    }
+
+    /// Tab a leads the pointer by 40 points, so it is held 30 points into the viewport.
+    @Test func `a dragged tab's mark counts where the tab is held`() throws {
+        var drag = try #require(Self.scrolling.drag(of: Self.a, from: 16, at: 24))
+        #expect(Self.scrolling.tabs(hiding: 4 ... 20, at: 24, during: drag) == [Self.a, Self.d, Self.e, Self.f])
+
+        drag.pointerX = 70
+
+        #expect(Self.scrolling.tabs(hiding: 4 ... 20, at: 24, during: drag) == [Self.d, Self.e, Self.f])
+    }
+
+    @Test func `no mark is hidden while all tabs fit`() {
+        #expect(Self.uneven.tabs(hiding: 4 ... 20, at: 0).isEmpty)
+    }
+
+    @Test(arguments: [
         HiddenCase(offset: 0, hidden: [d, e, f], edges: .trailing),
         HiddenCase(offset: 50, hidden: [a, d, e, f], edges: [.leading, .trailing]),
         HiddenCase(offset: 104, hidden: [a, e, f], edges: [.leading, .trailing]),
@@ -214,6 +256,13 @@ struct ChatTabLayoutTests {
 
         #expect(press == .ignored)
         #expect(laterPress == .ignored)
+    }
+
+    /// A finger brings up no close button on a tab that isn't selected.
+    @Test func `a press anywhere on a tab without a close button drags it`() throws {
+        let drag = try #require(Self.uneven.drag(of: Self.a, from: 12, at: 0))
+
+        #expect(ChatTabLayout.Press.continuing(nil, to: 12, ignoring: nil) { drag } == .dragging(drag))
     }
 
     @Test func `a press beside the close button drags the tab from where it was grabbed`() throws {

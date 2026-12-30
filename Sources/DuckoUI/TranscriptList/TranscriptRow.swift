@@ -116,6 +116,13 @@ struct TranscriptRow: Identifiable, Equatable {
                 }
             }
 
+            var attachmentID: UUID {
+                switch self {
+                case let .message(message): message.message.attachments[0].id
+                case let .sendingFile(id, _): id
+                }
+            }
+
             var fileGroup: MessagePosition? {
                 switch self {
                 case let .message(message): message.fileGroup

@@ -31,10 +31,19 @@ struct ConversationActivitySlot: View {
     /// What the slot says beyond presence, for VoiceOver and automation.
     var accessibilityDescription: String {
         if shownUnreadCount > 0 {
-            return shownUnreadCount == 1 ? "1 unread message" : "\(shownUnreadCount) unread messages"
+            return Self.unreadDescription(shownUnreadCount)
         }
         if isOnCall { return "On a call" }
         return isTyping ? "Typing" : ""
+    }
+
+    /// An unread count as short as a badge needs it.
+    static func badgeText(_ count: Int) -> String {
+        count > 9 ? "9+" : "\(count)"
+    }
+
+    static func unreadDescription(_ count: Int) -> String {
+        count == 1 ? "1 unread message" : "\(count) unread messages"
     }
 
     var body: some View {
@@ -47,7 +56,7 @@ struct ConversationActivitySlot: View {
     @ViewBuilder
     private var indicator: some View {
         if shownUnreadCount > 0 {
-            Text(shownUnreadCount > 9 ? "9+" : "\(shownUnreadCount)")
+            Text(Self.badgeText(shownUnreadCount))
                 .font(.caption2.weight(.semibold))
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)

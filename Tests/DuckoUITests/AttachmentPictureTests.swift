@@ -109,7 +109,7 @@ struct AttachmentPictureTests {
         /// The file Quick Look was asked to show. Asking makes its host the window's first responder, though no panel opens for
         /// a window that is not on screen.
         var openedFile: URL? {
-            (window.firstResponder as? QuickLookHostView)?.previewItem as URL?
+            (window.firstResponder as? QuickLookHostView)?.item.url
         }
 
         var isLoading: Bool {

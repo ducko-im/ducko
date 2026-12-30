@@ -27,11 +27,12 @@ struct AttachmentView: View {
     private let fillsFrame: Bool
     /// What the attachment's link leads to. An encrypted file (XEP-0454) is decrypted here and never handed to a browser.
     private let remoteFile: RemoteFile?
-    @State private var showQuickLook = false
+    @State private var quickLookRequest: UUID?
     @State private var isHovering = false
     /// The file Quick Look shows for an attachment that has none on this Mac: a downloaded picture, or where an encrypted
     /// file opened from this card was saved.
     @State private var openedFileURL: URL?
+    @State private var isSentFileChecked = false
     @State private var isOpening = false
     @State private var encryptedFileFailure: String?
 
@@ -54,6 +55,13 @@ struct AttachmentView: View {
         attachment.localFileURL ?? sentFile?.url
     }
 
+    /// The file Quick Look gets. A picture the user uploaded has to be checked first, since its file can have changed.
+    private var previewedFileURL: URL? {
+        if let file = attachment.localFileURL { return file }
+        if let sentFile, !attachment.isImage || isSentFileChecked { return sentFile.url }
+        return openedFileURL
+    }
+
     private var encryptedFile: EncryptedFileLink? {
         guard case let .encrypted(link) = remoteFile?.source else { return nil }
         return link
@@ -71,6 +79,18 @@ struct AttachmentView: View {
         localFileURL != nil || isOutgoing || loadsIncomingImageOnSight || transcriptAttachments.isRequested(attachment.id)
     }
 
+    /// Whether Quick Look's arrow keys reach the picture. They do from when it was loaded, even if it is too large to draw,
+    /// until it fails. Nil leaves that as it was while the picture is still to be loaded, for the first time or again. A
+    /// picture already shown gets there too, when a closing tab hands its rows the next chat's attachments.
+    private var isPictureReachable: Bool? {
+        guard attachment.isImage else { return false }
+        return switch transcriptAttachments.picture(attachment.id) {
+        case .loaded, .tooLargeToShow: true
+        case .failed: false
+        case .loading, nil: nil
+        }
+    }
+
     nonisolated static let maxImageSize: CGFloat = 240
 
     var body: some View {
@@ -83,7 +103,11 @@ struct AttachmentView: View {
         }
         .background {
             if localFileURL != nil || encryptedFile != nil || (attachment.isImage && remoteFile != nil) {
-                QuickLookPreview(fileURL: localFileURL ?? openedFileURL, isPresented: $showQuickLook)
+                QuickLookPreview(
+                    id: attachment.id, fileURL: previewedFileURL, fileName: attachment.displayFileName, request: $quickLookRequest,
+                    isReachable: isPictureReachable,
+                    prepare: { Task { await readyPictureFile() } }
+                )
             }
         }
         .onHover { isHovering = $0 }
@@ -150,7 +174,7 @@ struct AttachmentView: View {
     private func openPicture() {
         if attachment.localFileURL != nil {
             if case .failed = transcriptAttachments.picture(attachment.id) { loadPicture() }
-            showQuickLook = true
+            openQuickLook()
             return
         }
         guard pictureSource != nil, !isOpening else { return }
@@ -167,20 +191,31 @@ struct AttachmentView: View {
 
     private func openShownPicture() {
         isOpening = true
-        let store = environment.fileTransferService.pictures
         Task {
             defer { isOpening = false }
-            if await transcriptAttachments.currentLocalFile(of: attachment) == nil {
-                guard let remoteFile else { return }
-                do {
-                    openedFileURL = try await store.openableFile(for: remoteFile)
-                } catch {
-                    transcriptAttachments.failPicture(attachment.id, error)
-                    return
-                }
-            }
-            showQuickLook = true
+            if await readyPictureFile() { openQuickLook() }
         }
+    }
+
+    /// Gets the file ready that Quick Look shows the picture from, and returns whether there is one.
+    @discardableResult
+    private func readyPictureFile() async -> Bool {
+        if await transcriptAttachments.currentLocalFile(of: attachment) != nil {
+            isSentFileChecked = true
+            return true
+        }
+        guard let remoteFile else { return false }
+        do {
+            openedFileURL = try await environment.fileTransferService.pictures.openableFile(for: remoteFile)
+            return true
+        } catch {
+            transcriptAttachments.failPicture(attachment.id, error)
+            return false
+        }
+    }
+
+    private func openQuickLook() {
+        quickLookRequest = UUID()
     }
 
     /// The picture as it fills the frame it is given, or what stands in for it.
@@ -406,7 +441,11 @@ struct AttachmentView: View {
     /// Opens the file in Quick Look. An uploaded one that is gone gives way to its link.
     private func openLocalFile() {
         Task {
-            showQuickLook = await transcriptAttachments.currentLocalFile(of: attachment) != nil
+            if await transcriptAttachments.currentLocalFile(of: attachment) != nil {
+                openQuickLook()
+            } else {
+                quickLookRequest = nil
+            }
         }
     }
 
@@ -414,7 +453,7 @@ struct AttachmentView: View {
     /// be decrypted. Once saved, the card opens that copy again.
     private func openEncryptedFile(_ file: EncryptedFileLink) {
         if openedFileURL != nil {
-            showQuickLook = true
+            openQuickLook()
             return
         }
         isOpening = true
@@ -425,7 +464,7 @@ struct AttachmentView: View {
             defer { isOpening = false }
             do {
                 openedFileURL = try await service.saveEncryptedFile(file, named: name)
-                showQuickLook = true
+                openQuickLook()
             } catch {
                 encryptedFileFailure = error.localizedDescription
             }

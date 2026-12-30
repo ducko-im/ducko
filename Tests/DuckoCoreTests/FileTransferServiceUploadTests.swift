@@ -195,6 +195,8 @@ struct FileTransferServiceUploadTests {
 
             let sent = try #require(try await transcripts.fetchMessages(for: conversation.id, before: nil, limit: 10).first { !$0.isRetracted })
             let attachment = try #require(sent.attachments.first)
+            // The picture drawn for the upload is kept by its id, and the file can have changed before the retry.
+            #expect(attachment.id != id)
             #expect(attachment.url == link && sent.body == link)
             #expect(attachment.sentFile?.path.contains(sent.id.uuidString) == true)
             #expect(try attachment.sentFile.map { try Data(contentsOf: $0.url) } == Data("png".utf8))

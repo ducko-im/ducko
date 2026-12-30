@@ -65,6 +65,7 @@ extension FileTransferService {
             throw FileTransferError.uploadFailed("The chat service is not available")
         }
         updateRow(row.id) { $0.isSendingMessage = true }
+        // Not the upload's id: pictures are kept by attachment id, and a retry can send a file that was changed since it was drawn.
         let attachment = Attachment.uploaded(id: UUID(), url: downloadURL, file: file)
         try await chatService.sendUploadedFile(attachment, inConversation: conversationID, messageID: messageID, accountID: row.accountID)
         return downloadURL

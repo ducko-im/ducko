@@ -102,10 +102,11 @@ struct SenderAvatarView: View {
     let nickname: String
 
     var body: some View {
-        if !windowState.isGroupchat, let contact = windowState.knownContact {
-            AvatarView(contact: contact)
+        if windowState.conversation?.isDirectChat == true {
+            // As in the chat's header, also for someone who is no contact.
+            AvatarView(imageData: windowState.knownContact?.avatarData, name: windowState.displayName, address: windowState.jidString)
         } else {
-            ParticipantAvatarView(nickname: nickname, size: AvatarView.defaultSize)
+            AvatarView(nickname: nickname)
         }
     }
 }

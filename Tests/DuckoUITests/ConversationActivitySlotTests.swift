@@ -16,6 +16,11 @@ struct ConversationActivitySlotTests {
         #expect(slot.accessibilityDescription == expected)
     }
 
+    @Test(arguments: [(1, "1"), (9, "9"), (10, "9+")])
+    func `a badge counts up to nine`(count: Int, text: String) {
+        #expect(ConversationActivitySlot.badgeText(count) == text)
+    }
+
     @Test(arguments: [(0, "On a call"), (2, "2 unread messages")])
     func `a call is named before typing and after unread messages`(unreadCount: Int, expected: String) {
         let slot = ConversationActivitySlot(unreadCount: unreadCount, isMuted: false, isTyping: true, resting: .presence(.offline), isOnCall: true)

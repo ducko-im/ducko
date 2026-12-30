@@ -119,9 +119,7 @@ struct ChatHeaderView: View {
 
     private var occupantIdentity: some View {
         HStack(spacing: 8) {
-            Image(systemName: "person.crop.circle")
-                .font(.title)
-                .foregroundStyle(.secondary)
+            AvatarView(nickname: conversation.occupantNickname ?? chatName)
 
             VStack(alignment: .leading, spacing: 2) {
                 title(chatName, marks: ConversationMarks(conversation: conversation))
@@ -147,11 +145,7 @@ struct ChatHeaderView: View {
         let idleSince = conversation.accountID.flatMap { environment.presenceService.idleSince(for: conversation.jid, accountID: $0) }
 
         return HStack(spacing: 8) {
-            if let knownContact {
-                AvatarView(contact: knownContact, size: 32)
-            } else {
-                AvatarView(imageData: nil, name: chatName, size: 32)
-            }
+            AvatarView(imageData: knownContact?.avatarData, name: chatName, address: conversation.jid.description)
 
             VStack(alignment: .leading, spacing: 2) {
                 title(

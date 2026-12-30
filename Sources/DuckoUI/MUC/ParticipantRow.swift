@@ -47,7 +47,7 @@ struct ParticipantRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ParticipantAvatarView(nickname: participant.nickname)
+            AvatarView(nickname: participant.nickname, size: 28)
 
             Text(participant.nickname)
                 .foregroundStyle(Color.forNickname(participant.nickname, colorScheme: colorScheme))

@@ -25,8 +25,10 @@ struct ChatTabChip: View {
     let sharesAddress: Bool
     /// Whether the chip is being dragged above the others.
     let isLifted: Bool
-    /// Whether the chip reacts to the pointer over it, which it does not while a tab is dragged.
+    /// Whether the chip can show its close button and react to the pointer over it, which it does not while a tab is dragged.
     let allowsHover: Bool
+    /// Whether the window is used by touch, which has no pointer to bring up the selected tab's close button.
+    let isTouched: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
     /// Moves the tab one place left, or nil when it is first.
@@ -101,7 +103,7 @@ struct ChatTabChip: View {
                 // The close button and the resting content replace each other at once. Without `.identity`, the glide of
                 // a released tab would fade one into the other. The stack keeps the slot's room while it is empty.
                 ZStack {
-                    if !showsHover {
+                    if !showsCloseButton {
                         activity
                             .transition(.identity)
                     }
@@ -127,7 +129,7 @@ struct ChatTabChip: View {
         }
         .buttonStyle(ChatTabChipStyle(isSelected: isSelected, isHovered: showsHover, isLifted: isLifted))
         .overlay(alignment: .leading) {
-            if showsHover {
+            if showsCloseButton {
                 closeButton
             }
         }
@@ -140,19 +142,34 @@ struct ChatTabChip: View {
         .accessibilityValue(activity.accessibilityDescription)
         .accessibilityAction { onSelect() }
         .accessibilityAction(named: "Close Tab") { onClose() }
-        .accessibilityActions {
-            if let moveLeft {
-                Button("Move Tab Left", action: moveLeft)
-            }
-            if let moveRight {
-                Button("Move Tab Right", action: moveRight)
-            }
-        }
+        .accessibilityActions { moveButtons }
         .accessibilityIdentifier("chat-tab-\(accessibilityKey)")
+        // Outside the accessibility element, which would keep assistive tech from opening the menu.
+        .contextMenu {
+            Button("Close Tab", action: onClose)
+            if moveLeft != nil || moveRight != nil {
+                Divider()
+            }
+            moveButtons
+        }
     }
 
     private var showsHover: Bool {
         isHovered && allowsHover
+    }
+
+    private var showsCloseButton: Bool {
+        showsHover || isTouched && isSelected && allowsHover
+    }
+
+    @ContentBuilder
+    private var moveButtons: some View {
+        if let moveLeft {
+            Button("Move Tab Left", action: moveLeft)
+        }
+        if let moveRight {
+            Button("Move Tab Right", action: moveRight)
+        }
     }
 
     private var closeButton: some View {

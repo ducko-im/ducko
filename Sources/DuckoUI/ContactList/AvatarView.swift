@@ -2,22 +2,31 @@ import AppKit
 import DuckoCore
 import SwiftUI
 
+/// A person's photo, or their initials on the color of their address. A room's occupant gets the color of their nickname.
 struct AvatarView: View {
     static let defaultSize: CGFloat = 32
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private let imageData: Data?
     private let name: String
+    private let address: String
     private let size: CGFloat
 
     init(contact: Contact, size: CGFloat = defaultSize) {
-        self.imageData = contact.avatarData
-        self.name = contact.displayName
-        self.size = size
+        self.init(imageData: contact.avatarData, name: contact.displayName, address: contact.jid.description, size: size)
     }
 
-    init(imageData: Data?, name: String, size: CGFloat = defaultSize) {
+    /// A room's occupant, by their nickname, since a room can keep their address hidden.
+    init(nickname: String, size: CGFloat = defaultSize) {
+        self.init(imageData: nil, name: nickname, address: nickname, size: size)
+    }
+
+    /// `address` is a bare address, or the nickname of a room's occupant.
+    init(imageData: Data?, name: String, address: String, size: CGFloat = defaultSize) {
         self.imageData = imageData
         self.name = name
+        self.address = address
         self.size = size
     }
 
@@ -38,18 +47,12 @@ struct AvatarView: View {
     }
 
     private var initialsView: some View {
-        Text(Self.initials(for: name))
+        let tones = AvatarColors.of(address).tones(in: colorScheme)
+        return Text(Self.initials(for: name))
             .font(.system(size: size * 0.4, weight: .medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(tones.initials)
             .frame(width: size, height: size)
-            .background(
-                LinearGradient(
-                    colors: [.blue, .blue.opacity(0.7)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                in: .circle
-            )
+            .background(LinearGradient(colors: [tones.top, tones.bottom], startPoint: .top, endPoint: .bottom), in: .circle)
     }
 
     /// The first letter or digit of each of the first two words, or the first two of a single word. Punctuation around

@@ -15,7 +15,7 @@ struct AccountListRow: View {
     var body: some View {
         let name = environment.ownName(of: account)
         HStack(spacing: 8) {
-            AvatarView(imageData: environment.profileService.ownProfile(for: account.id)?.photoData, name: name, size: 28)
+            AvatarView(imageData: environment.profileService.ownProfile(for: account.id)?.photoData, name: name, address: account.jid.description, size: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)

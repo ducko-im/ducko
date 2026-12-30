@@ -8,6 +8,7 @@ import SwiftUI
 struct ImageGridRow: View {
     let grid: TranscriptRow.ImageGrid
     let windowState: ChatWindowState
+    @State private var quickLookHosts = QuickLookHosts()
 
     private var lastMessage: TranscriptRow.Message? {
         guard case let .message(message) = grid.tiles.last else { return nil }
@@ -60,6 +61,7 @@ struct ImageGridRow: View {
                             ImageGridTile(tile: tile, windowState: windowState)
                         }
                     }
+                    .environment(\.quickLookGroup, QuickLookGroup(ids: grid.tiles.map(\.attachmentID), hosts: quickLookHosts))
                     .clipShape(.rect(cornerRadius: 8))
                     .containerShape(.rect(cornerRadius: 8))
                     .modifier(BubbleChrome(isOutgoing: isOutgoing, groupPosition: grid.fileGroup))

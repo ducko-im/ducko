@@ -11,11 +11,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show what's new in a version when Ducko offers to update to it
 - Show how long a contact has been idle in Contacts, in the chat, in their info, and in `ducko roster list`
 - Let contacts see how long you have been idle while Ducko has you automatically Away, unless you turn both off in Settings ▸ Status
+- Go through the photos of a grid with the arrow keys in Quick Look
+- Close or move a chat tab from its right-click menu
+- Count the unread messages of chat tabs scrolled out of view on the ⌄ button, and show each chat's in its menu
+
+### Changed
+
+- Color the avatars of people without a photo by their address, or by their nickname in rooms
+- Hide the pencil beside a room's topic while you can't change it
 
 ### Fixed
 
 - Keep Do Not Disturb and Extended Away while you are away from the Mac, instead of switching to Away
 - Show a contact's status from the right account in their info when two of your accounts have them
+- Break a long address in a notice at a dot or the @ instead of in the middle of a name
 
 ## [0.26.0] - 2026-12-29
 

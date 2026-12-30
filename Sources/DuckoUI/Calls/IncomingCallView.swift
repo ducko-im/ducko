@@ -52,7 +52,7 @@ public struct IncomingCallView: View {
     }
 
     private var avatar: some View {
-        AvatarView(imageData: content.caller.avatarData, name: content.caller.name, size: 42)
+        AvatarView(imageData: content.caller.avatarData, name: content.caller.name, address: content.caller.address, size: 42)
             .accessibilityHidden(true)
     }
 

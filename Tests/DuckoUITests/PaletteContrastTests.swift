@@ -44,6 +44,18 @@ struct PaletteContrastTests {
         return (RGB(red: srgb.redComponent, green: srgb.greenComponent, blue: srgb.blueComponent), srgb.alphaComponent)
     }
 
+    /// They stand on the middle of the circle, whose color changes from top to bottom.
+    @Test(arguments: [ColorScheme.light, .dark])
+    func `an avatar's initials are readable on every color`(colorScheme: ColorScheme) throws {
+        for colors in AvatarColors.all {
+            let tones = colors.tones(in: colorScheme)
+            let (top, bottom) = try (Self.resolve(tones.top, in: .aqua).rgb, Self.resolve(tones.bottom, in: .aqua).rgb)
+            let initials = try Self.resolve(tones.initials, in: .aqua).rgb
+
+            #expect(initials.contrast(with: top.composited(over: bottom, alpha: 0.5)) >= 4.5)
+        }
+    }
+
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func `a sent message's text is readable on its bubble`(appearance: NSAppearance.Name) throws {
         let fill = try Self.resolve(Palette.bubble(isOutgoing: true), in: appearance).rgb

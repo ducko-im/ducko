@@ -158,6 +158,10 @@ public final class ChatContainerState {
         states[key]
     }
 
+    func badgedUnreadCount(of key: ConversationKey) -> Int {
+        states[key]?.badgedUnreadCount ?? 0
+    }
+
     // MARK: - Tab Lifecycle
 
     /// `jidString` may be a bare address in any spelling. A private chat's address with a nickname is taken as it is.

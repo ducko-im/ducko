@@ -23,7 +23,7 @@ struct RoomSubjectView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(windowState.isSavingTopic)
+                .disabled(windowState.isSavingTopic || !windowState.canChangeTopic)
                 .accessibilityIdentifier("room-topic-save-button")
 
                 Button("Cancel") {
@@ -40,17 +40,19 @@ struct RoomSubjectView: View {
 
                 Spacer()
 
-                Button {
-                    windowState.startEditingTopic()
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.caption)
+                if windowState.canChangeTopic {
+                    Button {
+                        windowState.startEditingTopic()
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .tooltip("Edit Topic")
+                    .accessibilityLabel("Edit Topic")
+                    .accessibilityIdentifier("room-topic-edit-button")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .tooltip("Edit Topic")
-                .accessibilityLabel("Edit Topic")
-                .accessibilityIdentifier("room-topic-edit-button")
             }
         }
         .padding(.horizontal)

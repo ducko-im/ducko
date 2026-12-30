@@ -1,6 +1,6 @@
 # Third-party licenses
 
-These upstream license and notice texts accompany the components linked into Ducko and its embedded CLI. Sparkle also contains its own distribution notices. System frameworks are supplied by macOS. Ducko's GPLv3 text is in the repository LICENSE and the app's Resources/LICENSE.txt.
+These upstream license and notice texts accompany the components linked into Ducko and its embedded CLI, and the color values Ducko takes from Tailwind CSS. Sparkle also contains its own distribution notices. System frameworks are supplied by macOS. Ducko's GPLv3 text is in the repository LICENSE and the app's Resources/LICENSE.txt.
 
 | Package | Version | Revision |
 |---|---|---|
@@ -18,6 +18,8 @@ SwiftNIO SSL vendors BoringSSL revision `f4fa657fc07c4a3741fc0bfd03905d7c84d147a
 The Ducko source repository records each Swift package's source URL and exact revision in `Package.resolved`: https://github.com/ducko-im/ducko.
 
 SwiftNIO's CNIOAtomics target includes uSHET's `cpp_magic.h` from revision `c09e0acafd86720efe42dc15c63e0cc228244c32`. Its upstream aggregate license is reproduced in `uSHET-LICENSE.txt`: https://github.com/18sg/uSHET/blob/c09e0acafd86720efe42dc15c63e0cc228244c32/LICENSE.
+
+The colors of avatars without a photo come from Tailwind CSS v4.3.5, `packages/tailwindcss/theme.css` at revision `9b2c925c19aae46ff4f9cf54a2fa6d2dbac7fa19`. Its license is reproduced in `tailwindcss-LICENSE.txt`: https://github.com/tailwindlabs/tailwindcss/blob/9b2c925c19aae46ff4f9cf54a2fa6d2dbac7fa19/LICENSE.
 
 ## WebRTC
 

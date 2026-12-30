@@ -388,7 +388,7 @@ A state's fields: `key` (the window that is key, by default the manifest's windo
 
 The last outgoing message of the first tab must have neither `replyTo` nor `reactions`, since its delivery mark is read from the value of its bubble, which then starts with the quote or is missing.
 
-Tabs past the bar's width are scrolled out of view. Their badge and typing are checked too, but no PNG shows them. For a capture that is to show a tab's badge or typing, pick a tab in full view. Contact rows show unread counts and typing too, and room rows unread counts, with or without a tab. They are checked as well unless the contact's group is collapsed.
+Tabs past the bar's width are scrolled out of view. Their badge and typing are checked too, but no PNG shows them. A PNG shows only the sum of their unread messages, as a red count on the ⌄ button, which no check reads. For a capture that is to show a tab's badge or typing, pick a tab in full view. Contact rows show unread counts and typing too, and room rows unread counts, with or without a tab. They are checked as well unless the contact's group is collapsed.
 
 ### capture.json
 

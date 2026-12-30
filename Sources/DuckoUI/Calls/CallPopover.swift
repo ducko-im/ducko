@@ -18,7 +18,7 @@ struct CallPopover: View {
             let partner = environment.callPartner(of: call)
             VStack(spacing: 10) {
                 HStack(spacing: 9) {
-                    AvatarView(imageData: partner.avatarData, name: partner.name)
+                    AvatarView(imageData: partner.avatarData, name: partner.name, address: partner.address)
                         .accessibilityHidden(true)
                     Text(partner.name)
                         .font(.headline)

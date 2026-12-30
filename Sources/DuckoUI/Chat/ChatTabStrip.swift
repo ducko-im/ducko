@@ -17,7 +17,12 @@ struct ChatTabStrip: View {
     @GestureState private var press: ChatTabLayout.Press?
     /// The tab dragged last. It stays above the others, which it still covers when it is released.
     @State private var topKey: ConversationKey?
+    @State private var isTouched = false
 
+    private static let dragDistance: CGFloat = 3
+    /// How long a finger rests on a tab before it moves the tab rather than the bar. Shorter than the hold that opens the
+    /// tab's menu.
+    private static let touchDragHold = 0.2
     private let fadeWidth: CGFloat = 22
     private let viewportSpace = NamedCoordinateSpace.named("chat-tab-viewport")
 
@@ -63,6 +68,7 @@ struct ChatTabStrip: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background { edgeScroller }
+        .onWindowTouched { isTouched = $0 }
         .onChange(of: drag?.key) { _, key in
             if let key { topKey = key }
         }
@@ -78,12 +84,11 @@ struct ChatTabStrip: View {
         let order = layout.tabs.map(\.key)
         let sharedAddresses = layout.sharedAddresses
         let drag = drag
-        let draggedX = drag.flatMap { layout.leadingX(of: $0, at: offset) }
         return ZStack(alignment: .leading) {
             ForEach(layout.tabs, id: \.key) { tab in
                 let isDragged = tab.key == drag?.key
                 let glide: Animation? = isDragged || reduceMotion ? nil : .easeInOut(duration: 0.2)
-                ChatTabChip(
+                dragging(tab.key, ChatTabChip(
                     key: tab.key,
                     state: container.state(for: tab.key),
                     isSelected: container.selectedKey == tab.key,
@@ -92,6 +97,7 @@ struct ChatTabStrip: View {
                     sharesAddress: sharedAddresses.contains(tab.key.jid),
                     isLifted: isDragged,
                     allowsHover: drag == nil,
+                    isTouched: isTouched,
                     onSelect: {
                         // A drag released over its tab also clicks it, before `press` resets.
                         if drag == nil { container.select(tab.key) }
@@ -99,13 +105,11 @@ struct ChatTabStrip: View {
                     onClose: { container.close(tab.key) },
                     moveLeft: moveAction(for: tab.key, by: -1),
                     moveRight: moveAction(for: tab.key, by: 1)
-                )
-                // The chip is a button, which would keep a plain gesture from starting.
-                .simultaneousGesture(dragGesture(for: tab.key))
+                ))
                 // Moves the chip as one. Without it, a close button that appears during a glide is drawn where
                 // the glide ends.
                 .geometryGroup()
-                .offset(x: (isDragged ? draggedX : nil) ?? tab.leadingX)
+                .offset(x: layout.leadingX(of: tab, at: offset, during: drag))
                 // Closing a tab can shorten the scrolled bar, which moves its offset at once. A glide would lag behind.
                 .transaction(value: order.count) { $0.animation = nil }
                 .animation(glide, value: order)
@@ -139,12 +143,19 @@ struct ChatTabStrip: View {
         AccountIndicator.tabTitle(name: container.state(for: key)?.displayName ?? key.jid, accountLabel: accountLabels[key])
     }
 
+    /// The unread messages of the tabs whose own count is out of view.
+    private var hiddenUnreadCount: Int {
+        layout.tabs(hiding: ChatTabChip.leadingSlotRange, at: offset, during: drag).reduce(0) { $0 + container.badgedUnreadCount(of: $1) }
+    }
+
     private var overflowMenu: some View {
-        Menu {
+        let unreadCount = hiddenUnreadCount
+        return Menu {
             ForEach(layout.tabsNotFullyInView(at: offset), id: \.self) { key in
                 Button(title(of: key)) {
                     container.select(key)
                 }
+                .badge(container.badgedUnreadCount(of: key))
             }
         } label: {
             // On the menu itself, the label would leave the symbol's own "go down" beside it.
@@ -158,7 +169,29 @@ struct ChatTabStrip: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        .accessibilityValue(unreadCount > 0 ? ConversationActivitySlot.unreadDescription(unreadCount) : "")
         .accessibilityIdentifier("chat-tab-overflow")
+        .overlay(alignment: .topLeading) {
+            if unreadCount > 0 {
+                overflowBadge(unreadCount)
+            }
+        }
+        // Room for the count, which reaches past the button.
+        .padding(.trailing, 4)
+    }
+
+    /// Starts beside the arrow and grows away from it.
+    private func overflowBadge(_ count: Int) -> some View {
+        Text(ConversationActivitySlot.badgeText(count))
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 3)
+            .frame(minWidth: 14, minHeight: 14)
+            .background(.red, in: .capsule)
+            .fixedSize()
+            .offset(x: 15, y: -3)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// Scrolls for as long as the dragged tab is held at an edge, also while the pointer rests there.
@@ -174,14 +207,39 @@ struct ChatTabStrip: View {
 
     // MARK: - Moving tabs
 
-    private func dragGesture(for key: ConversationKey) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: viewportSpace)
-            .updating($press) { value, press, _ in
-                // A drag that starts on the close button would freeze the chip on screen while its tab moves.
-                press = .continuing(press, to: value.location.x, ignoring: ChatTabChip.leadingSlotRange) {
-                    layout.drag(of: key, from: value.startLocation.x, at: offset)
-                }
-            }
+    /// The pointer drags the tab at once. A finger does so after a short hold, since a swipe scrolls the bar. The gestures are
+    /// simultaneous because the chip is a button, which would keep a plain one from starting.
+    @ContentBuilder
+    private func dragging(_ key: ConversationKey, _ chip: ChatTabChip) -> some View {
+        if #available(macOS 27, *) {
+            chip
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: Self.dragDistance, coordinateSpace: viewportSpace, inputKinds: .all.subtracting(.directTouch))
+                        .updating($press) { value, press, _ in continueDrag(of: key, with: value, in: &press) }
+                )
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: Self.touchDragHold, inputKinds: .directTouch)
+                        .sequenced(before: DragGesture(minimumDistance: Self.dragDistance, coordinateSpace: viewportSpace, inputKinds: .directTouch))
+                        .updating($press) { value, press, _ in
+                            guard case let .second(_, drag?) = value else { return }
+                            continueDrag(of: key, with: drag, in: &press)
+                        }
+                )
+        } else {
+            chip.simultaneousGesture(
+                DragGesture(minimumDistance: Self.dragDistance, coordinateSpace: viewportSpace)
+                    .updating($press) { value, press, _ in continueDrag(of: key, with: value, in: &press) }
+            )
+        }
+    }
+
+    private func continueDrag(of key: ConversationKey, with value: DragGesture.Value, in press: inout ChatTabLayout.Press?) {
+        // A drag that starts on the close button would freeze the chip on screen while its tab moves. A finger brings up
+        // the button on the selected tab only.
+        let closeButtonRange = isTouched && key != container.selectedKey ? nil : ChatTabChip.leadingSlotRange
+        press = .continuing(press, to: value.location.x, ignoring: closeButtonRange) {
+            layout.drag(of: key, from: value.startLocation.x, at: offset)
+        }
     }
 
     private func moveDraggedTab() {

@@ -13,7 +13,7 @@ struct ConversationAvatarView: View {
     var body: some View {
         switch conversation.type {
         case .chat:
-            AvatarView(imageData: avatarData, name: title, size: Self.size)
+            AvatarView(imageData: avatarData, name: title, address: conversation.occupantNickname ?? conversation.jid.description, size: Self.size)
         case .groupchat:
             Image(systemName: "bubble.left.and.bubble.right")
                 .foregroundStyle(.secondary)

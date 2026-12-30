@@ -78,6 +78,10 @@ public final class ChatWindowState {
         serviceConversation?.unreadCount ?? 0
     }
 
+    var badgedUnreadCount: Int {
+        serviceConversation?.badgedUnreadCount ?? 0
+    }
+
     var roomSubject: String? {
         serviceConversation?.roomSubject
     }

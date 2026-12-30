@@ -102,7 +102,7 @@ struct ProfileEditView: View {
     private var photoSection: some View {
         Section {
             VStack(spacing: 12) {
-                AvatarView(imageData: profile.photoData, name: profile.fullName ?? account.displayTitle, size: 80)
+                AvatarView(imageData: profile.photoData, name: profile.fullName ?? account.displayTitle, address: account.jid.description, size: 80)
                     .accessibilityIdentifier("profile-avatar-preview")
 
                 if environment.accountService.enabledAccounts.count > 1 {

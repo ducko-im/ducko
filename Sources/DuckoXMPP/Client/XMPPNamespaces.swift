@@ -33,6 +33,7 @@ public enum XMPPNamespaces {
     public static let mucUser = "http://jabber.org/protocol/muc#user"
     public static let mucAdmin = "http://jabber.org/protocol/muc#admin"
     public static let mucOwner = "http://jabber.org/protocol/muc#owner"
+    public static let mucRoomInfo = "http://jabber.org/protocol/muc#roominfo"
     public static let mucNonAnonymous = "muc_nonanonymous"
     public static let mucDirectInvite = "jabber:x:conference"
     public static let occupantID = "urn:xmpp:occupant-id:0"

@@ -73,7 +73,7 @@ struct ContactInfoView: View {
     private var identitySection: some View {
         Section {
             VStack(spacing: 8) {
-                AvatarView(imageData: state.profile?.photoData ?? state.contact?.avatarData, name: state.displayName, size: 80)
+                AvatarView(imageData: state.profile?.photoData ?? state.contact?.avatarData, name: state.displayName, address: state.jid, size: 80)
 
                 // A contact without a name shows their address once, as the title.
                 if state.nameValue.isEmpty {

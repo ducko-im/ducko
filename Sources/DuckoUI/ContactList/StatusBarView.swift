@@ -39,7 +39,7 @@ struct StatusBarView: View {
 
             Spacer(minLength: 0)
 
-            AvatarView(imageData: ownProfile?.photoData, name: displayName, size: 40)
+            AvatarView(imageData: ownProfile?.photoData, name: displayName, address: identityAccount?.jid.description ?? displayName, size: 40)
                 .accessibilityIdentifier("my-avatar")
         }
         .frame(maxWidth: .infinity)

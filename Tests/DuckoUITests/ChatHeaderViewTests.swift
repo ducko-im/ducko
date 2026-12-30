@@ -23,7 +23,8 @@ struct ChatHeaderViewTests {
         let view = try #require(window.contentView)
         let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
-        return (0 ..< bitmap.pixelsWide).contains { x in
+        // The other half holds the avatar, whose color goes by the address.
+        return (bitmap.pixelsWide / 2 ..< bitmap.pixelsWide).contains { x in
             (0 ..< bitmap.pixelsHigh).contains { y in
                 guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.5 else { return false }
                 return color.greenComponent > color.redComponent + 0.3 && color.greenComponent > color.blueComponent + 0.2
@@ -34,6 +35,38 @@ struct ChatHeaderViewTests {
     @Test func `the lock is green only while encryption is on`() throws {
         #expect(try drawsGreen(encryptionEnabled: true))
         #expect(try !drawsGreen(encryptionEnabled: false))
+    }
+
+    /// The part of the header that holds the avatar.
+    private func avatar(in jidString: String, displayName: String? = nil, occupantNickname: String? = nil) throws -> Picture {
+        let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
+        var conversation = try Conversation(
+            id: UUID(), accountID: UUID(), jid: #require(BareJID.parse(jidString)), type: .chat, isMuted: false, unreadCount: 0,
+            occupantNickname: occupantNickname, createdAt: Date()
+        )
+        conversation.displayName = displayName
+        return try picture(of: ChatHeaderView(conversation: conversation).environment(environment).environment(TranscriptScope())
+            .frame(width: 400, height: 60).frame(width: 48, alignment: .leading).clipped())
+    }
+
+    @Test func `the header shows a person's initials on the color of their address`() throws {
+        try #require(AvatarColors.of("bob@example.com") != AvatarColors.of("bob@example.org"))
+        let bob = try avatar(in: "bob@example.com", displayName: "Bob")
+
+        #expect(try bob != avatar(in: "bob@example.org", displayName: "Bob"))
+        #expect(try bob != avatar(in: "bob@example.com", displayName: "Robert Miller"))
+        #expect(try bob == avatar(in: "bob@example.com", displayName: "Bo"))
+    }
+
+    @Test func `a private chat's header shows the occupant's initials on the color of their nickname`() throws {
+        let room = "room@conference.example.com"
+        // Both have the initials "CA".
+        try #require(AvatarColors.of("carol") != AvatarColors.of("carla"))
+
+        #expect(try avatar(in: room, occupantNickname: "carol") != avatar(in: room, occupantNickname: "carla"))
+
+        let sameColor = try #require((0 ..< 1000).lazy.map { "dave\($0)" }.first { AvatarColors.of($0) == AvatarColors.of("carol") })
+        #expect(try avatar(in: room, occupantNickname: "carol") != avatar(in: room, occupantNickname: sameColor))
     }
 
     // MARK: - The Call Button

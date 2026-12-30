@@ -22,7 +22,7 @@ struct AccountHeaderCard: View {
         let name = environment.ownName(of: account)
         Section {
             HStack(spacing: 12) {
-                AvatarView(imageData: environment.profileService.ownProfile(for: account.id)?.photoData, name: name, size: 56)
+                AvatarView(imageData: environment.profileService.ownProfile(for: account.id)?.photoData, name: name, address: account.jid.description, size: 56)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
