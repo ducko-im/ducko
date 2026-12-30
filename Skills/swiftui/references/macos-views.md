@@ -484,12 +484,15 @@ someNSView.addSubview(hostingView)
 ```
 
 - An `NSViewRepresentable` text view in a hosted table cell keeps first responder and its selection when the cell's `rootView` is replaced with a view of the same `.id`. An offscreen `NSHostingController` measures that row at the same height as the live cell.
+- When a reused cell's `rootView` is replaced with another row, the outgoing content updates once more with the new environment before it goes, also when the row carries an `.id`. Have state that must outlive that update, such as what a panel shows, ignore values the new environment merely lacks.
+- Modifiers on a `Group` with an `if` inside, such as `.background` or `.task`, belong to the branch: when the branch changes, their state is lost and their `NSView`s are made anew. Put the condition in a `ZStack` when they have to survive it.
 
 ### Context menus on NSHostingView rows in an NSTableView
 
 - `NSTableView` draws the rounded right-click highlight only when the table owns an `NSMenu`. A SwiftUI `.contextMenu` inside a hosted cell takes the right-click and defeats it. Give the table an `NSMenu` with an `NSMenuDelegate`, fill it in `menuNeedsUpdate(_:)` for `clickedRow`, and drop `.contextMenu` from the rows.
 - A table-owned menu does not answer VoiceOver's or AX's show-menu on the hosted row, because the SwiftUI element shadows the cell (an `accessibilityPerformShowMenu()` override on the cell is never reached). Add `.accessibilityAction(.showMenu)` to the row; it installs no pointer handler, so the native highlight stays. Pop the menu up deferred (`DispatchQueue.main.async { menu.popUp(…) }`), because `popUp` runs a modal loop that would block the accessibility call until the menu closes.
 - A cell `hitTest` that sends secondary clicks to the hosting view unless the hit view has selected text (`Sources/DuckoUI/Shared/HostingTableCellView.swift`) leaves an editable text view holding only a caret without its context menu. Let an editable text view keep the click.
+- Where a view keeps a SwiftUI `.contextMenu`, in a table or not, attach it after `.accessibilityElement(…)`. Inside the element, assistive tech and UI scripts can't open it. `.accessibilityAction` and `.accessibilityActions` can come after the menu.
 
 ### Hover controls and popovers on NSHostingView rows in an NSTableView
 
@@ -513,6 +516,27 @@ Observed on macOS 27:
 - Its content can stay the same view when the item of `popover(item:)` changes, as after a second click on its button. Cleanup that uses the item's id then runs under the new id, and what the old one turned on stays on. Give the part that turns things on and off `.id(item.id)`, and ignore a request while one is presented. Check that after the permission's answer, not at the click, since both clicks of a double click come before it.
 - Test the button with a double click and with an accessibility press while the popover is open, then check that closing it turned everything off.
 - The popover's glass lets a moving picture below show through, on which text is hard to read. Give the content `.presentationBackground(.windowBackground)`.
+
+### The Quick Look panel (`QLPreviewPanel`)
+
+Measured on macOS 27.3. `Sources/DuckoUI/Chat/QuickLookPreview.swift` applies all of it.
+
+- The panel reads `previewItemURL` on background threads, so a main-actor item crashes although it compiles. Make the item a nonisolated `Sendable` class and guard its address with a lock.
+- It asks for the items on both sides of the shown one ahead of time, so being asked is no sign that the user came to a file. Get a file ready, such as decrypting it, in a KVO observation of `currentPreviewItemIndex`, then call `refreshCurrentPreviewItem()`.
+- Arrow keys and wrapping around are built in. The panel asks for the number of items again on every arrow key, so answer from a list taken at each `reloadData()`. Answered from live views, it jumps to another item while those views go one by one.
+- `reloadData()` posts the index observation also when the index stays the same, and goes to index 0 when the old one is past the new end. Remove the observation before a reload, set the index afterwards if it differs, then observe again and get the shown file ready yourself, since the new observation doesn't report it.
+- `refreshCurrentPreviewItem()` is enough for an item that had no address yet. Once the panel drew an item object, it goes on showing that, even when the address changes. Give a replaced file a new item object and reload.
+- `endPreviewPanelControl(_:)` can arrive after another view took over. Clean up only while `panel.dataSource === self`.
+- The panel holds `dataSource` and `delegate` unowned. Close the panel and clear both before the view goes, also when a table keeps the view outside the window for reuse: in `viewDidMoveToWindow`, check in a `Task` that `window` is still nil, since a view can be put right back.
+- When the user clicks another view's file while the panel is open, make that view its window's first responder, call `updateController()`, which searches the responder chain, then `makeKey()` on the panel, or the arrow keys go to the window that was clicked.
+- A test can drive a panel that is never on screen by calling `beginPreviewPanelControl(_:)` on the view. Keep all such tests in one `.serialized` suite, since the process has one panel, and let go of the panel at the end of each.
+
+### Touch
+
+- Touches from a touch display reach gesture recognizers only, never an `NSEvent` monitor. To notice them without handling them, put an `NSClickGestureRecognizer` with `allowedTouchTypes = .direct` on the window's content, and return false from both of its delegate's methods: `gestureRecognizer(_:shouldReceive:)`, where you note the touch, and `gestureRecognizer(_:shouldAttemptToRecognizeWith:)`. Without the second, it also takes part in mouse clicks and can delay them. `Sources/DuckoUI/Shared/TouchTracker.swift` does this.
+- AppKit also turns a tap into a click for views that don't handle touch, so a click doesn't tell a finger from a pointer. Pointer movement does.
+- Tell touch and pointer apart in a SwiftUI gesture with `GestureInputKinds` (macOS 27).
+- Trying it takes a Mac with a touch display, or an iPad over Sidecar. No simulator stands in for one.
 
 ### Drag destination overrides on an NSTableView subclass
 

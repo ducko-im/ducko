@@ -155,7 +155,7 @@ Ducko works trunk-based. Commit fixes, CI, lint and tooling fixes included, dire
 ## Code Conventions
 
 - **No Objective-C**: pure Swift, no `@objc`, no NSObject subclasses. The exceptions:
-  - NSObject subclasses conforming to a system framework's delegate protocols (e.g. `AppDelegate`, `NotificationManager`, the contact-list `Coordinator`, the camera's `FrameReceiver`, the screen sharing's `SystemScreenUnit`)
+  - NSObject subclasses conforming to a system framework's delegate protocols, or to another of its protocols that requires an NSObject (e.g. `AppDelegate`, `NotificationManager`, the contact-list `Coordinator`, the camera's `FrameReceiver`, the screen sharing's `SystemScreenUnit`, Quick Look's `QuickLookItem`)
   - AppKit view subclasses where an override or a hosted cell is the only hook (e.g. `HostingTableCellView`, `ContactListTableControl`, `QuickLookHostView`, `JumpButtonHost`)
   - A minimal `@objc` target/action trampoline where AppKit requires a selector (e.g. `NSMenuItem.action`, which can't take a closure)
   - NSObject adapters for WebRTC's delegate, audio-device, renderer and codec protocols, inside `DuckoMedia` only
