@@ -147,6 +147,8 @@ struct VoiceAudioDeviceTests {
         let fixture = Fixture()
         fixture.script.hold(at: stage)
         fixture.device.prepare()
+        // Otherwise the call could set the unit up first, which leaves nothing to prepare.
+        try await soon("No unit was made") { fixture.script.made == 1 }
         fixture.begin()
         try await soon("The unit does not hang") { fixture.script.waiting == stage }
 
