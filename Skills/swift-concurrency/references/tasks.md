@@ -38,6 +38,10 @@ Task { @concurrent in
 
 For delayed retries, timers, and backoff, keep the wait off the main actor even when the final state update belongs on it — separate the sleep from the UI mutation.
 
+### Start order
+
+When tasks have to start in the order they are created, write the isolation out: `Task { @MainActor in … }`. Such a task is enqueued on the main actor as it is created (SE-0431). A closure that is main-actor isolated only by its context may start off the actor first, so nothing guarantees that two of them keep their order. The same applies to a test that awaits an empty `Task { @MainActor in }` so that earlier tasks go first: those tasks need the explicit `@MainActor` too, and each is only sure to have run up to its first suspension.
+
 ## Task References
 
 Storing a reference is optional but enables cancellation and result waiting:
