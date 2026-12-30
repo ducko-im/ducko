@@ -32,7 +32,7 @@ struct IdentityStatusFaceTests {
         #expect(face == .offline)
     }
 
-    @Test func `the face gazes up while automatic Away applies, and closes its eyes once the account disconnects`() async throws {
+    @Test func `the duck sleeps while automatic Away applies, and shows Offline once the account disconnects`() async throws {
         let accountID = try await addConnectedAccount("alice@example.com")
         #expect(face == .available)
 
@@ -43,14 +43,14 @@ struct IdentityStatusFaceTests {
         #expect(face == .offline)
     }
 
-    @Test func `an account with its own Away keeps the straw hat while automatic Away applies to another`() async throws {
+    @Test func `an account with its own Away sleeps in the straw hat while automatic Away applies to another`() async throws {
         let otherID = try await addConnectedAccount("alice@example.com")
         let pickedID = try await addConnectedAccount("alice@other.example")
         await environment.presenceService.applyAccountPresence(.away, message: nil, accountID: pickedID, connect: { _ in }, disconnect: { _ in })
         await environment.presenceService.applyIdleTransition(idleTime: 400, timeout: 300)
 
         preferences.identityAccountID = pickedID
-        #expect(face == .away)
+        #expect(face == .awayIdle)
 
         preferences.identityAccountID = otherID
         #expect(face == .idle)

@@ -6,7 +6,7 @@ import Testing
 struct StatusFaceTests {
     @Test(arguments: PresenceService.PresenceStatus.allCases)
     func `each status resolves to its face`(_ status: PresenceService.PresenceStatus) {
-        let face = StatusFace.resolve(status: status, isAutoAway: false)
+        let face = StatusFace.resolve(status: status, isUserIdle: false, isAutoAway: false)
 
         switch status {
         case .available: #expect(face == .available)
@@ -16,12 +16,26 @@ struct StatusFaceTests {
         }
     }
 
-    @Test func `automatic Away shows the idle face`() {
-        #expect(StatusFace.resolve(status: .away, isAutoAway: true) == .idle)
+    @Test(arguments: PresenceService.PresenceStatus.allCases)
+    func `an idle user's duck sleeps in what it wears for the status, and wakes up in it`(_ status: PresenceService.PresenceStatus) {
+        let awake = StatusFace.resolve(status: status, isUserIdle: false, isAutoAway: false)
+        let asleep = StatusFace.resolve(status: status, isUserIdle: true, isAutoAway: false)
+
+        if status == .offline {
+            #expect(asleep == .offline)
+            #expect(asleep.awakened == nil)
+        } else {
+            #expect(asleep != awake)
+            #expect(asleep.awakened == awake)
+        }
+    }
+
+    @Test func `the duck sleeps without the straw hat while automatic Away applies`() {
+        #expect(StatusFace.resolve(status: .away, isUserIdle: true, isAutoAway: true) == .idle)
     }
 
     @Test func `an account that is offline shows the offline face while automatic Away applies`() {
-        #expect(StatusFace.resolve(status: .offline, isAutoAway: true) == .offline)
+        #expect(StatusFace.resolve(status: .offline, isUserIdle: true, isAutoAway: true) == .offline)
     }
 
     /// A missing file only shows as another icon: the Dock keeps the app's own, and the menu bar shows speech bubbles.

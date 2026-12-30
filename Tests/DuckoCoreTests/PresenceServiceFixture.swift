@@ -9,6 +9,8 @@ struct MockIdleTimeSource: IdleTimeSource {
     func secondsSinceLastUserInput() -> TimeInterval {
         idleSeconds
     }
+
+    var isScreenLocked: Bool { false }
 }
 
 @MainActor

@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show what's new in a version when Ducko offers to update to it
 - Show how long a contact has been idle in Contacts, in the chat, in their info, and in `ducko roster list`
 - Let contacts see how long you have been idle while Ducko has you automatically Away, unless you turn both off in Settings ▸ Status
+- Put the duck in the Dock and the menu bar to sleep while you are idle, in every status but Offline, and pop its bubble in the Dock when you are back
 - Go through the photos of a grid with the arrow keys in Quick Look
 - Close or move a chat tab from its right-click menu
 - Count the unread messages of chat tabs scrolled out of view on the ⌄ button, and show each chat's in its menu
@@ -22,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Turn you back from automatic Away to Available within a second of your return, instead of after up to half a minute
+- Keep you automatically Away until you unlock the Mac, instead of turning you Available at the first input on the lock screen
 - Keep Do Not Disturb and Extended Away while you are away from the Mac, instead of switching to Away
 - Show a contact's status from the right account in their info when two of your accounts have them
 - Break a long address in a notice at a dot or the @ instead of in the middle of a name

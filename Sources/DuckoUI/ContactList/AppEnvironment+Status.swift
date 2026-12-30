@@ -11,7 +11,9 @@ extension AppEnvironment {
     /// The face the Dock and the menu bar show for the status the Contacts header shows.
     public func identityStatusFace(preferences: StatusBarPreferences) -> StatusFace {
         let isAutoAway = identityAccount(preferences: preferences).map { presenceService.isAutoAwayApplied(to: $0.id) } ?? false
-        return StatusFace.resolve(status: identityPresence(preferences: preferences).status, isAutoAway: isAutoAway)
+        return StatusFace.resolve(
+            status: identityPresence(preferences: preferences).status, isUserIdle: presenceService.isUserIdle, isAutoAway: isAutoAway
+        )
     }
 
     /// Applies a presence to every enabled account, connecting or disconnecting accounts as the status requires.

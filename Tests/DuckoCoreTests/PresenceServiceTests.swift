@@ -787,9 +787,12 @@ enum PresenceServiceTests {
             await service.setSharesIdle(true)
             service.myPresence = .away
 
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+
             await service.setSharesIdle(false)
 
             #expect(service.myPresence == .away)
+            #expect(!service.isUserIdle)
         }
     }
 
@@ -803,6 +806,39 @@ enum PresenceServiceTests {
             #expect(service.myPresence == .away)
             await service.applyIdleTransition(idleTime: 0, timeout: 300)
             #expect(service.myPresence == .available)
+        }
+
+        @Test
+        @MainActor
+        func `input on a locked screen does not end automatic Away`() async {
+            let service = makePresenceService()
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+
+            await service.applyIdleTransition(idleTime: 0, timeout: 300, isScreenLocked: true)
+            #expect(service.isUserIdle)
+            #expect(service.myPresence == .away)
+
+            await service.applyIdleTransition(idleTime: 0, timeout: 300)
+            #expect(!service.isUserIdle)
+            #expect(service.myPresence == .available)
+        }
+
+        @Test(arguments: [PresenceService.PresenceStatus.away, .xa, .dnd])
+        @MainActor
+        func `contacts are told nothing when the user goes idle in a status of their own`(_ picked: PresenceService.PresenceStatus) async throws {
+            let fixture = try await makeTwoConnectedAccounts()
+            let service = fixture.presenceService
+            await service.applyGlobalPresence(picked, message: nil, connect: { _ in }, disconnect: { _ in })
+            await fixture.aliceTransport.clearSentBytes()
+
+            await service.applyIdleTransition(idleTime: 400, timeout: 300)
+            #expect(service.isUserIdle)
+            await service.applyIdleTransition(idleTime: 0, timeout: 300)
+            #expect(!service.isUserIdle)
+
+            let sent = await fixture.aliceTransport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+            #expect(sent.allSatisfy { !$0.contains("<presence") })
+            await fixture.teardown()
         }
 
         @Test
@@ -891,6 +927,7 @@ enum PresenceServiceTests {
             await service.applyGlobalPresence(.away, message: nil, connect: { _ in }, disconnect: { _ in })
 
             #expect(!service.isAutoAwayApplied(to: testAccountID))
+            #expect(!service.isUserIdle)
         }
     }
 

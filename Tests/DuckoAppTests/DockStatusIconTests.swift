@@ -60,6 +60,31 @@ struct DockStatusIconTests {
         withExtendedLifetime(dockIcon) {}
     }
 
+    @Test func `the duck wakes up in the icon of its status`() async throws {
+        try await withTemporaryDirectory { folder in
+            try FileManager.default.createDirectory(at: folder.appending(path: "Idle.app"), withIntermediateDirectories: true)
+            let appIcon = try #require(NSApplication.shared.applicationIconImage?.tiffRepresentation)
+            let accountID = try await environment.accountService.createAccount(jidString: "alice@example.com")
+            environment.accountService.connectionStates[accountID] = try .connected(#require(FullJID.parse("alice@example.com/ducko")))
+            let dockIcon = makeDockIcon(helpers: folder)
+
+            await environment.presenceService.applyIdleTransition(idleTime: 400, timeout: 300)
+            try await eventually { NSApplication.shared.applicationIconImage?.tiffRepresentation != appIcon }
+
+            await environment.presenceService.applyIdleTransition(idleTime: 0, timeout: 300)
+            try await eventually { NSApplication.shared.applicationIconImage?.tiffRepresentation == appIcon }
+            withExtendedLifetime(dockIcon) {}
+        }
+    }
+
+    @Test(arguments: [
+        (String?.none, true), ("RegularDark", true), ("ClearLight", false), ("ClearDark", false), ("TintedLight", false), ("TintedDark", false)
+    ])
+    func `the bubble pops only in the icon styles that leave its frames alone`(iconStyle: String?, pops: Bool) {
+        #expect(DockStatusIcon.popsBubble(iconStyle: iconStyle, reducesMotion: false) == pops)
+        #expect(!DockStatusIcon.popsBubble(iconStyle: iconStyle, reducesMotion: true))
+    }
+
     @Test func `only a status with a helper app of its own replaces the app icon`() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

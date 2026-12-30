@@ -105,6 +105,10 @@ public final class PresenceService {
         myIdleSince != nil
     }
 
+    /// Whether the user has left the Mac, whatever their status: from the idle timeout until they use the unlocked Mac
+    /// again or pick a global status. Always false while `sharesIdle` is off.
+    public private(set) var isUserIdle = false
+
     /// Bumped by every global pick. A pick's per-account connects and teardowns start only while it is the latest, so
     /// an older pick still working through its accounts can't undo a newer one.
     private var globalPickGeneration = 0
@@ -136,7 +140,7 @@ public final class PresenceService {
 
     /// Broadcasts on an already-connected account. Use `applyPresence` when reconnect may be needed.
     public func setPresence(_ status: PresenceStatus, message: String?, accountID: UUID) async {
-        cancelAutoAway()
+        endIdleForPick()
         myPresence = status
         myStatusMessage = message
         await sendPresence(accountID: accountID)
@@ -166,7 +170,7 @@ public final class PresenceService {
             goOffline(accountID: accountID)
             await disconnect(accountID)
         } else {
-            cancelAutoAway()
+            endIdleForPick()
             let isDisconnected = isAccountDisconnected(accountID: accountID)
             myPresence = status
             myStatusMessage = message
@@ -187,7 +191,7 @@ public final class PresenceService {
         connect: @escaping @MainActor (UUID) async throws -> Void,
         disconnect: @escaping @MainActor (UUID) async -> Void
     ) async {
-        cancelAutoAway()
+        endIdleForPick()
         presenceOverridesByAccount.removeAll()
         myPresence = status
         myStatusMessage = status == .offline ? nil : message
@@ -258,15 +262,19 @@ public final class PresenceService {
 
     /// Marks local presence offline only. Caller must invoke `AccountService.disconnect` so the server sees the unavailable stanza.
     public func goOffline(accountID _: UUID) {
-        cancelAutoAway()
+        endIdleForPick()
         myPresence = .offline
         myStatusMessage = nil
     }
 
-    /// Cancels a pending auto-away restore. A global status the user picks supersedes auto-away, so a later idle-return
+    /// Ends the idle state for a global status the user picks. The pick supersedes auto-away, so a later idle-return
     /// must not flip back to Available and broadcast that to the still-connected accounts.
-    private func cancelAutoAway() {
+    private func endIdleForPick() {
         myIdleSince = nil
+        isUserIdle = false
+        // A pick through an assistive app is no input to the idle clock, so the next check may undo it. Starting the
+        // monitor anew puts that check off from one second to 30.
+        if sharesIdle { startIdleMonitoring() }
     }
 
     // MARK: - Event Handling
@@ -363,7 +371,7 @@ public final class PresenceService {
         } else {
             idleMonitorTask?.cancel()
             idleMonitorTask = nil
-            returnFromAutoAway()
+            returnFromIdle()
         }
         for account in accountService?.accounts ?? [] {
             accountService?.presenceModule(for: account.id)?.setAnnouncesIdleTime(shares)
@@ -371,33 +379,46 @@ public final class PresenceService {
         await broadcastPresenceToAllAccounts()
     }
 
-    /// A single global monitor that, on each transition, broadcasts to every account.
+    /// Starts the single global monitor, in place of one that is running.
     private func startIdleMonitoring() {
+        idleMonitorTask?.cancel()
         idleMonitorTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+            while let interval = self?.idleCheckInterval {
+                try? await Task.sleep(for: interval)
                 guard !Task.isCancelled, let self else { return }
-                await applyIdleTransition(idleTime: idleTimeSource.secondsSinceLastUserInput(), timeout: Self.autoAwayTimeout)
+                await applyIdleTransition(
+                    idleTime: idleTimeSource.secondsSinceLastUserInput(), timeout: Self.autoAwayTimeout, isScreenLocked: idleTimeSource.isScreenLocked
+                )
             }
         }
     }
 
-    private func returnFromAutoAway() {
+    /// Short while the user is idle, so that their return shows at once.
+    private var idleCheckInterval: Duration {
+        isUserIdle ? .seconds(1) : .seconds(30)
+    }
+
+    private func returnFromIdle() {
+        isUserIdle = false
         guard autoAwayActive else { return }
-        cancelAutoAway()
+        myIdleSince = nil
         myPresence = .available
     }
 
-    /// Applies one idle poll's state transition. Activates auto-away once idle past `timeout`, but only from
-    /// `.available`, since any other status is the user's own word on their availability. Restores `.available` on the
-    /// return to activity. Both transitions broadcast to every account.
-    func applyIdleTransition(idleTime: TimeInterval, timeout: TimeInterval) async {
-        if idleTime >= timeout, myPresence == .available {
+    /// Applies one idle poll. Past `timeout`, the user counts as idle in every status, but auto-away starts only from
+    /// `.available`, since any other status is the user's own word on their availability. Input ends both, unless the
+    /// screen is locked. Only the start and end of auto-away are broadcast, to every account.
+    func applyIdleTransition(idleTime: TimeInterval, timeout: TimeInterval, isScreenLocked: Bool = false) async {
+        if idleTime >= timeout {
+            isUserIdle = true
+            guard myPresence == .available else { return }
             myIdleSince = Date(timeIntervalSinceNow: -idleTime)
             myPresence = .away
             await broadcastPresenceToAllAccounts()
-        } else if idleTime < timeout, autoAwayActive {
-            returnFromAutoAway()
+        } else if isUserIdle, !isScreenLocked {
+            let wasAutoAway = autoAwayActive
+            returnFromIdle()
+            guard wasAutoAway else { return }
             await broadcastPresenceToAllAccounts()
         }
     }
@@ -653,6 +674,7 @@ public final class PresenceService {
 
 public protocol IdleTimeSource: Sendable {
     func secondsSinceLastUserInput() -> TimeInterval
+    var isScreenLocked: Bool { get }
 }
 
 public struct SystemIdleTimeSource: IdleTimeSource {
@@ -663,5 +685,11 @@ public struct SystemIdleTimeSource: IdleTimeSource {
         let mouse = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved)
         let keyboard = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         return min(mouse, keyboard)
+    }
+
+    public var isScreenLocked: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        // This key is undocumented and present only while the screen is locked, as observed on macOS 27.
+        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
 }

@@ -10,8 +10,10 @@ final class DockStatusIcon {
     private let preferences: StatusBarPreferences
     private let helpers: URL
     private var appearanceObservation: NSKeyValueObservation?
-    /// The face the Dock shows as image data, or `nil` while it shows the app's own icon.
-    private var shownFace: Data?
+    private var shownFace: StatusFace?
+    /// The icon the Dock shows, or will show once a running burst ends, as image data. `nil` stands for the app's own.
+    private var shownIcon: Data?
+    private var popTask: Task<Void, Never>?
 
     /// `helpers` is the folder of the status icon helper apps.
     init(environment: AppEnvironment, preferences: StatusBarPreferences, helpers: URL) {
@@ -42,15 +44,50 @@ final class DockStatusIcon {
     private static let dockTileSize = NSSize(width: 128, height: 128)
 
     private func showCurrentFace() {
-        let image = Self.image(for: environment.identityStatusFace(preferences: preferences), helpersIn: helpers)
-        let face = image?.tiffRepresentation
-        // Resetting the icon below can show the app's own for a frame, so a face that is shown already is left alone.
-        guard face != shownFace else { return }
+        let face = environment.identityStatusFace(preferences: preferences)
+        let isWakingUp = shownFace?.awakened == face
         shownFace = face
+        let image = Self.image(for: face, helpersIn: helpers)
+        let icon = image?.tiffRepresentation
+        // Resetting the icon below can show the app's own for a frame, so an icon that is shown already is left alone.
+        guard icon != shownIcon else { return }
+        shownIcon = icon
+        popTask?.cancel()
+        if isWakingUp, Self.popsBubble(
+            iconStyle: UserDefaults.standard.string(forKey: "AppleIconAppearanceTheme"),
+            reducesMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        ) {
+            popTask = Task { await Self.popBubble(revealing: image) }
+            return
+        }
         // In the Clear and Tinted styles, the Dock restyles an image that replaces another one, which washes out a face
         // that is already in the style. One that replaces the app's own icon stays as it is.
         NSApplication.shared.applicationIconImage = nil
         NSApplication.shared.applicationIconImage = image
+    }
+
+    /// Whether the bubble bursts when the duck wakes up. In the Clear and Tinted styles it does not, since the Dock
+    /// restyles each frame, which washes the face out. `iconStyle` is the undocumented global default of the icon style,
+    /// absent for Default.
+    static func popsBubble(iconStyle: String?, reducesMotion: Bool) -> Bool {
+        guard !reducesMotion else { return false }
+        guard let iconStyle else { return true }
+        return iconStyle.hasPrefix("Regular")
+    }
+
+    /// Bursts the bubble over `icon`, where `nil` stands for the app's own, and then shows that icon. When canceled, it
+    /// sets nothing more, since the Dock then belongs to a newer icon.
+    private static func popBubble(revealing icon: NSImage?) async {
+        let face = icon ?? dockImage(of: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+        if let pixels = face?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            for frame in BubblePop.frames(over: pixels, size: dockTileSize) {
+                guard !Task.isCancelled else { return }
+                NSApplication.shared.applicationIconImage = frame
+                try? await Task.sleep(for: BubblePop.frameDuration)
+            }
+        }
+        guard !Task.isCancelled else { return }
+        NSApplication.shared.applicationIconImage = icon
     }
 
     /// The icon of the helper app named after `face` in `folder`, drawn in the user's icon style. `nil` stands for the

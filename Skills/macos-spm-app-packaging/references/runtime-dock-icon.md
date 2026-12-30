@@ -25,6 +25,18 @@ Test helpers inside an app bundle. Loose copies in a user's home folder rendered
 
 Compare each swapped icon with its neighbors in the Dock for sharpness and color, not only for the right picture: a blurred or darker icon still shows the right icon. Change the icon several times in a row in each icon style, since the Clear and Tinted wash-out appears only from the second change.
 
+## Animate the icon
+
+A short run of frames plays smoothly at about 25 frames a second, seen frame by frame in recordings of a VM's Dock. Draw each frame at 128 points and 2x like any other icon, and wait between them. The badge stays in place. No way to set the frames works in the Clear and Tinted styles:
+
+| Way | Default | Clear and Tinted |
+|---|---|---|
+| Assign each frame to `applicationIconImage` | Right colors | Every frame washed out |
+| Assign `nil` before each frame | The regular icon can show for a frame | Right colors, but the regular icon flashes in between |
+| `dockTile.contentView` with `display()` | Right colors | Every frame washed out |
+
+The first way also kept the right colors in the Dark style. So animate only in Default and Dark, that way, and swap the icon once in the others. Skip the animation under Reduce Motion too.
+
 ## Refresh after a style change
 
 No notification for an icon-style change was found. Fetch and assign the image again when the app becomes active and when `NSApp.effectiveAppearance` changes. The style is the global default `AppleIconAppearanceTheme`, which is absent for Default. Values seen: `RegularDark`, `ClearLight`, `ClearDark`, `TintedLight`, `TintedDark`.
