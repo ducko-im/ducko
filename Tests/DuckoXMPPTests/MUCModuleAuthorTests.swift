@@ -153,7 +153,7 @@ enum MUCModuleAuthorTests {
             """)))
 
             let author = recorded.withLock { $0 }.compactMap { event -> RoomAuthorIdentity? in
-                if case let .messageCorrected(_, _, _, _, _, roomAuthor) = event { roomAuthor } else { nil }
+                if case let .messageCorrected(_, _, _, _, _, _, roomAuthor) = event { roomAuthor } else { nil }
             }.first
             #expect(author?.occupantID == "alice-id")
             #expect(author?.realJID == BareJID.parse("alice@example.com"))

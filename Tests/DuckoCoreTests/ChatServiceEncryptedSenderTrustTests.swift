@@ -28,7 +28,7 @@ struct ChatServiceEncryptedSenderTrustTests {
         case .live:
             let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
             let outcome = try #require(module.receiveForwardedMessage(message))
-            await harness.omemoService.handleEvent(
+            await harness.chatService.handleEvent(
                 .omemoEncryptedMessageReceived(message: message, outcome: outcome, roomAuthor: nil), accountID: harness.accountID
             )
         case .carbon:

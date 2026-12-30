@@ -7,49 +7,30 @@ private let log = Logger(label: "im.ducko.core.chat")
 /// Emoji reactions to messages (XEP-0444). A reaction draws no attention, counts nothing as unread and leaves the chat's
 /// place and preview alone.
 extension ChatService {
-    /// Applies the reactions that `message`, received live, carries. `roomAuthor` is who sent it in a room or a room's
-    /// private chat.
-    func handleMessageReacted(_ message: XMPPMessage, roomAuthor: RoomAuthorIdentity?, accountID: UUID) async {
-        guard let from = message.from else { return }
-        let sentTime: Date
-        let delayedTime: Date?
-        // Read before the first wait, since the subject that ends a room's join history can be handled meanwhile.
-        if message.messageType == .groupchat {
-            let arrival = roomArrival(of: message, in: from.bareJID, accountID: accountID)
-            (sentTime, delayedTime) = (arrival.sentTime, arrival.delayedTime)
-        } else {
-            let arrival = directArrival(of: message, accountID: accountID)
-            (sentTime, delayedTime) = (arrival.sentTime, arrival.delayedTime)
-        }
-        _ = await applyAmendment(
-            carriedBy: message, chatWith: from, sentAt: sentTime, delayedTime: delayedTime, roomAuthor: roomAuthor, isDecrypted: false,
-            accountID: accountID
-        )
-    }
-
     /// Makes `emojis` what the sender of `amendment` has on the message it names, in one operation of `conversation`'s
-    /// queue, so no other reaction to the message is stored in between. `message` is the stanza the reaction came in.
-    /// Anyone in the chat may react to any of its messages, and also in the clear to an encrypted one.
+    /// queue, so no other reaction to the message is stored in between. Anyone in the chat may react to any of its messages,
+    /// and also in the clear to an encrypted one.
     ///
     /// One that arrived just now is its sender's newest, whatever the clocks say. Any other one replaces what is stored
     /// only when `replacesWhenReadLater` holds.
     func applyReaction(
-        _ amendment: MessageAmendment, emojis: [String], carriedBy message: XMPPMessage, in conversation: Conversation, accountID: UUID
+        _ amendment: MessageAmendment, emojis: [String], in conversation: Conversation, facts: SessionFacts
     ) async -> AmendmentOutcome {
-        let metadata = InboundMessageMetadata(message)
+        let accountID = facts.accountID
+        let stanzaID = amendment.metadata.originOrStanzaID
         let operation = enqueueOperation(in: conversation.id, accountID: accountID) { [self] () -> AmendmentOutcome in
-            guard let reactor = await reactor(sending: amendment.sender, in: conversation, accountID: accountID) else {
+            guard let reactor = await reactor(sending: amendment.sender, in: conversation, facts: facts) else {
                 log.info("Ignored a reaction whose sender cannot be told apart")
                 log.debug("The ignored reaction came from \(amendment.from)")
                 return .ignored
             }
             // What came of one sent from here is stored when its send ends and undone when it is refused.
-            if reactor.isOwn, let id = metadata.originOrStanzaID, sentReactions[accountID]?[id] != nil { return .ignored }
+            if reactor.isOwn, let stanzaID, sentReactions[accountID]?[stanzaID] != nil { return .ignored }
             guard let target = try await reactionTarget(named: amendment.originalID, in: conversation) else { return .messageNotFound }
             guard !target.isRetracted else { return .ignored }
             var reaction = MessageReaction(
                 reactor: reactor, emojis: ReactionEmoji.receivedSet(emojis), timestamp: amendment.delayedTime ?? amendment.timestamp,
-                stanzaID: metadata.originOrStanzaID
+                stanzaID: stanzaID
             )
             if let stored = target.reactions.first(where: { $0.reactor.isSame(as: reactor) }) {
                 if amendment.delayedTime == nil {
@@ -90,8 +71,8 @@ extension ChatService {
 
     /// Who `sender` is among those who can react in `conversation`: the user or the contact in a 1:1 chat, else the user or
     /// an occupant of the room. Nil for anyone else.
-    private func reactor(sending sender: AmendmentSender, in conversation: Conversation, accountID: UUID) async -> Reactor? {
-        let isFromAccount = isOwnMessage(from: sender.from, accountID: accountID)
+    private func reactor(sending sender: AmendmentSender, in conversation: Conversation, facts: SessionFacts) async -> Reactor? {
+        let isFromAccount = isOwnMessage(from: sender.from, accountID: facts.accountID)
         if conversation.isDirectChat {
             guard isFromAccount || sender.from.bareJID == conversation.jid else { return nil }
             return Reactor(isOwn: isFromAccount, address: sender.from.bareJID.description)
@@ -101,24 +82,25 @@ extension ChatService {
             return Reactor(isOwn: true, address: sender.from.bareJID.description)
         }
         guard case let .full(occupant) = sender.from, occupant.bareJID == conversation.jid else { return nil }
-        return await roomReactor(sender.roomAuthor, nickname: occupant.resourcePart, in: conversation, accountID: accountID)
+        return await roomReactor(sender.roomAuthor, nickname: occupant.resourcePart, in: conversation, facts: facts)
     }
 
     /// The occupant `author` of `conversation`'s room, told apart by the occupant id alone where the room advertises them,
     /// else by the real JID in a non-anonymous room. Nil where neither tells, or the room's features are unknown, since
     /// another occupant can hold the nickname. Also nil in a room whose occupant id for the user is unknown, where the
     /// user's own reaction would pass for someone else's.
-    private func roomReactor(_ author: RoomAuthorIdentity?, nickname: String, in conversation: Conversation, accountID: UUID) async -> Reactor? {
+    private func roomReactor(
+        _ author: RoomAuthorIdentity?, nickname: String, in conversation: Conversation, facts: SessionFacts
+    ) async -> Reactor? {
         guard let author, let supportsOccupantIDs = author.roomSupportsOccupantIDs else { return nil }
-        let room = conversation.jid
         if supportsOccupantIDs {
-            let ownOccupantID = await ownOccupantID(inRoom: room, accountID: accountID)
+            let ownOccupantID = await ownOccupantID(facts: facts)
             guard let occupantID = author.occupantID, ownOccupantID != nil || conversation.type == .chat else { return nil }
             return Reactor(isOwn: occupantID == ownOccupantID, address: nickname, identity: RoomSenderIdentity(occupantID: occupantID))
         }
-        guard let realJID = author.realJID, roomAdvertises(XMPPNamespaces.mucNonAnonymous, room: room, accountID: accountID) else { return nil }
+        guard let realJID = author.realJID, facts.roomAdvertises(XMPPNamespaces.mucNonAnonymous) else { return nil }
         return Reactor(
-            isOwn: realJID == resolvedAccountJID(for: accountID), address: nickname, identity: RoomSenderIdentity(realJID: realJID.description)
+            isOwn: realJID == resolvedAccountJID(for: facts.accountID), address: nickname, identity: RoomSenderIdentity(realJID: realJID.description)
         )
     }
 }

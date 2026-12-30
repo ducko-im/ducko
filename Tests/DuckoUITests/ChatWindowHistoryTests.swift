@@ -286,7 +286,7 @@ struct ChatWindowHistoryTests {
 
         // Nothing is connected, so the correction failed and kept the edit open for another try.
         fixture.windowState.cancelEdit()
-        await fixture.windowState.sendMessage("new")
+        await fixture.windowState.sendMessage("new", replyingTo: fixture.windowState.replyingTo)
         #expect(list.takenRequests == [.newest])
 
         fixture.windowState.addAttachment(url: URL(fileURLWithPath: "/nonexistent/notes.txt"))

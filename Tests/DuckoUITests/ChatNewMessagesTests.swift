@@ -448,7 +448,7 @@ struct ChatNewMessagesTests {
         let state = try fixture.state
         try await eventually { state.newMessagesStart != nil }
 
-        await state.sendMessage("On my way")
+        await state.sendMessage("On my way", replyingTo: nil)
         await state.refreshMessages()
 
         #expect(state.newMessagesStart == nil)
@@ -468,7 +468,7 @@ struct ChatNewMessagesTests {
         let refresh = Task { await state.refreshMessages() }
         try #require(try await boundedOutcome { await entered.wait() } != nil)
 
-        let sending = Task { await state.sendMessage("On my way") }
+        let sending = Task { await state.sendMessage("On my way", replyingTo: nil) }
         try await eventually { state.newMessagesStart == nil }
         await release.signal()
         await sending.value

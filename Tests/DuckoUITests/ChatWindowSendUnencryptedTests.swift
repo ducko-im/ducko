@@ -9,7 +9,7 @@ struct ChatWindowSendUnencryptedTests {
     @Test func `a Send Unencrypted that fails keeps the text in the composer and says why`() async throws {
         let (fixture, _) = try await ChatWindowStateTests.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
 
@@ -24,7 +24,7 @@ struct ChatWindowSendUnencryptedTests {
     @Test func `blocked files withdraw the Send Unencrypted of an earlier blocked text`() async throws {
         let (fixture, _) = try await ChatWindowStateTests.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         windowState.addAttachment(url: URL(fileURLWithPath: "/nonexistent/notes.txt"))
 

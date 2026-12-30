@@ -428,7 +428,8 @@ enum RoomRejoinTests {
             try await chatService.leaveRoom(jid: roomJID, accountID: accountID, forget: false)
             let joinsBefore = await harness.joinPresences().count
 
-            #expect(await chatService.ownNickname(inRoom: roomJID, accountID: accountID) == "alice")
+            let facts = chatService.sessionFacts(for: roomJID, accountID: accountID)
+            #expect(await chatService.ownNickname(facts: facts) == "alice")
             await chatService.rejoinRooms(accountID: accountID, excluding: [])
             await chatService.handleEvent(.mucSelfPingFailed(room: roomJID, reason: .notJoined), accountID: accountID)
 

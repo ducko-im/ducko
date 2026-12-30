@@ -26,20 +26,25 @@ public enum XMPPEvent: Sendable {
     case deliveryReceiptReceived(messageID: String, from: JID)
     case chatMarkerReceived(messageID: String, type: ChatMarkerType, from: JID)
     /// `messageType` tells a room's correction (`groupchat`) from one in a 1:1 or a room's private chat.
-    /// `replyFallbackRange` is the part of `newBody` that quotes the message a corrected reply answers. `roomAuthor` is
-    /// who sent a room's or a room private chat's correction, as the stanza showed it.
+    /// `replyFallbackRange` is the part of `newBody` that quotes the message a corrected reply answers. `message` is the
+    /// stanza the correction came in, and `roomAuthor` is who sent a room's or a room private chat's correction, as the
+    /// stanza showed it.
     case messageCorrected(
         originalID: String, newBody: String, replyFallbackRange: Range<Int>?, from: JID, messageType: XMPPMessage.MessageType,
-        roomAuthor: RoomAuthorIdentity? = nil
+        message: XMPPMessage, roomAuthor: RoomAuthorIdentity? = nil
     )
     /// `originalID` is the room's stanza-id of the message for a `groupchat` retraction, else the message's own id.
-    /// `roomAuthor` is who sent a room's or a room private chat's retraction, as the stanza showed it.
-    case messageRetracted(originalID: String, from: JID, messageType: XMPPMessage.MessageType, roomAuthor: RoomAuthorIdentity? = nil)
+    /// `message` is the stanza the retraction came in, and `roomAuthor` is who sent a room's or a room private chat's
+    /// retraction, as the stanza showed it.
+    case messageRetracted(
+        originalID: String, from: JID, messageType: XMPPMessage.MessageType, message: XMPPMessage, roomAuthor: RoomAuthorIdentity? = nil
+    )
     /// `emojis` is the sender's whole set of reactions to the message, so an empty one removes them. `targetID` names the
     /// message as a retraction's `originalID` does. `message` is the stanza the set came in, and `roomAuthor` is who sent
     /// a room's or a room private chat's reaction, as the stanza showed it.
     case messageReacted(targetID: String, emojis: [String], message: XMPPMessage, roomAuthor: RoomAuthorIdentity? = nil)
-    case messageModerated(originalID: String, moderator: String, room: BareJID, reason: String?)
+    /// `message` is the stanza the moderation came in.
+    case messageModerated(originalID: String, moderator: String, room: BareJID, reason: String?, message: XMPPMessage)
     case messageError(messageID: String?, from: JID, error: XMPPStanzaError)
 
     // MUC (XEP-0045)

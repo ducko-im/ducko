@@ -244,9 +244,9 @@ struct ChatServiceReactionTests {
         let first = Task { await receive(["👍"], in: .direct, id: "x1") }
         await entered.wait()
         let second = Task { await receive(["😂"], in: .direct, id: "x2") }
-        // The second one waits on the chat's queue, or without one is written before the first.
+        // The second one waits behind the first, or without a queue is written before it.
         try await eventually {
-            let isQueued = chatService.conversationQueues[chat.id].map { $0.pending == 2 } ?? false
+            let isQueued = chatService.pendingArrivals(from: contact, accountID: accountID) == 2
             let isWritten = await !transcripts.amendments.isEmpty
             return isQueued || isWritten
         }

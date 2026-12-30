@@ -89,7 +89,7 @@ struct ChatServiceReactionSendTests {
             let turn = AsyncSemaphore()
             let blocker = harness.chatService.enqueueOperation(in: chat.id, accountID: harness.accountID) { await turn.wait() }
             let click = try harness.click("👍")
-            try await eventually { harness.chatService.conversationQueues[chat.id]?.pending == 2 }
+            try await eventually { harness.chatService.chatQueues[.conversation(chat.id)]?.pending == 2 }
             let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
             await harness.transport.installDisconnectGate(entered: entered, release: release)
             let closing = Task { await harness.accountService.disconnect(accountID: harness.accountID) }

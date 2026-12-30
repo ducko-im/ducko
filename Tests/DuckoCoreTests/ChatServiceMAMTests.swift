@@ -446,9 +446,12 @@ enum ChatServiceMAMTests {
             live.element.addChild(DuckoXMPP.XMLElement(
                 name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R", "by": roomJID.description]
             ))
-            let isOwn = await harness.chatService.isOwnRoomEcho(live, ofEncrypted: true, body: "", author: nil, sentAt: Date(), accountID: harness.accountID)
-            let outcome = await harness.chatService.ingestEncryptedMessage(
-                EncryptedArrival(stanza: live, content: EncryptedContent(encryptedOutcome(of: live, body: "hi")), sender: "alice_", isOutgoing: isOwn, sentTime: Date()),
+            let facts = harness.chatService.sessionFacts(for: roomJID, accountID: harness.accountID)
+            let isOwn = await harness.chatService.isOwnRoomEcho(
+                live, ofEncrypted: true, body: "", author: nil, sentAt: Date(), facts: facts
+            )
+            let (outcome, _) = await harness.chatService.ingestEncryptedMessage(
+                EncryptedArrival(stanza: live, content: EncryptedContent(encryptedOutcome(of: live, body: "hi")), sender: "alice_", serverID: "R", isOutgoing: isOwn, sentTime: Date()),
                 in: harness.conversation, accountID: harness.accountID
             )
             guard case .upgraded = outcome else {
@@ -813,7 +816,7 @@ enum ChatServiceMAMTests {
         private func receiveLive(_ harness: MAMHarness, id: String, serverID: String?, body: String) async {
             let stanza = makeEncryptedStanza(from: .bare(contactJID), id: id, serverID: serverID)
             await harness.chatService.ingestEncryptedMessage(
-                EncryptedArrival(stanza: stanza, content: EncryptedContent(encryptedOutcome(of: stanza, body: body)), sender: contactJID.description, isOutgoing: false, sentTime: Date()),
+                EncryptedArrival(stanza: stanza, content: EncryptedContent(encryptedOutcome(of: stanza, body: body)), sender: contactJID.description, serverID: serverID, isOutgoing: false, sentTime: Date()),
                 in: harness.conversation, accountID: harness.accountID
             )
         }
@@ -915,7 +918,7 @@ enum ChatServiceMAMTests {
                 // it in the chat's queue.
                 try #require(try await boundedOutcome { await entered.wait() } != nil)
                 let live = Task { @MainActor in await receiveLive(harness, id: "ducko-1", serverID: "S1", body: "hello") }
-                try await eventually { harness.chatService.conversationQueues[harness.conversation.id]?.pending == 2 }
+                try await eventually { harness.chatService.chatQueues[.conversation(harness.conversation.id)]?.pending == 2 }
                 await release.signal()
                 await live.value
             }

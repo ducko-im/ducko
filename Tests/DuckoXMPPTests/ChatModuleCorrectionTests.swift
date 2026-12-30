@@ -45,7 +45,7 @@ enum ChatModuleCorrectionTests {
             """)
 
             let events = try await eventsTask.value
-            guard case let .messageCorrected(originalID, newBody, replyFallbackRange, from, messageType, _) = events.last else {
+            guard case let .messageCorrected(originalID, newBody, replyFallbackRange, from, messageType, _, _) = events.last else {
                 throw XMPPClientError.unexpectedStreamState("Expected messageCorrected")
             }
             #expect(originalID == "msg-1")
@@ -68,7 +68,7 @@ enum ChatModuleCorrectionTests {
 
             let eventsTask = Task {
                 try await collectEvents(from: client) { event in
-                    if case .messageCorrected(originalID: "msg-next", _, _, _, _, _) = event { return true }
+                    if case .messageCorrected(originalID: "msg-next", _, _, _, _, _, _) = event { return true }
                     return false
                 }
             }
@@ -87,7 +87,7 @@ enum ChatModuleCorrectionTests {
 
             let amended = try await eventsTask.value.compactMap { event -> String? in
                 switch event {
-                case let .messageCorrected(originalID, _, _, _, _, _), let .messageRetracted(originalID, _, _, _): originalID
+                case let .messageCorrected(originalID, _, _, _, _, _, _), let .messageRetracted(originalID, _, _, _, _): originalID
                 default: nil
                 }
             }
@@ -115,7 +115,7 @@ enum ChatModuleCorrectionTests {
 
             let amendedIDs = recorded.withLock { $0 }.compactMap { event -> String? in
                 switch event {
-                case let .messageCorrected(originalID, _, _, _, _, _), let .messageRetracted(originalID, _, _, _): originalID
+                case let .messageCorrected(originalID, _, _, _, _, _, _), let .messageRetracted(originalID, _, _, _, _): originalID
                 default: nil
                 }
             }

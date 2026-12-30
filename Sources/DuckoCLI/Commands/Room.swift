@@ -188,7 +188,5 @@ private func runRoomLoop(roomJID: String, formatter: any CLIFormatter, environme
     }
 
     // quit or stdin closed
-    try? await environment.chatService.leaveRoom(jidString: roomJID, accountID: accountID, forget: false)
-    await environment.accountService.disconnect(accountID: accountID)
-    Foundation.exit(0)
+    await quitSession(in: environment, accountID: accountID, currentRoom: roomJID)
 }

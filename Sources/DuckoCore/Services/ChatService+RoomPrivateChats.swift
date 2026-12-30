@@ -14,7 +14,10 @@ extension ChatService {
         let chat = try await privateChat(conversation, accountID: accountID)
         var reply: MessageReply?
         if let quoted {
-            reply = try await messageReply(quoting: quoted, by: roomAuthor(of: quoted, in: chat.room, accountID: accountID), inPlaintext: true)
+            reply = try await messageReply(
+                quoting: quoted, by: roomAuthor(of: quoted, in: chat.room, accountID: accountID), inPlaintext: true,
+                in: conversation, accountID: accountID
+            )
         }
         let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: chat.room, allowBodyMutation: true)
         let wireBody = reply?.body(replying: filtered.body) ?? filtered.body
@@ -53,7 +56,8 @@ extension ChatService {
     ) async throws {
         guard !conversation.encryptionEnabled else { throw ChatServiceError.encryptionFailed(Self.privateChatsUnencrypted) }
         let chat = try await privateChat(conversation, accountID: accountID)
-        let correction = try await ownCorrection(of: original, newBody: newBody, accountID: accountID, fallback: chat.room)
+        let correction = await ownCorrection(of: original, newBody: newBody, in: conversation, accountID: accountID)
+        try await requireCorrectable(original, in: conversation, accountID: accountID)
 
         let replaceElement = DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": stanzaID])
         let chatState = attachedChatState(for: .occupant(chat.occupant), accountID: accountID)
@@ -62,7 +66,7 @@ extension ChatService {
             additionalElements: [replaceElement] + correction.attachmentElements + correction.replyElements + chatState
         )
         didSendContentMessage(to: .occupant(chat.occupant), carryingChatState: !chatState.isEmpty, accountID: accountID)
-        try await record(correction, in: chat.conversation.id)
+        try await storeSent(correction.edit(isEncrypted: false), of: original, in: conversation, accountID: accountID)
     }
 
     /// Retracts the user's own `original` (XEP-0424), sent as `stanzaID`, in the private chat `conversation`.

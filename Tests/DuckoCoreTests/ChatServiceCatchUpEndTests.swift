@@ -652,15 +652,16 @@ struct ChatServiceCatchUpEndTests {
     }
 
     /// The archive's answer can fail before it returned the message.
-    @Test func `a message the server kept is a missed one although catch-up ended before it was stored`() async throws {
+    @Test(arguments: [LiveMessage.chat, .encrypted])
+    func `a message the server kept is a missed one although catch-up ended before it was stored`(kind: LiveMessage) async throws {
         let harness = try await connect(with: [contactJID])
-        let conversation = try await chatInView(for: .chat, in: harness)
+        let conversation = try await chatInView(for: kind, in: harness)
         let tasks = await harness.startCatchUp()
         var answered: Set<String> = []
         let account = try await query(of: nil, in: harness, answered: &answered)
         let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
         await harness.store.installFetchConversationsGate(entered: entered, release: release)
-        let delivery = Task { await receive("held", .chat, heldSince: "2026-03-01T10:01:00Z", in: harness) }
+        let delivery = Task { await receive("held", kind, heldSince: "2026-03-01T10:01:00Z", in: harness) }
         try #require(try await boundedOutcome { await entered.wait() } != nil)
 
         await fail(account, in: harness)
@@ -670,26 +671,6 @@ struct ChatServiceCatchUpEndTests {
         await delivery.value
 
         #expect(try await shown(in: conversation, harness) == ["held"])
-        #expect(try chat(with: contactJID, in: harness).unreadCount == 1)
-        await harness.disconnect()
-    }
-
-    /// It is decrypted before it is filed.
-    @Test func `an encrypted message is as held as it was when it arrived`() async throws {
-        let harness = try await connect(with: [contactJID])
-        _ = try await chatInView(for: .encrypted, in: harness)
-        let tasks = await harness.startCatchUp()
-        var answered: Set<String> = []
-        try await answer(query(of: nil, in: harness, answered: &answered), of: nil, with: [], in: harness)
-        try await CatchUpHarness.drain(tasks)
-        let message = liveMessage("held")
-        let arrival = try DirectArrival(sentTime: Self.date("2026-03-01T10:01:00Z"), isHeld: true)
-
-        await harness.chatService.receiveEncryptedMessage(
-            message, content: .decrypted(message, sentTime: nil, isFromUntrustedDevice: false), origin: .live,
-            directArrival: arrival, accountID: harness.accountID
-        )
-
         #expect(try chat(with: contactJID, in: harness).unreadCount == 1)
         await harness.disconnect()
     }

@@ -6,16 +6,9 @@ extension OMEMOService {
     /// Files a live OMEMO message the module read, or could not read, and keeps the sessions it moved on. `roomAuthor`
     /// is who sent a room or room private message, as its outer stanza showed it.
     func handleEncryptedMessageReceived(_ message: XMPPMessage, outcome: OMEMOReceiveOutcome, roomAuthor: RoomAuthorIdentity?, accountID: UUID) async {
-        // Read before the first wait, since the subject that ends a room's join history can be handled meanwhile, and
-        // catch-up can end.
-        let isInRoom = message.messageType == .groupchat
-        let roomArrival = isInRoom ? message.from.flatMap { chatService?.roomArrival(of: message, in: $0.bareJID, accountID: accountID) } : nil
-        let directArrival = isInRoom ? nil : chatService?.directArrival(of: message, accountID: accountID)
-        let content = await encryptedContent(of: outcome, accountID: accountID)
-        await chatService?.receiveEncryptedMessage(
-            message, content: content, origin: .live, roomAuthor: roomAuthor, roomArrival: roomArrival, directArrival: directArrival,
-            accountID: accountID
-        )
+        await chatService?.receiveEncryptedMessage(message, origin: .live, roomAuthor: roomAuthor, accountID: accountID) { [self] in
+            await encryptedContent(of: outcome, accountID: accountID)
+        }
         await saveSessions(accountID: accountID)
     }
 
@@ -30,12 +23,13 @@ extension OMEMOService {
             await chatService?.receiveEncryptedMessage(forwarded.message, content: .undecryptable(reason), origin: origin, accountID: accountID)
             return
         }
-        guard let module = await accountService?.client(for: accountID)?.module(ofType: OMEMOModule.self) else { return }
+        guard let module = accountService?.omemoModule(for: accountID) else { return }
         if let outcome = module.receiveForwardedMessage(forwarded.message) {
-            let content = await encryptedContent(of: outcome, accountID: accountID)
-            await chatService?.receiveEncryptedMessage(forwarded.message, content: content, origin: origin, accountID: accountID)
+            await chatService?.receiveEncryptedMessage(forwarded.message, origin: origin, accountID: accountID) { [self] in
+                await encryptedContent(of: outcome, accountID: accountID)
+            }
         }
-        await saveModuleSessions(module: module, accountID: accountID)
+        await saveSessions(accountID: accountID)
     }
 
     /// Decrypts `message`, an entry an archive returned (XEP-0313), and keeps the sessions it moved on. `sender` is the
@@ -49,7 +43,7 @@ extension OMEMOService {
     func decryptArchivedMessage(
         _ message: XMPPMessage, sender: BareJID?, isRoomPrivateMessage: Bool, allowsKeyExchange: Bool, accountID: UUID
     ) async -> EncryptedContent? {
-        guard let module = await accountService?.client(for: accountID)?.module(ofType: OMEMOModule.self) else { return nil }
+        guard let module = accountService?.omemoModule(for: accountID) else { return nil }
         await module.awaitIdentityIfSettingUp()
         let outcome = module.receiveArchivedMessage(
             message, sender: sender, isRoomPrivateMessage: isRoomPrivateMessage, allowsKeyExchange: allowsKeyExchange
@@ -61,8 +55,8 @@ extension OMEMOService {
 
     /// Whether this device sent `ownMessage`, a copy already told apart as the user's own by its address. The app and
     /// `ducko` count as one device.
-    func isSentByThisDevice(_ ownMessage: XMPPMessage, accountID: UUID) async -> Bool {
-        await accountService?.client(for: accountID)?.module(ofType: OMEMOModule.self)?.isNamedAsSender(of: ownMessage) == true
+    func isSentByThisDevice(_ ownMessage: XMPPMessage, accountID: UUID) -> Bool {
+        accountService?.omemoModule(for: accountID)?.isNamedAsSender(of: ownMessage) == true
     }
 
     /// What `outcome` files as, with a decrypted message marked when its device is not trusted for encryption.
@@ -73,9 +67,10 @@ extension OMEMOService {
     }
 
     /// Saves the sessions of the account's client, connected or not, since stanzas the server replays after a resume
-    /// arrive before the account counts as connected again.
+    /// arrive before the account counts as connected again. Nothing is saved once the client is gone: the disconnect cleared
+    /// its sessions, and a copy taken earlier could undo a newer one.
     func saveSessions(accountID: UUID) async {
-        guard let module = await accountService?.client(for: accountID)?.module(ofType: OMEMOModule.self) else { return }
+        guard let module = accountService?.omemoModule(for: accountID) else { return }
         await saveModuleSessions(module: module, accountID: accountID)
     }
 }

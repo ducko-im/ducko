@@ -42,7 +42,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 try await aliceMUC.sendMessage(to: roomJID, body: newBody, additionalElements: [replace])
 
                 _ = try await bob.waitForEvent { event in
-                    if case let .messageCorrected(origID, correctedBody, _, from: _, messageType: _, roomAuthor: _) = event,
+                    if case let .messageCorrected(origID, correctedBody, _, from: _, messageType: _, message: _, roomAuthor: _) = event,
                        origID == originalID, correctedBody == newBody {
                         return true
                     }
@@ -85,7 +85,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 // `#expect(reason == "inappropriate")` assertion anyway, so gating
                 // the extract on `reason?` keeps T as plain `String`.
                 let reason = try await bob.waitForEvent(extracting: { event -> String? in
-                    if case let .messageModerated(origID, _, room, moderationReason?) = event,
+                    if case let .messageModerated(origID, _, room, moderationReason?, _) = event,
                        origID == stanzaID, room == roomJID {
                         return moderationReason
                     }
@@ -138,7 +138,7 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 // `#expect(reason == "inappropriate")` assertion anyway, so gating
                 // the extract on `reason?` keeps T as plain `String`.
                 let reason = try await bob.waitForEvent(extracting: { event -> String? in
-                    if case let .messageModerated(origID, _, room, moderationReason?) = event,
+                    if case let .messageModerated(origID, _, room, moderationReason?, _) = event,
                        origID == stanzaID, room == roomJID {
                         return moderationReason
                     }
@@ -340,10 +340,10 @@ extension DuckoIntegrationTests.ProtocolLayer {
 
         /// Whether `event` is a room correction or retraction naming `id`, sent under `nickname` with `occupantID`.
         private static func isAmendment(_ event: XMPPEvent, naming id: String, under nickname: String, by occupantID: String) -> Bool {
-            if case let .messageCorrected(origID, _, _, from: .full(sender), messageType: _, roomAuthor: author?) = event {
+            if case let .messageCorrected(origID, _, _, from: .full(sender), messageType: _, message: _, roomAuthor: author?) = event {
                 return origID == id && sender.resourcePart == nickname && author.occupantID == occupantID
             }
-            if case let .messageRetracted(origID, from: .full(sender), messageType: _, roomAuthor: author?) = event {
+            if case let .messageRetracted(origID, from: .full(sender), messageType: _, message: _, roomAuthor: author?) = event {
                 return origID == id && sender.resourcePart == nickname && author.occupantID == occupantID
             }
             return false

@@ -589,11 +589,8 @@ enum ChatServiceMUCTests {
                 id: UUID(), accountID: testAccountID, jid: testRoomJID, type: type,
                 isMuted: false, unreadCount: 0, createdAt: Date()
             )
-            var notified = false
-            service.onIncomingMessage = { _, _ in notified = true }
-
             let stanza = makeEncryptedStanza(from: .bare(testRoomJID), id: "late-1")
-            await service.ingestEncryptedMessage(
+            let (_, announcement) = await service.ingestEncryptedMessage(
                 EncryptedArrival(stanza: stanza, content: EncryptedContent(encryptedOutcome(of: stanza, body: "late")), sender: "nick", isOutgoing: false, sentTime: Date()),
                 in: conversation, accountID: testAccountID
             )
@@ -602,7 +599,7 @@ enum ChatServiceMUCTests {
             let isTranscriptDeleted = await transcripts.deletedTranscriptConversationIDs.contains(conversation.id)
             #expect(isStored == (type == .chat))
             #expect(isTranscriptDeleted == (type == .groupchat))
-            #expect(notified == (type == .chat))
+            #expect((announcement != nil) == (type == .chat))
         }
 
         @Test

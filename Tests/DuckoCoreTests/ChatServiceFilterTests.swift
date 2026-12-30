@@ -179,36 +179,33 @@ enum ChatServiceFilterTests {
     struct OwnMUCEcho {
         @Test
         @MainActor
-        func `the room's echo of our own correction is filtered, so its amendment keeps htmlBody`() async throws {
+        func `the room's echo of our own correction adds no record, and one from another device is filtered`() async throws {
             let harness = try await makeFilterHarness(modules: [MUCModule()], filters: [StylingFilter(), EmojiFilter()])
             let conversation = try await seedPlaintextRoom(harness)
             await harness.chatService.confirmJoin(of: roomJID, accountID: harness.accountID, as: "alice")
-
-            let original = ChatMessage(
-                id: UUID(), conversationID: conversation.id, stanzaID: "orig-1",
-                fromJID: roomJID.description, body: "old", timestamp: Date(),
-                isOutgoing: true, isDelivered: false, isEdited: false, type: "groupchat"
-            )
+            let original = ConversationKind.room.message(in: conversation, stanzaID: "orig-1", body: "old", isOutgoing: true)
             await harness.transcripts.addMessage(original)
 
             try await harness.chatService.sendCorrection(of: original, newBody: "*hi* :)", in: conversation, accountID: harness.accountID)
-            // The room echoes back the body we sent (already emoji-transformed on the wire), from the account's real JID
-            // in a room without occupant ids.
+            let sent = try #require(await harness.transport.waitForSent { $0.contains("<replace") })
+            let id = try #require(extractIQID(from: sent))
+            // The room echoes from the account's real JID in a room without occupant ids.
             let echoFrom = try #require(JID.parse("\(roomJID.description)/alice"))
             let echoAuthor = RoomAuthorIdentity(roomSupportsOccupantIDs: false, realJID: BareJID.parse(testJIDString))
-            await harness.chatService.handleEvent(
-                .messageCorrected(
-                    originalID: "orig-1", newBody: "*hi* \(smiley)", replyFallbackRange: nil, from: echoFrom, messageType: .groupchat, roomAuthor: echoAuthor
-                ),
-                accountID: harness.accountID
-            )
+            func receive(_ body: String, id: String) async {
+                await harness.chatService.handleEvent(
+                    .correction(originalID: "orig-1", newBody: body, from: echoFrom, messageType: .groupchat, roomAuthor: echoAuthor, id: id),
+                    accountID: harness.accountID
+                )
+            }
 
-            let amendments = await harness.transcripts.amendments.filter { $0.amendment.targetStanzaID == "orig-1" }
-            #expect(amendments.count == 2)
-            let echoAmendment = try #require(amendments.last)
-            #expect(echoAmendment.amendment.body == "*hi* \(smiley)")
-            let html = try #require(echoAmendment.amendment.htmlBody)
-            #expect(html.contains("<strong>hi</strong>"))
+            await receive("*hi* \(smiley)", id: id)
+            #expect(await harness.transcripts.amendments.count == 1)
+            #expect(await harness.transcripts.amendments.first?.amendment.htmlBody?.contains("<strong>hi</strong>") == true)
+
+            await receive("*bye*", id: "elsewhere")
+            #expect(await harness.transcripts.amendments.count == 2)
+            #expect(await harness.transcripts.amendments.last?.amendment.htmlBody?.contains("<strong>bye</strong>") == true)
 
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
@@ -230,7 +227,7 @@ enum ChatServiceFilterTests {
             let peerFrom = try #require(JID.parse("\(roomJID.description)/bob"))
             let peerAuthor = RoomAuthorIdentity(roomSupportsOccupantIDs: false, realJID: BareJID(localPart: "bob", domainPart: "example.com"))
             await harness.chatService.handleEvent(
-                .messageCorrected(
+                .correction(
                     originalID: "peer-1", newBody: "*hi*", replyFallbackRange: nil, from: peerFrom, messageType: .groupchat, roomAuthor: peerAuthor
                 ),
                 accountID: harness.accountID
@@ -378,7 +375,7 @@ enum ChatServiceFilterTests {
             let quoteLength = newBody.unicodeScalars.count - ownText.unicodeScalars.count
 
             await harness.chatService.handleEvent(
-                .messageCorrected(
+                .correction(
                     originalID: "m2", newBody: newBody, replyFallbackRange: isReply ? 0 ..< quoteLength : nil,
                     from: .bare(contactJID), messageType: .chat, roomAuthor: nil
                 ),

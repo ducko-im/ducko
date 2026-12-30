@@ -131,9 +131,9 @@ struct ChatServiceEncryptedRoutingTests {
 
         let event = try #require(reported.events.first)
         #expect(reported.events.count == 1)
-        if case let .messageCorrected(originalID, newBody, _, _, _, _) = event {
+        if case let .messageCorrected(originalID, newBody, _, _, _, _, _) = event {
             #expect(!isRetraction && originalID == "m1" && newBody == "hello")
-        } else if case let .messageRetracted(originalID, _, _, _) = event {
+        } else if case let .messageRetracted(originalID, _, _, _, _) = event {
             #expect(isRetraction && originalID == "m1")
         } else {
             Issue.record("Reported \(event)")
@@ -187,8 +187,8 @@ struct ChatServiceEncryptedRoutingTests {
         case .live:
             let from = try #require(amendment.from)
             let event: XMPPEvent = isRetraction
-                ? .messageRetracted(originalID: "m1", from: from, messageType: .chat)
-                : .messageCorrected(originalID: "m1", newBody: "injected", replyFallbackRange: nil, from: from, messageType: .chat)
+                ? .retraction(originalID: "m1", from: from, messageType: .chat)
+                : .correction(originalID: "m1", newBody: "injected", replyFallbackRange: nil, from: from, messageType: .chat)
             await chatService.handleEvent(event, accountID: accountID)
         case .carbon:
             await chatService.handleEvent(.messageCarbonReceived(ForwardedMessage(message: amendment, timestamp: nil)), accountID: accountID)
@@ -265,7 +265,7 @@ struct ChatServiceEncryptedRoutingTests {
             )
         case .chat, .room:
             if isOMEMO {
-                await omemoService.handleEvent(encryptedMessageEvent(stanza, body: nil, reason: .notForThisDevice), accountID: accountID)
+                await chatService.handleEvent(encryptedMessageEvent(stanza, body: nil, reason: .notForThisDevice), accountID: accountID)
             } else {
                 await chatService.handleEvent(origin == .room ? .roomMessageReceived(stanza) : .messageReceived(stanza), accountID: accountID)
             }
@@ -289,7 +289,7 @@ struct ChatServiceEncryptedRoutingTests {
     func `a refused key exchange shows a notice saying why`(reason: OMEMOUndecryptableReason, stored: UndecryptableReason, notice: String) async throws {
         let stanza = encryptedStanza(from: "\(contact)/desktop", to: testJIDString, id: "r1")
 
-        await omemoService.handleEvent(encryptedMessageEvent(stanza, body: nil, reason: reason), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(stanza, body: nil, reason: reason), accountID: accountID)
 
         let message = try #require(try await messages(in: chat).first)
         #expect(message.undecryptableReason == stored)
@@ -392,7 +392,7 @@ struct ChatServiceEncryptedRoutingTests {
         }
         let envelopeTime = time == .stampedHoursOffItsDelay ? Date().formatted(.iso8601) : sentAt
 
-        await omemoService.handleEvent(
+        await chatService.handleEvent(
             .omemoEncryptedMessageReceived(message: stanza, outcome: encryptedOutcome(of: stanza, body: "late", sentTime: envelopeTime)),
             accountID: accountID
         )
@@ -416,7 +416,7 @@ struct ChatServiceEncryptedRoutingTests {
         let reply = DuckoXMPP.XMLElement(name: "reply", namespace: XMPPNamespaces.messageReply, attributes: ["id": "m0", "to": testJIDString])
         let state = DuckoXMPP.XMLElement(name: "active", namespace: XMPPNamespaces.chatStates)
 
-        await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "sure", elements: carriesState ? [reply, state] : [reply]), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(stanza, body: "sure", elements: carriesState ? [reply, state] : [reply]), accountID: accountID)
 
         #expect(chatService.sendsChatStates(to: .contact(contact), accountID: accountID) == carriesState)
     }
@@ -534,7 +534,6 @@ struct ChatServiceEncryptedRoutingTests {
     private func route(_ stanza: XMPPMessage, through reader: LegacyReader) async throws {
         for event in try reader.deliver(stanza) {
             await chatService.handleEvent(event, accountID: accountID)
-            await omemoService.handleEvent(event, accountID: accountID)
         }
     }
 
@@ -544,8 +543,8 @@ struct ChatServiceEncryptedRoutingTests {
         let readable = encryptedStanza(type: .groupchat, from: "\(room)/carol", to: testJIDString, id: "r1")
         let hidden = encryptedStanza(type: .groupchat, from: "\(room)/dave", to: testJIDString, id: "r2")
 
-        await omemoService.handleEvent(encryptedMessageEvent(readable, body: "hello room"), accountID: accountID)
-        await omemoService.handleEvent(encryptedMessageEvent(hidden, body: nil, reason: .senderHidden), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(readable, body: "hello room"), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(hidden, body: nil, reason: .senderHidden), accountID: accountID)
 
         let stored = try await messages(in: roomChat)
         #expect(stored.map(\.fromJID) == ["carol", "dave"])
@@ -568,7 +567,7 @@ struct ChatServiceEncryptedRoutingTests {
 
         switch origin {
         case .room, .privateChat:
-            await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "hello", roomAuthor: author), accountID: accountID)
+            await chatService.handleEvent(encryptedMessageEvent(stanza, body: "hello", roomAuthor: author), accountID: accountID)
         case .privateChatCarbon:
             await chatService.receiveEncryptedMessage(
                 stanza, content: EncryptedContent(encryptedOutcome(of: stanza, body: "hello")), origin: .carbon(isOutgoing: false, sentTime: Date()),
@@ -619,7 +618,7 @@ struct ChatServiceEncryptedRoutingTests {
         chatService.featureSource = FixedFeatureSource.archiving(roomFeatures: [XMPPNamespaces.occupantID])
         let original = encryptedStanza(from: "\(room)/carol", to: testJIDString, id: "s1")
         let carol = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-carol")
-        await omemoService.handleEvent(encryptedMessageEvent(original, body: "helo", roomAuthor: carol), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(original, body: "helo", roomAuthor: carol), accountID: accountID)
         var carbon = encryptedStanza(from: "\(room)/carol", to: testJIDString, id: "s2")
         carbon.element.addChild(DuckoXMPP.XMLElement(
             name: "occupant-id", namespace: XMPPNamespaces.occupantID, attributes: ["id": isSameOccupant ? "occupant-carol" : "occupant-eve"]
@@ -640,7 +639,7 @@ struct ChatServiceEncryptedRoutingTests {
         var stanza = encryptedStanza(type: .groupchat, from: "\(room)/carol", to: testJIDString, id: "h1")
         stanza.element.addChild(DuckoXMPP.XMLElement(name: "delay", namespace: XMPPNamespaces.delay, attributes: ["from": room.description, "stamp": "2026-03-01T10:00:00Z"]))
 
-        await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "earlier"), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(stanza, body: "earlier"), accountID: accountID)
 
         let stored = try #require(try await messages(in: roomChat).first)
         #expect(stored.timestamp == Date(xmppTimestamp: "2026-03-01T10:00:00Z"))
@@ -650,7 +649,7 @@ struct ChatServiceEncryptedRoutingTests {
     @Test func `an encrypted message claiming to come from a room the user is not in creates nothing`() async throws {
         let stanza = encryptedStanza(type: .groupchat, from: "other@conference.example.com/carol", to: testJIDString, id: "u1")
 
-        await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "hello"), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(stanza, body: "hello"), accountID: accountID)
 
         #expect(try await Set(store.fetchConversations(for: accountID).map(\.id)) == [chat.id, roomChat.id])
         #expect(await transcripts.messages.isEmpty)
@@ -665,7 +664,7 @@ struct ChatServiceEncryptedRoutingTests {
         ))
         let stanza = encryptedStanza(from: "\(room)/carol", to: "\(testJIDString)/laptop", id: "p2")
 
-        await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "psst"), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(stanza, body: "psst"), accountID: accountID)
 
         let conversations = try await store.fetchConversations(for: accountID).filter { $0.jid == room }
         let privateChat = try #require(conversations.first { $0.occupantNickname == "carol" })
@@ -676,7 +675,7 @@ struct ChatServiceEncryptedRoutingTests {
     @Test func `an encrypted room private message lands in the private chat with the occupant`() async throws {
         let stanza = encryptedStanza(from: "\(room)/carol", to: "\(testJIDString)/laptop", id: "p1")
 
-        await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "psst"), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(stanza, body: "psst"), accountID: accountID)
 
         let conversations = try await store.fetchConversations(for: accountID)
         let privateChat = try #require(conversations.first { $0.jid == room && $0.occupantNickname == "carol" })
@@ -699,7 +698,7 @@ struct ChatServiceEncryptedRoutingTests {
             echo.element.addChild(DuckoXMPP.XMLElement(name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R9", "by": room.description]))
         }
 
-        await omemoService.handleEvent(encryptedMessageEvent(echo, body: nil, reason: .notForThisDevice), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(echo, body: nil, reason: .notForThisDevice), accountID: accountID)
 
         let stored = try await messages(in: roomChat)
         #expect(stored.map(\.id) == [own.id])
@@ -713,7 +712,7 @@ struct ChatServiceEncryptedRoutingTests {
         echo.element.addChild(DuckoXMPP.XMLElement(name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "R10", "by": room.description]))
         let author = RoomAuthorIdentity(roomSupportsOccupantIDs: false)
 
-        await omemoService.handleEvent(encryptedMessageEvent(echo, body: nil, reason: .notForThisDevice, roomAuthor: author), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(echo, body: nil, reason: .notForThisDevice, roomAuthor: author), accountID: accountID)
 
         let stored = try #require(try await messages(in: roomChat).first)
         #expect(stored.isOutgoing)
@@ -752,6 +751,36 @@ struct ChatServiceEncryptedRoutingTests {
         case .reaction: #expect(current.reactions.map(\.emojis) == [["👍"]])
         }
         await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test func `encrypted room messages in line at a disconnect keep their server ids, and an own echo shows no notice`() async throws {
+        let harness = try await EncryptedSendHarness.connect(archiving: true)
+        let chatService = harness.chatService
+        let echo = try await harness.returnedAmendment(.correction, inRoom: true)
+        let room = try #require(echo.from?.bareJID)
+        var message = try makeEncryptedStanza(from: #require(JID.parse("\(room)/bobby")), id: "b1", type: .groupchat)
+        message.element.addChild(DuckoXMPP.XMLElement(
+            name: "stanza-id", namespace: XMPPNamespaces.stanzaID, attributes: ["id": "s-b1", "by": room.description]
+        ))
+        let received = XMPPEvent.omemoEncryptedMessageReceived(message: message, outcome: encryptedOutcome(of: message, body: "hi"), roomAuthor: nil)
+        let release = AsyncSemaphore()
+        chatService.holdArrivals(from: room, accountID: harness.accountID, until: release)
+        let receiving = [
+            Task { try await harness.receive(echo) }, Task { await chatService.handleEvent(received, accountID: harness.accountID) }
+        ]
+        try await eventually { chatService.pendingArrivals(from: room, accountID: harness.accountID) == 3 }
+
+        await harness.accountService.disconnect(accountID: harness.accountID)
+        // What was known of the rooms goes with the session.
+        chatService.featureSource = FixedFeatureSource()
+        await release.signal()
+        for task in receiving {
+            try await task.value
+        }
+
+        let stored = await harness.transcripts.messages
+        #expect(stored.map(\.stanzaID) == ["m1", "b1"])
+        #expect(stored.last?.serverID == "s-b1")
     }
 
     @Test func `the room's echo of a message this device sent records its stanza-id`() async throws {
@@ -819,7 +848,7 @@ private extension EncryptedSendHarness {
         } else {
             nil
         }
-        await omemoService.handleEvent(.omemoEncryptedMessageReceived(message: stanza, outcome: outcome, roomAuthor: author), accountID: accountID)
+        await chatService.handleEvent(.omemoEncryptedMessageReceived(message: stanza, outcome: outcome, roomAuthor: author), accountID: accountID)
     }
 }
 

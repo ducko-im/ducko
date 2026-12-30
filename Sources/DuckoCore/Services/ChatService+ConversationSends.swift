@@ -2,9 +2,9 @@ import DuckoXMPP
 import Foundation
 
 /// Sending in one of the account's conversations: a message or a reply to one, a correction of one of the user's own
-/// messages, a retraction of one, a moderator's removal of a room's message, and a reaction to any message. The conversation is read as stored
-/// now, since the caller's copy can be older, and that decides where it goes (the room, the occupant of a private chat
-/// in one, or the contact of a 1:1 chat) and whether it is encrypted.
+/// messages, a retraction of one, a moderator's removal of a room's message, and a reaction to any message. The conversation
+/// is read as stored now, since the caller's copy can be older, and that decides where it goes (the room, the occupant of a
+/// private chat in one, or the contact of a 1:1 chat) and whether it is encrypted.
 public extension ChatService {
     /// Sends `body` in `conversation`, as a reply (XEP-0461) to `quoted` when given.
     func sendMessage(_ body: String, in conversation: Conversation, replyingTo quoted: ChatMessage? = nil, accountID: UUID) async throws {
@@ -18,14 +18,13 @@ public extension ChatService {
     /// Sends the correction (XEP-0308) of the user's own `original` in `conversation` and stores it as the message's
     /// edit. `original` is never looked up by its stanza id, which is unique only per sender. The correction of an
     /// encrypted message is encrypted too, even once encryption is off in the conversation, and is not sent when it
-    /// cannot be. A second correction of `original` is refused while an earlier one is still being sent, so the two
-    /// never land out of order.
+    /// cannot be. A second correction of `original` is refused while an earlier one is still being sent, so the two never
+    /// land out of order.
     func sendCorrection(of original: ChatMessage, newBody: String, in conversation: Conversation, accountID: UUID) async throws {
         guard correctionsInFlight.insert(original.id).inserted else { throw ChatServiceError.correctionInFlight }
         defer { correctionsInFlight.remove(original.id) }
-        var conversation = try await storedConversation(conversation, accountID: accountID)
+        let (original, conversation) = try await storedForChange(original, in: conversation, accountID: accountID)
         let stanzaID = try ownStanzaID(of: original, in: conversation)
-        conversation.encryptionEnabled = conversation.encryptionEnabled || original.isEncrypted
         if conversation.type == .groupchat {
             try await sendGroupCorrection(of: original, stanzaID: stanzaID, newBody: newBody, inRoom: conversation, accountID: accountID)
         } else if conversation.occupantNickname != nil {
@@ -43,9 +42,8 @@ public extension ChatService {
     /// Retracts the user's own `original` (XEP-0424) in `conversation`. The retraction of an encrypted message is
     /// encrypted too, even once encryption is off in the conversation, and is not sent when it cannot be.
     func retractMessage(_ original: ChatMessage, in conversation: Conversation, accountID: UUID) async throws {
-        var conversation = try await storedConversation(conversation, accountID: accountID)
+        let (original, conversation) = try await storedForChange(original, in: conversation, accountID: accountID)
         let stanzaID = try ownStanzaID(of: original, in: conversation)
-        conversation.encryptionEnabled = conversation.encryptionEnabled || original.isEncrypted
         if conversation.type == .groupchat {
             try await retractGroupMessage(original, stanzaID: stanzaID, inRoom: conversation, accountID: accountID)
         } else if conversation.occupantNickname != nil {
@@ -80,7 +78,7 @@ public extension ChatService {
     ) async throws -> ReactionToggle {
         try await runReactionToggle(onMessage: message.id) { [self] in
             try await toggleReaction(
-                emoji, onMessage: message.id, inConversation: conversation.id, acceptsUnencrypted: acceptsUnencrypted, accountID: accountID
+                emoji, onMessage: message.id, in: conversation, acceptsUnencrypted: acceptsUnencrypted, accountID: accountID
             )
         }
     }
@@ -122,6 +120,25 @@ extension ChatService {
             throw ChatServiceError.conversationNotInAccount
         }
         return stored
+    }
+
+    /// `message` as stored in `conversation`, after what arrived there before, since the caller's copy can be from before a
+    /// change another device made. One the store does not hold is returned as it is. Never called from an operation of a
+    /// queue.
+    func storedCopy(of message: ChatMessage, in conversation: Conversation, accountID: UUID) async throws -> ChatMessage {
+        await waitForArrivals(from: conversation.jid, accountID: accountID)
+        return try await transcripts.findMessage(id: message.id, conversationID: conversation.id) ?? message
+    }
+
+    /// `message` and `conversation` as stored now, for a change of the message by its sender. The change is encrypted when
+    /// either is, so the text of an encrypted message never goes out in the clear.
+    private func storedForChange(
+        _ message: ChatMessage, in conversation: Conversation, accountID: UUID
+    ) async throws -> (message: ChatMessage, conversation: Conversation) {
+        let message = try await storedCopy(of: message, in: conversation, accountID: accountID)
+        var conversation = try await storedConversation(conversation, accountID: accountID)
+        conversation.encryptionEnabled = conversation.encryptionEnabled || message.isEncrypted
+        return (message, conversation)
     }
 
     /// The id the user's own `message` in `conversation` was sent with, which a correction or a retraction names.

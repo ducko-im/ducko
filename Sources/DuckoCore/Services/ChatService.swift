@@ -93,8 +93,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// what the account's server held for the user, and the live ones that came after them. `messagesWaitingForCatchUp`
     /// tells which of them the chat window leaves out.
     var caughtUpMessages: [UUID: Set<UUID>] = [:]
-    /// Per conversation, the arrivals and moves of its read position still to be handled.
-    var conversationQueues: [UUID: ConversationQueue] = [:]
+    /// The arrivals, stored changes and moves of a read position still to be handled.
+    var chatQueues: [ChatQueueKey: ChatQueue] = [:]
     /// Per account, the latest position the server holds for each chat, as it told on this connection or as this device
     /// published it.
     var positionsReadElsewhere: [UUID: [JID: DisplayedPosition]] = [:]
@@ -107,10 +107,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// (RFC 6121 §5.1 resource locking). Account-scoped — the same bare peer JID can exist under
     /// multiple accounts. Internal routing state, not observed UI state, so kept `private`.
     private var lockedResourcesByAccount: [UUID: [BareJID: String]] = [:]
-    /// Arrival sequence (from `nextLockSequence`) of the inbound that currently owns each peer's lock.
-    /// Guards against an arrival-older message overwriting a newer lock when the per-event handler Tasks
-    /// resume on the MainActor out of order.
-    private var lockSequenceByPeer: [UUID: [BareJID: UInt64]] = [:]
+    /// Arrival sequence (from `nextLockSequence`) of the end of each account's last session, whose messages lock nothing any
+    /// more.
+    private var sessionEndSequences: [UUID: UInt64] = [:]
     private var nextInboundLockSequence: UInt64 = 0
     /// Chats whose encryption a contact's message is switching on, or back from a request for unencrypted messages,
     /// right now.
@@ -119,6 +118,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     var plaintextRequestsInFlight: Set<UUID> = []
     /// The messages whose corrections are being sent right now.
     var correctionsInFlight: Set<UUID> = []
+    /// Per account and corrected message, the corrections sent to rooms in the clear from this process, by the stanza ids
+    /// their echoes are known by. Kept after the echo, since a gateway to IRC can repeat it line by line.
+    var sentCorrections: [UUID: [UUID: [String: SentCorrection]]] = [:]
     /// Per account, the reactions sent from this process, by the stanza id each went out under.
     var sentReactions: [UUID: [String: SentReaction]] = [:]
     /// By message id, the last of the changes to the user's reactions on it that are on their way.
@@ -205,13 +207,12 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
     /// Drops every lock for `accountID`. Peer-resource locks are meaningless once our own session ends.
     private func clearLocks(accountID: UUID) {
+        sessionEndSequences[accountID] = nextLockSequence()
         lockedResourcesByAccount.removeValue(forKey: accountID)
-        lockSequenceByPeer.removeValue(forKey: accountID)
     }
 
     /// Returns a monotonic arrival tick. Captured synchronously at an inbound handler's entry (before any
-    /// await) so `learnResourceLock` can reject out-of-order learns when interleaved per-event Tasks resume
-    /// on the MainActor in a different order than the messages arrived.
+    /// await), since a message can wait to be stored while the contact's resource or the account's session ends.
     func nextLockSequence() -> UInt64 {
         defer { nextInboundLockSequence &+= 1 }
         return nextInboundLockSequence
@@ -220,15 +221,17 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// Learns the peer's resource from an accepted live 1:1 inbound message (plaintext or OMEMO).
     /// A full `from` locks (re-locking when the resource differs; `FullJID` guarantees a non-empty resource);
     /// a bare `from` releases the lock (RFC 6121 §5.1: a message from the bare JID releases it). `sequence` is
-    /// the inbound's arrival tick — an arrival-older learn (lower sequence) is dropped so it can't overwrite a
-    /// newer lock.
-    func learnResourceLock(from: JID, accountID: UUID, sequence: UInt64) {
+    /// the inbound's arrival tick — a learn older than the resource's last unavailable presence or than the end of the
+    /// account's session is dropped.
+    func learnResourceLock(from: JID, facts: SessionFacts, sequence: UInt64) {
+        let accountID = facts.accountID
         // A groupchat/MUC sender (room@conference/nick) must never move the 1:1 lock. Callers route room messages
         // elsewhere, and this guard keeps it so for any caller.
         let bareJID = from.bareJID
-        if isRoom(bareJID, accountID: accountID) { return }
-        if let owning = lockSequenceByPeer[accountID]?[bareJID], sequence < owning { return }
-        lockSequenceByPeer[accountID, default: [:]][bareJID] = sequence
+        if facts.isRoom { return }
+        if let sessionEnd = sessionEndSequences[accountID], sequence < sessionEnd { return }
+        let queue = chatQueues[.arrivals(ArrivalPeer(accountID: accountID, jid: bareJID))]
+        if case let .full(fullJID) = from, let gone = queue?.goneResources[fullJID.resourcePart], sequence < gone { return }
         switch from {
         case let .full(fullJID):
             lockedResourcesByAccount[accountID, default: [:]][bareJID] = fullJID.resourcePart
@@ -241,6 +244,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// not move the lock; an unavailable presence from a non-locked resource is ignored.
     private func handlePresenceForResourceLock(from: JID, presence: XMPPPresence, accountID: UUID) {
         guard presence.presenceType == .unavailable, case let .full(fullJID) = from else { return }
+        chatQueues[.arrivals(ArrivalPeer(accountID: accountID, jid: fullJID.bareJID))]?.goneResources[fullJID.resourcePart] = nextLockSequence()
         if lockedResourcesByAccount[accountID]?[fullJID.bareJID] == fullJID.resourcePart {
             clearLock(for: fullJID.bareJID, accountID: accountID)
         }
@@ -318,8 +322,12 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let trustedDeviceIDs = try await trustedDeviceIDsForSend(
             jid: jid, accountID: accountID, conversation: conversation
         )
-        let reply = try quoted.map {
-            try messageReply(quoting: $0, by: contactAuthor(of: $0, with: jid, accountID: accountID), inPlaintext: trustedDeviceIDs == nil)
+        var reply: MessageReply?
+        if let quoted {
+            reply = try await messageReply(
+                quoting: quoted, by: contactAuthor(of: quoted, with: jid, accountID: accountID), inPlaintext: trustedDeviceIDs == nil,
+                in: conversation, accountID: accountID
+            )
         }
         let wireBody = reply?.body(replying: filtered.body) ?? filtered.body
 
@@ -475,8 +483,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         // Catch-up loads the account's conversations only once its whole archive is read, so a chat it found or made
         // may not be loaded yet. The passed copy then stands in.
         let conversation = current(conversation)
-        // Each event runs in its own task, so the messages of a burst can all get here before the first one's switch is
-        // stored. Only the first goes on: the rest would each leave a note of their own.
+        // A live message and one from the archive can both get here before the first one's switch is stored. Only the first
+        // goes on: the other would leave a note of its own.
         guard conversation.isDirectChat, !conversation.encryptionEnabled, !conversation.encryptionOptedOut, conversation.plaintextRequest == nil,
               encryptionSwitchesInFlight.insert(conversationID).inserted else { return }
         defer { encryptionSwitchesInFlight.remove(conversationID) }
@@ -684,7 +692,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         var reply: MessageReply?
         if let quoted {
             reply = try await messageReply(
-                quoting: quoted, by: roomAuthor(of: quoted, in: room, accountID: accountID), inPlaintext: !conversation.encryptionEnabled
+                quoting: quoted, by: roomAuthor(of: quoted, in: room, accountID: accountID), inPlaintext: !conversation.encryptionEnabled,
+                in: conversation, accountID: accountID
             )
         }
         let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: room, allowBodyMutation: true)
@@ -697,6 +706,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             room: room, body: wireBody, conversation: conversation,
             additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? [])
         )
+        if let quoted {
+            // It can have been retracted while the message was prepared.
+            try await requireNotRetracted(quoted, in: conversation, accountID: accountID)
+        }
         // The room may have put the user out while the message was prepared, or while its file uploaded.
         try requireJoined(room, accountID: accountID)
 
@@ -897,8 +910,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case conversationNotInAccount
         /// The message replied to, corrected, retracted or reacted to is not in the conversation it is sent in.
         case messageNotInConversation
-        /// The message to correct or to react to has been retracted since.
+        /// The message to correct, to react to or to reply to has been retracted since.
         case messageRetracted
+        /// Another device's correction encrypted the message while one was about to go out, or went out, in the clear.
+        case messageEncryptedMeanwhile
         /// An earlier correction of the message is still being sent.
         case correctionInFlight
         /// The message takes no reaction, as `canReact(to:in:accountID:)` tells.
@@ -960,6 +975,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             case .conversationNotInAccount: "This chat does not belong to the account"
             case .messageNotInConversation: "The message is not in this chat"
             case .messageRetracted: "The message has been retracted"
+            case .messageEncryptedMeanwhile: "Another device has just encrypted this message. Try again."
             case .correctionInFlight: "An earlier edit of this message is still being sent"
             case .reactionsUnavailable: "This message does not take reactions"
             case let .reactionRefused(encryption): encryption == .missing ? "The reaction was refused. It was not encrypted." : "The reaction was refused"
@@ -1007,11 +1023,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             await handleChatMarker(messageID: messageID, type: markerType, from: from, accountID: accountID)
         case let .chatStateChanged(from, chatState, type):
             handleChatStateChanged(from: from, state: chatState, messageType: type, accountID: accountID)
-        case let .messageCorrected(id, body, range, from, type, author):
-            await handleMessageCorrected(originalID: id, newBody: body, replyFallbackRange: range, by: AmendmentSender(from: from, roomAuthor: author), messageType: type, accountID: accountID)
-        case let .messageRetracted(id, from, type, author): await handleMessageRetracted(originalID: id, by: AmendmentSender(from: from, roomAuthor: author), messageType: type, accountID: accountID)
-        case let .messageReacted(_, _, message, author): await handleMessageReacted(message, roomAuthor: author, accountID: accountID)
-        case let .messageModerated(id, _, room, _): await handleMessageModerated(originalID: id, room: room, accountID: accountID)
+        case let .messageCorrected(_, _, _, _, _, message, author), let .messageRetracted(_, _, _, message, author), let .messageReacted(_, _, message, author):
+            await handleMessageAmended(message, roomAuthor: author, accountID: accountID)
+        case let .messageModerated(_, _, _, _, message): await handleMessageAmended(message, roomAuthor: nil, accountID: accountID)
         case let .messageError(id, from, error): await handleMessageError(messageID: id, errorText: error.displayText, from: from, accountID: accountID)
         case let .rosterUpdated(update):
             // Also when the server refused the roster, since the session goes on without it.
@@ -1029,6 +1043,8 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         case let .roomInviteBounced(room, invitee, error): onRoomInviteBounced?(RoomInviteBounce(room: room, invitee: invitee, error: error), accountID)
         case let .roomMessageReceived(message, author): await handleRoomMessageReceived(message, author: author, accountID: accountID)
         case let .mucPrivateMessageReceived(message, author): await handleMUCPrivateMessageReceived(message, author: author, accountID: accountID)
+        case let .omemoEncryptedMessageReceived(message, outcome, author):
+            await omemoService?.handleEncryptedMessageReceived(message, outcome: outcome, roomAuthor: author, accountID: accountID)
         case let .roomDestroyed(room, reason, venue): await roomService.noteRoomDestroyed(room: room, destruction: RoomDestruction(reason: reason, replacement: venue), accountID: accountID)
         case let .mucSelfPingFailed(room, reason): await roomService.handleMUCSelfPingFailed(room: room, reason: reason, accountID: accountID)
         case let .roomJoinRefused(room, nickname, error): await roomService.handleRoomJoinRefused(room: room, nickname: nickname, error: error, accountID: accountID)
@@ -1044,7 +1060,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
              .jingleFileTransferFailed, .jingleFileTransferProgress,
              .jingleChecksumReceived, .callSessionChanged,
              .blockListLoaded, .contactBlocked, .contactUnblocked,
-             .omemoDeviceListReceived, .omemoEncryptedMessageReceived, .omemoSessionEstablished, .omemoSessionAdvanced, .omemoRecipientsPartial, .omemoSetupChanged,
+             .omemoDeviceListReceived, .omemoSessionEstablished, .omemoSessionAdvanced, .omemoRecipientsPartial, .omemoSetupChanged,
              .oobIQOfferReceived:
             break
         }
@@ -1136,21 +1152,20 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         return !unread.isEmpty
     }
 
-    /// Records the receipt or chat marker that the contact sent in `element`. Returns `true` if it is one.
-    private func handleCarbonReceiptOrMarker(_ element: DuckoXMPP.XMLElement, from: JID, accountID: UUID) async -> Bool {
+    /// Records the receipt or chat marker that the contact sent in `element`, if it holds one.
+    private func handleCarbonReceiptOrMarker(_ element: DuckoXMPP.XMLElement, from: JID, accountID: UUID) async {
         if let received = element.child(named: "received", namespace: XMPPNamespaces.receipts),
            let messageID = received.attribute("id") {
             await handleDeliveryReceipt(messageID: messageID, from: from, accountID: accountID)
-            return true
+            return
         }
         for markerType in ChatMarkerType.allCases {
             if let marker = element.child(named: markerType.rawValue, namespace: XMPPNamespaces.chatMarkers),
                let messageID = marker.attribute("id") {
                 await handleChatMarker(messageID: messageID, type: markerType, from: from, accountID: accountID)
-                return true
+                return
             }
         }
-        return false
     }
 
     private func handleChatStateChanged(from: JID, state: ChatState, messageType: XMPPMessage.MessageType, accountID: UUID) {
@@ -1169,12 +1184,12 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         await messagesChanged(in: conversationID)
     }
 
-    /// The user's nickname in `room`, which the room confirmed. The room module's confirmed nickname comes first, and
-    /// the stored one stands in, such as while a join waits. Only the room's confirmations write the stored nickname: a
-    /// join and the user's own nickname change.
-    func ownNickname(inRoom room: BareJID, accountID: UUID) async -> String? {
-        if let nickname = accountService?.roomModule(for: accountID)?.confirmedNickname(in: room) { return nickname }
-        let stored = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
+    /// The user's nickname in the room of `facts`, which the room confirmed. The room module's confirmed nickname comes
+    /// first, and the stored one stands in, such as while a join waits. Only the room's confirmations write the stored
+    /// nickname: a join and the user's own nickname change.
+    func ownNickname(facts: SessionFacts) async -> String? {
+        if let nickname = facts.confirmedNickname { return nickname }
+        let stored = try? await store.fetchConversation(jid: facts.peer.description, type: .groupchat, accountID: facts.accountID, importSourceJID: nil)
         return stored?.roomNickname
     }
 
@@ -1187,25 +1202,39 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let body = xmppMessage.body ?? metadata.attachments.first?.url
         guard let body else { return }
 
-        let roomJID = from.bareJID
-        let arrival = roomArrival(of: xmppMessage, in: roomJID, accountID: accountID)
+        let room = from.bareJID
+        let arrival = roomArrival(of: xmppMessage, in: room, accountID: accountID)
+        let facts = sessionFacts(for: room, accountID: accountID)
+        let sender = if case let .full(occupant) = from { occupant.resourcePart } else { room.description }
+        let message = PlaintextArrival(
+            stanza: xmppMessage, metadata: metadata, body: body, sender: sender,
+            roomSender: author.map(RoomSenderIdentity.init), serverID: trustedServerID(in: metadata, trustedBy: facts.roomStanzaIDAuthority),
+            sentTime: arrival.sentTime
+        )
+        await takeUpArrival(from: room, accountID: accountID) { [self] in
+            await storeRoomMessage(message, from: author, arrival: arrival, facts: facts)
+        }.value
+    }
 
-        let fromLabel = if case let .full(occupant) = from { occupant.resourcePart } else { roomJID.description }
-
-        let serverID = trustedServerID(in: metadata, trustedBy: roomStanzaIDAuthority(roomJID, accountID: accountID))
-
+    private func storeRoomMessage(
+        _ message: PlaintextArrival, from author: RoomAuthorIdentity?, arrival: RoomArrival, facts: SessionFacts
+    ) async -> ArrivalAnnouncement? {
+        let (room, accountID) = (facts.peer, facts.accountID)
+        let (metadata, body, serverID) = (message.metadata, message.body, message.serverID)
         // The room echoes the user's own messages. One this device sent was stored when it was sent. One from another
         // device is stored here, unless a copy of it is stored already.
-        let isOwn = await isOwnRoomEcho(xmppMessage, body: body, author: author, sentAt: arrival.stampedTime, accountID: accountID)
-        if isOwn, let ownRow = await ownRow(echoedBy: metadata, body: body, sentAt: arrival.stampedTime, in: roomJID, accountID: accountID) {
+        let isOwn = await isOwnRoomEcho(
+            message.stanza, body: body, author: author, sentAt: arrival.stampedTime, facts: facts
+        )
+        if isOwn, let ownRow = await ownRow(echoedBy: metadata, body: body, sentAt: arrival.stampedTime, in: room, accountID: accountID) {
             try? await recordEcho(of: ownRow, serverID: serverID)
-            return
+            return nil
         }
 
         // Joining stores the room first, so a room without a conversation is one the user is not in, or one whose history
         // was deleted meanwhile. Its message creates none.
-        guard let conversation = try? await store.fetchConversation(jid: roomJID.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
-        else { return }
+        guard let conversation = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
+        else { return nil }
 
         let ids = MessageIDs(
             serverID: serverID, stanzaID: isOwn ? metadata.originOrStanzaID : metadata.stanzaID,
@@ -1213,29 +1242,26 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         )
         if !isOwn {
             // Before the user's own message is looked for, so another occupant's message that is replayed never confirms it.
-            if await isStoredRoomMessage(ids, from: fromLabel, as: author, in: conversation.id) { return }
+            if await isStoredRoomMessage(ids, from: message.sender, as: author, in: conversation.id) { return nil }
             if arrival.isJoinHistory, let serverID,
                await confirmOwnMessage(
                    echoedBy: metadata, body: body, sentAt: arrival.sentTime, serverID: serverID, in: conversation
                ) {
-                return
+                return nil
             }
         }
 
-        let message = await transcriptRow(
-            for: PlaintextArrival(
-                stanza: xmppMessage, metadata: metadata, body: body, sender: fromLabel, roomSender: author.map(RoomSenderIdentity.init), serverID: serverID,
-                isOutgoing: isOwn, sentTime: arrival.sentTime
-            ),
-            in: conversation, accountID: accountID
-        )
-        await receiveMessage(
-            message, in: conversation, accountID: accountID, isReplayed: arrival.isJoinHistory, counts: arrival.counts,
+        var message = message
+        message.isOutgoing = isOwn
+        let sender = message.sender
+        return await storeReceivedMessage(
+            transcriptRow(for: message, in: conversation, accountID: accountID), in: conversation, accountID: accountID,
+            isReplayed: arrival.isJoinHistory, counts: arrival.counts,
             unlessStored: { [self] in
                 if isOwn {
                     await isStoredOwnRoomMessage(ids, metadata, body: body, in: conversation)
                 } else {
-                    await isStoredRoomMessage(ids, from: fromLabel, as: author, in: conversation.id)
+                    await isStoredRoomMessage(ids, from: sender, as: author, in: conversation.id)
                 }
             }
         )
@@ -1252,33 +1278,36 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let arrival = directArrival(of: xmppMessage, accountID: accountID)
         // The account's archive stamps it, so catch-up knows its archived copy.
         let serverID = trustedServerID(in: metadata, trustedBy: accountStanzaIDAuthority(accountID: accountID))
+        let message = PlaintextArrival(
+            stanza: xmppMessage, metadata: metadata, body: body, sender: fullJID.resourcePart, roomSender: author.map(RoomSenderIdentity.init),
+            serverID: serverID, sentTime: arrival.sentTime
+        )
+        await takeUpArrival(from: fullJID.bareJID, accountID: accountID) { [self] in
+            await storePrivateMessage(message, from: fullJID, as: author, isHeld: arrival.isHeld, accountID: accountID)
+        }.value
+    }
 
-        let roomJID = fullJID.bareJID
-        let nickname = fullJID.resourcePart
-
+    private func storePrivateMessage(
+        _ message: PlaintextArrival, from occupant: FullJID, as author: RoomAuthorIdentity?, isHeld: Bool, accountID: UUID
+    ) async -> ArrivalAnnouncement? {
         let conversation: Conversation
         do {
-            conversation = try await findOrCreateMUCPMConversation(for: roomJID, nickname: nickname, accountID: accountID)
+            conversation = try await findOrCreateMUCPMConversation(for: occupant.bareJID, nickname: occupant.resourcePart, accountID: accountID)
         } catch {
             log.warning("Failed to create MUC PM conversation: \(error)")
-            log.debug("The MUC PM conversation that failed is with \(roomJID)/\(nickname)")
-            return
+            log.debug("The MUC PM conversation that failed is with \(occupant)")
+            return nil
         }
-
-        let message = await transcriptRow(
-            for: PlaintextArrival(
-                stanza: xmppMessage, metadata: metadata, body: body, sender: nickname, roomSender: author.map(RoomSenderIdentity.init), serverID: serverID,
-                sentTime: arrival.sentTime
-            ),
-            in: conversation, accountID: accountID
+        let ids = MessageIDs(serverID: message.serverID, stanzaID: message.metadata.stanzaID, sentTime: message.sentTime)
+        return await storeReceivedMessage(
+            transcriptRow(for: message, in: conversation, accountID: accountID), in: conversation, accountID: accountID, isHeld: isHeld,
+            didStore: { [self] in
+                learnChatStateUse(of: .occupant(occupant), from: message.stanza, accountID: accountID)
+            },
+            unlessStored: { [self] in
+                await isStoredRoomMessage(ids, from: occupant.resourcePart, as: author, in: conversation.id)
+            }
         )
-        await receiveMessage(message, in: conversation, accountID: accountID, isHeld: arrival.isHeld, didStore: { [self] in
-            learnChatStateUse(of: .occupant(fullJID), from: xmppMessage, accountID: accountID)
-        }, unlessStored: { [self] in
-            await isStoredRoomMessage(
-                MessageIDs(serverID: serverID, stanzaID: metadata.stanzaID, sentTime: arrival.sentTime), from: nickname, as: author, in: conversation.id
-            )
-        })
     }
 
     func findOrCreateMUCPMConversation(
@@ -1437,13 +1466,15 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Drops what a disconnect keeps of a deleted account: its published conversations and which of its peers send no
-    /// chat states. The messages it still had on their way go too, as do the arrivals not taken up yet and the record of
-    /// the reactions it sent.
+    /// chat states. The messages it still had on their way go too, as do the arrivals not taken up yet and the records
+    /// of the reactions and corrections it sent.
     func forgetAccount(_ accountID: UUID) {
         removeOutstandingSends(accountID: accountID)
         dropQueuedOperations(accountID: accountID)
         catchUpProgress[accountID] = nil
         sentReactions[accountID] = nil
+        sentCorrections[accountID] = nil
+        sessionEndSequences[accountID] = nil
         conversationsByAccount.removeValue(forKey: accountID)
         rebuildOpenConversations()
         forgetChatStateUse(of: accountID)
@@ -1644,108 +1675,102 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         let body = xmppMessage.body ?? metadata.attachments.first?.url
         guard let body else { return }
 
-        // Capture the arrival tick now, before the first await, so the resource lock learned below advances in arrival
-        // order even if this handler interleaves with another inbound's handler on the MainActor. Read the time it was
-        // sent here too, since that is the present unless a delay names another.
         let lockSequence = nextLockSequence()
         let arrival = directArrival(of: xmppMessage, accountID: accountID)
-
-        let stanzaID = metadata.stanzaID
+        let facts = sessionFacts(for: fromJID, accountID: accountID)
         // XEP-0359 mod_mam stanza-id — preferred dedup key (globally unique within the user's archive,
         // unlike per-sender `stanzaID`). See `trustedServerID` for the §3 `by`-filter trust contract.
-        let serverID = trustedServerID(
-            in: metadata, trustedBy: accountStanzaIDAuthority(accountID: accountID)
+        let message = PlaintextArrival(
+            stanza: xmppMessage, metadata: metadata, body: body, sender: fromJID.description,
+            serverID: trustedServerID(in: metadata, trustedBy: facts.accountStanzaIDAuthority), sentTime: arrival.sentTime
         )
-
-        let conversation: Conversation
-        do {
-            conversation = try await findOrCreateConversation(for: fromJID, accountID: accountID)
-        } catch {
-            return
-        }
-
-        let message = await transcriptRow(
-            for: PlaintextArrival(
-                stanza: xmppMessage, metadata: metadata, body: body, sender: fromJID.description, serverID: serverID, sentTime: arrival.sentTime
-            ),
-            in: conversation, accountID: accountID
-        )
-        await receiveMessage(message, in: conversation, accountID: accountID, isHeld: arrival.isHeld, didStore: { [self] in
-            // RFC 6121 §5.1: lock the conversation to the peer's most recent full resource. Only a message that was
-            // stored does, so bodyless chat-state-only, duplicate, or stream-replayed stanzas can't move the lock.
-            // Only accepted live 1:1 inbound moves the lock — MAM ingest, carbons, and MUC PMs are deliberately excluded.
-            learnResourceLock(from: from, accountID: accountID, sequence: lockSequence)
-            learnChatStateUse(of: .contact(fromJID), from: xmppMessage, accountID: accountID)
-        }, unlessStored: { [self] in
-            await isStoredIncoming(serverID: serverID, stanzaID: stanzaID, from: fromJID, in: conversation.id)
-        })
+        await takeUpArrival(from: fromJID, accountID: accountID) { [self] in
+            guard let conversation = try? await findOrCreateConversation(for: fromJID, accountID: accountID) else { return nil }
+            return await storeReceivedMessage(
+                transcriptRow(for: message, in: conversation, accountID: accountID), in: conversation, accountID: accountID, isHeld: arrival.isHeld,
+                didStore: { [self] in
+                    // RFC 6121 §5.1: lock the conversation to the peer's most recent full resource. Only a message that was
+                    // stored does, so bodyless chat-state-only, duplicate, or stream-replayed stanzas can't move the lock.
+                    // Only accepted live 1:1 inbound moves the lock — MAM ingest, carbons, and MUC PMs are deliberately excluded.
+                    learnResourceLock(from: from, facts: facts, sequence: lockSequence)
+                    learnChatStateUse(of: .contact(fromJID), from: xmppMessage, accountID: accountID)
+                },
+                unlessStored: { [self] in
+                    await isStoredIncoming(serverID: message.serverID, stanzaID: metadata.stanzaID, from: fromJID, in: conversation.id)
+                }
+            )
+        }.value
     }
 
+    /// Files a carbon's message, or applies the change it carries, among what arrives from its peer: the recipient of a sent
+    /// one, else the sender. A receipt or marker in it is taken up at once.
     private func handleCarbon(_ forwarded: ForwardedMessage, accountID: UUID, isOutgoing: Bool) async {
-        guard forwarded.message.messageType != .groupchat, forwarded.message.messageType != .error, !isAboutCall(forwarded.message, accountID: accountID),
-              let peer = isOutgoing ? forwarded.message.to : forwarded.message.from else { return }
+        let message = forwarded.message
+        guard message.messageType != .groupchat, message.messageType != .error, !isAboutCall(message, accountID: accountID),
+              let peer = isOutgoing ? message.to : message.from else { return }
         let jid = peer.bareJID
 
         // Classified before any cleartext child is read, since next to an encrypted payload those children are not
         // covered by the encryption.
-        if forwarded.message.isEncrypted {
+        if message.isEncrypted {
             await omemoService?.handleEncryptedCarbon(forwarded, isOutgoing: isOutgoing, accountID: accountID)
             return
         }
 
-        // Handle receipt/marker carbons (bodyless) before the body guard.
+        let roomAuthor = carbonRoomAuthor(of: message, chatWith: peer, accountID: accountID)
+        let sentTime = forwarded.sentTime
+        let facts = sessionFacts(for: jid, accountID: accountID)
+        let filing = takeUpArrival(from: jid, accountID: accountID) { [self] in
+            if await applyAmendment(
+                carriedBy: message, chatWith: peer, sentAt: sentTime, roomAuthor: roomAuthor, isDecrypted: false, facts: facts
+            ) {
+                return nil
+            }
+            return await storeCarbonBody(message, sentAt: sentTime, roomAuthor: roomAuthor, facts: facts, isOutgoing: isOutgoing)
+        }
+
         // Carbon-forwarded stanzas bypass ReceiptsModule dispatch, so parse XML directly.
-        if isOutgoing {
+        if !isOutgoing {
+            await handleCarbonReceiptOrMarker(message.element, from: .bare(jid), accountID: accountID)
+        } else if let displayedID = Self.idMarkedDisplayed(by: message) {
             // A displayed marker reads the chat. Any other marker or receipt acknowledges the contact's message, and says
             // nothing about the user's own.
-            if let displayedID = Self.idMarkedDisplayed(by: forwarded.message) {
-                await applyDisplayedMarkerSentElsewhere(naming: displayedID, inChatWith: jid, accountID: accountID)
-                return
-            }
-        } else if await handleCarbonReceiptOrMarker(forwarded.message.element, from: .bare(jid), accountID: accountID) {
-            return
+            await applyDisplayedMarkerSentElsewhere(naming: displayedID, inChatWith: jid, accountID: accountID)
         }
-
-        let roomAuthor = carbonRoomAuthor(of: forwarded.message, chatWith: peer, accountID: accountID)
-        if await applyAmendment(
-            carriedBy: forwarded.message, chatWith: peer, sentAt: forwarded.sentTime, roomAuthor: roomAuthor, isDecrypted: false, accountID: accountID
-        ) {
-            return
-        }
-
-        await ingestCarbonBody(forwarded, peer: peer, roomAuthor: roomAuthor, accountID: accountID, isOutgoing: isOutgoing)
+        await filing.value
     }
 
-    /// Persists a carbon after classification, keeping direction-specific filtering and trust here. It is filed in the
-    /// chat with `peer`, the private chat when `peer` is a room's occupant. An invite shows as an event of its own live,
+    /// Stores a carbon after classification, keeping direction-specific filtering and trust here. It is filed in the
+    /// chat with its peer, the private chat when that is a room's occupant. An invite shows as an event of its own live,
     /// so it is never filed in a chat. Neither is a private message carrying muc#user from a room the user has no chat
     /// with. One without muc#user from such a room looks like a contact's message, so it is filed in a 1:1 chat with
     /// the room's address. A private message's sender is `roomAuthor`, as the carbon showed it.
-    private func ingestCarbonBody(_ forwarded: ForwardedMessage, peer: JID, roomAuthor: RoomAuthorIdentity?, accountID: UUID, isOutgoing: Bool) async {
-        let metadata = InboundMessageMetadata(forwarded.message)
-        guard !forwarded.message.carriesInvite, let body = forwarded.message.body ?? metadata.attachments.first?.url,
-              let chat = await chat(with: peer, accountID: accountID, opensDirectChat: !forwarded.message.hasClassifiedEvent)
-        else { return }
+    private func storeCarbonBody(
+        _ stanza: XMPPMessage, sentAt sentTime: Date, roomAuthor: RoomAuthorIdentity?, facts: SessionFacts, isOutgoing: Bool
+    ) async -> ArrivalAnnouncement? {
+        let accountID = facts.accountID
+        let metadata = InboundMessageMetadata(stanza)
+        guard !stanza.carriesInvite, let body = stanza.body ?? metadata.attachments.first?.url, let peer = isOutgoing ? stanza.to : stanza.from,
+              let chat = await chat(with: peer, accountID: accountID, opensDirectChat: !stanza.hasClassifiedEvent)
+        else { return nil }
         let jid = peer.bareJID
         let nickname = chat.occupant?.resourcePart
         // XEP-0359 trust-filtered (see `trustedServerID`). Catch-up knows the archived copy by it.
-        let serverID = trustedServerID(
-            in: metadata, trustedBy: accountStanzaIDAuthority(accountID: accountID)
-        )
+        let serverID = trustedServerID(in: metadata, trustedBy: facts.accountStanzaIDAuthority)
 
         let message = await transcriptRow(
             for: PlaintextArrival(
-                stanza: forwarded.message, metadata: metadata, body: body, sender: nickname ?? jid.description,
+                stanza: stanza, metadata: metadata, body: body, sender: nickname ?? jid.description,
                 roomSender: chat.occupant == nil ? nil : roomAuthor.map(RoomSenderIdentity.init), serverID: serverID, isOutgoing: isOutgoing,
-                sentTime: forwarded.sentTime
+                sentTime: sentTime
             ),
             in: chat.conversation, accountID: accountID
         )
         let conversationID = chat.conversation.id
         let ids = MessageIDs(serverID: serverID, stanzaID: metadata.stanzaID, sentTime: message.timestamp)
-        await receiveMessage(message, in: chat.conversation, accountID: accountID, didStore: { [self] in
+        return await storeReceivedMessage(message, in: chat.conversation, accountID: accountID, didStore: { [self] in
             guard !isOutgoing else { return }
-            learnChatStateUse(of: chat.occupant.map(ChatRecipient.occupant) ?? .contact(jid), from: forwarded.message, accountID: accountID)
+            learnChatStateUse(of: chat.occupant.map(ChatRecipient.occupant) ?? .contact(jid), from: stanza, accountID: accountID)
         }, unlessStored: { [self] in
             if isOutgoing {
                 await isStoredSent(ids, in: chat.conversation, accountID: accountID)

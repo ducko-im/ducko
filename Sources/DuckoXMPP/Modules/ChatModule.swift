@@ -49,7 +49,9 @@ public final class ChatModule: XMPPModule, Sendable {
         // XEP-0424: Message retraction. A retraction without an id is malformed, and is still never read as a correction.
         if let retract = message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) {
             if let originalID = retract.attribute("id") {
-                context?.emitEvent(.messageRetracted(originalID: originalID, from: from, messageType: messageType, roomAuthor: roomAuthor))
+                context?.emitEvent(.messageRetracted(
+                    originalID: originalID, from: from, messageType: messageType, message: message, roomAuthor: roomAuthor
+                ))
             }
             return
         }
@@ -60,7 +62,7 @@ public final class ChatModule: XMPPModule, Sendable {
            let newBody = message.body {
             context?.emitEvent(.messageCorrected(
                 originalID: originalID, newBody: newBody, replyFallbackRange: message.replyFallbackRange(in: newBody), from: from, messageType: messageType,
-                roomAuthor: roomAuthor
+                message: message, roomAuthor: roomAuthor
             ))
             return
         }

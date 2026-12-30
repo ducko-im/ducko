@@ -97,11 +97,14 @@ extension ChatService {
     /// Adds `emoji` to the user's set on the message `messageID`, or removes it when they have it, sends the set and stores
     /// it.
     func toggleReaction(
-        _ emoji: String, onMessage messageID: UUID, inConversation conversationID: UUID, acceptsUnencrypted: Bool, accountID: UUID
+        _ emoji: String, onMessage messageID: UUID, in conversation: Conversation, acceptsUnencrypted: Bool, accountID: UUID
     ) async throws -> ReactionToggle {
         guard ReactionEmoji.isEmoji(emoji) else { throw ChatServiceError.notAnEmoji }
         guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
 
+        // A retraction or an encrypted correction of the message that arrived before counts.
+        await waitForArrivals(from: conversation.jid, accountID: accountID)
+        let conversationID = conversation.id
         // Read on the queue, after a refusal that is just being undone.
         let lookup = enqueueOperation(in: conversationID, accountID: accountID) { [self] in
             try await transcripts.findMessage(id: messageID, conversationID: conversationID)
@@ -124,9 +127,9 @@ extension ChatService {
             reactions: MessageReactions(to: targetID, emojis: emojis), stanzaID: client.generateID(), recipient: conversation.recipient(),
             protection: reactionProtection(in: conversation, accountID: accountID)
         )
-        let encryption = reaction.protection.encryption
-        guard encryption != .missing || acceptsUnencrypted else { throw ChatServiceError.reactionNotEncrypted }
-        try await requireNotRetracted(messageID, in: conversation)
+        let encryption = try await requireReactable(
+            message, under: reaction.protection.encryption, acceptsUnencrypted: acceptsUnencrypted, in: conversation, accountID: accountID
+        )
         // Noted before the send, since a copy or a refusal of it can arrive before the send ends.
         sentReactions[accountID, default: [:]][reaction.stanzaID] = SentReaction(
             messageID: messageID, conversationID: conversationID, recipient: reaction.recipient, replaced: current
@@ -144,13 +147,26 @@ extension ChatService {
         }
     }
 
-    /// Checks again whether the message was retracted, once the device lists of an encrypted chat are read, which can take a
-    /// while.
-    private func requireNotRetracted(_ messageID: UUID, in conversation: Conversation) async throws {
-        guard conversation.encryptionEnabled else { return }
-        guard try await transcripts.findMessage(id: messageID, conversationID: conversation.id)?.isRetracted != true else {
-            throw ChatServiceError.messageRetracted
-        }
+    /// How a reaction to `message` prepared under `encryption` goes out, after what arrived before. Throws when the message
+    /// was retracted, as `requireNotRetracted` does. Also throws when the reaction would go out in the clear unasked although
+    /// the chat or the message is encrypted, even if another device's correction encrypted it only just now.
+    private func requireReactable(
+        _ message: ChatMessage, under encryption: ReactionEncryption, acceptsUnencrypted: Bool, in conversation: Conversation, accountID: UUID
+    ) async throws -> ReactionEncryption {
+        let stored = try await requireNotRetracted(message, in: conversation, accountID: accountID)
+        let isMissing = encryption == .missing || (encryption == .notNeeded && stored.isEncrypted)
+        guard !isMissing || acceptsUnencrypted else { throw ChatServiceError.reactionNotEncrypted }
+        return isMissing ? .missing : encryption
+    }
+
+    /// The stored copy of `message`, as `storedCopy` reads it. Throws `messageRetracted` when it was retracted. Checked right
+    /// before a send too, since preparing one can take a while, such as reading the device lists of an encrypted chat. Never
+    /// called from an operation of a queue.
+    @discardableResult
+    func requireNotRetracted(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) async throws -> ChatMessage {
+        let stored = try await storedCopy(of: message, in: conversation, accountID: accountID)
+        guard !stored.isRetracted else { throw ChatServiceError.messageRetracted }
+        return stored
     }
 
     /// Whether `message` can be reacted to in `conversation`, whatever limits a room sets.
@@ -321,7 +337,8 @@ extension ChatService {
     /// The user as they show on a reaction sent from here. It carries no identity, since `Reactor.isSame(as:)` compares the
     /// user with the user by `isOwn` alone.
     private func ownReactor(in conversation: Conversation, accountID: UUID) async -> Reactor {
-        let nickname = conversation.type == .groupchat ? await ownNickname(inRoom: conversation.jid, accountID: accountID) : nil
+        let nickname = conversation.type == .groupchat
+            ? await ownNickname(facts: sessionFacts(for: conversation.jid, accountID: accountID)) : nil
         return Reactor(isOwn: true, address: nickname ?? resolvedAccountJID(for: accountID)?.description ?? "")
     }
 

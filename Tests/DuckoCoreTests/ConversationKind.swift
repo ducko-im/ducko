@@ -65,3 +65,16 @@ enum ConversationKind: CaseIterable, Sendable {
         )
     }
 }
+
+@MainActor
+extension ConversationKind {
+    /// A connected service that filters nothing, and this kind of conversation with it. When that is the room, the account is
+    /// in it as `nickname`.
+    func connected(as nickname: String = "me") async throws -> (harness: FilterHarness, conversation: Conversation) {
+        let harness = try await makeFilterHarness(modules: [ChatModule(), MUCModule()], filters: [])
+        let conversation = conversation(accountID: harness.accountID)
+        try await harness.store.upsertConversation(conversation)
+        if self == .room { await harness.chatService.confirmJoin(of: Self.roomJID, accountID: harness.accountID, as: nickname) }
+        return (harness, conversation)
+    }
+}

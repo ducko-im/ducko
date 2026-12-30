@@ -819,7 +819,7 @@ struct RoomResumptionTests {
         try chat.handleMessage(correction)
 
         let authors = events.withLock { $0 }.compactMap { event -> RoomAuthorIdentity? in
-            guard case let .messageCorrected(_, _, _, _, _, roomAuthor) = event else { return nil }
+            guard case let .messageCorrected(_, _, _, _, _, _, roomAuthor) = event else { return nil }
             return roomAuthor
         }
         #expect(authors.map(\.occupantID) == ["occupant-bob"])

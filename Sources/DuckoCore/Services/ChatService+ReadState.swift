@@ -4,9 +4,22 @@ import Logging
 
 private let log = Logger(label: "im.ducko.core.chat")
 
-/// The messages arriving in one chat, the reactions and retractions stored in it and the moves of its read position, handled one after
-/// another.
-struct ConversationQueue {
+/// What a `ChatQueue` puts in order.
+enum ChatQueueKey: Hashable {
+    /// What is stored in the conversation with this id, and the moves of its read position.
+    case conversation(UUID)
+    /// The messages and changes that arrive live from one side, in the order they arrived.
+    case arrivals(ArrivalPeer)
+}
+
+/// Whose messages and changes wait in one line: a contact's, or a room's, whose private chats share its address.
+struct ArrivalPeer: Hashable {
+    let accountID: UUID
+    let jid: BareJID
+}
+
+/// Operations handled one after another.
+struct ChatQueue {
     /// Tells this queue apart from one put in its place after the account was deleted.
     let id = UUID()
     let accountID: UUID?
@@ -14,54 +27,98 @@ struct ConversationQueue {
     var tail: Task<Void, Never>?
     /// The operations queued and not yet ended, the running one included.
     var pending = 0
+    /// The peer's resources that went offline while its messages waited here, each with its place among the arrivals. Such a
+    /// message must not lock the chat to a resource that is gone.
+    var goneResources: [String: UInt64] = [:]
 }
 
 /// The messages that arrive in a chat, its unread count and its read position are handled in one queue per chat, so a
 /// message is never looked up and stored while another copy of it is, and the count follows the messages stored.
-/// Reactions are stored in it too, the user's own included. So are the retractions that arrive, from another of the user's
-/// devices too, and a moderator's. Messages this device sends, the retractions it sends, and corrections are stored outside
-/// it. Only the entry points queue. An operation never waits for another one of its chat, nor for the network.
+/// Reactions and corrections are stored in it too, the user's own included. So are the retractions that arrive, from another
+/// of the user's devices too, and a moderator's. Messages this device sends and the retractions it sends are stored outside
+/// it.
+///
+/// What arrives live waits in the queue of its `ArrivalPeer` before that, since the chat it belongs in is known only after
+/// store reads. An operation there ends once its message or change is stored, so a change finds the message right before it.
+/// It takes what the session tells from `SessionFacts`, since a disconnect or a rejoin can have taken that away by its turn.
+///
+/// Only the entry points queue. An operation in an arrivals queue may wait for one of its chat's queue. Apart from that, an
+/// operation never waits for another one, nor for the network.
 extension ChatService {
     // MARK: - Queue
 
-    /// Runs `operation` on the conversation's queue, once the operations queued before it ended. It runs to its end
-    /// even when its caller is cancelled or the account disconnects, since a message it stores may come from nowhere
-    /// else. Nil when the account was deleted before it started.
+    /// Runs `operation` on the conversation's queue, as `enqueueOperation(on:accountID:_:)` does.
     func enqueueOperation<T: Sendable>(
         in conversationID: UUID, accountID: UUID?, _ operation: @escaping @MainActor () async throws -> T
     ) -> Task<T?, any Error> {
-        var queue = conversationQueues[conversationID] ?? ConversationQueue(accountID: accountID)
+        enqueueOperation(on: .conversation(conversationID), accountID: accountID, operation)
+    }
+
+    /// Runs `operation` on the queue `key` names, once the operations queued before it ended. It runs to its end
+    /// even when its caller is cancelled or the account disconnects, since a message it stores may come from nowhere
+    /// else. Nil when the account was deleted before it started.
+    func enqueueOperation<T: Sendable>(
+        on key: ChatQueueKey, accountID: UUID?, _ operation: @escaping @MainActor () async throws -> T
+    ) -> Task<T?, any Error> {
+        var queue = chatQueues[key] ?? ChatQueue(accountID: accountID)
         let previous = queue.tail
         let queueID = queue.id
         let task = Task { () async throws -> T? in
             await previous?.value
-            defer { self.finishOperation(in: conversationID, queueID: queueID) }
-            guard self.conversationQueues[conversationID]?.id == queueID else { return nil }
+            defer { self.finishOperation(on: key, queueID: queueID) }
+            guard self.chatQueues[key]?.id == queueID else { return nil }
             return try await operation()
         }
         queue.tail = Task { _ = await task.result }
         queue.pending += 1
-        conversationQueues[conversationID] = queue
+        chatQueues[key] = queue
         return task
     }
 
-    /// Ends one operation on the conversation's queue, which goes once none is left.
-    private func finishOperation(in conversationID: UUID, queueID: UUID) {
-        guard var queue = conversationQueues[conversationID], queue.id == queueID else { return }
+    /// Ends one operation on the queue, which goes once none is left.
+    private func finishOperation(on key: ChatQueueKey, queueID: UUID) {
+        guard var queue = chatQueues[key], queue.id == queueID else { return }
         queue.pending -= 1
-        conversationQueues[conversationID] = queue.pending == 0 ? nil : queue
+        chatQueues[key] = queue.pending == 0 ? nil : queue
     }
 
-    /// Waits until no operation is queued in any chat.
+    /// Waits until what arrived from `peer` so far is stored, but not for what arrives meanwhile. Never called from an
+    /// operation of a queue.
+    func waitForArrivals(from peer: BareJID, accountID: UUID) async {
+        await chatQueues[.arrivals(ArrivalPeer(accountID: accountID, jid: peer))]?.tail?.value
+    }
+
+    /// Waits until no operation is queued.
     func finishQueuedOperations() async {
-        while let tail = conversationQueues.values.first?.tail {
+        while let tail = chatQueues.values.first?.tail {
             await tail.value
+        }
+    }
+
+    /// Waits until what is queued for the account now has ended, but not for what is queued meanwhile. Never called from an
+    /// operation of a queue.
+    func finishQueuedOperations(accountID: UUID) async {
+        for tail in chatQueues.values.filter({ $0.accountID == accountID }).compactMap(\.tail) {
+            await tail.value
+        }
+    }
+
+    /// Drops the account's operations that have not started and waits for the ones that have, so nothing is stored for the
+    /// account afterwards.
+    func endQueuedOperations(accountID: UUID) async {
+        while true {
+            let tails = chatQueues.values.filter { $0.accountID == accountID }.compactMap(\.tail)
+            guard !tails.isEmpty else { return }
+            dropQueuedOperations(accountID: accountID)
+            for tail in tails {
+                await tail.value
+            }
         }
     }
 
     /// Drops a deleted account's operations that have not started.
     func dropQueuedOperations(accountID: UUID) {
-        conversationQueues = conversationQueues.filter { $0.value.accountID != accountID }
+        chatQueues = chatQueues.filter { $0.value.accountID != accountID }
     }
 
     // MARK: - Reading Here
@@ -99,14 +156,15 @@ extension ChatService {
         return rows
     }
 
-    /// Stores `amendment`, which retracts `message`, and no longer counts the message when it was unread. Called within the
-    /// conversation's queue. The count shows at once unless `publishesCount` is false, for a catch-up that publishes its
-    /// counts when it ends.
+    /// Stores `amendment`, which retracts `message`, unless it adds nothing, and returns whether it did. The message no longer
+    /// counts when it was unread. Called within the conversation's queue. The count shows at once unless `publishesCount` is
+    /// false, for a catch-up that publishes its counts when it ends.
     func storeRetraction(
         _ amendment: TranscriptAmendment, of message: ChatMessage, in conversationID: UUID, accountID: UUID, publishesCount: Bool
-    ) async throws {
+    ) async throws -> Bool {
         // A room repeats its retractions on join, as does an archive that is read again.
-        guard !message.isRetracted || amendment.isFromUntrustedDevice == true else { return }
+        let isNewlyMarked = amendment.isFromUntrustedDevice == true && !message.isFromUntrustedDevice
+        guard !message.isRetracted || isNewlyMarked else { return false }
         var unread: [ChatMessage] = []
         if let conversation = try? await storedConversation(id: conversationID, accountID: accountID), conversation.countsAsUnread(message) {
             unread = await messagesSinceUnreadStart(of: conversation).filter(\.countsWhenReceived)
@@ -119,6 +177,34 @@ extension ChatService {
         }
         await messagesChanged(in: conversationID)
         onMessagesSettled?(.retracted(messageID: message.id))
+        return true
+    }
+
+    /// Stores `correction`, an edit of `message`, unless it adds nothing, and returns whether it did. Called within the
+    /// conversation's queue. A room repeats its corrections on join, as does an archive that is read again.
+    ///
+    /// A retracted message takes none. Otherwise, one that `arrivedJustNow` is the newest, whatever the clocks say. Of the
+    /// others, one older than the stored one adds nothing. Neither does one of the same second and text, unless it marks the
+    /// message in a new way. An equal text of a later time is stored, since one made in between can still be read from the
+    /// archive. Times compare to the second, the precision transcripts keep.
+    func storeCorrection(
+        _ correction: TranscriptAmendment, of message: ChatMessage, arrivedJustNow: Bool, in conversationID: UUID
+    ) async throws -> Bool {
+        guard !message.isRetracted else { return false }
+        var correction = correction
+        if let editedAt = message.editedAt {
+            if !arrivedJustNow {
+                guard correction.timestamp.wholeSeconds >= editedAt.wholeSeconds else { return false }
+                let isNewlyMarked = (correction.isEncrypted == true && !message.isEncrypted)
+                    || (correction.isFromUntrustedDevice == true && !message.isFromUntrustedDevice)
+                let isCopy = correction.timestamp.wholeSeconds == editedAt.wholeSeconds && message.isEdited(like: correction)
+                guard !isCopy || isNewlyMarked else { return false }
+            }
+            correction.timestamp = max(correction.timestamp, editedAt)
+        }
+        try await transcripts.appendAmendment(correction, conversationID: conversationID)
+        await messagesChanged(in: conversationID)
+        return true
     }
 
     /// Moves the read position to the newest of `loaded`, the messages a chat came into view with, oldest first, without

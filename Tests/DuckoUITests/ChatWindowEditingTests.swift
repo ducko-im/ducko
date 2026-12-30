@@ -69,6 +69,130 @@ struct ChatWindowEditingTests {
         #expect(fixture.windowState.draftText == "draft")
     }
 
+    // MARK: - Changed Since
+
+    /// A chat tab with a stored message from the contact that the open reply answers.
+    private static func replyingChat() async throws -> (ChatWindowFixture, MockTransport) {
+        let (fixture, transport) = try await connectedChat()
+        let question = ChatWindowStateTests.contactMessage("q", in: fixture)
+        await fixture.transcripts.addMessage(question)
+        await fixture.windowState.refreshMessages()
+        fixture.windowState.startReply(to: question)
+        return (fixture, transport)
+    }
+
+    private static func amend(_ message: ChatMessage, _ action: TranscriptAmendment.Action, body: String? = nil, in fixture: ChatWindowFixture) async throws {
+        try await fixture.transcripts.appendAmendment(
+            TranscriptAmendment(action: action, targetMessageID: message.id, body: body), conversationID: fixture.conversationID
+        )
+    }
+
+    @Test func `the reply bar follows a correction, closes on a retraction, and stays when its message is not loaded`() async throws {
+        let (fixture, _) = try await Self.replyingChat()
+        let windowState = fixture.windowState
+        let question = try #require(windowState.replyingTo)
+        windowState.draftText = "draft"
+        try await Self.amend(question, .edit, body: "Dinner?", in: fixture)
+        await windowState.refreshMessages()
+        #expect(windowState.replyingTo?.body == "Dinner?")
+
+        try await Self.amend(question, .retract, in: fixture)
+        await windowState.refreshMessages()
+        #expect(windowState.replyingTo == nil)
+        #expect(windowState.draftText == "draft")
+
+        let unloaded = ChatWindowStateTests.contactMessage("elsewhere", in: fixture)
+        windowState.startReply(to: unloaded)
+        await windowState.refreshMessages()
+        #expect(windowState.replyingTo?.id == unloaded.id)
+    }
+
+    /// The window has not shown the retraction yet as the user submits, or the retraction comes right after. The bar can also
+    /// close before the refusal, as when the window shows the retraction while files upload.
+    @Test(arguments: [false, true], [false, true])
+    func `a submitted reply to a retracted message is refused, which restores the text and closes the bar`(
+        isRetractedAfter: Bool, closesBarBefore: Bool
+    ) async throws {
+        let (fixture, transport) = try await Self.replyingChat()
+        let windowState = fixture.windowState
+        let question = try #require(windowState.replyingTo)
+        if !isRetractedAfter { try await Self.amend(question, .retract, in: fixture) }
+        let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+        await fixture.store.installFetchConversationsGate(entered: entered, release: release)
+
+        let submission = windowState.submit("Yes")
+        #expect(windowState.draftText.isEmpty)
+        await entered.wait()
+        if isRetractedAfter { try await Self.amend(question, .retract, in: fixture) }
+        if closesBarBefore { windowState.cancelReply() }
+        await release.signal()
+        await submission.value
+
+        #expect(windowState.lastSendError == ChatService.ChatServiceError.messageRetracted.localizedDescription)
+        #expect(windowState.draftText == "Yes")
+        #expect(windowState.replyingTo == nil)
+        #expect(await !transport.sentBytes.contains { String(decoding: $0, as: UTF8.self).contains("<body>") })
+
+        _ = await windowState.submit("Yes").value
+        #expect(windowState.lastSendError == nil)
+    }
+
+    @Test func `a submitted text answers its message when another reply is started meanwhile, and a file that failed still shows its error`() async throws {
+        let (fixture, transport) = try await Self.replyingChat()
+        let windowState = fixture.windowState
+        let question = try #require(windowState.replyingTo)
+        let next = ChatWindowStateTests.contactMessage("next", in: fixture)
+        await fixture.transcripts.addMessage(next)
+        windowState.addAttachment(url: URL(fileURLWithPath: "/nonexistent/notes.txt"))
+
+        let submission = windowState.submit("Yes")
+        windowState.startReply(to: next)
+        await submission.value
+
+        let sent = try #require(await transport.waitForSent { $0.contains("<reply") })
+        #expect(try sent.contains("id=\"\(#require(question.replyReference))\""))
+        #expect(windowState.replyingTo?.id == next.id)
+        #expect(windowState.lastSendError != nil)
+    }
+
+    @Test func `a text submitted in a room the user is not in stays in the composer with its file`() async throws {
+        let (fixture, _) = try await ChatWindowStateTests.connectedRoomTab("room@conference.example.com", type: .groupchat)
+        let windowState = fixture.windowState
+        try #require(windowState.blocksRoomSend)
+        windowState.addAttachment(url: URL(fileURLWithPath: "/nonexistent/notes.txt"))
+
+        await windowState.submit("Hello").value
+
+        #expect(windowState.draftText == "Hello")
+        #expect(windowState.pendingAttachments.count == 1)
+    }
+
+    @Test func `a text submitted with a file comes back to the composer when the room puts the user out during the upload`() async throws {
+        let (fixture, session) = try await ChatWindowStateTests.joinedRoomTab()
+        let windowState = fixture.windowState
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).txt")
+        try Data("notes".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        windowState.addAttachment(url: file)
+        let room = try #require(BareJID.parse("room@conference.example.com"))
+        let me = RoomOccupant(nickname: "nick", affiliation: .none, role: .none)
+
+        // Both run on the main actor in this order. The first gives way once the file is on its way.
+        let submission = windowState.submit("Hello")
+        let leaving = Task { @MainActor in
+            #expect(windowState.pendingAttachments.isEmpty)
+            await fixture.environment.chatService.handleEvent(
+                .roomOccupantLeft(room: room, occupant: me, reason: .kicked(actor: nil, reason: nil), isSelf: true), accountID: fixture.accountID
+            )
+        }
+        await leaving.value
+        await submission.value
+
+        #expect(windowState.draftText == "Hello")
+        #expect(windowState.pendingAttachments.count == 1)
+        #expect(await !session.transport.sentBytes.contains { String(decoding: $0, as: UTF8.self).contains("<body>") })
+    }
+
     // MARK: - Saving
 
     @Test(arguments: ["Mine", "  Mine \n"])
@@ -275,7 +399,7 @@ struct ChatWindowEditingTests {
         let (fixture, session) = try await ChatWindowStateTests.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
         windowState.startReply(to: ChatWindowStateTests.contactMessage("a", in: fixture))
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         await windowState.startEdit(of: ChatWindowStateTests.ownMessage(in: fixture))
         windowState.editText = "Fixed"
@@ -296,7 +420,7 @@ struct ChatWindowEditingTests {
         let (fixture, transport) = try await Self.connectedChat()
         let windowState = fixture.windowState
         await transport.blockSends { $0.contains("<body>First</body>") }
-        let send = Task { await windowState.sendMessage("First") }
+        let send = Task { await windowState.sendMessage("First", replyingTo: windowState.replyingTo) }
         await transport.waitForBlockedSend()
 
         windowState.draftText = "Second"

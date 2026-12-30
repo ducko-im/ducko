@@ -1,4 +1,5 @@
 import DuckoCore
+import DuckoTestSupport
 import DuckoXMPP
 import Foundation
 import Testing
@@ -37,19 +38,19 @@ struct FormatterEventContractTests {
             .init(.presenceSubscriptionRevoked(from: peer), "Subscription revoked by alice@example.com", "\u{001B}[33m✗ Subscription revoked by alice@example.com\(reset)",
                   ["type": "subscription_revoked", "from": peer.description]),
             .init(.messageAcknowledged(messageID: "m1"), nil, nil, ["type": "server_ack", "message_id": "m1", "account": account]),
-            .init(.messageRetracted(originalID: "m1", from: .full(full), messageType: .chat), "[retracted] message retracted by alice@example.com (id: m1)", "\u{001B}[2m⊘ message retracted by alice@example.com (id: m1)\(reset)",
+            .init(.retraction(originalID: "m1", from: .full(full), messageType: .chat), "[retracted] message retracted by alice@example.com (id: m1)", "\u{001B}[2m⊘ message retracted by alice@example.com (id: m1)\(reset)",
                   ["type": "message_retracted", "original_id": "m1", "from": peer.description, "message_type": "chat", "account": account]),
-            .init(.messageCorrected(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: .full(occupant), messageType: .groupchat), "message corrected by alice: fixed", "\u{001B}[33mmessage corrected by alice: fixed\(reset)",
+            .init(.correction(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: .full(occupant), messageType: .groupchat), "message corrected by alice: fixed", "\u{001B}[33mmessage corrected by alice: fixed\(reset)",
                   ["type": "message_corrected", "original_id": "m1", "new_body": "fixed", "from": room.description, "nickname": "alice", "message_type": "groupchat", "account": account]),
             // A retraction in a room's private chat comes from the occupant too.
-            .init(.messageRetracted(originalID: "m1", from: .full(occupant), messageType: .chat, roomAuthor: RoomAuthorIdentity(roomSupportsOccupantIDs: nil)),
+            .init(.retraction(originalID: "m1", from: .full(occupant), messageType: .chat, roomAuthor: RoomAuthorIdentity(roomSupportsOccupantIDs: nil)),
                   "[retracted] message retracted by alice (id: m1)", "\u{001B}[2m⊘ message retracted by alice (id: m1)\(reset)",
                   ["type": "message_retracted", "original_id": "m1", "from": room.description, "nickname": "alice", "message_type": "chat", "account": account]),
             .init(.messageReacted(targetID: "m1", emojis: ["👍", "🎉"], message: reaction(from: full, type: .chat)), "reaction by alice@example.com (id: m1): 👍 🎉", "\u{001B}[2mreaction by alice@example.com (id: m1): 👍 🎉\(reset)",
                   ["type": "message_reacted", "original_id": "m1", "emojis": "👍 🎉", "from": peer.description, "message_type": "chat", "account": account]),
             .init(.messageReacted(targetID: "m1", emojis: [], message: reaction(from: occupant, type: .groupchat)), "reactions removed by alice (id: m1)", "\u{001B}[2mreactions removed by alice (id: m1)\(reset)",
                   ["type": "message_reacted", "original_id": "m1", "emojis": "", "from": room.description, "nickname": "alice", "message_type": "groupchat", "account": account]),
-            .init(.messageModerated(originalID: "m1", moderator: "mod", room: room, reason: "reason"), "[moderated] message moderated by mod in room@conference.example.com (id: m1): reason", "\u{001B}[2m⊘ message moderated by mod in room@conference.example.com (id: m1): reason\(reset)",
+            .init(.moderation(originalID: "m1", moderator: "mod", room: room, reason: "reason"), "[moderated] message moderated by mod in room@conference.example.com (id: m1): reason", "\u{001B}[2m⊘ message moderated by mod in room@conference.example.com (id: m1): reason\(reset)",
                   ["type": "message_moderated", "original_id": "m1", "moderator": "mod", "room": room.description, "reason": "reason", "account": account]),
             .init(.jingleFileTransferCompleted(sid: "transfer", offerID: "offer", transport: .ibb), "Transfer completed: transfer — IBB", "\u{001B}[32m✅ Transfer completed: transfer — IBB\(reset)",
                   ["type": "jingle_transfer_completed", "sid": "transfer", "offer_id": "offer", "transport": "ibb", "account": account]),
@@ -118,22 +119,22 @@ struct FormatterEventContractTests {
         let reset = "\u{001B}[0m"
         let forged = "\nerror: forged line"
         try expectFormats([
-            .init(.messageModerated(originalID: "m1", moderator: "mod\(forged)", room: room, reason: "Spam\(forged)"),
+            .init(.moderation(originalID: "m1", moderator: "mod\(forged)", room: room, reason: "Spam\(forged)"),
                   "[moderated] message moderated by mod error: forged line in room@conference.example.com (id: m1): Spam error: forged line",
                   "\u{001B}[2m⊘ message moderated by mod error: forged line in room@conference.example.com (id: m1): Spam error: forged line\(reset)",
                   ["type": "message_moderated", "original_id": "m1", "moderator": "mod\(forged)", "room": room.description, "reason": "Spam\(forged)", "account": account]),
             // The message id is the room's text as well, and a blank moderator is left out as a blank actor is.
-            .init(.messageModerated(originalID: "m1\(forged)", moderator: " \n ", room: room, reason: nil),
+            .init(.moderation(originalID: "m1\(forged)", moderator: " \n ", room: room, reason: nil),
                   "[moderated] message moderated in room@conference.example.com (id: m1 error: forged line)",
                   "\u{001B}[2m⊘ message moderated in room@conference.example.com (id: m1 error: forged line)\(reset)",
                   ["type": "message_moderated", "original_id": "m1\(forged)", "moderator": " \n ", "room": room.description, "account": account]),
             // A blank message id is left out of human output too.
-            .init(.messageModerated(originalID: " ", moderator: "mod", room: room, reason: nil),
+            .init(.moderation(originalID: " ", moderator: "mod", room: room, reason: nil),
                   "[moderated] message moderated by mod in room@conference.example.com",
                   "\u{001B}[2m⊘ message moderated by mod in room@conference.example.com\(reset)",
                   ["type": "message_moderated", "original_id": " ", "moderator": "mod", "room": room.description, "account": account]),
             // A room retraction names the occupant who retracted.
-            .init(.messageRetracted(originalID: "m1\(forged)", from: .full(setter), messageType: .groupchat),
+            .init(.retraction(originalID: "m1\(forged)", from: .full(setter), messageType: .groupchat),
                   "[retracted] message retracted by bob (id: m1 error: forged line)",
                   "\u{001B}[2m⊘ message retracted by bob (id: m1 error: forged line)\(reset)",
                   ["type": "message_retracted", "original_id": "m1\(forged)", "from": room.description, "nickname": "bob", "message_type": "groupchat", "account": account]),
@@ -618,8 +619,8 @@ struct FormatterEventContractTests {
         var reaction = XMPPMessage(type: .chat, to: from, id: "x1")
         reaction.from = from
         let event: XMPPEvent = switch kind {
-        case .correction: .messageCorrected(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: from, messageType: .chat)
-        case .retraction: .messageRetracted(originalID: "m1", from: from, messageType: .chat)
+        case .correction: .correction(originalID: "m1", newBody: "fixed", replyFallbackRange: nil, from: from, messageType: .chat)
+        case .retraction: .retraction(originalID: "m1", from: from, messageType: .chat)
         case .reaction: .messageReacted(targetID: "m1", emojis: ["👍"], message: reaction, roomAuthor: nil)
         }
         func line(_ formatter: some CLIFormatter, marked: Bool) throws -> String {

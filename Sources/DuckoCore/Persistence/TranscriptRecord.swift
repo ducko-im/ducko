@@ -49,6 +49,8 @@ enum TranscriptRecord: Codable {
         var replyToID: String?
         var replyToJID: String?
         var attachments: [Attachment]?
+        /// Optional so records written before the field existed decode.
+        var isEncrypted: Bool?
         var isFromUntrustedDevice: Bool?
         var errorText: String?
         var serverID: String?
@@ -148,6 +150,7 @@ enum TranscriptRecord: Codable {
             replyToID: amendment.replyToID,
             replyToJID: amendment.replyToJID,
             attachments: amendment.attachments,
+            isEncrypted: amendment.isEncrypted,
             isFromUntrustedDevice: amendment.isFromUntrustedDevice,
             errorText: amendment.errorText,
             serverID: amendment.serverID,
@@ -220,6 +223,7 @@ enum TranscriptRecord: Codable {
             replyToID: entry.replyToID,
             replyToJID: entry.replyToJID,
             attachments: entry.attachments,
+            isEncrypted: entry.isEncrypted,
             isFromUntrustedDevice: entry.isFromUntrustedDevice,
             errorText: entry.errorText,
             serverID: entry.serverID,

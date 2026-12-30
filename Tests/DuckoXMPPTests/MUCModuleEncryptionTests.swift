@@ -49,8 +49,8 @@ private func reportedRoomEvents(from client: XMPPClient, until last: String) -> 
             case let .roomMessageReceived(message, _): "message \(message.id ?? "")"
             case .roomSubjectChanged: "subject"
             case let .roomInviteReceived(invite): "invite \(invite.room)"
-            case let .messageCorrected(originalID, _, _, _, _, _): "corrected \(originalID)"
-            case let .messageRetracted(originalID, _, _, _): "retracted \(originalID)"
+            case let .messageCorrected(originalID, _, _, _, _, _, _): "corrected \(originalID)"
+            case let .messageRetracted(originalID, _, _, _, _): "retracted \(originalID)"
             default: nil
             }
         }

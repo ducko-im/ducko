@@ -294,6 +294,10 @@ public final class AppEnvironment {
     public func removeAccount(_ id: UUID, includeHistory: Bool) async {
         let accountJID = accountService.accounts.first(where: { $0.id == id })?.jid.description
         await accountService.disconnect(accountID: id)
+        // A history that is kept gets what still waits.
+        if !includeHistory { await chatService.finishQueuedOperations(accountID: id) }
+        // Anything stored once the history is deleted would start its chat anew.
+        await chatService.endQueuedOperations(accountID: id)
         if includeHistory {
             try? await chatService.deleteTranscriptsForAccount(id)
             try? await store.deleteConversations(for: id)
@@ -328,7 +332,8 @@ public final class AppEnvironment {
         try await requireRoomActionsAllowed(in: room, accountID: accountID, within: timeout)
         var resolvedNickname = nickname
         if resolvedNickname == nil {
-            resolvedNickname = await chatService.ownNickname(inRoom: room, accountID: accountID)
+            let facts = chatService.sessionFacts(for: room, accountID: accountID)
+            resolvedNickname = await chatService.ownNickname(facts: facts)
         }
         let accountLocalPart = accountService.accounts.first { $0.id == accountID }?.jid.localPart
         var resolvedPassword = password

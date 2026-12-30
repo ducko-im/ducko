@@ -479,7 +479,7 @@ struct ChatServiceMissedMessageTests {
     }
 
     /// The correction comes from the archive while the message it names still waits to be stored.
-    @Test func `a correction read before its live original is stored applies when catch-up ends`() async throws {
+    @Test func `a correction read before its live original is stored still applies`() async throws {
         let filter = HoldingFilter()
         let harness = try await connect(filters: [filter]) { store, _, accountID in
             try await store.upsertConversation(chat(with: contactJID, accountID: accountID, lastMessageAt: "2026-03-01T09:00:00Z"))
@@ -489,12 +489,10 @@ struct ChatServiceMissedMessageTests {
         let tasks = await harness.startCatchUp()
         var answered: Set<String> = []
         let correction = entry("fix", at: "2026-03-01T10:01:00Z", "<body>hello</body><replace xmlns='urn:xmpp:message-correct:0' id='helo'/>")
-        try await harness.answerNextQuery(with: [correction], complete: false, answered: &answered)
-        let query = try await nextArchiveQuery(on: harness.transport, answered: &answered)
+        try await harness.answerNextQuery(with: [correction], answered: &answered)
+        await leaveTimeForUnwantedWork()
         await filter.release.signal()
         await original.value
-
-        await harness.transport.simulateReceive("<iq type='result' id='\(query.iqID)'><fin xmlns='urn:xmpp:mam:2' complete='true'/></iq>")
         try await CatchUpHarness.drain(tasks)
 
         let stored = try #require(await harness.transcripts.messages.first)

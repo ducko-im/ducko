@@ -1,4 +1,5 @@
 import DuckoCore
+import DuckoTestSupport
 import DuckoXMPP
 import Foundation
 import Testing
@@ -306,7 +307,7 @@ struct PlainFormatterTests {
 
     @Test func `format event message corrected`() throws {
         let jid = try #require(JID.parse("alice@example.com/res"))
-        let output = try #require(formatter.formatEvent(.messageCorrected(originalID: "msg-1", newBody: "fixed", replyFallbackRange: nil, from: jid, messageType: .chat), accountID: UUID()))
+        let output = try #require(formatter.formatEvent(.correction(originalID: "msg-1", newBody: "fixed", replyFallbackRange: nil, from: jid, messageType: .chat), accountID: UUID()))
         #expect(output.contains("corrected"))
         #expect(output.contains("fixed"))
     }

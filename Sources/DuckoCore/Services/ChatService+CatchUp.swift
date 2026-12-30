@@ -243,7 +243,8 @@ extension ChatService {
         var read = ArchiveRead(roomSupportsOccupantIDs: roomSupportsOccupantIDs, isCatchUp: isCatchUp, countsSince: countsSince)
         // A room whose features are unknown is never read, so it has no entries of the user's to tell apart.
         if conversation.type == .groupchat, let roomSupportsOccupantIDs {
-            read.ownRoomIdentity = await ownRoomIdentity(in: conversation.jid, supportsOccupantIDs: roomSupportsOccupantIDs, accountID: accountID)
+            let facts = sessionFacts(for: conversation.jid, accountID: accountID)
+            read.ownRoomIdentity = await ownRoomIdentity(supportsOccupantIDs: roomSupportsOccupantIDs, facts: facts)
         }
         return read
     }
@@ -346,7 +347,8 @@ extension ChatService {
         var findings = findings
         let accountID = session.accountID
         for waiting in findings.waitingAmendments.sorted(by: { $0.amendment.timestamp < $1.amendment.timestamp }) {
-            if case .applied = await apply(waiting.amendment, in: waiting.conversation, accountID: accountID, publishesCount: false) {
+            // The message can have come live and still wait to be stored, while its archived copy was skipped as read already.
+            if case .applied = await applyArchived(waiting.amendment, in: waiting.conversation, accountID: accountID, publishesCount: false) {
                 findings.hasChanges = true
             }
         }
@@ -519,7 +521,7 @@ extension ChatService {
         guard info.supportsMessageArchive else { return .notArchived }
         guard let room else { return .readable(roomSupportsOccupantIDs: nil) }
         guard info.supportsOccupantIDs else { return .readable(roomSupportsOccupantIDs: false) }
-        guard await ownOccupantID(inRoom: room, accountID: accountID) != nil else { return .ownOccupantIDUnknown }
+        guard await ownOccupantID(facts: sessionFacts(for: room, accountID: accountID)) != nil else { return .ownOccupantIDUnknown }
         return .readable(roomSupportsOccupantIDs: true)
     }
 
@@ -662,7 +664,7 @@ extension ChatService {
         case .stored, .filledIn:
             findings.hasChanges = true
         case let .amendment(amendment):
-            switch await apply(amendment, in: conversation, accountID: session.accountID, publishesCount: false) {
+            switch await applyArchived(amendment, in: conversation, accountID: session.accountID, publishesCount: false) {
             case .applied: findings.hasChanges = true
             case .ignored: break
             case .messageNotFound: findings.waitingAmendments.append((amendment, conversation))

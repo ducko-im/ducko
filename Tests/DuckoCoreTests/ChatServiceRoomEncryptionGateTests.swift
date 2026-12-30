@@ -71,6 +71,52 @@ struct ChatServiceRoomEncryptionGateTests {
         await harness.accountService.disconnect(accountID: accountID)
     }
 
+    @Test(arguments: [false, true])
+    func `a reply to or a correction of a message retracted while it is prepared is refused, and nothing is stored or sent`(
+        isCorrection: Bool
+    ) async throws {
+        let harness = try await EncryptedSendHarness.connect()
+        let chatService = harness.chatService
+        let accountID = harness.accountID
+        await chatService.confirmJoin(of: room, accountID: accountID)
+        let conversation = try #require(chatService.openConversations.first { $0.jid == room })
+        let message = ChatMessage(
+            id: UUID(), conversationID: conversation.id, stanzaID: "q1", serverID: "s1", fromJID: isCorrection ? room.description : "bobby",
+            body: "Regret this", timestamp: Date(), isOutgoing: isCorrection, isDelivered: false, isEdited: false, type: "groupchat"
+        )
+        await harness.transcripts.addMessage(message)
+        // The last step of the encryption. The retraction arrived by then, and still waits in line.
+        let (encrypted, release) = (AsyncSemaphore(), AsyncSemaphore())
+        await harness.omemoStore.setBeforeSessionSave {
+            await chatService.holdArrivals(from: room, accountID: accountID, until: release) {
+                try await harness.transcripts.appendAmendment(
+                    TranscriptAmendment(action: .retract, targetMessageID: message.id), conversationID: conversation.id
+                )
+            }
+            await encrypted.signal()
+        }
+
+        let send = Task {
+            if isCorrection {
+                try await chatService.sendCorrection(of: message, newBody: "Fixed", in: conversation, accountID: accountID)
+            } else {
+                try await chatService.sendMessage("ok", in: conversation, replyingTo: message, accountID: accountID)
+            }
+        }
+        await encrypted.wait()
+        await leaveTimeForUnwantedWork()
+        await release.signal()
+
+        let error = await #expect(throws: ChatService.ChatServiceError.self) { try await send.value }
+        let isRetracted = if case .messageRetracted? = error { true } else { false }
+        #expect(isRetracted)
+        let sent = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+        #expect(!sent.contains { $0.hasPrefix("<message") })
+        #expect(await harness.transcripts.messages.map(\.id) == [message.id])
+        #expect(await harness.transcripts.amendments.map(\.amendment.action) == [.retract])
+        await harness.accountService.disconnect(accountID: accountID)
+    }
+
     @Test func `a correction whose room puts the user out while it is prepared is refused, and nothing is stored or sent`() async throws {
         let harness = try await EncryptedSendHarness.connect()
         let features = HeldRoomFeatureSource()

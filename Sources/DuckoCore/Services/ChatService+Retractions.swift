@@ -62,21 +62,23 @@ extension ChatService {
     }
 
     /// Stores that a moderator removed a message at `timestamp` (XEP-0425), in one operation of the room's queue. The message
-    /// is the one the room `conversation` assigned the stanza-id `serverID` to. Returns its id, or nil when it is not stored.
+    /// is the one the room `conversation` assigned the stanza-id `serverID` to.
     @discardableResult
     func recordModeration(
         of serverID: String, in conversation: Conversation, accountID: UUID, timestamp: Date = Date(), publishesCount: Bool = true
-    ) async throws -> UUID? {
-        let operation = enqueueOperation(in: conversation.id, accountID: accountID) { [self] () -> UUID? in
-            guard let original = try await transcripts.findMessage(serverID: serverID, conversationID: conversation.id) else { return nil }
-            try await storeRetraction(
+    ) async throws -> AmendmentOutcome {
+        let operation = enqueueOperation(in: conversation.id, accountID: accountID) { [self] () -> AmendmentOutcome in
+            guard let original = try await transcripts.findMessage(serverID: serverID, conversationID: conversation.id) else {
+                return .messageNotFound
+            }
+            let isStored = try await storeRetraction(
                 TranscriptAmendment(action: .retract, targetMessageID: original.id, targetServerID: serverID, timestamp: timestamp),
                 of: original, in: conversation.id, accountID: accountID, publishesCount: publishesCount
             )
-            return original.id
+            return isStored ? .applied(original.id) : .ignored
         }
         do {
-            return try await operation.value ?? nil
+            return try await operation.value ?? .ignored
         } catch {
             log.warning("Could not apply a moderation")
             log.debug("Could not apply the moderation of message \(serverID): \(error)")

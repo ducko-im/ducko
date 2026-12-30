@@ -30,11 +30,15 @@ public struct TranscriptAmendment: Sendable {
     public var htmlBody: String?
     /// The part of an `edit`'s or `decrypted`'s body that quotes the message a reply answers. Nil clears it.
     public var replyFallbackRange: Range<Int>?
-    /// The message a `decrypted` one replies to, which only its encryption names.
+    /// The message a `decrypted` one or an encrypted `edit` replies to, which only the encryption names. That of an `edit`
+    /// replaces only what a message that came in the clear named.
     public var replyToID: String?
     public var replyToJID: String?
-    /// The files a `decrypted` message carries, which only its encryption names.
+    /// The files a `decrypted` message carries, which only its encryption names. Also those of an encrypted `edit`, which
+    /// replace what a message that came in the clear carried.
     public var attachments: [Attachment]?
+    /// Whether an `edit` came or went out encrypted. The whole message then counts as encrypted.
+    public var isEncrypted: Bool?
     /// Whether a `decrypted` message, or an encrypted `edit` or `retract`, came from a device the user has not trusted for
     /// encryption.
     public var isFromUntrustedDevice: Bool?
@@ -60,6 +64,7 @@ public struct TranscriptAmendment: Sendable {
         replyToID: String? = nil,
         replyToJID: String? = nil,
         attachments: [Attachment]? = nil,
+        isEncrypted: Bool? = nil,
         isFromUntrustedDevice: Bool? = nil,
         errorText: String? = nil,
         serverID: String? = nil,
@@ -78,6 +83,7 @@ public struct TranscriptAmendment: Sendable {
         self.replyToID = replyToID
         self.replyToJID = replyToJID
         self.attachments = attachments
+        self.isEncrypted = isEncrypted
         self.isFromUntrustedDevice = isFromUntrustedDevice
         self.errorText = errorText
         self.serverID = serverID
@@ -99,16 +105,29 @@ package extension TranscriptAmendment {
 }
 
 package extension ChatMessage {
+    /// Whether the message was edited already and shows the text of `edit`, with the same quote.
+    func isEdited(like edit: TranscriptAmendment) -> Bool {
+        isEdited && body == edit.body && replyFallbackRange == edit.replyFallbackRange
+    }
+
     mutating func apply(_ amendment: TranscriptAmendment) {
         switch amendment.action {
         case .edit:
-            // A correction older than the one applied already, such as one read from the archive later, is stale.
-            guard let body = amendment.body, editedAt.map({ amendment.timestamp >= $0 }) ?? true else { return }
+            // A correction older than the one applied already, such as one read from the archive later, is stale. A retracted
+            // message stays without text.
+            guard let body = amendment.body, !isRetracted, editedAt.map({ amendment.timestamp >= $0 }) ?? true else { return }
             self.body = body
             htmlBody = amendment.htmlBody
             replyFallbackRange = amendment.replyFallbackRange
             isEdited = true
             editedAt = amendment.timestamp
+            if amendment.isEncrypted == true, !isEncrypted {
+                isEncrypted = true
+                // What came in the clear beside the text must not show as encrypted.
+                attachments = amendment.attachments ?? []
+                replyToID = amendment.replyToID
+                replyToJID = amendment.replyToJID
+            }
             markDevice(of: amendment)
         case .retract:
             isRetracted = true

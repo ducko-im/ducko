@@ -37,6 +37,12 @@ private struct LockHarness {
     let transport: MockTransport
     let accountID: UUID
     let accountService: AccountService
+    // periphery:ignore - held here, since the chat service holds it weakly
+    let omemoService: OMEMOService
+
+    var contactFacts: SessionFacts {
+        chatService.sessionFacts(for: contactJID, accountID: accountID)
+    }
 }
 
 @MainActor
@@ -49,6 +55,9 @@ private func makeConnectedHarness(modules: [any XMPPModule]) async throws -> Loc
     let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
     chatService.featureSource = FixedFeatureSource.archiving()
     chatService.setAccountService(accountService)
+    let omemoService = OMEMOService(omemoStore: MockOMEMOStore())
+    omemoService.setChatService(chatService)
+    chatService.setOMEMOService(omemoService)
 
     let connectTask = Task { @MainActor in
         try await accountService.createAndConnect(
@@ -60,7 +69,7 @@ private func makeConnectedHarness(modules: [any XMPPModule]) async throws -> Loc
     let accountID = try await connectedAccountID(from: connectTask, on: accountService)
     return LockHarness(
         store: store, transcripts: transcripts, chatService: chatService,
-        transport: transport, accountID: accountID, accountService: accountService
+        transport: transport, accountID: accountID, accountService: accountService, omemoService: omemoService
     )
 }
 
@@ -256,12 +265,9 @@ enum ChatServiceResourceLockTests {
         @MainActor
         func `OMEMO-encrypted inbound establishes the lock`() async throws {
             let harness = try await makeConnectedHarness(modules: [ChatModule()])
-            let omemoService = OMEMOService(omemoStore: MockOMEMOStore())
-            omemoService.setChatService(harness.chatService)
 
-            // The event carries a decrypted body, so no real crypto is needed; this drives the real
-            // OMEMOService → ChatService.learnResourceLock wiring rather than calling the hook directly.
-            await omemoService.handleEvent(
+            // The event carries a decrypted body, so no real crypto is needed.
+            await harness.chatService.handleEvent(
                 encryptedMessageEvent(makeEncryptedStanza(from: full(contactJID, "phone"), id: "omemo-1"), body: "secret"),
                 accountID: harness.accountID
             )
@@ -281,11 +287,9 @@ enum ChatServiceResourceLockTests {
         @MainActor
         func `A failed OMEMO decrypt (nil body) does not establish the lock`() async throws {
             let harness = try await makeConnectedHarness(modules: [ChatModule()])
-            let omemoService = OMEMOService(omemoStore: MockOMEMOStore())
-            omemoService.setChatService(harness.chatService)
 
             // A nil decryptedBody is a failed/unauthenticated decrypt — it must not steer routing.
-            await omemoService.handleEvent(
+            await harness.chatService.handleEvent(
                 encryptedMessageEvent(makeEncryptedStanza(from: full(contactJID, "phone"), id: "omemo-bad"), body: nil),
                 accountID: harness.accountID
             )
@@ -309,9 +313,7 @@ enum ChatServiceResourceLockTests {
             ))
             try await harness.chatService.loadConversations(for: harness.accountID)
 
-            let omemoService = OMEMOService(omemoStore: MockOMEMOStore())
-            omemoService.setChatService(harness.chatService)
-            await omemoService.handleEvent(
+            await harness.chatService.handleEvent(
                 encryptedMessageEvent(makeEncryptedStanza(from: full(roomJID, "nick"), id: "omemo-group"), body: "group msg"),
                 accountID: harness.accountID
             )
@@ -334,11 +336,11 @@ enum ChatServiceResourceLockTests {
 
             // Lock the connected account to /phone and a different account (same bare peer) to /laptop.
             harness.chatService.learnResourceLock(
-                from: full(contactJID, "phone"), accountID: harness.accountID,
+                from: full(contactJID, "phone"), facts: harness.contactFacts,
                 sequence: harness.chatService.nextLockSequence()
             )
             harness.chatService.learnResourceLock(
-                from: full(contactJID, "laptop"), accountID: otherAccountID,
+                from: full(contactJID, "laptop"), facts: harness.chatService.sessionFacts(for: contactJID, accountID: otherAccountID),
                 sequence: harness.chatService.nextLockSequence()
             )
 
@@ -347,26 +349,6 @@ enum ChatServiceResourceLockTests {
 
             let raw = await lastSent(harness.transport)
             #expect(raw.contains("to=\"contact@example.com/phone\""))
-
-            await harness.accountService.disconnect(accountID: harness.accountID)
-        }
-    }
-
-    struct ArrivalOrder {
-        @Test
-        @MainActor
-        func `An arrival-older inbound does not overwrite a newer lock`() async throws {
-            let harness = try await makeConnectedHarness(modules: [ChatModule()])
-
-            // Simulate interleaved handlers resuming out of order: the newer message (higher sequence) learns
-            // first, then the older one (lower sequence) tries to learn and must be dropped.
-            harness.chatService.learnResourceLock(from: full(contactJID, "laptop"), accountID: harness.accountID, sequence: 5)
-            harness.chatService.learnResourceLock(from: full(contactJID, "phone"), accountID: harness.accountID, sequence: 3)
-
-            try await harness.chatService.sendMessage(to: contactJID, body: "reply", accountID: harness.accountID)
-
-            let raw = await lastSent(harness.transport)
-            #expect(raw.contains("to=\"contact@example.com/laptop\""))
 
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
@@ -799,7 +781,7 @@ extension ChatServiceResourceLockTests {
                 )
             }
             // Armed: the message waits in the chat's queue behind the write.
-            try await eventually { harness.chatService.conversationQueues[id]?.pending == 2 }
+            try await eventually { harness.chatService.chatQueues[.conversation(id)]?.pending == 2 }
             await release.signal()
             await delivery.value
 

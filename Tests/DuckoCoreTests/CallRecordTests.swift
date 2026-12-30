@@ -317,10 +317,10 @@ struct CallRecordTests {
             let sender = try #require(JID.parse(CallRecordHarness.bob))
 
             await harness.chat.handleEvent(
-                .messageCorrected(originalID: "in", newBody: "Edited", replyFallbackRange: nil, from: sender, messageType: .chat),
+                .correction(originalID: "in", newBody: "Edited", replyFallbackRange: nil, from: sender, messageType: .chat),
                 accountID: CallRecordHarness.accountID
             )
-            await harness.chat.handleEvent(.messageRetracted(originalID: "in", from: sender, messageType: .chat), accountID: CallRecordHarness.accountID)
+            await harness.chat.handleEvent(.retraction(originalID: "in", from: sender, messageType: .chat), accountID: CallRecordHarness.accountID)
             let archived = ["<replace xmlns='urn:xmpp:message-correct:0' id='in'/><body>Edited</body>", "<retract xmlns='urn:xmpp:message-retract:1' id='in'/>"]
             let conversation = try #require(await harness.conversation)
             let page = try archived.map { try archivedMessage($0) }

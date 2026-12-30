@@ -20,16 +20,17 @@ func runREPL(formatter: any CLIFormatter, environment: AppEnvironment, accountID
         rooms = rooms.applying(change)
     }
 
-    await quitREPL(context: context, currentRoom: rooms.current)
+    await quitSession(in: context.environment, accountID: context.accountID, currentRoom: rooms.current)
 }
 
-private func quitREPL(context: REPLContext, currentRoom: String?) async -> Never {
+/// Ends an interactive session: leaves the room it is in, disconnects and exits.
+func quitSession(in environment: AppEnvironment, accountID: UUID, currentRoom: String?) async -> Never {
     if let currentRoom {
-        try? await context.environment.chatService.leaveRoom(jidString: currentRoom, accountID: context.accountID, forget: false)
+        try? await environment.chatService.leaveRoom(jidString: currentRoom, accountID: accountID, forget: false)
     }
-    await context.environment.accountService.disconnect(accountID: context.accountID)
-    // The disconnect left work behind that stores how the transfers it cut off ended.
-    await context.environment.shutdown(within: .seconds(3))
+    await environment.accountService.disconnect(accountID: accountID)
+    // The messages that arrived last can still wait to be stored. So can the end of each transfer the disconnect cut off.
+    await environment.shutdown(within: .seconds(3))
     Foundation.exit(0)
 }
 
@@ -112,7 +113,7 @@ private func dispatchREPLCommand(
     case .omemoDevices, .omemoTrust, .omemoUntrust, .omemoVerify, .omemoReset, .omemoSetup: await dispatchOMEMOREPLCommand(kind, arguments: arguments, context: context)
     case .pref: await handlePrefREPLCommand(arguments, context: context)
     case .help: print(context.formatter.formatHelp(REPLCommand.help))
-    case .quit: await quitREPL(context: context, currentRoom: rooms.current)
+    case .quit: await quitSession(in: context.environment, accountID: context.accountID, currentRoom: rooms.current)
     }
     return .unchanged
 }

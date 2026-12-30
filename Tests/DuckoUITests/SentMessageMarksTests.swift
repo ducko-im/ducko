@@ -103,7 +103,7 @@ struct SentMessageMarksTests {
         let entered = AsyncSemaphore(), release = AsyncSemaphore()
         await fixture.transcripts.installAmendmentGate(entered: entered, release: release)
 
-        await fixture.windowState.sendMessage("Hello")
+        await fixture.windowState.sendMessage("Hello", replyingTo: fixture.windowState.replyingTo)
         await fixture.windowState.refreshMessages()
         let history = TranscriptViewerState(environment: environment)
         await history.start(with: nil)

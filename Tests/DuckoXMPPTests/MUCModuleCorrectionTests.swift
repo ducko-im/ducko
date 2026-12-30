@@ -50,7 +50,7 @@ enum MUCModuleCorrectionTests {
             """)
 
             let events = try await eventsTask.value
-            guard case let .messageCorrected(originalID, newBody, replyFallbackRange, from, messageType, _) = events.last else {
+            guard case let .messageCorrected(originalID, newBody, replyFallbackRange, from, messageType, _, _) = events.last else {
                 throw XMPPClientError.unexpectedStreamState("Expected messageCorrected")
             }
             #expect(originalID == "msg-1")
@@ -131,8 +131,8 @@ enum MUCModuleCorrectionTests {
             }
             #expect(privateMessageIDs == ["pm-3"])
             let amendmentTypes = events.compactMap { event -> XMPPMessage.MessageType? in
-                if case let .messageCorrected(_, _, _, _, messageType, _) = event { return messageType }
-                if case let .messageRetracted(_, _, messageType, _) = event { return messageType }
+                if case let .messageCorrected(_, _, _, _, messageType, _, _) = event { return messageType }
+                if case let .messageRetracted(_, _, messageType, _, _) = event { return messageType }
                 return nil
             }
             #expect(amendmentTypes == [.chat])

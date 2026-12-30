@@ -142,7 +142,7 @@ struct ChatWindowStateTests {
         let fixture = try await ChatWindowFixture.make()
         let typed = "Reach for the sky"
 
-        await fixture.windowState.sendMessage(typed)
+        await fixture.windowState.sendMessage(typed, replyingTo: fixture.windowState.replyingTo)
 
         #expect(fixture.windowState.lastSendError != nil)
         #expect(fixture.windowState.draftText == typed)
@@ -164,7 +164,7 @@ struct ChatWindowStateTests {
         let (fixture, failure) = try await Self.failingNextSend()
         let typed = "Reach for the sky"
 
-        await fixture.windowState.sendMessage(typed)
+        await fixture.windowState.sendMessage(typed, replyingTo: fixture.windowState.replyingTo)
 
         #expect(fixture.windowState.lastSendError == failure.localizedDescription)
         #expect(fixture.windowState.draftText == typed)
@@ -178,7 +178,7 @@ struct ChatWindowStateTests {
         )
         fixture.windowState.replyingTo = question
 
-        await fixture.windowState.sendMessage("Sure")
+        await fixture.windowState.sendMessage("Sure", replyingTo: fixture.windowState.replyingTo)
 
         #expect(fixture.windowState.replyingTo?.id == question.id)
     }
@@ -247,7 +247,7 @@ struct ChatWindowStateTests {
             timestamp: Date(), isOutgoing: false, isDelivered: true, isEdited: false, type: "groupchat"
         ))
 
-        await fixture.windowState.sendMessage("Sure")
+        await fixture.windowState.sendMessage("Sure", replyingTo: fixture.windowState.replyingTo)
 
         let reply = try await session.next("<reply")
         #expect(reply.contains("to=\"room@conference.example.com\"") && reply.contains("type=\"groupchat\""))
@@ -288,7 +288,7 @@ struct ChatWindowStateTests {
         windowState.lastSendError = "Earlier failure"
         windowState.blockedSendBody = "Blocked earlier"
 
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         await windowState.confirmPlaintextAndSend()
 
         #expect(windowState.lastSendError == "Earlier failure")
@@ -307,7 +307,7 @@ struct ChatWindowStateTests {
         windowState.blockedSendBody = "Blocked earlier"
         await session.transport.blockSends { $0.hasPrefix("<message") && $0.contains("Hello") }
 
-        let send = Task { await windowState.sendMessage("Hello") }
+        let send = Task { await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo) }
         await session.transport.waitForBlockedSend()
         windowState.draftText = "More"
         await session.transport.simulateReceive(
@@ -399,7 +399,7 @@ struct ChatWindowStateTests {
         // The composer empties itself before it sends.
         fixture.windowState.draftText = ""
 
-        await fixture.windowState.sendMessage("Hello")
+        await fixture.windowState.sendMessage("Hello", replyingTo: fixture.windowState.replyingTo)
 
         #expect(fixture.windowState.plaintextRequest?.requester == Self.jidString)
         #expect(fixture.windowState.offersSendUnencrypted)
@@ -420,11 +420,11 @@ struct ChatWindowStateTests {
     @Test func `a send that fails for another reason hides an earlier blocked send's banner`() async throws {
         let (fixture, _) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
-        await windowState.sendMessage("Blocked")
+        await windowState.sendMessage("Blocked", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         await fixture.environment.accountService.disconnect(accountID: fixture.accountID)
 
-        await windowState.sendMessage("Second")
+        await windowState.sendMessage("Second", replyingTo: windowState.replyingTo)
 
         #expect(windowState.lastSendError != nil)
         #expect(windowState.plaintextRequest == nil)
@@ -451,7 +451,7 @@ struct ChatWindowStateTests {
     @Test func `pressing Send Unencrypted again before encryption is off sends the text once`() async throws {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         let entered = AsyncSemaphore()
         let release = AsyncSemaphore()
@@ -473,7 +473,7 @@ struct ChatWindowStateTests {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
         let own = await Self.ownMessage(in: fixture)
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
 
         windowState.startEdit(of: own)
@@ -487,7 +487,7 @@ struct ChatWindowStateTests {
     @Test func `Send Unencrypted sends the blocked text without the reply started since`() async throws {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         let question = ChatMessage(
             id: UUID(), conversationID: fixture.conversationID, stanzaID: "question", fromJID: Self.jidString, body: "Lunch?",
@@ -514,7 +514,7 @@ struct ChatWindowStateTests {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
         windowState.startReply(to: Self.contactMessage("a", in: fixture))
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         #expect(windowState.draftText == "Hello")
 
@@ -531,7 +531,7 @@ struct ChatWindowStateTests {
         let entered = AsyncSemaphore()
         let release = AsyncSemaphore()
         await fixture.store.installFetchConversationsGate(entered: entered, release: release)
-        let send = Task { await fixture.windowState.sendMessage(body) }
+        let send = Task { await fixture.windowState.sendMessage(body, replyingTo: fixture.windowState.replyingTo) }
         await entered.wait()
         meanwhile()
         await release.signal()
@@ -555,7 +555,7 @@ struct ChatWindowStateTests {
     @Test func `Send Unencrypted leaves a draft the user changed since the blocked text came back`() async throws {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         windowState.draftText = "Hello there"
 
@@ -602,7 +602,7 @@ struct ChatWindowStateTests {
         let (fixture, session) = try await Self.tabBlockedByPlaintextRequest()
         let windowState = fixture.windowState
         let own = await Self.ownMessage(in: fixture)
-        await windowState.sendMessage("Hello")
+        await windowState.sendMessage("Hello", replyingTo: windowState.replyingTo)
         try #require(windowState.offersSendUnencrypted)
         windowState.startEdit(of: own)
 

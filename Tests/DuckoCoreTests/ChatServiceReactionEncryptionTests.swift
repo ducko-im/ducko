@@ -330,7 +330,7 @@ struct ChatServiceReactionEncryptionTests {
         let release = AsyncSemaphore()
         let blocker = harness.chatService.enqueueOperation(in: chat.id, accountID: harness.accountID) { await release.wait() }
         let click = Task { try await harness.react(in: chat, toEncrypted: false) }
-        try await eventually { harness.chatService.conversationQueues[chat.id]?.pending == 2 }
+        try await eventually { harness.chatService.chatQueues[.conversation(chat.id)]?.pending == 2 }
 
         try await harness.chatService.store.updateConversation(chat.id) { $0.encryptionEnabled = true }
         await release.signal()

@@ -94,8 +94,8 @@ enum AppEnvironmentShutdownTests {
                 environment.accountService.onEvent?(.messageReceived(message), accountID)
             }
             await entered.wait()
-            // Armed: the second message waits for the first in the chat's queue.
-            try await eventually { environment.chatService.conversationQueues.values.first?.pending == 2 }
+            // Armed: the second message waits for the first.
+            try await eventually { environment.chatService.pendingArrivals(from: contact, accountID: accountID) == 2 }
 
             await environment.accountService.disconnect(accountID: accountID)
             let shutdown = Task { await environment.shutdown(within: .seconds(5)) }
@@ -129,16 +129,169 @@ enum AppEnvironmentShutdownTests {
                 environment.accountService.onEvent?(.messageReceived(message), accountID)
             }
             await entered.wait()
-            try await eventually { environment.chatService.conversationQueues.values.first?.pending == 2 }
+            try await eventually { environment.chatService.pendingArrivals(from: contact, accountID: accountID) == 2 }
 
-            let waiting = environment.chatService.conversationQueues.values.first?.tail
-
-            await environment.removeAccount(accountID, includeHistory: true)
+            // The removal waits for the first message, which is being stored.
+            let removal = Task { await environment.removeAccount(accountID, includeHistory: true) }
+            try await eventually { environment.chatService.pendingArrivals(from: contact, accountID: accountID) == 0 }
             await release.signal()
-            await waiting?.value
+            await removal.value
             await environment.shutdown(within: .seconds(5))
 
-            #expect(await !transcripts.messages.contains { $0.body == "m2" })
+            #expect(await transcripts.messages.isEmpty)
+            #expect(try await store.fetchAllConversations().isEmpty)
+        }
+    }
+
+    struct ArrivalKeeping {
+        @Test
+        @MainActor
+        func `messages still waiting when an account is removed with its history kept are stored`() async throws {
+            let store = MockPersistenceStore()
+            let transcripts = MockTranscriptStore()
+            let environment = AppEnvironment(store: store, transcripts: transcripts, credentialStore: NullCredentialStore())
+            let accountID = try await environment.accountService.createAccount(jidString: testJIDString)
+            let contact = try #require(BareJID(localPart: "contact", domainPart: "example.com"))
+            let release = AsyncSemaphore()
+            environment.chatService.holdArrivals(from: contact, accountID: accountID, until: release)
+            var message = XMPPMessage(type: .chat, to: JID.parse(testJIDString), id: "m1")
+            message.from = .bare(contact)
+            message.body = "m1"
+            environment.accountService.onEvent?(.messageReceived(message), accountID)
+            try await eventually { environment.chatService.pendingArrivals(from: contact, accountID: accountID) == 2 }
+
+            let removal = Task { await environment.removeAccount(accountID, includeHistory: false) }
+            await leaveTimeForUnwantedWork()
+            await release.signal()
+            await removal.value
+
+            #expect(await transcripts.messages.map(\.body) == ["m1"])
+            let chats = try await store.fetchAllConversations()
+            #expect(chats.map(\.jid) == [contact])
+            #expect(chats.first?.accountID == nil)
+        }
+    }
+
+    /// What a message is stored as is decided by the session it came in, though its turn comes once that is gone.
+    @MainActor
+    struct ArrivalsOfAnEndedSession {
+        private let room = BareJID(localPart: "room", domainPart: "conference.example.com")!
+
+        private func stanza(_ id: String, from nickname: String = "bob", _ content: String) -> String {
+            "<message from='\(room)/\(nickname)' to='\(testJIDString)/ducko' type='groupchat' id='\(id)'>\(content)"
+                + "<stanza-id xmlns='urn:xmpp:sid:0' id='s-\(id)' by='\(room)'/></message>"
+        }
+
+        /// Joins the room, which advertises stanza-ids and is non-anonymous, and holds the store at the first message there.
+        private func joinedHarness() async throws -> (harness: ActionHarness, chat: Conversation) {
+            let harness = await ActionHarness(answeringDiscoOf: [])
+            await harness.transports[0].answerDiscoInfo(of: room.description, features: [XMPPNamespaces.stanzaID, XMPPNamespaces.mucNonAnonymous])
+            try await harness.connect()
+            try await harness.joinLeavingBookmark(room)
+            let chatService = harness.environment.chatService
+            try await eventually { chatService.roomAdvertises(XMPPNamespaces.stanzaID, room: room, accountID: harness.accountID) }
+            await harness.transport.simulateReceive(
+                "<presence from='\(room)/bob'><x xmlns='http://jabber.org/protocol/muc#user'>"
+                    + "<item affiliation='member' role='participant' jid='bob@example.org/phone'/></x></presence>"
+            )
+            try await eventually { chatService.participantCount(forRoomJIDString: room.description, accountID: harness.accountID) == 2 }
+            return try await (harness, #require(harness.storedRoom(room)))
+        }
+
+        /// Receives `stanzas` with the first one held, disconnects, and lets them be stored.
+        private func receive(_ stanzas: [String], beforeDisconnectOf harness: ActionHarness) async throws {
+            let (entered, release) = (AsyncSemaphore(), AsyncSemaphore())
+            await harness.store.installFetchConversationGate(entered: entered, release: release)
+            for stanza in stanzas {
+                await harness.transport.simulateReceive(stanza)
+            }
+            let chatService = harness.environment.chatService
+            try await eventually { chatService.pendingArrivals(from: room, accountID: harness.accountID) == stanzas.count }
+            await harness.environment.accountService.disconnect(accountID: harness.accountID)
+            await release.signal()
+            await harness.environment.shutdown(within: .seconds(5))
+        }
+
+        @Test func `room messages in line at a disconnect keep their server ids, and the changes behind them apply`() async throws {
+            let (harness, chat) = try await joinedHarness()
+            await harness.transcripts.addMessage(ChatMessage(
+                id: UUID(), conversationID: chat.id, stanzaID: "own", fromJID: room.description, body: "Mine", timestamp: Date(), isOutgoing: true,
+                isDelivered: false, isEdited: false, type: "groupchat"
+            ))
+
+            try await receive([
+                stanza("m1", "<body>held</body>"), stanza("m2", "<body>moderated</body>"), stanza("m3", "<body>retracted</body>"),
+                "<message from='\(room)' to='\(testJIDString)/ducko' type='groupchat'><retract xmlns='urn:xmpp:message-retract:1' id='s-m2'>"
+                    + "<moderated xmlns='urn:xmpp:message-moderate:1' by='\(room)/mod'/></retract></message>",
+                stanza("c3", "<retract xmlns='urn:xmpp:message-retract:1' id='s-m3'/>"),
+                stanza("c1", "<reactions xmlns='urn:xmpp:reactions:0' id='s-m1'><reaction>👍</reaction></reactions>"),
+                stanza("c0", from: "alice", "<body>Mine, fixed</body><replace xmlns='urn:xmpp:message-correct:0' id='own'/>")
+            ], beforeDisconnectOf: harness)
+
+            let stored = try await harness.transcripts.fetchMessages(for: chat.id, before: nil, limit: 10)
+            let received = stored.filter { !$0.isOutgoing }.sorted { ($0.serverID ?? "") < ($1.serverID ?? "") }
+            #expect(received.map(\.serverID) == ["s-m1", "s-m2", "s-m3"])
+            #expect(received.map(\.isRetracted) == [false, true, true])
+            #expect(received.first?.shownReactions.map(\.emoji) == ["👍"])
+            #expect(stored.first(where: \.isOutgoing)?.body == "Mine, fixed")
+        }
+
+        @Test func `the echo of an own correction in line at a disconnect leaves the text of the one sent after it`() async throws {
+            let (harness, chat) = try await joinedHarness()
+            let original = ChatMessage(
+                id: UUID(), conversationID: chat.id, stanzaID: "own", fromJID: room.description, body: "Helo", timestamp: Date(), isOutgoing: true,
+                isDelivered: false, isEdited: false, type: "groupchat"
+            )
+            await harness.transcripts.addMessage(original)
+            for text in ["First", "Second"] {
+                try await harness.environment.chatService.sendCorrection(of: original, newBody: text, in: chat, accountID: harness.accountID)
+            }
+            let sent = try #require(await harness.transport.waitForSent { $0.contains("<body>First</body>") })
+            let id = try #require(extractIQID(from: sent))
+
+            try await receive([
+                stanza("m1", "<body>held</body>"),
+                stanza(id, from: "alice", "<body>First</body><replace xmlns='urn:xmpp:message-correct:0' id='own'/>")
+            ], beforeDisconnectOf: harness)
+
+            #expect(try await harness.transcripts.findMessage(id: original.id, conversationID: chat.id)?.body == "Second")
+            #expect(await harness.transcripts.amendments.count == 2)
+        }
+
+        @Test func `an encrypted carbon in line at a disconnect is stored decrypted`() async throws {
+            let harness = try await EncryptedSendHarness.connect()
+            let carbon = try await ForwardedMessage(message: harness.sentByBob("hello", id: "b1"), timestamp: nil)
+            let peer = try #require(carbon.message.from?.bareJID)
+            let release = AsyncSemaphore()
+            let chatService = harness.chatService
+            chatService.holdArrivals(from: peer, accountID: harness.accountID, until: release)
+            let receiving = Task { await chatService.handleEvent(.messageCarbonReceived(carbon), accountID: harness.accountID) }
+            await Task { @MainActor in }.value
+
+            await harness.accountService.disconnect(accountID: harness.accountID)
+            await release.signal()
+            await receiving.value
+
+            #expect(await harness.transcripts.messages.map(\.body) == ["hello"])
+        }
+
+        @Test func `a message still in line once the account's removal disconnected it never begins`() async throws {
+            let harness = await ActionHarness()
+            let chatService = harness.environment.chatService
+            let release = AsyncSemaphore()
+            var hasBegun = false
+            chatService.holdArrivals(from: room, accountID: harness.accountID, until: release)
+            _ = chatService.takeUpArrival(from: room, accountID: harness.accountID) {
+                hasBegun = true
+                return nil
+            }
+
+            let ending = Task { await chatService.endQueuedOperations(accountID: harness.accountID) }
+            try await eventually { chatService.chatQueues.isEmpty }
+            await release.signal()
+            await ending.value
+
+            #expect(!hasBegun)
         }
     }
 

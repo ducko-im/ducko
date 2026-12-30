@@ -18,7 +18,7 @@ extension MUCModule {
            let newBody = message.body {
             recordActivity(in: roomJID)?.emitEvent(.messageCorrected(
                 originalID: originalID, newBody: newBody, replyFallbackRange: message.replyFallbackRange(in: newBody), from: from, messageType: .groupchat,
-                roomAuthor: roomAuthor(of: message, in: roomJID)
+                message: message, roomAuthor: roomAuthor(of: message, in: roomJID)
             ))
             return true
         }
@@ -49,10 +49,10 @@ extension MUCModule {
             }
             let moderator = moderated.attribute("by") ?? from.description
             let reason = retract.child(named: "reason")?.textContent
-            context?.emitEvent(.messageModerated(originalID: originalID, moderator: moderator, room: roomJID, reason: reason))
+            context?.emitEvent(.messageModerated(originalID: originalID, moderator: moderator, room: roomJID, reason: reason, message: message))
         } else if let originalID = retract.attribute("id") {
             context?.emitEvent(.messageRetracted(
-                originalID: originalID, from: from, messageType: .groupchat, roomAuthor: roomAuthor(of: message, in: roomJID)
+                originalID: originalID, from: from, messageType: .groupchat, message: message, roomAuthor: roomAuthor(of: message, in: roomJID)
             ))
         }
     }

@@ -62,8 +62,29 @@ struct StoredArrival {
     var marker: Task<Void, Never>?
 }
 
+/// A message that was taken up, stored or not. Its displayed marker goes out first. Then it draws attention, unless it
+/// `isQuiet`.
+struct ArrivalAnnouncement {
+    let arrival: StoredArrival
+    let conversation: Conversation
+    let isQuiet: Bool
+}
+
 /// Storing messages that arrive, counting them and moving the read position, each in one operation of its chat's queue.
 extension ChatService {
+    /// Takes up what arrived live from `peer` once all that arrived from there before is stored. `store` returns the message
+    /// to announce, which happens after its turn, since the marker goes over the network. Call it before the first wait, so
+    /// the turns follow the order of arrival. The returned task ends once the message is announced.
+    func takeUpArrival(
+        from peer: BareJID, accountID: UUID, _ store: @escaping @MainActor () async -> ArrivalAnnouncement?
+    ) -> Task<Void, Never> {
+        let arrival = enqueueOperation(on: .arrivals(ArrivalPeer(accountID: accountID, jid: peer)), accountID: accountID, store)
+        return Task {
+            guard let announcement = try? await arrival.value ?? nil else { return }
+            await announce(announcement)
+        }
+    }
+
     /// The row a plaintext message is stored as, its body filtered.
     func transcriptRow(for arrival: PlaintextArrival, in conversation: Conversation, accountID: UUID) async -> ChatMessage {
         let metadata = arrival.metadata
@@ -94,14 +115,21 @@ extension ChatService {
         )
     }
 
-    /// Files a live plaintext message in `conversation` unless `isStored` finds a copy of it there, and draws attention
-    /// to it unless it is a room's join history, `isReplayed`, or the user's own message from another device. `didStore`
-    /// runs once it is stored. It can count as unread only when `counts`. `isHeld` tells that the account's server kept it
-    /// while the user was away.
-    func receiveMessage(
+    /// Files `message` in `conversation` and draws attention to it, for one that does not arrive as a message, such as a
+    /// file sent directly.
+    func receiveMessage(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) async {
+        guard let announcement = await storeReceivedMessage(message, in: conversation, accountID: accountID) else { return }
+        await announce(announcement)
+    }
+
+    /// Files a live plaintext message in `conversation` unless `isStored` finds a copy of it there, and returns it to be
+    /// announced, quietly for a room's join history, `isReplayed`, and for the user's own message from another device.
+    /// `didStore` runs once it is stored. It can count as unread only when `counts`. `isHeld` tells that the account's server
+    /// kept it while the user was away. One that could not be stored is announced too.
+    func storeReceivedMessage(
         _ message: ChatMessage, in conversation: Conversation, accountID: UUID, isReplayed: Bool = false, isHeld: Bool = false, counts: Bool = true,
         didStore: @escaping @MainActor () -> Void = {}, unlessStored isStored: @escaping @MainActor () async -> Bool = { false }
-    ) async {
+    ) async -> ArrivalAnnouncement? {
         let handling = ArrivalHandling(source: .live, counts: counts, isReplayed: isReplayed, isHeld: isHeld)
         let isQuiet = isReplayed || message.isOutgoing
         do {
@@ -111,22 +139,20 @@ extension ChatService {
                 didStore()
                 return StoredArrival(message: message)
             }
-            guard let arrival else { return }
-            await announce(arrival, in: conversation, isQuiet: isQuiet)
+            return arrival.map { ArrivalAnnouncement(arrival: $0, conversation: conversation, isQuiet: isQuiet) }
         } catch {
             log.warning("Could not store a message")
             log.debug("Could not store a message: \(error)")
-            guard !isQuiet else { return }
-            onIncomingMessage?(message, current(conversation))
+            return ArrivalAnnouncement(arrival: StoredArrival(message: message), conversation: conversation, isQuiet: isQuiet)
         }
     }
 
-    /// Waits for the displayed marker of `arrival` to go out, then draws attention to it unless it `isQuiet`.
-    func announce(_ arrival: StoredArrival, in conversation: Conversation, isQuiet: Bool) async {
-        await arrival.marker?.value
-        guard !isQuiet else { return }
+    /// Waits for the displayed marker of the message to go out, then draws attention to it unless it is quiet.
+    private func announce(_ announcement: ArrivalAnnouncement) async {
+        await announcement.arrival.marker?.value
+        guard !announcement.isQuiet else { return }
         // Read again, so a mute that completed while the message was stored keeps it quiet.
-        onIncomingMessage?(arrival.message, current(conversation))
+        onIncomingMessage?(announcement.arrival.message, current(announcement.conversation))
     }
 
     /// Takes up `message` on `conversation`'s queue. `store` looks for a copy of it and stores it, returning nil when

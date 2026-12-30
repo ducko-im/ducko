@@ -28,6 +28,23 @@ struct ChatServiceArchiveAmendmentTests {
 
     @Test
     @MainActor
+    func `Reading the same archive twice adds no amendment`() async throws {
+        let harness = try await ArchiveHarness.connect()
+        var answered: Set<String> = []
+        for _ in 0 ..< 2 {
+            let fetch = harness.fetchHistory()
+            try await harness.answerNextQuery(
+                with: [.original("m1", serverID: "R1", body: "helo", at: "10:00:00"), .correction("m2", of: "m1", body: "hello", at: "10:01:00")],
+                complete: true, answered: &answered
+            )
+            _ = try await fetch.value
+        }
+        #expect(await harness.transcripts.amendments.map(\.amendment.action) == [.edit])
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    @Test
+    @MainActor
     func `A correction on the newest page is applied once the pages back reach its message`() async throws {
         let harness = try await ArchiveHarness.connect()
         let fetch = harness.fetchHistory()
@@ -59,7 +76,7 @@ struct ChatServiceArchiveAmendmentTests {
             let bob = try JID.full(#require(FullJID(bareJID: roomJID, resourcePart: "bob")))
             let author = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-bob")
             await harness.chatService.handleEvent(
-                .messageCorrected(originalID: "m1", newBody: "hello at last", replyFallbackRange: nil, from: bob, messageType: .groupchat, roomAuthor: author),
+                .correction(originalID: "m1", newBody: "hello at last", replyFallbackRange: nil, from: bob, messageType: .groupchat, roomAuthor: author),
                 accountID: harness.accountID
             )
         }

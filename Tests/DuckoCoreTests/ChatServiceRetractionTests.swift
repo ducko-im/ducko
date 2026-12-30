@@ -49,7 +49,7 @@ enum ChatServiceRetractionTests {
 
             let from = try #require(JID.parse("contact@example.com/res"))
             await service.handleEvent(
-                .messageRetracted(originalID: "msg-to-retract", from: from, messageType: .chat),
+                .retraction(originalID: "msg-to-retract", from: from, messageType: .chat),
                 accountID: testAccountID
             )
 
@@ -148,7 +148,7 @@ enum ChatServiceRetractionTests {
             await transcripts.addMessage(message)
 
             await service.handleEvent(
-                .messageModerated(
+                .moderation(
                     originalID: "server-stanza-id",
                     moderator: "admin",
                     room: roomJID,
@@ -177,12 +177,50 @@ enum ChatServiceRetractionTests {
             await store.addConversation(privateChat)
             await transcripts.addMessage(ConversationKind.room.message(in: room, stanzaID: "m1", serverID: "srv-1", body: "Spam", isOutgoing: false))
 
-            await service.handleEvent(.messageModerated(originalID: "srv-1", moderator: "admin", room: roomJID, reason: nil), accountID: testAccountID)
+            await service.handleEvent(.moderation(originalID: "srv-1", moderator: "admin", room: roomJID, reason: nil), accountID: testAccountID)
 
             let messages = try await transcripts.fetchMessages(for: room.id, before: nil, limit: 50)
             #expect(messages.map(\.isRetracted) == [true])
             #expect(await transcripts.amendments.allSatisfy { $0.conversationID == room.id })
         }
+    }
+
+    /// The time a trusted delay names is when it was retracted.
+    @Test(arguments: ConversationKind.allCases, [false, true])
+    @MainActor
+    static func `a replayed or held retraction or moderation shows the stamped time`(kind: ConversationKind, isModeration: Bool) async throws {
+        guard kind == .room || !isModeration else { return }
+        let account = try Account(id: testAccountID, jid: #require(BareJID.parse(testJIDString)), isEnabled: true, connectOnLaunch: false, createdAt: Date())
+        let store = makeStore()
+        await store.addAccount(account)
+        let transcripts = makeTranscripts()
+        let accountService = makeAccountService(store: store)
+        try await accountService.loadAccounts()
+        let service = makeChatService(store: store, transcripts: transcripts)
+        service.setAccountService(accountService)
+        let conversation = kind.conversation(accountID: testAccountID)
+        await store.addConversation(conversation)
+        await store.addConversation(ConversationKind.room.conversation(accountID: testAccountID))
+        let author = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-bob")
+        var message = kind.message(in: conversation, stanzaID: "m1", serverID: "m1", body: "Spam", isOutgoing: false)
+        message.roomSender = kind == .contact ? nil : RoomSenderIdentity(author)
+        await transcripts.addMessage(message)
+        if kind == .room { await service.confirmJoin(of: roomJID, accountID: testAccountID) }
+        let stamper = kind == .room ? roomJID.description : "example.com"
+        let delay = DuckoXMPP.XMLElement(name: "delay", namespace: XMPPNamespaces.delay, attributes: ["from": stamper, "stamp": "2026-03-01T10:00:00Z"])
+
+        let event: XMPPEvent = if isModeration {
+            .moderation(originalID: "m1", moderator: "admin", room: roomJID, besides: [delay])
+        } else {
+            try .retraction(
+                originalID: "m1", from: #require(JID.parse(kind == .contact ? "\(contactJID)/phone" : "\(roomJID)/bob")),
+                messageType: kind == .room ? .groupchat : .chat, roomAuthor: kind == .contact ? nil : author, besides: [delay]
+            )
+        }
+        await service.handleEvent(event, accountID: testAccountID)
+
+        let stored = try await transcripts.findMessage(id: message.id, conversationID: conversation.id)
+        #expect(stored?.retractedAt == Date(timeIntervalSince1970: 1_772_359_200))
     }
 
     /// A chat of three messages from someone else.
@@ -220,9 +258,9 @@ enum ChatServiceRetractionTests {
         /// Has the message `index`, counted from 1, taken back by the contact, or in a room by a moderator.
         private func retract(_ index: Int, in kind: ConversationKind) async throws {
             let event: XMPPEvent = if kind == .room {
-                .messageModerated(originalID: "srv-\(index)", moderator: "admin", room: roomJID, reason: nil)
+                .moderation(originalID: "srv-\(index)", moderator: "admin", room: roomJID, reason: nil)
             } else {
-                try .messageRetracted(originalID: "m\(index)", from: #require(JID.parse("\(contactJID)/phone")), messageType: .chat)
+                try .retraction(originalID: "m\(index)", from: #require(JID.parse("\(contactJID)/phone")), messageType: .chat)
             }
             await service.handleEvent(event, accountID: testAccountID)
         }

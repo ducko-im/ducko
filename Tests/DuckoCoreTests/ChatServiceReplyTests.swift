@@ -141,13 +141,8 @@ extension ChatServiceReplyTests {
         @Test(arguments: ConversationKind.allCases)
         @MainActor
         func `A reply sent in the clear to an encrypted message carries no quote of it`(kind: ConversationKind) async throws {
-            let harness = try await makeFilterHarness(modules: [ChatModule(), MUCModule()], filters: [])
-            let conversation = kind.conversation(accountID: harness.accountID)
-            try await harness.store.upsertConversation(conversation)
+            let (harness, conversation) = try await kind.connected()
             let quoted = kind.message(in: conversation, stanzaID: "q1", serverID: "t1", body: "secret", isOutgoing: false, isEncrypted: true)
-            if kind == .room {
-                await harness.chatService.confirmJoin(of: conversation.jid, accountID: harness.accountID)
-            }
 
             try await harness.chatService.sendMessage("ok", in: conversation, replyingTo: quoted, accountID: harness.accountID)
 
@@ -160,6 +155,49 @@ extension ChatServiceReplyTests {
             #expect(stored.body == "ok")
             #expect(stored.replyToID == quoted.replyReference)
 
+            await harness.accountService.disconnect(accountID: harness.accountID)
+        }
+    }
+}
+
+extension ChatServiceReplyTests {
+    struct ChangedSince {
+        enum Change: CaseIterable {
+            case retracted, corrected, correctedEncrypted
+        }
+
+        /// The change still waits in line as the reply is sent.
+        @Test(arguments: ConversationKind.allCases, Change.allCases)
+        @MainActor
+        func `A reply answers the message as it is stored by then`(kind: ConversationKind, change: Change) async throws {
+            let (harness, conversation) = try await kind.connected()
+            let quoted = kind.message(in: conversation, stanzaID: "q1", serverID: "t1", body: "helo", isOutgoing: false)
+            await harness.transcripts.addMessage(quoted)
+            let release = AsyncSemaphore()
+            harness.chatService.holdArrivals(from: conversation.jid, accountID: harness.accountID, until: release) {
+                let amendment = TranscriptAmendment(
+                    action: change == .retracted ? .retract : .edit, targetMessageID: quoted.id, body: "hello", isEncrypted: change == .correctedEncrypted
+                )
+                try await harness.transcripts.appendAmendment(amendment, conversationID: conversation.id)
+            }
+
+            let sending = Task {
+                try await harness.chatService.sendMessage("ok", in: conversation, replyingTo: quoted, accountID: harness.accountID)
+            }
+            await Task { @MainActor in }.value
+            await release.signal()
+            let result = await sending.result
+
+            let sent = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }.filter { $0.hasPrefix("<message") }
+            if change == .retracted {
+                let error = #expect(throws: ChatService.ChatServiceError.self) { try result.get() }
+                let isRetracted = if case .messageRetracted? = error { true } else { false }
+                #expect(isRetracted)
+                #expect(sent.isEmpty)
+            } else {
+                #expect(sent.count == 1)
+                #expect(sent.first?.contains(change == .corrected ? "<body>&gt; hello\nok</body>" : "<body>ok</body>") == true)
+            }
             await harness.accountService.disconnect(accountID: harness.accountID)
         }
     }
@@ -215,7 +253,7 @@ extension ChatServiceReplyTests {
 
             let from = try #require(JID.parse("contact@example.com/res"))
             await service.handleEvent(
-                .messageCorrected(originalID: "r1", newBody: newBody, replyFallbackRange: replyFallbackRange, from: from, messageType: .chat),
+                .correction(originalID: "r1", newBody: newBody, replyFallbackRange: replyFallbackRange, from: from, messageType: .chat),
                 accountID: testAccountID
             )
 

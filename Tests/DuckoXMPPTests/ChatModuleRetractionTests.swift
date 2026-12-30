@@ -61,7 +61,7 @@ enum ChatModuleRetractionTests {
             """)
 
             let events = try await eventsTask.value
-            guard case let .messageRetracted(originalID, from, messageType, _) = events.last else {
+            guard case let .messageRetracted(originalID, from, messageType, _, _) = events.last else {
                 throw XMPPClientError.unexpectedStreamState("Expected messageRetracted")
             }
             #expect(originalID == "orig-msg-1")
@@ -140,7 +140,7 @@ enum ChatModuleRetractionTests {
             """)
 
             let events = try await eventsTask.value
-            guard case let .messageRetracted(originalID, from, messageType, _) = events.last else {
+            guard case let .messageRetracted(originalID, from, messageType, _, _) = events.last else {
                 throw XMPPClientError.unexpectedStreamState("Expected messageRetracted")
             }
             #expect(originalID == "orig-gc-1")
@@ -193,7 +193,7 @@ enum ChatModuleRetractionTests {
             """)
 
             let events = try await eventsTask.value
-            guard case let .messageModerated(originalID, moderator, room, reason) = events.last else {
+            guard case let .messageModerated(originalID, moderator, room, reason, _) = events.last else {
                 throw XMPPClientError.unexpectedStreamState("Expected messageModerated")
             }
             #expect(originalID == "stanza-id-1")

@@ -38,4 +38,9 @@ extension AccountService {
     func capsModule(for accountID: UUID) -> CapsModule? {
         connectionResources[accountID]?.caps
     }
+
+    /// The OMEMO module of the client `client(for:)` returns, connected or not yet, as `roomModule(for:)` explains.
+    func omemoModule(for accountID: UUID) -> OMEMOModule? {
+        connectionResources[accountID]?.omemo
+    }
 }

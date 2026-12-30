@@ -102,6 +102,8 @@ extension ChatService {
         case let .decrypted(message, _, isUntrusted):
             (decrypted, isFromUntrustedDevice) = (message, isUntrusted)
         case .alreadyRead:
+            // It can have come live and still wait to be stored. Without its row, the archive's id would be lost.
+            await waitForArrivals(from: conversation.jid, accountID: accountID)
             _ = try await enqueueOperation(in: conversation.id, accountID: accountID) { [self, entry] in
                 try await recordArchiveID(onCopyOf: entry, in: conversation)
             }.value
@@ -167,7 +169,7 @@ extension ChatService {
             return .duplicate
         }
         if message.isUndecryptable, entry.meta.isOutgoing,
-           await omemoService?.isSentByThisDevice(entry.forwarded.message, accountID: accountID) == true {
+           omemoService?.isSentByThisDevice(entry.forwarded.message, accountID: accountID) == true {
             return .duplicate
         }
         return try await transcripts.storeEncryptedMessage(message, fromArchive: true)

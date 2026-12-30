@@ -134,8 +134,8 @@ private struct JoinedRoom {
     func amend(_ originalID: String, isRetraction: Bool, with stanza: XMPPMessage) async throws {
         let from = try #require(stanza.from)
         let event: XMPPEvent = isRetraction
-            ? .messageRetracted(originalID: "R-\(originalID)", from: from, messageType: .groupchat, roomAuthor: author(of: stanza))
-            : .messageCorrected(originalID: originalID, newBody: "Fixed", replyFallbackRange: nil, from: from, messageType: .groupchat, roomAuthor: author(of: stanza))
+            ? .retraction(originalID: "R-\(originalID)", from: from, messageType: .groupchat, roomAuthor: author(of: stanza))
+            : .correction(originalID: originalID, newBody: "Fixed", replyFallbackRange: nil, from: from, messageType: .groupchat, roomAuthor: author(of: stanza))
         await chatService.handleEvent(event, accountID: accountID)
     }
 
@@ -391,8 +391,8 @@ enum ChatServiceRoomAuthorTests {
 
             await service.handleEvent(
                 isRetraction
-                    ? .messageRetracted(originalID: "R-m1", from: bob, messageType: .groupchat, roomAuthor: author)
-                    : .messageCorrected(originalID: "m1", newBody: "Fixed", replyFallbackRange: nil, from: bob, messageType: .groupchat, roomAuthor: author),
+                    ? .retraction(originalID: "R-m1", from: bob, messageType: .groupchat, roomAuthor: author)
+                    : .correction(originalID: "m1", newBody: "Fixed", replyFallbackRange: nil, from: bob, messageType: .groupchat, roomAuthor: author),
                 accountID: accountID
             )
 

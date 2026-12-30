@@ -25,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep Do Not Disturb and Extended Away while you are away from the Mac, instead of switching to Away
 - Show a contact's status from the right account in their info when two of your accounts have them
 - Break a long address in a notice at a dot or the @ instead of in the middle of a name
+- Apply edits, retractions, and reactions that arrive right after the message they belong to
+- Show messages that arrive in quick succession in the order they were sent
+- Show when a message was really edited or retracted, instead of when you joined the room or came online
+- Quote the corrected text when a message is edited while you write a reply to it, and don't send a reply to a retracted one
+- Show the lock on a message once its text was edited encrypted, and encrypt your own next edit of it
 
 ## [0.26.0] - 2026-12-29
 

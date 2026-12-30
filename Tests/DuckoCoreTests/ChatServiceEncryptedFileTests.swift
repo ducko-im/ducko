@@ -116,10 +116,11 @@ struct ChatServiceEncryptedFileTests {
 
         #expect(corrected.body == hiddenLink)
         #expect(corrected.attachments.isEmpty)
-        guard case let .messageCorrected(_, newBody, _, _, _, _)? = reported.first else {
+        guard case let .messageCorrected(_, newBody, _, _, _, message, _)? = reported.first else {
             Issue.record("Reported \(reported)")
             return
         }
         #expect(newBody == hiddenLink)
+        #expect(!message.element.xmlString.contains(secret))
     }
 }

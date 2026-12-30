@@ -30,7 +30,7 @@ struct ChatServiceArchiveDecryptionTests {
         if cameLive {
             let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
             let outcome = try #require(module.receiveForwardedMessage(message))
-            await harness.omemoService.handleEvent(
+            await harness.chatService.handleEvent(
                 .omemoEncryptedMessageReceived(message: message, outcome: outcome, roomAuthor: nil), accountID: harness.accountID
             )
             try #require(try await harness.transcripts.fetchMessages(for: chat.id, before: nil, limit: 10).first?.isUndecryptable == true)
@@ -506,7 +506,7 @@ struct ChatServiceArchiveDecryptionTests {
             try #require(try await harness.storedMessage(archiveID: "A1", in: contact)?.isFromUntrustedDevice == false)
             let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
             let outcome = try #require(module.receiveForwardedMessage(amendment))
-            await harness.omemoService.handleEvent(
+            await harness.chatService.handleEvent(
                 .omemoEncryptedMessageReceived(message: amendment, outcome: outcome, roomAuthor: nil), accountID: harness.accountID
             )
         }
@@ -581,7 +581,7 @@ struct ChatServiceArchiveDecryptionTests {
         let message = try await bob.message([bodyElement("hi")], id: "m1", time: Date().formatted(.iso8601))
         let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
         let outcome = try #require(module.receiveForwardedMessage(message))
-        await harness.omemoService.handleEvent(
+        await harness.chatService.handleEvent(
             .omemoEncryptedMessageReceived(message: message, outcome: outcome, roomAuthor: nil), accountID: harness.accountID
         )
         try #require(try await harness.storedMessages(in: contact).map(\.serverID) == [nil])

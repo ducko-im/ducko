@@ -90,6 +90,7 @@ struct ChatServiceEncryptedIngestTests {
         self.service = OMEMOService(omemoStore: MockOMEMOStore())
         service.setAccountService(accountService)
         service.setChatService(chatService)
+        chatService.setOMEMOService(service)
         let notified = notified
         chatService.onIncomingMessage = { message, _ in
             notified.calls += 1
@@ -102,7 +103,7 @@ struct ChatServiceEncryptedIngestTests {
     private func receive(
         _ stanza: XMPPMessage, body: String?, elements: [DuckoXMPP.XMLElement] = [], roomAuthor: RoomAuthorIdentity? = nil
     ) async {
-        await service.handleEvent(encryptedMessageEvent(stanza, body: body, elements: elements, roomAuthor: roomAuthor), accountID: accountID)
+        await chatService.handleEvent(encryptedMessageEvent(stanza, body: body, elements: elements, roomAuthor: roomAuthor), accountID: accountID)
     }
 
     private func storedConversation() async throws -> Conversation {

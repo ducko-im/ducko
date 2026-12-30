@@ -387,11 +387,14 @@ struct ChatServiceAnsweredElsewhereTests {
                 stanza, content: EncryptedContent(encryptedOutcome(of: stanza, body: "Yes")), origin: .live, roomAuthor: author, accountID: chat.accountID
             )
         }
-        let sender = try AmendmentSender(from: #require(JID.parse("\(roomJID)/me")), roomAuthor: author)
+        var correction = roomMessage(id: "own-2", originID: "own-2", body: "No")
+        correction.element.addChild(DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": "own-1"]))
+        let amendment = try #require(MessageAmendment(
+            correction, timestamp: Date(), roomAuthor: author, in: chat.conversation, isDecrypted: route == .encrypted
+        ))
 
-        await chat.service.applyCorrection(
-            originalID: "own-1", newBody: "No", by: sender, in: chat.conversation, accountID: chat.accountID, isDecrypted: route == .encrypted
-        )
+        let facts = chat.service.sessionFacts(for: chat.conversation.jid, accountID: chat.accountID)
+        _ = await chat.service.apply(amendment, in: chat.conversation, facts: facts)
 
         #expect(try await chat.messages().filter(\.isOutgoing).map(\.body) == ["No"])
         #expect(await chat.transcripts.amendments.last?.amendment.targetStanzaID == ids.messageID)
@@ -517,9 +520,9 @@ struct ChatServiceAnsweredElsewhereTests {
         }
 
         let archived = Task { try await chat.readArchive(roomMessage(id: "own-1", originID: "own-1"), archiveID: "arch-1", sentIn: -10) }
-        try await eventually { chat.service.conversationQueues[chat.conversation.id]?.pending == 2 }
+        try await eventually { chat.service.chatQueues[.conversation(chat.conversation.id)]?.pending == 2 }
         let live = Task { await chat.service.handleEvent(roomEcho(id: "own-1", originID: "own-1", serverID: "live-1"), accountID: chat.accountID) }
-        try await eventually { chat.service.conversationQueues[chat.conversation.id]?.pending == 3 }
+        try await eventually { chat.service.chatQueues[.conversation(chat.conversation.id)]?.pending == 3 }
         release.finish()
         try await archived.value
         await live.value
@@ -555,9 +558,11 @@ struct ChatServiceAnsweredElsewhereTests {
                 .roomMessageReceived(roomMessage(id: id, originID: "own-1", body: line), author: author), accountID: chat.accountID
             )
         }
-        let sender = try AmendmentSender(from: #require(JID.parse("\(roomJID)/me")), roomAuthor: author)
+        let sender = try #require(JID.parse("\(roomJID)/me"))
 
-        await chat.service.applyCorrection(originalID: "own-1", newBody: "No", by: sender, in: chat.conversation, accountID: chat.accountID)
+        await chat.service.handleEvent(
+            .correction(originalID: "own-1", newBody: "No", from: sender, messageType: .groupchat, roomAuthor: author), accountID: chat.accountID
+        )
 
         #expect(try await chat.messages().filter(\.isOutgoing).map(\.body) == ["No", "Tomorrow"])
     }

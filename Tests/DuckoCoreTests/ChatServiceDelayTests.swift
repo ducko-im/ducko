@@ -21,6 +21,8 @@ struct ChatServiceDelayTests {
     /// Held here, since the chat service holds it weakly.
     private let accountService: AccountService
     private let chatService: ChatService
+    private let omemoStore = MockOMEMOStore()
+    private let omemoService: OMEMOService
     private let accountID: UUID
     private let notified = Counter()
 
@@ -35,6 +37,10 @@ struct ChatServiceDelayTests {
         try await accountService.loadAccounts()
         self.chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
         chatService.setAccountService(accountService)
+        self.omemoService = OMEMOService(omemoStore: omemoStore)
+        omemoService.setAccountService(accountService)
+        omemoService.setChatService(chatService)
+        chatService.setOMEMOService(omemoService)
         let notified = notified
         chatService.onIncomingMessage = { _, _ in notified.calls += 1 }
         self.accountID = account.id
@@ -133,10 +139,6 @@ struct ChatServiceDelayTests {
 
     /// The device's trust is looked up before the message is filed, and the subject that ends the history can come first.
     @Test func `encrypted join history keeps its sent time and stays quiet when the subject arrives while its device's trust is looked up`() async throws {
-        let omemoStore = MockOMEMOStore()
-        let omemoService = OMEMOService(omemoStore: omemoStore)
-        omemoService.setAccountService(accountService)
-        omemoService.setChatService(chatService)
         let occupancy = RoomOccupancy(nickname: "me", occupants: [], subject: nil)
         await chatService.handleEvent(.roomJoined(room: Self.room, occupancy: occupancy, isNewlyCreated: false), accountID: accountID)
         var stanza = try Self.roomMessage("history", stampedBy: Self.room.description)
@@ -148,7 +150,7 @@ struct ChatServiceDelayTests {
         }
 
         let accountID = accountID
-        let receiving = Task { await omemoService.handleEvent(encryptedMessageEvent(stanza, body: "history"), accountID: accountID) }
+        let receiving = Task { await chatService.handleEvent(encryptedMessageEvent(stanza, body: "history"), accountID: accountID) }
         await entered.wait()
         await chatService.handleEvent(.roomSubjectChanged(room: Self.room, subject: "topic", setter: nil), accountID: accountID)
         await release.signal()

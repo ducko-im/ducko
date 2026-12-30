@@ -112,9 +112,34 @@ struct ChatServiceEncryptedSendTests {
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
-    /// Ducko only applies the correction of an encrypted message when it is encrypted too.
+    /// The message then counts as encrypted, so its next change cannot go out in the clear either.
     @Test(arguments: [false, true])
-    func `the correction of an encrypted message is encrypted with encryption switched off`(inRoom: Bool) async throws {
+    func `an encrypted correction of a message sent in the clear marks it encrypted and keeps its file and reply`(inRoom: Bool) async throws {
+        let harness = try await EncryptedSendHarness.connect()
+        let chat = try #require(harness.chatService.openConversations.first { $0.jid == (inRoom ? room : contact) })
+        let file = Attachment(id: UUID(), url: "https://upload.example.com/photo.png", fileName: "photo.png")
+        let original = ChatMessage(
+            id: UUID(), conversationID: chat.id, stanzaID: "m1", serverID: inRoom ? "t1" : nil, fromJID: inRoom ? "me" : contact.description,
+            body: "Look", timestamp: Date(), isOutgoing: true, isDelivered: false, isEdited: false, type: inRoom ? "groupchat" : "chat",
+            replyToID: "q1", replyToJID: contact.description, attachments: [file]
+        )
+        await harness.transcripts.addMessage(original)
+        if inRoom { await harness.chatService.confirmJoin(of: room, accountID: harness.accountID) }
+
+        try await harness.chatService.sendCorrection(of: original, newBody: "Look here", in: chat, accountID: harness.accountID)
+
+        let stored = try #require(try await harness.transcripts.findMessage(id: original.id, conversationID: chat.id))
+        #expect(stored.isEncrypted)
+        #expect(stored.attachments.map(\.id) == [file.id])
+        #expect(stored.replyToID == "q1")
+        #expect(stored.replyToJID == contact.description)
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// Ducko only applies the correction of an encrypted message when it is encrypted too. An editor opened before another
+    /// device encrypted it holds an older copy.
+    @Test(arguments: [false, true], [false, true])
+    func `the correction of an encrypted message is encrypted with encryption switched off`(inRoom: Bool, isCopyOlder: Bool) async throws {
         let harness = try await EncryptedSendHarness.connect(encryptionEnabled: false)
         let chat = try #require(harness.chatService.openConversations.first { $0.jid == (inRoom ? room : contact) })
         let original = ChatMessage(
@@ -127,7 +152,10 @@ struct ChatServiceEncryptedSendTests {
             await harness.chatService.confirmJoin(of: room, accountID: harness.accountID)
         }
 
-        try await harness.chatService.sendCorrection(of: original, newBody: "fixed", in: chat, accountID: harness.accountID)
+        var copy = original
+        copy.isEncrypted = !isCopyOlder
+
+        try await harness.chatService.sendCorrection(of: copy, newBody: "fixed", in: chat, accountID: harness.accountID)
 
         let xml = try #require(await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }.last { $0.hasPrefix("<message") })
         let sent = try parsed(xml)

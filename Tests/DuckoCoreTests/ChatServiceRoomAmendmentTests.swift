@@ -177,10 +177,10 @@ enum ChatServiceRoomAmendmentTests {
             let service = fixture.makeChatService()
 
             // Retracting by the message's own id finds nothing: in a room only the stanza-id names it.
-            await service.handleEvent(.messageRetracted(originalID: "bob-1", from: occupantJID, messageType: .groupchat, roomAuthor: bobAuthor), accountID: accountID)
+            await service.handleEvent(.retraction(originalID: "bob-1", from: occupantJID, messageType: .groupchat, roomAuthor: bobAuthor), accountID: accountID)
             #expect(try await fixture.message(fixture.roomMessage.id, in: fixture.room)?.isRetracted == false)
 
-            await service.handleEvent(.messageRetracted(originalID: "t1", from: occupantJID, messageType: .groupchat, roomAuthor: bobAuthor), accountID: accountID)
+            await service.handleEvent(.retraction(originalID: "t1", from: occupantJID, messageType: .groupchat, roomAuthor: bobAuthor), accountID: accountID)
 
             #expect(try await fixture.message(fixture.roomMessage.id, in: fixture.room)?.isRetracted == true)
             #expect(try await fixture.message(fixture.privateMessage.id, in: fixture.privateChat)?.isRetracted == false)
@@ -196,7 +196,7 @@ enum ChatServiceRoomAmendmentTests {
             let service = fixture.makeChatService()
 
             await service.handleEvent(
-                .messageCorrected(
+                .correction(
                     originalID: "t1", newBody: "Corrected in private", replyFallbackRange: nil, from: occupantJID, messageType: .chat, roomAuthor: bobAuthor
                 ),
                 accountID: accountID
@@ -204,7 +204,7 @@ enum ChatServiceRoomAmendmentTests {
             #expect(try await fixture.message(fixture.privateMessage.id, in: fixture.privateChat)?.body == "Corrected in private")
             #expect(try await fixture.message(fixture.roomMessage.id, in: fixture.room)?.body == "In the room")
 
-            await service.handleEvent(.messageRetracted(originalID: "t1", from: occupantJID, messageType: .chat, roomAuthor: bobAuthor), accountID: accountID)
+            await service.handleEvent(.retraction(originalID: "t1", from: occupantJID, messageType: .chat, roomAuthor: bobAuthor), accountID: accountID)
             #expect(try await fixture.message(fixture.privateMessage.id, in: fixture.privateChat)?.isRetracted == true)
             #expect(try await fixture.message(fixture.roomMessage.id, in: fixture.room)?.isRetracted == false)
         }
@@ -228,7 +228,7 @@ enum ChatServiceRoomAmendmentTests {
             let service = fixture.makeChatService()
             let carol = try JID.full(#require(FullJID(bareJID: roomJID, resourcePart: "carol")))
 
-            await service.handleEvent(.messageRetracted(originalID: "t1", from: carol, messageType: .chat, roomAuthor: carolAuthor), accountID: accountID)
+            await service.handleEvent(.retraction(originalID: "t1", from: carol, messageType: .chat, roomAuthor: carolAuthor), accountID: accountID)
 
             #expect(try await fixture.message(carolsMessage.id, in: carolsChat)?.isRetracted == true)
             #expect(try await fixture.message(fixture.privateMessage.id, in: fixture.privateChat)?.isRetracted == false)

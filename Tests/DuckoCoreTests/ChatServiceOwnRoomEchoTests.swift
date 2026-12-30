@@ -196,7 +196,7 @@ struct ChatServiceOwnRoomEchoTests {
             // A fresh store knows the recorded stanza-id only from the files.
             let transcripts = coldIndex ? FileTranscriptStore(baseDirectory: directory) : echoTranscripts
             await room.makeChatService(transcripts: transcripts).handleEvent(
-                .messageModerated(originalID: "srv-1", moderator: "admin", room: testRoomJID, reason: nil),
+                .moderation(originalID: "srv-1", moderator: "admin", room: testRoomJID, reason: nil),
                 accountID: testAccountID
             )
 

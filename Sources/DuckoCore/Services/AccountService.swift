@@ -64,6 +64,7 @@ public final class AccountService {
         var disco: ServiceDiscoveryModule?
         var presence: PresenceModule?
         var caps: CapsModule?
+        var omemo: OMEMOModule?
         var resumeState: StreamResumeContext?
         var password: String?
         var eventTask: Task<Void, Never>?
@@ -280,6 +281,7 @@ public final class AccountService {
             connectionResources[accountID]?.disco = nil
             connectionResources[accountID]?.presence = nil
             connectionResources[accountID]?.caps = nil
+            connectionResources[accountID]?.omemo = nil
             connectionResources[accountID]?.eventTask = nil
             connectionResources[accountID]?.reconnectTask = nil
             connectionResources[accountID]?.retryDue = nil
@@ -696,6 +698,7 @@ public final class AccountService {
         let disco = await client.module(ofType: ServiceDiscoveryModule.self)
         let presence = await client.module(ofType: PresenceModule.self)
         let caps = await client.module(ofType: CapsModule.self)
+        let omemo = await client.module(ofType: OMEMOModule.self)
         guard !Task.isCancelled, connectionResources[accountID]?.attemptID == attemptID else { return false }
         connectionResources[accountID]?.client = client
         connectionResources[accountID]?.streamManagement = sm
@@ -703,6 +706,7 @@ public final class AccountService {
         connectionResources[accountID]?.disco = disco
         connectionResources[accountID]?.presence = presence
         connectionResources[accountID]?.caps = caps
+        connectionResources[accountID]?.omemo = omemo
         presence?.setAnnouncesIdleTime(sharesIdle?() ?? false)
         onRosterSessionStarted?(accountID, attemptID, client)
         startEventConsumption(for: accountID, client: client)

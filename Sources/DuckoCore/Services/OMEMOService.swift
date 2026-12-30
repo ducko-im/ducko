@@ -179,8 +179,6 @@ public final class OMEMOService {
         switch event {
         case let .omemoDeviceListReceived(jid, devices, _):
             await seedUndecidedTrust(for: jid, devices: devices, accountID: accountID)
-        case let .omemoEncryptedMessageReceived(message, outcome, roomAuthor):
-            await handleEncryptedMessageReceived(message, outcome: outcome, roomAuthor: roomAuthor, accountID: accountID)
         case let .omemoSessionEstablished(jid, deviceID, version, identityKey, consumedPreKeyID):
             await handleSessionEstablished(
                 jid: jid, deviceID: deviceID, version: version,
@@ -196,6 +194,9 @@ public final class OMEMOService {
             await schedulePreKeyMaintenance(accountID: accountID, consumedPreKeyID: nil)
         case .disconnected, .omemoSetupChanged:
             // `receiveSetupEvent` takes both in order.
+            break
+        case .omemoEncryptedMessageReceived:
+            // The chat service takes it up, in order with the plaintext ones.
             break
         case .authenticationFailed, .plainSignInRefused,
              .messageReceived, .presenceReceived, .iqReceived,

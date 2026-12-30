@@ -52,7 +52,7 @@ enum ChatServiceMUCCorrectionTests {
 
             let from = try #require(JID.parse("room@conference.example.com/alice"))
             await service.handleEvent(
-                .messageCorrected(
+                .correction(
                     originalID: "msg-original", newBody: "Corrected text", replyFallbackRange: nil, from: from, messageType: .groupchat, roomAuthor: aliceAuthor
                 ),
                 accountID: testAccountID
@@ -62,6 +62,33 @@ enum ChatServiceMUCCorrectionTests {
             #expect(messages[0].body == "Corrected text")
             #expect(messages[0].isEdited == true)
             #expect(messages[0].editedAt != nil)
+        }
+    }
+
+    struct JoinHistory {
+        /// The room replays it on every join, with the time it was made.
+        @Test
+        @MainActor
+        func `a correction the room replays twice is one record with the room's time, and a later live one follows it`() async throws {
+            let store = makeStore()
+            let transcripts = makeTranscripts()
+            let service = makeChatService(store: store, transcripts: transcripts)
+            let conversationID = await seedGroupchatMessage(store: store, transcripts: transcripts)
+            let from = try #require(JID.parse("\(roomJID)/alice"))
+            let delay = DuckoXMPP.XMLElement(name: "delay", namespace: XMPPNamespaces.delay, attributes: ["from": roomJID.description, "stamp": "2026-03-01T10:00:00Z"])
+            for _ in 0 ..< 2 {
+                await service.confirmJoin(of: roomJID, accountID: testAccountID)
+                await service.handleEvent(
+                    .correction(originalID: "msg-original", newBody: "Fixed", from: from, messageType: .groupchat, roomAuthor: aliceAuthor, besides: [delay]),
+                    accountID: testAccountID
+                )
+            }
+            #expect(await transcripts.amendments.map(\.amendment.timestamp) == [Date(timeIntervalSince1970: 1_772_359_200)])
+
+            await service.handleEvent(
+                .correction(originalID: "msg-original", newBody: "Again", from: from, messageType: .groupchat, roomAuthor: aliceAuthor), accountID: testAccountID
+            )
+            #expect(try await transcripts.fetchMessages(for: conversationID, before: nil, limit: 1).first?.body == "Again")
         }
     }
 
@@ -76,7 +103,7 @@ enum ChatServiceMUCCorrectionTests {
 
             let attacker = try #require(JID.parse("room@conference.example.com/bob"))
             await service.handleEvent(
-                .messageCorrected(
+                .correction(
                     originalID: "msg-original", newBody: "Hacked text", replyFallbackRange: nil, from: attacker, messageType: .groupchat, roomAuthor: aliceAuthor
                 ),
                 accountID: testAccountID
@@ -131,10 +158,10 @@ enum ChatServiceMUCCorrectionTests {
             let own = try #require(JID.parse("room@conference.example.com/me"))
             let bob = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-bob")
             let me = RoomAuthorIdentity(roomSupportsOccupantIDs: true, occupantID: "occupant-me")
-            await service.handleEvent(.messageCorrected(originalID: "msg-own", newBody: "Hacked", replyFallbackRange: nil, from: other, messageType: .groupchat, roomAuthor: bob), accountID: accountID)
-            await service.handleEvent(.messageRetracted(originalID: "msg-own", from: other, messageType: .groupchat, roomAuthor: bob), accountID: accountID)
+            await service.handleEvent(.correction(originalID: "msg-own", newBody: "Hacked", replyFallbackRange: nil, from: other, messageType: .groupchat, roomAuthor: bob), accountID: accountID)
+            await service.handleEvent(.retraction(originalID: "msg-own", from: other, messageType: .groupchat, roomAuthor: bob), accountID: accountID)
             // Armed: the user's own correction goes through with the user's occupant id.
-            await service.handleEvent(.messageCorrected(originalID: "msg-own", newBody: "Fixed", replyFallbackRange: nil, from: own, messageType: .groupchat, roomAuthor: me), accountID: accountID)
+            await service.handleEvent(.correction(originalID: "msg-own", newBody: "Fixed", replyFallbackRange: nil, from: own, messageType: .groupchat, roomAuthor: me), accountID: accountID)
 
             let amendments = await transcripts.amendments.map(\.amendment)
             #expect(amendments.map(\.action) == [.edit])
@@ -154,7 +181,7 @@ enum ChatServiceMUCCorrectionTests {
 
             let bareFrom = JID.bare(roomJID)
             await service.handleEvent(
-                .messageCorrected(
+                .correction(
                     originalID: "msg-original", newBody: "Spoofed text", replyFallbackRange: nil, from: bareFrom, messageType: .groupchat, roomAuthor: aliceAuthor
                 ),
                 accountID: testAccountID

@@ -7,7 +7,13 @@ extension ChatService {
     /// The reference to `quoted`, written by `author`, with the quote of it a reply's body starts with. A quote of a
     /// reply leaves out the quote that reply carries. A reply sent `inPlaintext` does not quote an encrypted message,
     /// whose text the quote would put in the clear; the quote is optional (§5).
-    func messageReply(quoting quoted: ChatMessage, by author: JID, inPlaintext: Bool) throws -> MessageReply {
+    ///
+    /// The message is read as stored in `conversation`, after what arrived before, so a corrected text is quoted. Throws
+    /// `messageRetracted` when it was retracted. One the store does not hold is quoted as `quoted` has it.
+    func messageReply(
+        quoting quoted: ChatMessage, by author: JID, inPlaintext: Bool, in conversation: Conversation, accountID: UUID
+    ) async throws -> MessageReply {
+        let quoted = try await requireNotRetracted(quoted, in: conversation, accountID: accountID)
         guard let reference = quoted.replyReference else {
             throw quoted.type == "groupchat" ? ChatServiceError.unconfirmedRoomMessage : ChatServiceError.unidentifiedMessage
         }
@@ -26,7 +32,7 @@ extension ChatService {
     func roomAuthor(of quoted: ChatMessage, in room: BareJID, accountID: UUID) async -> JID {
         // An outgoing room message stores the room, and one in a private chat the occupant written to.
         let nickname = if quoted.isOutgoing {
-            await ownNickname(inRoom: room, accountID: accountID)
+            await ownNickname(facts: sessionFacts(for: room, accountID: accountID))
         } else {
             quoted.fromJID
         }

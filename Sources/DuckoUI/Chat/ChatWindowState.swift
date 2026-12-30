@@ -562,23 +562,22 @@ public final class ChatWindowState {
 
         messages = window
         notes = windowNotes
+        reconcileReply()
         reconcileEdit()
         refreshSearchResults()
         prefetchLinkPreviews()
     }
 
-    /// Sends `body` as a new message, or as a reply to `replyingTo`. The composer has emptied the draft already, and
+    /// Sends `body` as a new message, or as a reply to `replyTarget`. The composer has emptied the draft already, and
     /// what the user types while the message is sent stays in it. A body that fails to send goes back ahead of that.
-    func sendMessage(_ body: String) async {
+    func sendMessage(_ body: String, replyingTo replyTarget: ChatMessage?) async {
         guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation else { return }
-        // Read before the send waits, so a reply started meanwhile is not taken for this send's.
-        let replyTarget = replyingTo
         answerNewMessages()
 
         do {
             try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
             clearSendError()
-            replyingTo = nil
+            closeReply(to: replyTarget)
         } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
             lastSendError = nil
             blockedSendBody = body
@@ -589,13 +588,15 @@ public final class ChatWindowState {
             // The room put the user out while the message was prepared.
             keepUnsentRoomMessage(body)
         } catch {
+            closeReply(to: replyTarget, refusedWith: error)
             // Being put out of the room can fail the send in other ways too, such as a member list the room no longer
             // gives out.
             guard !blocksRoomSend else {
                 keepUnsentRoomMessage(body)
                 return
             }
-            // A failed send leaves no message in the chat, so the composer keeps the reply and restores the body.
+            // A failed send leaves no message in the chat, so the composer restores the body. It keeps the reply too, unless
+            // the message it answers was retracted.
             clearSendError()
             lastSendError = error.localizedDescription
             restoreDraft(body)
@@ -623,6 +624,7 @@ public final class ChatWindowState {
         do {
             try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
         } catch {
+            closeReply(to: replyTarget, refusedWith: error)
             lastSendError = error.localizedDescription
             log.warning("Send failed")
             log.debug("The send failed with: \(error)")
@@ -634,9 +636,7 @@ public final class ChatWindowState {
         } else if draftText.hasPrefix(body + "\n") {
             draftText.removeFirst(body.count + 1)
         }
-        if replyingTo?.id == replyTarget?.id {
-            replyingTo = nil
-        }
+        closeReply(to: replyTarget)
     }
 
     /// Puts an unsent body back in the composer, ahead of any draft started meanwhile, so neither is lost.

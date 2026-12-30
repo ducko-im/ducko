@@ -81,10 +81,11 @@ enum OMEMOServiceTests {
             let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
             let service = makeOMEMOService(store: MockOMEMOStore())
             service.setChatService(chatService)
+            chatService.setOMEMOService(service)
             let accountID = UUID()
             let peer = try #require(BareJID(localPart: "peer", domainPart: "example.com"))
 
-            await service.handleEvent(
+            await chatService.handleEvent(
                 encryptedMessageEvent(makeEncryptedStanza(from: .bare(peer), id: "omemo-bad"), body: nil),
                 accountID: accountID
             )
@@ -121,6 +122,7 @@ enum OMEMOServiceTests {
     struct EncryptionFollowsContact {
         @MainActor
         private struct Fixture {
+            // periphery:ignore - held here, since the chat service holds it weakly
             let service: OMEMOService
             let chatService: ChatService
             let accountService: AccountService
@@ -156,6 +158,7 @@ enum OMEMOServiceTests {
                 let service = makeOMEMOService(store: MockOMEMOStore())
                 service.setAccountService(accountService)
                 service.setChatService(chatService)
+                chatService.setOMEMOService(service)
                 return Fixture(
                     service: service, chatService: chatService, accountService: accountService, store: store,
                     transcripts: transcripts, accountID: account.id, peer: peer, seeded: seeded[0]
@@ -167,7 +170,7 @@ enum OMEMOServiceTests {
             }
 
             func receiveEncrypted(body: String?, stanzaID: String, from sender: BareJID? = nil) async {
-                await service.handleEvent(
+                await chatService.handleEvent(
                     encryptedMessageEvent(makeEncryptedStanza(from: .bare(sender ?? peer), id: stanzaID), body: body),
                     accountID: accountID
                 )

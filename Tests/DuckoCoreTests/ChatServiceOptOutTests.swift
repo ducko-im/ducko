@@ -82,7 +82,7 @@ struct ChatServiceOptOutTests {
     @Test func `an opt-out without a body is recorded with a note, and blocks the next encrypted send`() async throws {
         let harness = try await EncryptedSendHarness.connect()
 
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
 
         let chat = try await conversation(bob, in: harness)
         #expect(chat.plaintextRequest == PlaintextRequest(requester: bob.description, reason: reason, isConfirmed: false))
@@ -100,7 +100,7 @@ struct ChatServiceOptOutTests {
 
     @Test func `once the user switches encryption off, the send goes out in plaintext`() async throws {
         let harness = try await EncryptedSendHarness.connect()
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
         let chat = try await conversation(bob, in: harness)
 
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
@@ -115,12 +115,12 @@ struct ChatServiceOptOutTests {
 
     @Test func `the contact's encrypted messages after the user confirmed leave one note and encryption off`() async throws {
         let harness = try await EncryptedSendHarness.connect()
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
         let chat = try await conversation(bob, in: harness)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
 
-        try await harness.omemoService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m1", body: "back on OMEMO"), accountID: harness.accountID)
-        try await harness.omemoService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m2", body: "still here"), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m1", body: "back on OMEMO"), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m2", body: "still here"), accountID: harness.accountID)
 
         let stored = try await conversation(bob, in: harness)
         #expect(stored.plaintextRequest == nil)
@@ -132,7 +132,7 @@ struct ChatServiceOptOutTests {
     @Test func `a room member's opt-out blocks encrypted room sends`() async throws {
         let harness = try await EncryptedSendHarness.connect()
 
-        try await harness.omemoService.handleEvent(Self.optOut(from: "\(room)/bob", type: .groupchat), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(from: "\(room)/bob", type: .groupchat), accountID: harness.accountID)
 
         #expect(try await conversation(room, in: harness).plaintextRequest == PlaintextRequest(requester: "bob", reason: reason, isConfirmed: false))
         await expectBlocked(by: "bob") {
@@ -144,12 +144,12 @@ struct ChatServiceOptOutTests {
 
     @Test func `an opt-out delivered again adds no second note, before or after the user confirmed`() async throws {
         let harness = try await EncryptedSendHarness.connect()
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
         let chat = try await conversation(bob, in: harness)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
 
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
 
         #expect(try await notes(in: chat, of: harness).map(\.kind) == [.plaintextRequested])
         #expect(try await conversation(bob, in: harness).plaintextRequest?.isConfirmed == true)
@@ -168,7 +168,7 @@ struct ChatServiceOptOutTests {
         await harness.chatService.roomService.handleRoomJoined(
             room: room, occupancy: RoomOccupancy(nickname: "me", occupants: [], subject: nil), isNewlyCreated: false, accountID: harness.accountID
         )
-        try await harness.omemoService.handleEvent(
+        try await harness.chatService.handleEvent(
             Self.decrypted(
                 from: "\(room)/bob", id: "opt-1", type: .groupchat, body: nil, elements: [Self.optOutElement()],
                 delayStamp: Date().addingTimeInterval(-30).formatted(.iso8601)
@@ -187,7 +187,7 @@ struct ChatServiceOptOutTests {
     func `once the user switched encryption back on, a catch-up reading the old opt-out again leaves sends unblocked`(inRoom: Bool) async throws {
         let harness = try await EncryptedSendHarness.connect()
         let event = try inRoom ? Self.optOut(from: "\(room)/bob", type: .groupchat) : Self.optOut()
-        await harness.omemoService.handleEvent(event, accountID: harness.accountID)
+        await harness.chatService.handleEvent(event, accountID: harness.accountID)
         let chat = try await conversation(inRoom ? room : bob, in: harness)
         let noted = try #require(try await notes(in: chat, of: harness).first)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
@@ -222,7 +222,7 @@ struct ChatServiceOptOutTests {
 
     @Test func `an encrypted message read by a catch-up after the user confirmed drops the request with one note`() async throws {
         let harness = try await EncryptedSendHarness.connect()
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
         let chat = try await conversation(bob, in: harness)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
 
@@ -238,11 +238,11 @@ struct ChatServiceOptOutTests {
 
     @Test func `a second opt-out after the user confirmed adds no note of encryption resuming and keeps the request`() async throws {
         let harness = try await EncryptedSendHarness.connect()
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
         let chat = try await conversation(bob, in: harness)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
 
-        try await harness.omemoService.handleEvent(Self.optOut(id: "opt-2", body: "Please write unencrypted"), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(id: "opt-2", body: "Please write unencrypted"), accountID: harness.accountID)
 
         #expect(try await notes(in: chat, of: harness).map(\.kind) == [.plaintextRequested])
         #expect(try await conversation(bob, in: harness).plaintextRequest?.isConfirmed == true)
@@ -252,15 +252,15 @@ struct ChatServiceOptOutTests {
     @Test func `an opt-out with a body in a new chat leaves encryption off, and the contact's next encrypted message is noted once`() async throws {
         let harness = try await EncryptedSendHarness.connect(encryptionEnabled: false)
 
-        try await harness.omemoService.handleEvent(Self.optOut(body: "Please write unencrypted"), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(body: "Please write unencrypted"), accountID: harness.accountID)
 
         let chat = try await conversation(bob, in: harness)
         #expect(!chat.encryptionEnabled)
         #expect(chat.plaintextRequest?.isConfirmed == true)
         #expect(try await notes(in: chat, of: harness).map(\.kind) == [.plaintextRequested])
 
-        try await harness.omemoService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m1", body: "back on OMEMO"), accountID: harness.accountID)
-        try await harness.omemoService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m2", body: "still here"), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m1", body: "back on OMEMO"), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.decrypted(from: "\(bob)/phone", id: "m2", body: "still here"), accountID: harness.accountID)
 
         #expect(try await !conversation(bob, in: harness).encryptionEnabled)
         #expect(try await notes(in: chat, of: harness).map(\.kind) == [.plaintextRequested, .encryptionResumedByContact])
@@ -275,7 +275,7 @@ struct ChatServiceOptOutTests {
         try await distrustDevice300(in: harness)
 
         let event = try inRoom ? Self.optOut(from: "\(room)/bob", type: .groupchat, senderDeviceID: 300) : Self.optOut(senderDeviceID: 300)
-        await harness.omemoService.handleEvent(event, accountID: harness.accountID)
+        await harness.chatService.handleEvent(event, accountID: harness.accountID)
 
         let chat = try await conversation(inRoom ? room : bob, in: harness)
         #expect(chat.plaintextRequest == nil)
@@ -292,12 +292,12 @@ struct ChatServiceOptOutTests {
 
     @Test func `an encrypted message from a device not trusted for encryption leaves the answered request in place`() async throws {
         let harness = try await EncryptedSendHarness.connect()
-        try await harness.omemoService.handleEvent(Self.optOut(), accountID: harness.accountID)
+        try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
         let chat = try await conversation(bob, in: harness)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
         try await distrustDevice300(in: harness)
 
-        try await harness.omemoService.handleEvent(
+        try await harness.chatService.handleEvent(
             Self.decrypted(from: "\(bob)/tablet", id: "m1", body: "back on OMEMO", senderDeviceID: 300), accountID: harness.accountID
         )
 

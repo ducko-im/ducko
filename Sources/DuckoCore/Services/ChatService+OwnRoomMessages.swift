@@ -22,23 +22,24 @@ extension ChatService {
         }
     }
 
-    /// The user in `room`, where `supportsOccupantIDs` tells whether the room advertises occupant ids, reading only what
-    /// `OwnRoomIdentity` compares for it.
-    func ownRoomIdentity(in room: BareJID, supportsOccupantIDs: Bool, accountID: UUID) async -> OwnRoomIdentity {
+    /// The user in the room of `facts`, where `supportsOccupantIDs` tells whether the room advertises occupant ids, reading
+    /// only what `OwnRoomIdentity` compares for it.
+    func ownRoomIdentity(supportsOccupantIDs: Bool, facts: SessionFacts) async -> OwnRoomIdentity {
+        let accountID = facts.accountID
         if supportsOccupantIDs {
-            return await OwnRoomIdentity(supportsOccupantIDs: true, occupantID: ownOccupantID(inRoom: room, accountID: accountID), realJID: nil, nickname: nil)
+            return await OwnRoomIdentity(supportsOccupantIDs: true, occupantID: ownOccupantID(facts: facts), realJID: nil, nickname: nil)
         }
         return await OwnRoomIdentity(
-            supportsOccupantIDs: false, occupantID: nil, realJID: resolvedAccountJID(for: accountID), nickname: ownNickname(inRoom: room, accountID: accountID)
+            supportsOccupantIDs: false, occupantID: nil, realJID: resolvedAccountJID(for: accountID), nickname: ownNickname(facts: facts)
         )
     }
 
-    /// The occupant id `room` gave the user's own presence, kept whether or not the room advertises them. The room
-    /// module's comes first, and the one stored when the room last confirmed a join stands in, such as before a rejoin
+    /// The occupant id the room of `facts` gave the user's own presence, kept whether or not the room advertises them. The
+    /// room module's comes first, and the one stored when the room last confirmed a join stands in, such as before a rejoin
     /// confirms. A room keeps an occupant's id stable (XEP-0421), so the stored one stays the user's.
-    func ownOccupantID(inRoom room: BareJID, accountID: UUID) async -> String? {
-        if let occupantID = accountService?.roomModule(for: accountID)?.ownOccupantID(in: room) { return occupantID }
-        let stored = try? await store.fetchConversation(jid: room.description, type: .groupchat, accountID: accountID, importSourceJID: nil)
+    func ownOccupantID(facts: SessionFacts) async -> String? {
+        if let occupantID = facts.ownOccupantID { return occupantID }
+        let stored = try? await store.fetchConversation(jid: facts.peer.description, type: .groupchat, accountID: facts.accountID, importSourceJID: nil)
         return stored?.roomOccupantID
     }
 
@@ -48,15 +49,18 @@ extension ChatService {
     /// meanwhile. Otherwise it must come under the user's nickname and match a stored message of theirs, as `ownRow`
     /// matches it. `sentTime` is when it was sent as its stamp names it.
     func isOwnRoomEcho(
-        _ message: XMPPMessage, ofEncrypted isEncrypted: Bool = false, body: String, author: RoomAuthorIdentity?, sentAt sentTime: Date, accountID: UUID
+        _ message: XMPPMessage, ofEncrypted isEncrypted: Bool = false, body: String, author: RoomAuthorIdentity?, sentAt sentTime: Date,
+        facts: SessionFacts
     ) async -> Bool {
+        let accountID = facts.accountID
         guard case let .full(occupant) = message.from else { return false }
         let room = occupant.bareJID
         if let supportsOccupantIDs = author?.roomSupportsOccupantIDs {
-            return await ownRoomIdentity(in: room, supportsOccupantIDs: supportsOccupantIDs, accountID: accountID).isSender(of: message, author: author)
+            return await ownRoomIdentity(supportsOccupantIDs: supportsOccupantIDs, facts: facts)
+                .isSender(of: message, author: author)
         }
-        if !message.isDelayed, occupant.resourcePart == accountService?.roomModule(for: accountID)?.confirmedNickname(in: room) { return true }
-        guard await occupant.resourcePart == ownNickname(inRoom: room, accountID: accountID) else { return false }
+        if !message.isDelayed, occupant.resourcePart == facts.confirmedNickname { return true }
+        guard await occupant.resourcePart == ownNickname(facts: facts) else { return false }
         return await ownRow(
             echoedBy: InboundMessageMetadata(message), ofEncrypted: isEncrypted, body: body, sentAt: sentTime, in: room, accountID: accountID
         ) != nil

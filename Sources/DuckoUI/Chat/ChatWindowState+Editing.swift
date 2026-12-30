@@ -17,6 +17,20 @@ extension ChatWindowState {
         replyingTo = nil
     }
 
+    /// Closes the reply when it still answers `message`, not one started since.
+    func closeReply(to message: ChatMessage?) {
+        if replyingTo?.id == message?.id {
+            replyingTo = nil
+        }
+    }
+
+    /// Keeps the reply in step with the loaded copy of the message it answers, and closes it once that is retracted. One
+    /// whose message only left the window stays as it is.
+    func reconcileReply() {
+        guard let id = replyingTo?.id, let shown = messages.first(where: { $0.id == id }) else { return }
+        replyingTo = shown.isRetracted ? nil : shown
+    }
+
     // MARK: - Edit
 
     /// Whether the edited message is in the loaded window, where its bubble shows the edit.
