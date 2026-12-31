@@ -6,20 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-31
+
 ### Added
 
 - Show what's new in a version when Ducko offers to update to it
-- Show how long a contact has been idle in Contacts, in the chat, in their info, and in `ducko roster list`
-- Let contacts see how long you have been idle while Ducko has you automatically Away, unless you turn both off in Settings ▸ Status
-- Put the duck in the Dock and the menu bar to sleep while you are idle, in every status but Offline, and pop its bubble in the Dock when you are back
+- Show how long a contact has been idle in Contacts, in the chat, in their info, and in `ducko roster list` (XEP-0319)
+- Share your idle time with contacts while you are automatically Away, or turn both off in Settings ▸ Status (XEP-0319)
 - Go through the photos of a grid with the arrow keys in Quick Look
-- Close or move a chat tab from its right-click menu
+- Close or move a chat tab from its right-click menu, or by touch
 - Count the unread messages of chat tabs scrolled out of view on the ⌄ button, and show each chat's in its menu
 
 ### Changed
 
 - Color the avatars of people without a photo by their address, or by their nickname in rooms
 - Hide the pencil beside a room's topic while you can't change it
+- Put the duck to sleep while you are idle in Away too, and pop its bubble in the Dock when you are back
 
 ### Fixed
 
@@ -978,7 +980,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Initial release.
 
-[Unreleased]: https://github.com/ducko-im/ducko/compare/0.26.0...HEAD
+[Unreleased]: https://github.com/ducko-im/ducko/compare/0.27.0...HEAD
+[0.27.0]: https://github.com/ducko-im/ducko/compare/0.26.0...0.27.0
 [0.26.0]: https://github.com/ducko-im/ducko/compare/0.25.0...0.26.0
 [0.25.0]: https://github.com/ducko-im/ducko/compare/0.24.0...0.25.0
 [0.24.0]: https://github.com/ducko-im/ducko/compare/0.23.0...0.24.0
