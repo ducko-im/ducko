@@ -28,9 +28,7 @@ func quitSession(in environment: AppEnvironment, accountID: UUID, currentRoom: S
     if let currentRoom {
         try? await environment.chatService.leaveRoom(jidString: currentRoom, accountID: accountID, forget: false)
     }
-    await environment.accountService.disconnect(accountID: accountID)
-    // The messages that arrived last can still wait to be stored. So can the end of each transfer the disconnect cut off.
-    await environment.shutdown(within: .seconds(3))
+    await endHeldSession(in: environment, accountID: accountID)
     Foundation.exit(0)
 }
 

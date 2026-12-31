@@ -27,15 +27,15 @@ extension DuckoCLI {
             let password = prepared.password
             let accountJID = selectedAccount.jid
 
-            try await connectHeldSession(env, account: selectedAccount, password: password)
+            try await ConnectedOperation.runHeld(environment: env, account: selectedAccount, password: password) {
+                printToStandardError("Connected. Type 'help' for commands, 'quit' to exit.")
 
-            printToStandardError("Connected. Type 'help' for commands, 'quit' to exit.")
-
-            // Run readLine loop in Task.detached (blocking I/O must not run on cooperative thread)
-            let accountID = selectedAccount.id
-            await Task.detached {
-                await runREPL(formatter: formatter, environment: env, accountID: accountID, accountJID: accountJID)
-            }.value
+                // readLine() blocks, so the loop runs off the main actor.
+                let accountID = selectedAccount.id
+                await Task.detached {
+                    await runREPL(formatter: formatter, environment: env, accountID: accountID, accountJID: accountJID)
+                }.value
+            }
         }
     }
 }

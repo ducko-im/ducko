@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Go offline right away when a room refuses `ducko room join`, instead of appearing online for up to 10 minutes
+
 ## [0.27.0] - 2026-12-31
 
 ### Added

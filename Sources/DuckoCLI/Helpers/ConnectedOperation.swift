@@ -48,6 +48,21 @@ enum ConnectedOperation {
         )
     }
 
+    /// Runs `operation` on a session from `connectHeldSession`, then ends it, also when connecting or `operation` throws.
+    static func runHeld(
+        environment: AppEnvironment,
+        account: DuckoCore.Account,
+        password: String?,
+        operation: @MainActor () async throws -> Void
+    ) async throws {
+        try await run(
+            connect: { try await connectHeldSession(environment, account: account, password: password) },
+            ready: {},
+            operation: operation,
+            teardown: { await endHeldSession(in: environment, accountID: account.id) }
+        )
+    }
+
     static func run<Result: Sendable>(
         connect: @MainActor () async throws -> Void,
         ready: @MainActor () async throws -> Void,
@@ -152,4 +167,11 @@ func connectHeldSession(_ environment: AppEnvironment, account: DuckoCore.Accoun
     // Installed before anything else runs, so a refusal published while the session sets up prints too.
     installBrowserSignInNeededHint(on: environment.accountService, jid: account.jid.description)
     try await waitForConnected(accountID: account.id, environment: environment)
+}
+
+/// Disconnects a session from `connectHeldSession` and waits a moment for what it left behind.
+func endHeldSession(in environment: AppEnvironment, accountID: UUID) async {
+    await environment.accountService.disconnect(accountID: accountID)
+    // The messages that arrived last can still wait to be stored. So can the end of each transfer the disconnect cut off.
+    await environment.shutdown(within: .seconds(3))
 }

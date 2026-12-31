@@ -71,18 +71,18 @@ extension DuckoCLI {
                 let selectedAccount = prepared.account
                 let password = prepared.password
 
-                try await connectHeldSession(env, account: selectedAccount, password: password)
+                try await ConnectedOperation.runHeld(environment: env, account: selectedAccount, password: password) {
+                    let nick = nickname ?? defaultNickname(for: selectedAccount)
+                    try await joinRoomForCommand(jid, nickname: nick, accountID: selectedAccount.id, environment: env, formatter: formatter)
 
-                let nick = nickname ?? defaultNickname(for: selectedAccount)
-                try await joinRoomForCommand(jid, nickname: nick, accountID: selectedAccount.id, environment: env, formatter: formatter)
+                    printToStandardError("Type 'send <message>' to send, 'quit' to leave.")
 
-                printToStandardError("Type 'send <message>' to send, 'quit' to leave.")
-
-                let accountID = selectedAccount.id
-                let roomJID = jid
-                await Task.detached {
-                    await runRoomLoop(roomJID: roomJID, formatter: formatter, environment: env, accountID: accountID)
-                }.value
+                    let accountID = selectedAccount.id
+                    let roomJID = jid
+                    await Task.detached {
+                        await runRoomLoop(roomJID: roomJID, formatter: formatter, environment: env, accountID: accountID)
+                    }.value
+                }
             }
         }
 
