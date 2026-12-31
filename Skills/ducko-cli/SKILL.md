@@ -35,7 +35,7 @@ Each subcommand declares these options itself. Some reject them with "Unknown op
 
 ## Subcommands
 
-Unless noted otherwise, each subcommand connects, waits for the first attempt to set up this device's OMEMO encryption, performs its action, and disconnects. The wait keeps a command from running before this device can encrypt, or exiting while its new keys are stored or this device is being published for legacy OMEMO. A `presence` that holds a status does not wait.
+Unless noted otherwise, each subcommand connects, waits for the first attempt to set up this device's OMEMO encryption, performs its action, and disconnects. The wait keeps a command from running before this device can encrypt, or exiting while its new keys are stored or this device is being published for legacy OMEMO. `interactive`, `room join`, and a `presence` that holds a status do not wait.
 
 ### `send [--file <path>] [--method auto|http|jingle] <jid> [body]`
 
