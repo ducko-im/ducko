@@ -168,9 +168,12 @@ extension DuckoIntegrationTests.ProtocolLayer {
                 let result = try await sendTask.value
                 #expect(result.isEmpty)
 
-                // The file's row in Alice's chat says the contact received it.
+                // The file's row in Alice's chat says the contact received it. It need not be the last row, since catch-up can
+                // store an earlier test's upload of the same second after it. It is read once, without
+                // `TestHarness.storedMessage`, since `sendFile` returns only after the delivery is stored.
                 let sentRow = try #require(
-                    await harness.environment.chatService.loadMessages(for: conversation.id).last { $0.isOutgoing }
+                    await harness.environment.chatService.loadMessages(for: conversation.id)
+                        .first { $0.attachments.first?.fileName == fixtureURL.lastPathComponent }
                 )
                 #expect(sentRow.isDelivered)
                 #expect(sentRow.errorText == nil)
