@@ -565,6 +565,17 @@ Observed with the macOS 27 SDK, in a view-based table that gets its row heights 
 - Check where the row views are sent right after the change. Their positions after the animation can be right without the fix in a window that is never on screen.
 - To reproduce a bug that shows only on screen without disturbing the user, order a window front with `alphaValue = 0` and `ignoresMouseEvents = true`, and sample `layer?.presentation()`.
 
+### The pointer over selectable text
+
+With `.textSelection(.enabled)`, a system view (`AppKitTextInteractionView`) lies over the text and sets the text cursor everywhere, over links too. Measured on macOS 27:
+
+- `.pointerStyle(_:)` on the text has no effect.
+- `.pointerStyle(.link)` on an overlay that can be hit shows the hand, but the overlay swallows the click on the link.
+- An `NSTrackingArea` for each link works at rest. After a scroll without a pointer move, the text cursor stayed in 2 of 24 steps.
+- What works is an `NSView` over the text that adds cursor rects in `resetCursorRects()` and returns itself from `hitTest(_:)` only while the current event is a pointer move (`.mouseMoved`, `.mouseEntered`, `.mouseExited`, `.cursorUpdate`) over a link. Clicks, drags, and menus reach the text. Intersect each cursor rect with `visibleRect`, since a scroll view does not clip them.
+
+`Sources/DuckoUI/Chat/LinkPointer.swift` does this for message text. To find where the links are, see "Finding a Run's Place in a Text" in [text-formatting.md](text-formatting.md).
+
 ### Color and width of a borderless Menu
 
 - A borderless `Menu` draws its label and arrow in the tint, or in the text color when none is set, and ignores the label's `foregroundStyle`. Color it with `.tint(_:)` on the menu, inside any `.sheet` or tooltip modifier so those don't inherit it.

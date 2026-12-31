@@ -248,6 +248,12 @@ A `List` does **not** animate size + content changes cleanly. `.frame(height: co
 
 For the AppKit route, see "Animating a window's frame (AppKit)" in [macos-window-styling.md](macos-window-styling.md).
 
+## Empty State of a Sectioned List (macOS)
+
+Keep a `List` with sections in the hierarchy while it is empty, and lay the empty state over it with `.overlay`. When a sectioned list replaces another view in a window that is already laid out, SwiftUI adds the height of the title bar to its first section header (80 pt instead of 28), and the gap stays until the view is built anew. `ignoresSafeArea`, `fixedSize`, and a changed transition do not help.
+
+Give the empty list no content, and add `.disabled(isEmpty)` and `.accessibilityHidden(isEmpty)` to the list before the `.overlay`. After it, they would also disable and hide the empty state and its button. `BookmarkListView` is the example. An off-screen window does not show the gap, so check it in the running app.
+
 ## Summary Checklist
 
 - [ ] ForEach uses stable identity (never `.indices` for dynamic content)

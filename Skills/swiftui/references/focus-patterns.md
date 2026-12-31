@@ -187,6 +187,8 @@ VStack {
 
 **Priority**: `.automatic` (default) applies on window appearance and programmatic focus changes. `.userInitiated` also applies during user-driven focus navigation.
 
+**Not with a list that can become empty (macOS)**: when a window opens with rows and its last row goes, `.defaultFocus` gives the keyboard back to the empty list, whatever `@FocusState` is set to afterwards, also after a delay. There, leave `.defaultFocus` out. Set the opening focus with DuckoUI's `takesKeyboardOnOpen` (`Sources/DuckoUI/Shared/View+KeyboardOnOpen.swift`), and move it in `onChange` when the list becomes empty or gets its first row, as `BookmarkListView` does. Test such a window both opened empty and opened with rows.
+
 ### `prefersDefaultFocus(_:in:)` (macOS/tvOS/watchOS)
 
 Used with `.focusScope(_:)` to mark a preferred default target within a scoped region.
@@ -237,6 +239,10 @@ MyCustomCard()
 ```
 
 `isFocusEffectEnabled` environment value reads the current state.
+
+### Shape of the focus ring
+
+Without a shape of its own, the ring of a `Menu` with a plain button style is drawn tight around the label's content and runs through its first letter. Give the label a shape after its padding and background: `.contentShape(.focusEffect, .rect(cornerRadius: 5))`. Put negative padding that cancels the label's padding for layout outside the `Menu`, not inside the label. Moving that padding alone widens the view's frame but not the drawn ring, so judge the ring from a capture. `HeaderPullDown` in `StatusBarView.swift` is the example.
 
 ## Search Focus
 
@@ -294,7 +300,7 @@ Always use distinct enum cases for each focusable view.
 
 ### `.onAppear` focus timing
 
-Setting `@FocusState` in `.onAppear` may fail if the view tree hasn't settled. Prefer `.defaultFocus` (iOS 17+) for reliable initial focus. If you must use `.onAppear`, wrap in `DispatchQueue.main.async` as a last resort. In Swift concurrency code, the same deferral is `Task { focusedField = … }`, which runs one main-actor turn later.
+Setting `@FocusState` in `.onAppear` may fail if the view tree hasn't settled. Prefer `.defaultFocus` (iOS 17+) for reliable initial focus, except in a window whose list can become empty on macOS (see `.defaultFocus` above). If you must use `.onAppear`, wrap in `DispatchQueue.main.async` as a last resort. In Swift concurrency code, the same deferral is `Task { focusedField = … }`, which runs one main-actor turn later.
 
 ### Missing `.focusable()` for non-text views
 

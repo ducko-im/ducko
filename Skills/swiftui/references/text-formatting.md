@@ -334,6 +334,14 @@ Settle a `Text` layout question with a throwaway `swift` script before building 
 - **Where do the lines end?** A `TextRenderer` receives `Text.Layout`; each line's `typographicBounds` gives its extent. `draw` runs only when the text renders, never during `sizeThatFits`, so a measuring pass cannot read it. `layout-best-practices.md` covers the other route, `Text.LayoutKey`, and why `singleLine()` does not use it.
 - **Why does a long word break with a hyphen?** On macOS, `Text` hyphenates a long unbroken word mid-word, and no modifier turns that off. For a long token such as a URL or an address, inserting U+200B between its `Character`s (grapheme clusters, so emoji and combining sequences stay whole) breaks it at a character boundary without a hyphen. Use it only on text that is not selectable, since the characters reach the pasteboard.
 
+### Finding a Run's Place in a Text
+
+To lay something over part of a `Text`, such as its links, mark that part with a `TextAttribute` and read the marked runs from the `Text.LayoutKey` preference (`run[Mark.self] != nil`, then `typographicBounds`). An `AttributedString` cannot carry the attribute, so build the text from one `Text` for each piece and call `customAttribute(_:)` on the marked ones.
+
+- Join the pieces two at a time, halving the list: `Text("\(left)\(right)")`. A single string with hundreds of pieces draws nothing. The only sign is "Failed to format string" in the log. Joined in halves, thousands draw exactly as the one `Text` does.
+- Do not match `Text.Layout.CharacterIndex` to offsets in the source string. The documentation rules it out, and the indices restart in each paragraph. They get out of step after a paragraph that starts with U+2028.
+- SwiftUI hands out the preference again on each step of a scroll, about 5 ms for a text of 1,000 lines. Read it only for a view that needs it.
+
 ### Rendering App Views to Images
 
 A standalone script cannot reach a package's internal views. To render the app's own views, such as to preview a change as images while the Lume VM is busy, put a temporary Swift Testing file in `Tests/DuckoUITests` that `@testable import`s `DuckoUI`, marks the test `@MainActor`, and builds the view from the existing fixtures, such as `ChatWindowFixture`. Render it with `ImageRenderer` to PNGs in a scratch folder, once per color scheme via `.environment(\.colorScheme, …)`, over an explicit `.background(Color(nsColor: .windowBackgroundColor))`, since the renderer draws no window background. Delete the file before staging.
