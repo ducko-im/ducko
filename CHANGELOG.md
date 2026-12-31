@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show the pointing hand over links inside message text too
 - Hide the scroll bar of a chat in which nothing scrolls when the Mac always shows scroll bars
 - Close the gap below the account's name after you add your first bookmark
+- Draw the keyboard focus ring in the Contacts header around the whole status and account, not through their text
 
 ## [0.27.0] - 2026-12-31
 

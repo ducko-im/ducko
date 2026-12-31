@@ -158,18 +158,19 @@ private struct HeaderPullDown<Items: View, Title: View>: View {
             }
             .padding(.vertical, 1)
             .padding(.horizontal, 5)
-            // Transparent until hover. The negative horizontal padding below
-            // cancels this inner padding for layout so the label stays aligned
-            // with the rest of the header, while the hover fill still extends past it.
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(Color.primary.opacity(isHovering ? 0.1 : 0))
             )
-            .padding(.horizontal, -5)
+            // Without a shape of its own, the focus ring runs through the title's first letter and the chevron.
+            .contentShape(.focusEffect, .rect(cornerRadius: 5))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .onHover { isHovering = $0 }
+        // Cancels the label's inner padding for layout, so the title stays aligned with the rest of the header while the
+        // hover fill and the focus ring extend past it.
+        .padding(.horizontal, -5)
     }
 }
