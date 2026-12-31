@@ -244,13 +244,14 @@ struct MessageContentView: View {
                     BubbleCornerLayout(besideLastLine: true, hasQuote: cornerQuote != nil, minWidth: minWidth) {
                         cornerQuote
                         probe(probedText)
-                        selectable(text)
+                        text
+                            .modifier(MessageTextBehavior(isOutgoing: message.isOutgoing, hasLinks: shownBody.containsLink))
                         metadata
                     }
-                } else {
+                } else if case let .styled(segments) = shownBody {
                     BubbleCornerLayout(besideLastLine: false, hasQuote: cornerQuote != nil, minWidth: minWidth) {
                         cornerQuote
-                        bodyView(shownBody)
+                        segmentsView(segments)
                         metadata
                     }
                 }
@@ -296,23 +297,11 @@ struct MessageContentView: View {
     }
 
     /// One view however many pieces the body has, so a layout around it gets the body as a single subview.
-    private func bodyView(_ shownBody: ShownMessageBody) -> some View {
+    private func segmentsView(_ segments: [MessageBodySegment]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            switch shownBody {
-            case let .action(actionText):
-                actionLine(actionText)
-                    .italic()
-            case let .styled(segments):
-                MessageBodySegmentsView(segments: segments, isOutgoing: message.isOutgoing, highlight: highlight)
-            case let .plain(text):
-                Text(text, highlighting: highlight)
-            }
+            MessageBodySegmentsView(segments: segments, isOutgoing: message.isOutgoing, highlight: highlight)
         }
-        .modifier(MessageTextBehavior(isOutgoing: message.isOutgoing))
-    }
-
-    private func selectable(_ text: Text) -> some View {
-        text.modifier(MessageTextBehavior(isOutgoing: message.isOutgoing))
+        .modifier(MessageTextBehavior(isOutgoing: message.isOutgoing, hasLinks: segments.contains(where: \.containsLink)))
     }
 
     /// The text, given with its last words joined, followed by the metadata's reserve. It is laid out but never shown,
@@ -361,9 +350,11 @@ struct MessageContentView: View {
 /// vanish on a sent message's bubble. `MessageLinks.openAction` decides which links open.
 private struct MessageTextBehavior: ViewModifier {
     let isOutgoing: Bool
+    let hasLinks: Bool
 
     func body(content: Content) -> some View {
         content
+            .linkPointer(hasLinks: hasLinks)
             .textSelection(.enabled)
             .tint(Palette.bubbleText(isOutgoing: isOutgoing))
             .environment(\.openURL, MessageLinks.openAction)

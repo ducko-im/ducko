@@ -11,13 +11,10 @@ extension Text {
         }
     }
 
-    /// `text`, with every occurrence of `query` highlighted when a query is given.
+    /// `text`, with every occurrence of `query` highlighted when a query is given, and its links marked for
+    /// `linkPointer(hasLinks:)`.
     init(_ text: AttributedString, highlighting query: String?) {
-        if let query {
-            self.init(highlightingMatches(of: query, in: text))
-        } else {
-            self.init(text)
-        }
+        self.init(markingLinksIn: query.map { highlightingMatches(of: $0, in: text) } ?? text)
     }
 }
 
