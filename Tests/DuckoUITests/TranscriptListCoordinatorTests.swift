@@ -75,6 +75,26 @@ private final class ListHarness {
         window.layoutIfNeeded()
     }
 
+    var showsScrollBar: Bool {
+        scrollView.verticalScroller?.isHidden == false
+    }
+
+    var contentFits: Bool {
+        contentHeight + bottomPadding <= viewport.height
+    }
+
+    /// Whether the rows have the viewport's width and those on screen the heights their content has at it, with a scroll
+    /// bar if the rows need one.
+    func isSettled(_ scroller: TranscriptScroller) -> Bool {
+        let visible = table.rows(in: table.visibleRect)
+        return table.bounds.width == viewport.width && scroller.heights.width == viewport.width
+            && (showsScrollBar || contentFits)
+            && (visible.location ..< visible.location + visible.length).allSatisfy { index in
+                guard let cell = cell(ofRow: index) else { return false }
+                return table.rect(ofRow: index).height == TranscriptRowMeasurer().height(of: cell.content, width: viewport.width)
+            }
+    }
+
     /// The realized cell of a row.
     func cell(ofRow index: Int) -> TranscriptListCell? {
         table.view(atColumn: 0, row: index, makeIfNecessary: false) as? TranscriptListCell
@@ -85,6 +105,16 @@ private final class ListHarness {
 struct TranscriptListCoordinatorTests {
     private func rows(_ count: Int) -> [TranscriptRow] {
         (0 ..< count).map { makeTranscriptRow(body: "Message \($0) " + String(repeating: "with some more words ", count: $0 % 7)) }
+    }
+
+    /// A row with a photo for each message ID. Its own ID is the first message's.
+    private func makeGridRow(ids: [UUID]) -> TranscriptRow {
+        let tiles = ids.compactMap { id -> TranscriptRow.ImageGrid.Tile? in
+            let image = Attachment(id: UUID(), url: "https://upload.example.com/\(id).png", mimeType: "image/png")
+            guard case let .message(message) = makeTranscriptRow(id: id, body: "", attachments: [image]).kind else { return nil }
+            return .message(message)
+        }
+        return TranscriptRow(id: ids[0], kind: .imageGrid(TranscriptRow.ImageGrid(tiles: tiles)))
     }
 
     /// A harness showing `count` rows, scrolled up so that its scroller holds a reading position.
@@ -352,6 +382,174 @@ struct TranscriptListCoordinatorTests {
         }
     }
 
+    /// With scroll bars set to always show, the bar takes its width from the rows.
+    @Test func `an always shown scroll bar is there only while there is more than fits, and the rows fit the width it leaves`() {
+        let harness = ListHarness()
+        harness.scrollView.scrollerStyle = .legacy
+        harness.bottomPadding = 8
+        let scroller = TranscriptScroller()
+        let rows = rows(12)
+        for count in Array(3 ... 12) + (3 ... 11).reversed() {
+            harness.show(Array(rows.prefix(count)), scroller: scroller)
+            #expect(harness.showsScrollBar != harness.contentFits, "\(count) rows")
+            #expect((harness.viewport.width == 400) == harness.contentFits, "\(count) rows")
+            #expect(scroller.heights.width == harness.viewport.width, "\(count) rows")
+            #expect(abs(harness.distanceFromNewest + 8) < 0.5, "\(count) rows")
+        }
+    }
+
+    /// A chat's list with scroll bars set to always show, and two rows of photos that just fill it. Photos get shorter with
+    /// the width the bar takes, so at some heights they fit beside it and not without it.
+    private func photosBesideScrollBar() async throws -> (harness: ListHarness, grids: [TranscriptRow]) {
+        let harness = ListHarness()
+        harness.context = try await .chat(ChatWindowFixture.make().windowState)
+        harness.scrollView.scrollerStyle = .legacy
+        harness.bottomPadding = 8
+        return (harness, (0 ..< 2).map { _ in makeGridRow(ids: (0 ..< 4).map { _ in UUID() }) })
+    }
+
+    @Test func `photos keep heights that fit their width while an always shown scroll bar comes and goes`() async throws {
+        let (harness, grids) = try await photosBesideScrollBar()
+        let scroller = TranscriptScroller()
+        harness.show(grids, scroller: scroller)
+        var barsBesideFittingPhotos = 0
+        for height in Array(stride(from: 560.0, through: 440, by: -10)) + Array(stride(from: 440.0, through: 560, by: 10)) {
+            harness.resize(height: height)
+
+            #expect(harness.isSettled(scroller), "\(height)")
+            if harness.showsScrollBar, harness.contentFits { barsBesideFittingPhotos += 1 }
+        }
+        #expect(barsBesideFittingPhotos > 0)
+        #expect(!harness.showsScrollBar)
+    }
+
+    @Test func `a scroll bar kept beside photos goes once there is less to show`() async throws {
+        let (harness, grids) = try await photosBesideScrollBar()
+        harness.resize(height: 495)
+        let scroller = TranscriptScroller()
+        harness.show(grids, scroller: scroller)
+        #expect(harness.showsScrollBar)
+
+        harness.show([grids[0]], scroller: scroller)
+
+        #expect(!harness.showsScrollBar)
+        #expect(harness.isSettled(scroller))
+    }
+
+    /// Each step's new width makes an always shown scroll bar come or go while the window is still resizing its views.
+    @Test(arguments: [true, false], [true, false])
+    func `rows fit the width again once a resize that brought or took the scroll bar is over`(
+        restsShortContentAtEnd: Bool, waitsForNewMessages: Bool
+    ) async throws {
+        let harness = ListHarness()
+        harness.scrollView.scrollerStyle = .legacy
+        harness.restsShortContentAtEnd = restsShortContentAtEnd
+        let scroller = TranscriptScroller()
+        harness.resize(width: 700, height: 2000)
+        harness.show((0 ..< 6).map { makeTranscriptRow(body: "\($0) " + String(repeating: "with some more words ", count: 6)) }, scroller: scroller)
+        if waitsForNewMessages { scroller.showNewMessages(from: UUID()) }
+        let height = (harness.contentHeight / 10).rounded(.up) * 10 + 10
+        for width in [500.0, 700, 500, 700] {
+            harness.resize(width: width, height: height)
+
+            try await eventually { harness.isSettled(scroller) }
+            #expect(harness.showsScrollBar == (width == 500), "\(width)")
+        }
+    }
+
+    /// The rows were tall before, so each measuring pass brings only the next of them into reach.
+    @Test func `photos fit their width after so many changed rows that measuring them takes another round`() async throws {
+        let (harness, grids) = try await photosBesideScrollBar()
+        harness.resize(height: 1000)
+        let scroller = TranscriptScroller()
+        let ids = (0 ..< 16).map { _ in UUID() }
+        let long = String(repeating: "Many lines\n", count: 120)
+        harness.show(ids.map { makeTranscriptRow(id: $0, body: long) } + [grids[0]], scroller: scroller)
+        for id in ids.reversed() {
+            scroller.reveal(id)
+        }
+        scroller.scrollToNewest()
+
+        harness.show(ids.map { makeTranscriptRow(id: $0, body: "Short") } + [grids[0]], scroller: scroller)
+
+        try await eventually { !harness.showsScrollBar && harness.isSettled(scroller) }
+    }
+
+    @Test func `older messages are asked for once measuring many changed rows shows that all of them fit`() async throws {
+        let harness = ListHarness()
+        harness.resize(height: 1000)
+        let scroller = TranscriptScroller()
+        let ids = (0 ..< 16).map { _ in UUID() }
+        harness.show(ids.map { makeTranscriptRow(id: $0, body: String(repeating: "Many lines\n", count: 120)) }, scroller: scroller)
+        for id in ids.reversed() {
+            scroller.reveal(id)
+        }
+        scroller.scrollToNewest()
+        let calls = harness.nearOldestCalls
+
+        harness.show(ids.map { makeTranscriptRow(id: $0, body: "Short") } + [makeTranscriptRow()], scroller: scroller)
+
+        try await eventually { harness.nearOldestCalls > calls }
+        #expect(harness.contentFits)
+        #expect(harness.nearOldestCalls == calls + 1)
+    }
+
+    @Test func `a scroll before the changed rows are measured leaves the older messages asked for`() async throws {
+        let harness = ListHarness()
+        harness.resize(height: 1000)
+        let scroller = TranscriptScroller()
+        let ids = (0 ..< 16).map { _ in UUID() }
+        harness.show(ids.map { makeTranscriptRow(id: $0, body: String(repeating: "Many lines\n", count: 120)) }, scroller: scroller)
+        for id in ids {
+            scroller.reveal(id)
+        }
+        harness.scroll(toY: 20)
+        let calls = harness.nearOldestCalls
+        try #require(calls > 0)
+
+        harness.show([makeTranscriptRow()] + ids.map { makeTranscriptRow(id: $0, body: "Short") }, scroller: scroller)
+        try #require(harness.nearOldestCalls == calls)
+        harness.scroll(toY: harness.viewport.minY + 5)
+
+        try await eventually { harness.nearOldestCalls > calls }
+        #expect(harness.nearOldestCalls == calls + 1)
+    }
+
+    /// Whether the row right above those on screen is measured. A new width has only those on screen measured at once.
+    private func isRestMeasured(_ list: ScrolledUpList) -> Bool {
+        let above = list.harness.table.rows(in: list.harness.viewport).location - 1
+        return list.scroller.heights.isMeasured(list.rows[above])
+    }
+
+    @Test func `the row being read stays in place while the rest is measured after a resize, which then ends`() async throws {
+        let list = try scrolledUp()
+        let harness = list.harness
+        harness.resize(width: 320)
+        #expect(!isRestMeasured(list))
+        let offset = harness.offset(ofRow: list.held)
+
+        try await eventually { isRestMeasured(list) }
+        #expect(abs(harness.offset(ofRow: list.held) - offset) < 0.5)
+        #expect(!list.scroller.isAtNewest)
+
+        // A settle would turn this back on, so it stays off only when no more of them follow.
+        harness.scrollView.autohidesScrollers = false
+        try await Task.sleep(for: .seconds(0.35))
+        #expect(!harness.scrollView.autohidesScrollers)
+    }
+
+    @Test func `the rest is not measured after a resize before the reader's scroll is over`() async throws {
+        let list = try scrolledUp()
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list.harness.scrollView)
+        list.harness.resize(width: 320)
+
+        try await Task.sleep(for: .seconds(0.35))
+        #expect(!isRestMeasured(list))
+
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list.harness.scrollView)
+        try await eventually { isRestMeasured(list) }
+    }
+
     @Test func `a day that shares no row with the one before shows from its top`() {
         let harness = ListHarness()
         harness.restsShortContentAtEnd = false
@@ -486,19 +684,15 @@ struct TranscriptListCoordinatorTests {
 
     @Test func `revealing a message drawn as a tile of a grid centers the grid's row`() async throws {
         var rows = rows(200)
-        let tiles = [rows[20].id, UUID()].compactMap { id -> TranscriptRow.ImageGrid.Tile? in
-            let image = Attachment(id: UUID(), url: "https://upload.example.com/\(id).png", mimeType: "image/png")
-            guard case let .message(message) = makeTranscriptRow(id: id, body: "", attachments: [image]).kind else { return nil }
-            return .message(message)
-        }
-        rows[20] = TranscriptRow(id: rows[20].id, kind: .imageGrid(TranscriptRow.ImageGrid(tiles: tiles)))
+        let secondTile = UUID()
+        rows[20] = makeGridRow(ids: [rows[20].id, secondTile])
         let harness = ListHarness()
         // Only a chat draws grids.
         harness.context = try await .chat(ChatWindowFixture.make().windowState)
         let scroller = TranscriptScroller()
         harness.show(rows, scroller: scroller)
 
-        scroller.reveal(tiles[1].id)
+        scroller.reveal(secondTile)
 
         let frame = harness.table.rect(ofRow: 20)
         #expect(abs(frame.midY - harness.viewport.midY) < 1)

@@ -100,7 +100,7 @@ Continue once it prints `signed-ok`.
 
 ## Step 4: Create the Conversation
 
-1. Launch the copy's inner binary as a background command, without a trailing `&`. The launch argument switches this instance to overlay scroll bars, which removes the empty scroll track from the chat window:
+1. Launch the copy's inner binary as a background command, without a trailing `&`. The launch argument switches this instance to overlay scroll bars, so a chat that does not fit its window shows no scroll bar at rest:
 
    ```bash
    DUCKO_PROFILE=$PROFILE "$APP/Contents/MacOS/DuckoApp" -AppleShowScrollBars WhenScrolling

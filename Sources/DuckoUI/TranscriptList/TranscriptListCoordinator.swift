@@ -12,8 +12,9 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     /// How long nothing must have scrolled for scrolling to count as at rest. A mouse wheel reports no gesture, so
     /// for it this alone decides.
     private static let restInterval = 0.1
-    /// Measuring a row can change the heights that decide which rows are within reach, so it repeats. Bounded so a
-    /// row that never settles cannot hold the main thread.
+    /// Measuring a row can change which rows are within reach. With scroll bars set to always show, it can also bring or
+    /// take the bar, which changes the rows' width. So it repeats. The bound keeps a large number of changed rows from
+    /// holding the main thread, and the rest is measured soon after.
     private static let maxMeasurePasses = 12
     private static let cellIdentifier = NSUserInterfaceItemIdentifier("transcript-row")
 
@@ -31,10 +32,12 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     private var isLiveScrolling = false
     private var lastScrollTime = 0.0
     private var restCheck: Task<Void, Never>?
-    private var widthChangeFollowUp: Task<Void, Never>?
+    private var settleFollowUp: Task<Void, Never>?
     private var isNearOldest = false
-    /// Rows came or went before the list had a size, so whether that left the view near the oldest row is still to
-    /// be looked at.
+    /// Whether the last settle finished within `maxMeasurePasses`.
+    private var isSettled = true
+    /// Rows came or went before the list had a size or was settled, so whether that left the view near the oldest row is
+    /// still to be looked at.
     private var hasUncheckedRowChange = false
 
     private var clipView: NSClipView {
@@ -77,6 +80,7 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -176,7 +180,7 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     /// Called when the list goes away, so its scroller is not left waiting on it.
     func detach() {
         restCheck?.cancel()
-        widthChangeFollowUp?.cancel()
+        settleFollowUp?.cancel()
         inputs?.scroller.detach(self)
     }
 
@@ -324,6 +328,7 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     }
 
     private func noteHeights(ofRows changed: IndexSet) {
+        guard !changed.isEmpty else { return }
         // A view-based table animates a height change unless told not to.
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
@@ -331,10 +336,24 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
         }
     }
 
-    /// Measures the rows within one viewport of what `position` shows and puts the view there, repeating until
-    /// nothing in reach is left unmeasured. After the reader's own scroll the view already is where `position` says,
-    /// so it is only put back once a measurement has moved it: putting it back unasked would cut off the elastic
-    /// overscroll at either end.
+    /// Has the rows measured again when their width has changed. With scroll bars set to always show, the bar takes its
+    /// width from the rows, and it comes and goes with their heights. `widths` holds the widths this settle has changed to
+    /// so far.
+    private func prepareHeights(_ inputs: TranscriptListInputs, widths: inout Set<CGFloat>) {
+        guard inputs.scroller.heights.width != tableView.bounds.width else { return }
+        if !widths.insert(tableView.bounds.width).inserted {
+            // Photos get shorter with the width, so they can fit beside the bar and not without it. The bar would come and
+            // go forever, so it stays.
+            scrollView.autohidesScrollers = false
+        }
+        inputs.scroller.heights.prepare(width: tableView.bounds.width)
+    }
+
+    /// Measures the rows within one viewport of what `position` shows, or only those on screen with
+    /// `measuringOnlyVisible`, and puts the view there. It repeats until nothing in reach is left unmeasured and the rows
+    /// have the width they were measured at. When its passes run out before that, another settle follows soon. After the
+    /// reader's own scroll the view already is where `position` says, so it is only put back once a measurement has moved
+    /// it: putting it back unasked would cut off the elastic overscroll at either end.
     private func settle(at requested: TranscriptPosition, afterUserScroll: Bool = false, measuringOnlyVisible: Bool = false) {
         guard let inputs else { return }
         guard isLaidOut else {
@@ -348,17 +367,23 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
         }
         isChanging = true
         defer { isChanging = false }
-        inputs.scroller.heights.prepare(width: tableView.bounds.width)
         var needsScroll = !afterUserScroll
+        // What is shown may have changed since the bar had to stay.
+        if !afterUserScroll { scrollView.autohidesScrollers = true }
+        var widths: Set<CGFloat> = []
+        isSettled = false
         for _ in 0 ..< Self.maxMeasurePasses {
+            prepareHeights(inputs, widths: &widths)
             if needsScroll { scroll(to: position) }
             let reach = measuringOnlyVisible ? clipView.bounds : clipView.bounds.insetBy(dx: 0, dy: -clipView.bounds.height)
             let changed = measureRows(in: reach, inputs: inputs)
-            if changed.isEmpty { break }
             noteHeights(ofRows: changed)
-            needsScroll = true
+            let changedInsets = updateContentInsets(inputs)
+            needsScroll = needsScroll || changedInsets || !changed.isEmpty
+            isSettled = changed.isEmpty && tableView.bounds.width == inputs.scroller.heights.width
+            if isSettled { break }
         }
-        if updateContentInsets(inputs) { needsScroll = true }
+        if !isSettled { settleAgainSoon() }
         if needsScroll { scroll(to: position) }
         // A reading position that ended up at the newest message is one: the view follows new messages from there.
         if case .reading = position, isAtNewest { position = .newest }
@@ -392,11 +417,9 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
         }
         inputs.scroller.heights.prepare(width: tableView.bounds.width)
         let changed = measureRows(in: tableView.rect(ofRow: index), inputs: inputs)
-        if !changed.isEmpty {
-            isChanging = true
-            noteHeights(ofRows: changed)
-            isChanging = false
-        }
+        isChanging = true
+        noteHeights(ofRows: changed)
+        isChanging = false
         let rowID = rows[index].id
         let height = inputs.scroller.heights.height(of: rowID)
         settle(at: .reading(id: rowID, offset: max(0, (clipView.bounds.height - height) / 2)))
@@ -444,22 +467,36 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     private func viewportChanged() {
         guard !isChanging, let inputs else { return }
         tableView.sizeLastColumnToFit()
-        if isLaidOut, inputs.scroller.heights.width != tableView.bounds.width, !inputs.scroller.isShowingNewMessagesPending {
+        let hasNewWidth = isLaidOut && inputs.scroller.heights.width != tableView.bounds.width
+        if hasNewWidth, !inputs.scroller.isShowingNewMessagesPending {
             // At a new width every height is a guess again. While the width keeps changing, as it does on each step
             // of a window resize, only the rows on screen are measured, which is what keeps a step short. The rest of
             // the reach follows once the width has held for a moment.
             settle(at: inputs.scroller.positionToKeep, measuringOnlyVisible: true)
-            widthChangeFollowUp?.cancel()
-            widthChangeFollowUp = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Self.restInterval))
-                guard !Task.isCancelled else { return }
-                self?.settleOrPerformRequest()
-            }
         } else {
             settleOrPerformRequest()
         }
+        if hasNewWidth { settleAgainSoon() }
         if hasUncheckedRowChange {
             noteNearOldest(afterRowChange: true)
+        }
+    }
+
+    private func settleAgainSoon() {
+        settleFollowUp?.cancel()
+        settleFollowUp = Task { [weak self] in
+            // Not during the reader's scroll, since a settle puts the view back.
+            repeat {
+                try? await Task.sleep(for: .seconds(Self.restInterval))
+                guard !Task.isCancelled else { return }
+            } while self?.isAtRest == false
+            guard let self else { return }
+            // A scroll bar that came or went during a resize can leave the table wider or narrower than its viewport.
+            tableView.tile()
+            settleOrPerformRequest()
+            if hasUncheckedRowChange {
+                noteNearOldest(afterRowChange: true)
+            }
         }
     }
 
@@ -473,8 +510,9 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
     /// fits, nothing is near: a chat opens on what it loaded and stays there until the reader scrolls up.
     private func noteNearOldest(afterRowChange: Bool) {
         guard let inputs else { return }
-        guard isLaidOut else {
-            hasUncheckedRowChange = hasUncheckedRowChange || afterRowChange
+        let afterRowChange = afterRowChange || hasUncheckedRowChange
+        guard isLaidOut, isSettled || !afterRowChange else {
+            hasUncheckedRowChange = afterRowChange
             return
         }
         hasUncheckedRowChange = false
