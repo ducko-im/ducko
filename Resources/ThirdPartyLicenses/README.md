@@ -4,7 +4,7 @@ These upstream license and notice texts accompany the components linked into Duc
 
 | Package | Version | Revision |
 |---|---|---|
-| sparkle | 2.11.1 | 7653e0fd5fedeac1951de8059ca891396f8b808c |
+| sparkle | 2.11.2 | 436ee087635f9632a2337e3f8ad0d91a6daeff65 |
 | swift-argument-parser | 1.8.2 | 6a52f3251125d74daf04fcbd5e6f08a75d074382 |
 | swift-atomics | 1.3.1 | 0442cb5a3f98ab802acb777929fdb446bda11a34 |
 | swift-collections | 1.7.8 | c423e344e9d88520855da70b8e51c38624895e8b |
