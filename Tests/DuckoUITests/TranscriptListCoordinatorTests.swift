@@ -515,10 +515,12 @@ struct TranscriptListCoordinatorTests {
         #expect(harness.nearOldestCalls == calls + 1)
     }
 
-    /// Whether the row right above those on screen is measured. A new width has only those on screen measured at once.
+    /// Whether all rows within one viewport of those on screen are measured. A new width has only those on screen measured
+    /// at once.
     private func isRestMeasured(_ list: ScrolledUpList) -> Bool {
-        let above = list.harness.table.rows(in: list.harness.viewport).location - 1
-        return list.scroller.heights.isMeasured(list.rows[above])
+        let viewport = list.harness.viewport
+        let reach = list.harness.table.rows(in: viewport.insetBy(dx: 0, dy: -viewport.height))
+        return list.rows[reach.location ..< reach.location + reach.length].allSatisfy { list.scroller.heights.isMeasured($0) }
     }
 
     @Test func `the row being read stays in place while the rest is measured after a resize, which then ends`() async throws {
