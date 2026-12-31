@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Go offline right away when a room refuses `ducko room join`, instead of appearing online for up to 10 minutes
 - Show the pointing hand over links inside message text too
 - Hide the scroll bar of a chat in which nothing scrolls when the Mac always shows scroll bars
+- Close the gap below the account's name after you add your first bookmark
 
 ## [0.27.0] - 2026-12-31
 

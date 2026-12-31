@@ -36,31 +36,11 @@ struct BookmarkListView: View {
         // The offline note has nothing that takes the keyboard.
         let focusTarget: Field? = if isOffline { nil } else if isEmpty { .addButton } else { .list }
         VStack(spacing: 0) {
-            if isOffline {
-                ContentUnavailableView(
-                    "You're Offline", systemImage: "wifi.slash", description: Text("Bookmarks can't be shown until you're connected.")
-                )
-                .containerAccessibilityIdentifier("bookmarks-offline")
-            } else if isEmpty {
-                ContentUnavailableView {
-                    Label("No Bookmarks", systemImage: "bookmark")
-                } description: {
-                    if offlineAccounts.isEmpty {
-                        Text("Add a room bookmark to auto-join on connect.")
-                    } else {
-                        Text("Bookmarks of \(offlineAccounts.map(\.displayTitle).formatted(.list(type: .and))) can't be shown while offline.")
-                    }
-                } actions: {
-                    // A toolbar button takes no keyboard focus, so the empty window offers its own.
-                    Button("Add Bookmark") {
-                        isShowingAddSheet = true
-                    }
-                    .focused($focusedField, equals: .addButton)
-                    .accessibilityIdentifier("bookmarks-empty-add-button")
-                }
-            } else {
-                let sharedRooms = roomsBookmarkedOnSeveralAccounts(accounts)
-                List(selection: $selection) {
+            // The list stays in place while it is empty. Put into the window only with the first bookmark, it would draw
+            // that bookmark's account header too tall by the height of the title bar.
+            List(selection: $selection) {
+                if !isEmpty {
+                    let sharedRooms = roomsBookmarkedOnSeveralAccounts(accounts)
                     ForEach(accounts) { account in
                         let bookmarks = bookmarksService.bookmarks(accountID: account.id)
                         if accounts.count > 1, !bookmarks.isEmpty || offlineAccounts.contains(where: { $0.id == account.id }) {
@@ -82,7 +62,34 @@ struct BookmarkListView: View {
                         }
                     }
                 }
-                .focused($focusedField, equals: .list)
+            }
+            .focused($focusedField, equals: .list)
+            .disabled(isEmpty)
+            .accessibilityHidden(isEmpty)
+            .overlay {
+                if isOffline {
+                    ContentUnavailableView(
+                        "You're Offline", systemImage: "wifi.slash", description: Text("Bookmarks can't be shown until you're connected.")
+                    )
+                    .containerAccessibilityIdentifier("bookmarks-offline")
+                } else if isEmpty {
+                    ContentUnavailableView {
+                        Label("No Bookmarks", systemImage: "bookmark")
+                    } description: {
+                        if offlineAccounts.isEmpty {
+                            Text("Add a room bookmark to auto-join on connect.")
+                        } else {
+                            Text("Bookmarks of \(offlineAccounts.map(\.displayTitle).formatted(.list(type: .and))) can't be shown while offline.")
+                        }
+                    } actions: {
+                        // A toolbar button takes no keyboard focus, so the empty window offers its own.
+                        Button("Add Bookmark") {
+                            isShowingAddSheet = true
+                        }
+                        .focused($focusedField, equals: .addButton)
+                        .accessibilityIdentifier("bookmarks-empty-add-button")
+                    }
+                }
             }
 
             if let failedRemoval {
@@ -107,9 +114,10 @@ struct BookmarkListView: View {
                 .accessibilityIdentifier("add-bookmark-button")
             }
         }
-        .defaultFocus($focusedField, focusTarget)
+        // Not with `defaultFocus` too: it would give the keyboard back to the list when its last row goes.
         .takesKeyboardOnOpen { focusedField = focusTarget }
-        // The button or the list that had the keyboard has just been replaced, which leaves the keyboard nowhere.
+        // The keyboard goes with what is shown. The button is gone once there is a bookmark, and an empty list takes no
+        // keyboard.
         .onChange(of: focusTarget) { focusedField = focusTarget }
         .onChange(of: focusedField) { selectFirstRowIfNeeded(rowIDs) }
         .onChange(of: rowIDs) {

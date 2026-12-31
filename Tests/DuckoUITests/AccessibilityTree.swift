@@ -29,6 +29,10 @@ struct AccessibilityTree {
         element(identifier) != nil
     }
 
+    func holds(_ role: NSAccessibility.Role) -> Bool {
+        element { read("accessibilityRole", of: $0) as? String == role.rawValue } != nil
+    }
+
     func value(of identifier: String) -> String? {
         element(identifier).flatMap { read("accessibilityValue", of: $0) as? String }
     }
@@ -44,11 +48,15 @@ struct AccessibilityTree {
     }
 
     private func element(_ identifier: String) -> NSObject? {
+        element { read("accessibilityIdentifier", of: $0) as? String == identifier }
+    }
+
+    private func element(where isWanted: (NSObject) -> Bool) -> NSObject? {
         window.layoutIfNeeded()
         window.displayIfNeeded()
         var pending: [Any] = [window]
         while let next = pending.popLast() as? NSObject {
-            if read("accessibilityIdentifier", of: next) as? String == identifier { return next }
+            if isWanted(next) { return next }
             pending += read("accessibilityChildren", of: next) as? [Any] ?? []
         }
         return nil
