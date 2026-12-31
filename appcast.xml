@@ -3,6 +3,44 @@
     <channel>
         <title>Ducko</title>
         <item>
+            <title>0.27.0</title>
+            <pubDate>Thu, 31 Dec 2026 07:28:56 +0000</pubDate>
+            <sparkle:version>655</sparkle:version>
+            <sparkle:shortVersionString>0.27.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[
+### Added
+
+- Show what's new in a version when Ducko offers to update to it
+- Show how long a contact has been idle in Contacts, in the chat, in their info, and in `ducko roster list` (XEP-0319)
+- Share your idle time with contacts while you are automatically Away, or turn both off in Settings ▸ Status (XEP-0319)
+- Go through the photos of a grid with the arrow keys in Quick Look
+- Close or move a chat tab from its right-click menu, or by touch
+- Count the unread messages of chat tabs scrolled out of view on the ⌄ button, and show each chat's in its menu
+
+### Changed
+
+- Color the avatars of people without a photo by their address, or by their nickname in rooms
+- Hide the pencil beside a room's topic while you can't change it
+- Put the duck to sleep while you are idle in Away too, and pop its bubble in the Dock when you are back
+
+### Fixed
+
+- Turn you back from automatic Away to Available within a second of your return, instead of after up to half a minute
+- Keep you automatically Away until you unlock the Mac, instead of turning you Available at the first input on the lock screen
+- Keep Do Not Disturb and Extended Away while you are away from the Mac, instead of switching to Away
+- Show a contact's status from the right account in their info when two of your accounts have them
+- Break a long address in a notice at a dot or the @ instead of in the middle of a name
+- Apply edits, retractions, and reactions that arrive right after the message they belong to
+- Show messages that arrive in quick succession in the order they were sent
+- Show when a message was really edited or retracted, instead of when you joined the room or came online
+- Quote the corrected text when a message is edited while you write a reply to it, and don't send a reply to a retracted one
+- Show the lock on a message once its text was edited encrypted, and encrypt your own next edit of it
+]]></description>
+            <enclosure url="https://github.com/ducko-im/ducko/releases/download/0.27.0/Ducko-0.27.0.zip" length="54796650" type="application/octet-stream" sparkle:edSignature="GClqzae6NKPO23C+Ag5H3FTawEk59powFco1IdgAOMzqKBZeFjhSnPjD/3zSHjJoT/KF+pM2zkKI0yDwTkLeAg=="/>
+        </item>
+        <item>
             <title>0.26.0</title>
             <pubDate>Tue, 29 Dec 2026 09:30:13 +0000</pubDate>
             <sparkle:version>639</sparkle:version>
