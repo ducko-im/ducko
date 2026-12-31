@@ -29,11 +29,6 @@ struct TranscriptListViewTests {
         }
     }
 
-    private func scrollView(in view: NSView) -> NSScrollView? {
-        if let scrollView = view as? NSScrollView { return scrollView }
-        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
-    }
-
     @Test(arguments: [0, 1])
     func `a list with few rows makes room for a view that appears above it`(count: Int) throws {
         let environment = AppEnvironment(store: MockPersistenceStore(), transcripts: MockTranscriptStore(), credentialStore: NullCredentialStore())
@@ -50,7 +45,7 @@ struct TranscriptListViewTests {
         )
         window.contentView = host
         window.layoutIfNeeded()
-        let scrollView = try #require(scrollView(in: host))
+        let scrollView = try #require(descendants(of: host, as: NSScrollView.self).first)
         let container = try #require(scrollView.superview)
         // Armed: the list has the whole window.
         #expect(container.frame.height == 500)

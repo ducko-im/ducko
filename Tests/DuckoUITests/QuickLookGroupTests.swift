@@ -98,10 +98,9 @@ struct QuickLookGroupTests {
 
         /// The view that Quick Look asks for the files once the picture is opened.
         func host(_ index: Int) throws -> QuickLookHostView {
-            func hosts(in view: NSView) -> [QuickLookHostView] {
-                (view as? QuickLookHostView).map { [$0] } ?? view.subviews.flatMap(hosts)
-            }
-            return try #require(window.contentView.flatMap { hosts(in: $0).first { $0.id == pictures[index] } })
+            try #require(window.contentView.flatMap { content in
+                descendants(of: content, as: QuickLookHostView.self).first { $0.id == pictures[index] }
+            })
         }
 
         /// The pictures that the arrow keys go through from the one at `index`, by their places in the grid.

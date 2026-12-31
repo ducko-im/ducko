@@ -126,14 +126,9 @@ struct SentMessageWindowTests {
     /// The row of `message` as the window's list hosts it, or nil while the list has none.
     private static func row(of message: ChatMessage, in window: NSWindow) -> TranscriptRow.Message? {
         window.layoutIfNeeded()
-        return window.contentView.flatMap { cells(in: $0) }?.lazy.compactMap { cell -> TranscriptRow.Message? in
+        return window.contentView.map { descendants(of: $0, as: TranscriptListCell.self) }?.lazy.compactMap { cell -> TranscriptRow.Message? in
             guard case let .message(row) = cell.content.row.kind, row.message.id == message.id else { return nil }
             return row
         }.first
-    }
-
-    private static func cells(in view: NSView) -> [TranscriptListCell] {
-        if let cell = view as? TranscriptListCell { return [cell] }
-        return view.subviews.flatMap { cells(in: $0) }
     }
 }

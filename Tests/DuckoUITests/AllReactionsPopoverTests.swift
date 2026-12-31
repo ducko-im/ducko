@@ -91,7 +91,7 @@ struct AllReactionsPopoverTests {
         let fixture = try await ChatWindowFixture.make()
         let window = showInWindow(content(message(), in: fixture), size: CGSize(width: 400, height: 60))
         let content = try #require(window.contentView)
-        let tracker = try #require(descendant(of: content, as: PointerTrackingView.self))
+        let tracker = try #require(descendants(of: content, as: PointerTrackingView.self).first)
         let viewCount = { count(of: content) }
         let without = viewCount()
         tracker.isUnderPointer = { _ in true }
@@ -102,10 +102,6 @@ struct AllReactionsPopoverTests {
         tracker.pointerLocation = { _ in NSPoint(x: -10, y: -10) }
         tracker.updateTrackingAreas()
         try await eventually { window.layoutIfNeeded(); return viewCount() == without }
-    }
-
-    private func descendant<Found: NSView>(of view: NSView, as type: Found.Type) -> Found? {
-        view as? Found ?? view.subviews.lazy.compactMap { descendant(of: $0, as: type) }.first
     }
 
     private func count(of view: NSView) -> Int {

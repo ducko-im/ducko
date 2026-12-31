@@ -94,11 +94,6 @@ struct EmojiPanelCatcherTests {
         try await eventually { log.ends == 2 }
     }
 
-    private func catcher(in view: NSView) -> EmojiPanelCatcherView? {
-        if let catcher = view as? EmojiPanelCatcherView { return catcher }
-        return view.subviews.lazy.compactMap { catcher(in: $0) }.first
-    }
-
     @Test func `the wait goes on when the message's first reaction arrives`() async throws {
         let fixture = try await ChatWindowFixture.make()
         let windowState = fixture.windowState
@@ -121,11 +116,11 @@ struct EmojiPanelCatcherTests {
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.layoutIfNeeded()
-        let before = try #require(catcher(in: host))
+        let before = try #require(descendants(of: host, as: EmojiPanelCatcherView.self).first)
 
         host.rootView = list([TranscriptRow.Reaction(id: "👍", emoji: "👍", people: ["Bob"], isOwn: false)])
         window.layoutIfNeeded()
 
-        #expect(catcher(in: host) === before)
+        #expect(descendants(of: host, as: EmojiPanelCatcherView.self).first === before)
     }
 }

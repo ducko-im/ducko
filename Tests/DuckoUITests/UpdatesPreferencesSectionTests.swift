@@ -35,13 +35,7 @@ struct UpdatesPreferencesSectionTests {
     private static func switches(in window: NSWindow) -> [NSSwitch] {
         window.layoutIfNeeded()
         window.displayIfNeeded()
-        return window.contentView.map(switches(in:)) ?? []
-    }
-
-    private static func switches(in view: NSView) -> [NSSwitch] {
-        view.subviews.flatMap { subview in
-            (subview as? NSSwitch).map { [$0] } ?? switches(in: subview)
-        }
+        return window.contentView.map { descendants(of: $0, as: NSSwitch.self) } ?? []
     }
 
     /// Whether the checks and downloads switches show these states, with the downloads switch enabled exactly while

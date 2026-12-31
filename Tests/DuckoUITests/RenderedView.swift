@@ -56,6 +56,12 @@ func picture(of view: some View) throws -> Picture {
     try Picture(image(of: view))
 }
 
+/// The views of `type` in `view`, itself included. It does not look inside one it found.
+@MainActor
+func descendants<Found: NSView>(of view: NSView, as type: Found.Type) -> [Found] {
+    (view as? Found).map { [$0] } ?? view.subviews.flatMap { descendants(of: $0, as: type) }
+}
+
 /// Shows `view` in a window that is never on screen, so it appears, runs its tasks and follows what it observes.
 @MainActor
 func showInWindow(_ view: some View, size: CGSize = CGSize(width: 400, height: 400)) -> NSWindow {

@@ -115,7 +115,8 @@ struct PointerTrackingViewTests {
         rest(at: NSPoint(x: 100, y: 20))
         update()
         rest(at: NSPoint(x: 100, y: 100))
-        nonisolated(unsafe) let (view, move) = try (view, mouseMove())
+        let view = view
+        nonisolated(unsafe) let move = try mouseMove()
         RunLoop.main.perform(inModes: [.eventTracking]) {
             MainActor.assumeIsolated { view.mouseMoved(with: move) }
         }

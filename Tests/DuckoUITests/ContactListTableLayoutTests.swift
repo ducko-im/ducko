@@ -53,11 +53,6 @@ struct ContactListTableLayoutTests {
         }
     }
 
-    private func descendant<View: NSView>(_ type: View.Type, of view: NSView?) -> View? {
-        guard let view else { return nil }
-        return view as? View ?? view.subviews.lazy.compactMap { descendant(type, of: $0) }.first
-    }
-
     /// Shows `rows`, so that each later change to the rows is animated.
     private func list(showing rows: [ContactListRow]) throws -> ShownList {
         let host = NSHostingView(rootView: table(rows: rows, connectivity: .offline))
@@ -69,7 +64,7 @@ struct ContactListTableLayoutTests {
         host.rootView = table(rows: rows, connectivity: .connected)
         host.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        return try ShownList(window: window, host: host, table: #require(descendant(ContactListTableControl.self, of: host))) { rows, isCompact in
+        return try ShownList(window: window, host: host, table: #require(descendants(of: host, as: ContactListTableControl.self).first)) { rows, isCompact in
             host.rootView = table(rows: rows, isCompact: isCompact)
             host.layoutSubtreeIfNeeded()
         }
