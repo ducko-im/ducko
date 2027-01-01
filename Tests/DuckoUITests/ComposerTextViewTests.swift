@@ -10,6 +10,9 @@ struct ComposerTextViewTests {
     @MainActor
     final class Tab {
         var text: String
+        var userEdits = 0
+        /// The tab's text as the last of the user's edits was reported.
+        var textAtLastEdit: String?
         var submits = 0
         var cancels = 0
         var attachments: [ComposerPasteboard.Attachment] = []
@@ -29,6 +32,10 @@ struct ComposerTextViewTests {
                 maxLines: 5,
                 acceptsAttachments: acceptsAttachments,
                 accessibilityIdentifier: "message-field",
+                onUserEdit: {
+                    self.userEdits += 1
+                    self.textAtLastEdit = self.text
+                },
                 onSubmit: { self.submits += 1 },
                 onCancel: { self.cancels += 1 },
                 onUpArrow: {
@@ -264,6 +271,49 @@ struct ComposerTextViewTests {
 
         #expect(tab.upArrows == 1)
         #expect((fixture.textView.selectedRange().location == 3) == handled)
+    }
+
+    // MARK: - The user's own edits
+
+    @Test func `typing and undoing it each count as the user's edit, with the new text in place`() throws {
+        let tab = Tab()
+        let fixture = try Fixture(tab)
+
+        fixture.type("Hi")
+        #expect(tab.userEdits == 1)
+        #expect(tab.textAtLastEdit == "Hi")
+        fixture.type("!")
+        fixture.textView.undoManager?.undo()
+
+        #expect(tab.userEdits == 3)
+        #expect(tab.textAtLastEdit == "Hi")
+    }
+
+    @Test func `a paste counts as the user's edit`() throws {
+        let board = ComposerPasteboardTests.Board()
+        let tab = Tab()
+        let fixture = try Fixture(tab, board: board)
+        board.write([[.string: ComposerPasteboardTests.text("Hi")]])
+
+        fixture.textView.paste(nil)
+
+        #expect(tab.userEdits == 1)
+        #expect(tab.textAtLastEdit == "Hi")
+    }
+
+    @Test func `text the app sets and another tab's text are no edit of the user's`() async throws {
+        let first = Tab("First")
+        let second = Tab("Second")
+        let fixture = try Fixture(first)
+
+        first.text = "Filled in"
+        await fixture.apply(first.editor())
+        #expect(fixture.textView.string == "Filled in")
+        await fixture.apply(second.editor())
+        #expect(fixture.textView.string == "Second")
+
+        #expect(first.userEdits == 0)
+        #expect(second.userEdits == 0)
     }
 
     // MARK: - Applying a tab's text
@@ -507,6 +557,22 @@ struct ComposerTextViewTests {
         let lineHeight = twoLines - oneLine
         #expect(lineHeight > 0)
         #expect(sixLines == oneLine + 2 * lineHeight)
+    }
+
+    @Test func `text far over its line limit is laid out only as far as it shows`() throws {
+        let fixture = try Fixture(Tab(String(repeating: "a\n", count: 2000)))
+        let layoutManager = try #require(fixture.textView.textLayoutManager)
+        layoutManager.invalidateLayout(for: layoutManager.documentRange)
+
+        _ = fixture.textView.fittingSize(width: fixture.textView.frame.width, maxLines: 5, hugsText: false, placeholder: "")
+
+        var laidOut = 0
+        layoutManager.enumerateTextLayoutFragments(from: layoutManager.documentRange.location) { fragment in
+            guard fragment.state == .layoutAvailable else { return false }
+            laidOut += 1
+            return true
+        }
+        #expect((5 ... 100).contains(laidOut))
     }
 
     @Test func `text replaced within one tab puts the cursor at its end, and unchanged text keeps the selection`() async throws {

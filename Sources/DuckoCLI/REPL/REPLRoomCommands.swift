@@ -8,9 +8,15 @@ func handleJoinREPLCommand(_ arguments: String, context: REPLContext) async -> R
         return .unchanged
     }
     let parts = arguments.split(separator: " ", maxSplits: 1)
-    let roomJID = String(parts[0])
+    let address: AddressArgument
+    do {
+        address = try AddressArgument(String(parts[0]))
+    } catch {
+        print(context.formatter.formatError(error))
+        return .unchanged
+    }
     let nick = parts.count > 1 ? String(parts[1]) : context.accountJID.localPart ?? context.accountJID.description
-    guard let room = await joinREPLRoom(roomJID, nickname: nick, context: context) else { return .unchanged }
+    guard let room = await joinREPLRoom(address.bareJID, nickname: nick, password: address.password, context: context) else { return .unchanged }
     let isNewlyCreated = await MainActor.run { context.environment.chatService.isRoomNewlyCreated(jidString: room, accountID: context.accountID) }
     if isNewlyCreated {
         printToStandardError("Room created and locked — run /config submit-default to open it, or /config to customize.")
@@ -24,13 +30,15 @@ func handleRejoinREPLCommand(_ arguments: String, context: REPLContext, rooms: R
         print(context.formatter.formatUsageError("Usage: /rejoin [room]"))
         return .unchanged
     }
+    let address: BareJID
     do {
-        try await requireNotDestroyed(parseREPLRoom(roomJID), context: context)
+        address = try parseREPLRoom(roomJID)
+        try await requireNotDestroyed(address, context: context)
     } catch {
         print(context.formatter.formatError(error))
         return .unchanged
     }
-    guard let room = await joinREPLRoom(roomJID, nickname: nil, context: context) else { return .unchanged }
+    guard let room = await joinREPLRoom(address, nickname: nil, password: nil, context: context) else { return .unchanged }
     return .select(room)
 }
 
@@ -44,10 +52,11 @@ func requireNotDestroyed(_ room: BareJID, context: REPLContext) async throws {
 /// Joins the room as the app's Join does, and returns the room's address as the services spell it, or nil when the join
 /// did not work. The room's refusal is printed by its event line, so only other failures print here. A failed bookmark
 /// update prints on its own line.
-private func joinREPLRoom(_ roomJID: String, nickname: String?, context: REPLContext) async -> String? {
+private func joinREPLRoom(_ room: BareJID, nickname: String?, password: RedactedText?, context: REPLContext) async -> String? {
     do {
-        let room = try parseREPLRoom(roomJID)
-        let outcome = try await context.environment.joinRoom(room, nickname: nickname, password: nil, accountID: context.accountID, timeout: .seconds(15))
+        let outcome = try await context.environment.joinRoom(
+            room, nickname: nickname, password: password?.text, accountID: context.accountID, timeout: .seconds(15)
+        )
         printBookmarkError(of: outcome, context: context)
         return room.description
     } catch ChatService.ChatServiceError.roomJoinRefused {

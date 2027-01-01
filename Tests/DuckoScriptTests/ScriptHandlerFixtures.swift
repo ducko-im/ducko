@@ -112,6 +112,8 @@ let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["  room@muc.example.com "], appleScriptArguments: ["-", "room@muc.example.com", "", "room-row-room@muc.example.com", "true", ""], response: "JOINED:room@muc.example.com"),
     HandlerScriptCase(script: "ducko-join-room.sh", arguments: ["Room@muc.example.com"], appleScriptArguments: ["-", "Room@muc.example.com", "", "room-row-Room@muc.example.com", "true", ""], response: "JOINED:Room@muc.example.com"),
     HandlerScriptCase(script: "ducko-leave-room.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
+    HandlerScriptCase(script: "ducko-link-handler.sh", arguments: [], appleScriptArguments: ["-", "show"], response: "REPORT:Default XMPP app: Other App", invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"], vmPresent: true),
+    HandlerScriptCase(script: "ducko-link-handler.sh", arguments: ["use"], appleScriptArguments: ["-", "use"], response: "REPORT:Default XMPP app: DuckoUITest", invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"], vmPresent: true),
     HandlerScriptCase(script: "ducko-login.sh", arguments: [scriptSpecialArgument, scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument, scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-message-list.sh", arguments: ["jump"], appleScriptArguments: ["-", "jump-to-newest"]),
     HandlerScriptCase(

@@ -76,6 +76,8 @@ For a helper IntegrationTests needs (see AGENTS.md, "Integration Tests"), don't 
 
 `Scripts/package_app.sh` injects `<key>DuckoBuildConfiguration</key><string>${CONF}</string>` (`debug` or `release`) into the bundle's `Info.plist`. The integration-test UI harness (`AppAccessor.assertDebugBundle`) reads this pre-launch and refuses to spawn a release-built bundle, since release ignores `DUCKO_PROFILE` and would route test credentials into the production Keychain and `~/Library/Application Support/Ducko/`.
 
+Only a release bundle's `Info.plist` declares the `xmpp` scheme, so only that one can open `xmpp:` links from other apps. A debug bundle has the same bundle ID, `im.ducko`, so with the scheme it could catch the links meant for an installed Ducko. To try links from other apps with a debug build, use the `DuckoUITest` copy in the Lume VM: `ducko-launch.sh` gives it a bundle ID of its own and adds the scheme (the ducko-ui skill).
+
 Run `Scripts/tests/release_smoke_test.sh` and `Scripts/package_app.sh release` from a throwaway `git clone` in `$TMPDIR`, never in the checkout. The smoke test refuses to run while a packaged `Ducko.app` sits at the repo root, and release packaging overwrites the debug bundle the UI harness checks. To test uncommitted work, carry it over with `git -C <repo> diff --cached --binary | git -C <clone> apply --index`.
 
 ## Periphery

@@ -56,6 +56,27 @@ enum PRECISTests {
             #expect(PRECIS.usernameCaseMapped("a\u{0375}b") == nil)
         }
 
+        /// Composing and the contextual rules each take time that grows with the square of such a text.
+        @Test(arguments: [("\u{06F0}", 20000), ("\u{0301}\u{0323}", 60000)])
+        func `A text far over the limit is rejected at once`(_ pattern: String, _ count: Int) {
+            let text = "a" + String(repeating: pattern, count: count)
+            let elapsed = ContinuousClock().measure {
+                #expect(PRECIS.usernameCaseMapped(text) == nil)
+                #expect(PRECIS.opaqueString(text) == nil)
+            }
+            #expect(elapsed < .seconds(5))
+        }
+
+        @Test
+        func `A part that only fits once composed is accepted`() {
+            let composed = String(repeating: "\u{0390}", count: 511)
+            let localpart = String(repeating: "\u{03B9}\u{0308}\u{0301}", count: 511)
+            #expect(PRECIS.usernameCaseMapped(localpart) == composed)
+            // 3.5 times as long before composing as after, the most any letter shrinks.
+            let resourcepart = String(repeating: "\u{1FBE}\u{0308}\u{0301}", count: 511)
+            #expect(PRECIS.opaqueString(resourcepart) == composed)
+        }
+
         @Test
         func `Over-length localpart is rejected`() {
             #expect(PRECIS.usernameCaseMapped(String(repeating: "a", count: 1024)) == nil)

@@ -57,7 +57,10 @@ extension DuckoCLI {
 
             @OptionGroup var accountOption: AccountOption
 
-            @Argument(help: "The room JID")
+            @Argument(help: ArgumentHelp(
+                "The room JID, or an xmpp: link in single quotes",
+                discussion: "A password in the link is used for the join. The quotes keep the shell from reading ; and ? itself, as in 'xmpp:room@conference.example.com?join;password=secret'."
+            ))
             var jid: String
 
             @Option(name: .long, help: "Nickname to use (defaults to local part of account JID)")
@@ -65,6 +68,8 @@ extension DuckoCLI {
 
             func run() async throws {
                 let formatter = global.formatter
+                let room = try AddressArgument(jid)
+                let roomJID = room.bareJID.description
 
                 let prepared = try await ConnectedOperation.prepare(formatter: formatter, account: accountOption.account, isInteractive: true)
                 let env = prepared.environment
@@ -73,12 +78,13 @@ extension DuckoCLI {
 
                 try await ConnectedOperation.runHeld(environment: env, account: selectedAccount, password: password) {
                     let nick = nickname ?? defaultNickname(for: selectedAccount)
-                    try await joinRoomForCommand(jid, nickname: nick, accountID: selectedAccount.id, environment: env, formatter: formatter)
+                    try await joinRoomForCommand(
+                        roomJID, nickname: nick, password: room.password, accountID: selectedAccount.id, environment: env, formatter: formatter
+                    )
 
                     printToStandardError("Type 'send <message>' to send, 'quit' to leave.")
 
                     let accountID = selectedAccount.id
-                    let roomJID = jid
                     await Task.detached {
                         await runRoomLoop(roomJID: roomJID, formatter: formatter, environment: env, accountID: accountID)
                     }.value
@@ -153,10 +159,12 @@ extension DuckoCLI {
 /// on a task the command does not wait for, and the command then exits with a failure.
 @MainActor
 private func joinRoomForCommand(
-    _ jid: String, nickname: String, accountID: UUID, environment: AppEnvironment, formatter: any CLIFormatter
+    _ jid: String, nickname: String, password: RedactedText? = nil, accountID: UUID, environment: AppEnvironment, formatter: any CLIFormatter
 ) async throws {
     do {
-        try await environment.chatService.joinRoomAwaitingEcho(jidString: jid, nickname: nickname, accountID: accountID, timeout: .seconds(15))
+        try await environment.chatService.joinRoomAwaitingEcho(
+            jidString: jid, nickname: nickname, password: password?.text, accountID: accountID, timeout: .seconds(15)
+        )
     } catch let ChatService.ChatServiceError.roomJoinRefused(room, refusal) {
         let error = XMPPStanzaError(errorType: .cancel, condition: refusal.condition, text: refusal.text)
         if let line = formatter.formatEvent(.roomJoinRefused(room: room, nickname: refusal.attemptedNickname, error: error), accountID: accountID) {

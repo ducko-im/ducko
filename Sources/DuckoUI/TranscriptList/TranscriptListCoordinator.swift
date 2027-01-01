@@ -232,7 +232,8 @@ final class TranscriptListCoordinator: NSObject, NSTableViewDataSource, NSTableV
 
     private func content(for row: TranscriptRow, inputs: TranscriptListInputs) -> TranscriptRowView {
         TranscriptRowView(
-            row: row, context: inputs.context, environment: inputs.environment, transcriptAttachments: inputs.transcriptAttachments, callVideo: inputs.callVideo
+            row: row, context: inputs.context, environment: inputs.environment, transcriptAttachments: inputs.transcriptAttachments, callVideo: inputs.callVideo,
+            openXMPPLink: inputs.openXMPPLink
         )
     }
 

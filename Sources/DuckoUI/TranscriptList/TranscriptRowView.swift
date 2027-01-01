@@ -9,6 +9,7 @@ struct TranscriptRowView: View {
     let environment: AppEnvironment
     let transcriptAttachments: TranscriptAttachments
     let callVideo: CallVideoModel?
+    var openXMPPLink = OpenXMPPLinkAction { _, _ in }
     var isMeasured = false
 
     var body: some View {
@@ -22,6 +23,7 @@ struct TranscriptRowView: View {
             .environment(transcriptAttachments)
             .environment(\.isMeasuredRow, isMeasured)
             .environment(callVideo)
+            .environment(\.openXMPPLink, openXMPPLink)
     }
 
     @ViewBuilder

@@ -107,8 +107,8 @@ public final class ChatContainerState {
 
     /// Drives the container-owned New Chat sheet so the tab-bar "+" and the menu-bar
     /// New Chat command work when the chat window is frontmost — the Contacts window
-    /// (owner of the original new-chat sheet) isn't the focused scene then.
-    public var isShowingNewChat = false
+    /// (owner of the original new-chat sheet) isn't the focused scene then. A new request replaces a sheet already up.
+    var newChatRequest: NewChatRequest?
 
     private let environment: AppEnvironment
     private let defaults: UserDefaults
@@ -151,7 +151,7 @@ public final class ChatContainerState {
     /// False while the New Chat sheet or the file importer is up: tab shortcuts still reach the window behind them,
     /// and a switch would rebind the open importer to another tab.
     public var canCycleTabs: Bool {
-        orderedTabs.count > 1 && !isShowingNewChat && selectedState?.isShowingFileImporter != true
+        orderedTabs.count > 1 && newChatRequest == nil && selectedState?.isShowingFileImporter != true
     }
 
     public func state(for key: ConversationKey) -> ChatWindowState? {
@@ -165,20 +165,30 @@ public final class ChatContainerState {
     // MARK: - Tab Lifecycle
 
     /// `jidString` may be a bare address in any spelling. A private chat's address with a nickname is taken as it is.
-    public func open(_ jidString: String, accountID: UUID?) {
+    /// `draft` goes into the message field unsent, unless the field already holds text.
+    public func open(_ jidString: String, accountID: UUID?, draft: RedactedText? = nil) {
         let key = ConversationKey(accountID: accountID, jid: JIDValidation.normalizedBareJID(jidString) ?? jidString)
         if states[key] == nil {
             addTab(key, selecting: true)
         } else {
             select(key)
         }
+        fillIn(draft, in: key)
     }
 
-    /// Adds a tab without switching to it. It becomes the selected tab only when there is no other.
-    public func openInBackground(_ jidString: String, accountID: UUID?) {
-        let key = ConversationKey(accountID: accountID, jid: jidString)
-        guard states[key] == nil else { return }
-        addTab(key, selecting: selectedKey == nil)
+    /// Adds a tab without switching to it. It becomes the selected tab only when there is no other. `draft` goes into the
+    /// message field as in `open`.
+    public func openInBackground(_ jidString: String, accountID: UUID?, draft: RedactedText? = nil) {
+        let key = ConversationKey(accountID: accountID, jid: JIDValidation.normalizedBareJID(jidString) ?? jidString)
+        if states[key] == nil {
+            addTab(key, selecting: selectedKey == nil)
+        }
+        fillIn(draft, in: key)
+    }
+
+    private func fillIn(_ draft: RedactedText?, in key: ConversationKey) {
+        guard let draft, let state = states[key], state.draftText.isEmpty else { return }
+        state.draftText = draft.text
     }
 
     private func addTab(_ key: ConversationKey, selecting: Bool) {
@@ -274,8 +284,15 @@ public final class ChatContainerState {
         scheduleDeactivation()
     }
 
+    /// Shows an empty New Chat sheet, or leaves one that is already up as the user filled it in.
     public func newChat() {
-        isShowingNewChat = true
+        guard newChatRequest == nil else { return }
+        newChatRequest = NewChatRequest()
+    }
+
+    /// Shows a New Chat sheet that starts with `address`. The chat it opens gets `draft` as `open` does.
+    public func newChat(address: String, draft: RedactedText?) {
+        newChatRequest = NewChatRequest(address: address, draft: draft)
     }
 
     /// The tabs of an account whose chats the app does not show, such as one that was disabled or removed. Also those whose

@@ -2,8 +2,8 @@ import DuckoCore
 import Foundation
 import SwiftUI
 
-/// The links in a message's text. Only web and email addresses open: a link a contact sends with any other scheme, such
-/// as a path on this Mac, stays plain text.
+/// The links in a message's text. Only web and email addresses and `xmpp:` links to a person or room open. Any other link
+/// a contact sends, such as a path on this Mac, stays plain text.
 enum MessageLinks {
     private nonisolated(unsafe) static let memo = StringMemo<AttributedString>()
     private nonisolated(unsafe) static let addressMemo = StringMemo<String?>()
@@ -17,14 +17,22 @@ enum MessageLinks {
     }()
 
     /// Opens only the links a message may open, whatever marked them.
-    @MainActor static var openAction: OpenURLAction {
-        OpenURLAction { url in
-            opens(url) ? .systemAction : .discarded
+    @MainActor static func openAction(_ openXMPPLink: OpenXMPPLinkAction) -> OpenURLAction {
+        OpenURLAction { open($0, openXMPPLink) }
+    }
+
+    /// Hands an `xmpp:` link to `openXMPPLink` and a web or email address to the system, and drops any other link. The
+    /// system would open an `xmpp:` link in the Mac's default app for such links, which can be another one.
+    static func open(_ url: URL, _ openXMPPLink: OpenXMPPLinkAction) -> OpenURLAction.Result {
+        if let link = XMPPLink(url: url) {
+            openXMPPLink(link)
+            return .handled
         }
+        return opens(url) ? .systemAction : .discarded
     }
 
     static func opens(_ url: URL) -> Bool {
-        url.isWebAddress || url.scheme?.lowercased() == "mailto"
+        url.isWebAddress || url.scheme?.lowercased() == "mailto" || XMPPLink(url: url) != nil
     }
 
     /// `string` with its links marked. Detecting them takes long enough to matter for a row that is built again and

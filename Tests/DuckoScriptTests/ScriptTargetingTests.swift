@@ -76,6 +76,8 @@ struct ScriptTargetingTests {
             #expect(info["CFBundleExecutable"] as? String == "DuckoUITest")
             #expect(info["CFBundleIdentifier"] as? String == "im.ducko.uitest")
             #expect(info["SUEnableAutomaticChecks"] as? Bool == false)
+            // The fixture's environment opts in to a run on the Mac, where the copy must not catch the user's links.
+            #expect(info["CFBundleURLTypes"] == nil)
 
             let signed = try String(contentsOf: URL(fileURLWithPath: "\(checkout.resolved)/codesign.log"), encoding: .utf8)
             #expect(signed.contains("--entitlements"))

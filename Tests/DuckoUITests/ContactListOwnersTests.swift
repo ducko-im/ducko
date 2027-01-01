@@ -388,10 +388,7 @@ struct ContactListOwnersTests {
         _ = try await session.next("to=\"\(room)/nick\"")
         #expect(try offered().isEmpty)
 
-        await transport.simulateReceive(
-            "<presence from='\(room)/nick'><x xmlns='http://jabber.org/protocol/muc#user'>"
-                + "<item affiliation='member' role='participant'/><status code='110'/></x></presence>"
-        )
+        await session.admit("\(room)/nick")
         try await eventually { (try? offered()) == ["room-leave-menu-item", "room-remove-menu-item"] }
 
         try await environment.chatService.leaveRoom(jid: #require(BareJID.parse(room)), accountID: accountID)

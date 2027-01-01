@@ -33,15 +33,15 @@ enum IDNA {
     // MARK: - Pipeline
 
     private static func process(_ domain: String, ascii: Bool) -> String? {
-        guard !domain.isEmpty else { return nil }
+        // Bound work up front: a domainpart over the octet cap, plus the root dot, can never be valid, so reject
+        // it before running Punycode decode / NFC on attacker-controlled labels. Even comparing its last
+        // character takes time that grows with the square of a run of combining marks in it.
+        guard !domain.isEmpty, domain.utf8.count <= maxDomainpartOctets + 1 else { return nil }
 
         // (a) Strip a single trailing root dot before any other canonicalization (RFC 7622 §3.2).
         var working = domain
         if working.hasSuffix(".") { working.removeLast() }
-        guard !working.isEmpty else { return nil }
-        // Bound work up front: a domainpart over the octet cap can never be valid, so reject it
-        // before running Punycode decode / NFC on attacker-controlled labels.
-        guard working.utf8.count <= maxDomainpartOctets else { return nil }
+        guard !working.isEmpty, working.utf8.count <= maxDomainpartOctets else { return nil }
 
         // (b) IP-literal fast path (identical under toUnicode/toASCII).
         if working.hasPrefix("[") {

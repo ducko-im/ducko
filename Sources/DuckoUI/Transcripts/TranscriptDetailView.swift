@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TranscriptDetailView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.openXMPPLink) private var openXMPPLink
     let state: TranscriptViewerState
 
     /// Whether the listed days can belong to more than one conversation, so that each entry names its own.
@@ -109,6 +110,7 @@ struct TranscriptDetailView: View {
                 transcriptAttachments: state.transcriptAttachments,
                 bottomPadding: 16
             )
+            .environment(\.openXMPPLink, openXMPPLink.from(state.shownConversation?.accountID))
             .overlay {
                 if state.selectedDay == nil {
                     placeholder

@@ -1321,9 +1321,9 @@ EOF
 }
 
 # Wait up to 10 seconds for the Server contact row of the Accounts detail in window_var to finish loading, and set
-# var_name to its text as System Events reads it. System Events reads a web or mail address as "link", so read such a
-# row with ducko_server_contact_text afterwards. Sets var_name to missing value when the detail shows no such row, as
-# while the account is not connected.
+# var_name to its text as System Events reads it. System Events reads a web, mail, or xmpp: address that is a link as
+# "link", so read such a row with ducko_server_contact_text afterwards. Sets var_name to missing value when the detail
+# shows no such row, as while the account is not connected.
 # Args: window_var var_name
 ducko_as_read_server_contact() {
     local window_var="$1"
@@ -1457,12 +1457,12 @@ ducko_require_vm_or_host_opt_in() {
 }
 
 # Stop unless this runs in a VM (the Lume VM), whatever DUCKO_UI_HOST says, for a script that writes the current
-# user's real data folders.
+# user's real data folders or changes a setting of the user's Mac.
 ducko_require_vm() {
     if [[ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" == 1 ]]; then
         return
     fi
-    echo "ERROR: this script writes the current user's real data folders, so it runs only in the Lume VM (zsh Skills/lume-vm/scripts/vm.sh ui <script>), even with DUCKO_UI_HOST=1." >&2
+    echo "ERROR: this script changes the current user's real data or settings, so it runs only in the Lume VM (zsh Skills/lume-vm/scripts/vm.sh ui <script>), even with DUCKO_UI_HOST=1." >&2
     exit 1
 }
 

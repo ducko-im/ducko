@@ -27,4 +27,13 @@ struct GroupPickerTests {
     func `resolves the choice to the contact's groups`(_ resolution: ResolutionCase) {
         #expect(resolution.choice.groups(current: ["Friends", "Family"], newGroupName: resolution.newGroupName) == resolution.groups)
     }
+
+    @Test(arguments: [
+        ([], ["Friends", "work"]),
+        (["Friends"], ["Friends", "work"]),
+        (["Neighbors"], ["Friends", "Neighbors", "work"])
+    ] as [([String], [String])])
+    func `lists a current group the account lacks among the account's own`(current: [String], listed: [String]) {
+        #expect(GroupPicker.listedGroups(ofAccount: ["Friends", "work"], current: current) == listed)
+    }
 }

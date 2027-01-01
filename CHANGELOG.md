@@ -6,8 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Open `xmpp:` links in messages and from other apps, such as your browser, as a chat or with Add Contact or Join Room filled in, and send nothing until you do
+- Choose which app opens `xmpp:` links in Settings ▸ General, when you have more than one that can
+- Take an `xmpp:` link in place of an address in `ducko send`, `room join`, and `roster add`, and in `send`, `/join`, and `/add` in `ducko interactive`
+
 ### Fixed
 
+- Put a message back into the message field when you send it before its chat has loaded, instead of losing it
+- Stop telling a contact that you are typing when you only switch to a chat with an unsent message in it
+- Keep Ducko quick while the message field holds a very long text
 - Go offline right away when a room refuses `ducko room join`, instead of appearing online for up to 10 minutes
 - Show the pointing hand over links inside message text too
 - Hide the scroll bar of a chat in which nothing scrolls when the Mac always shows scroll bars

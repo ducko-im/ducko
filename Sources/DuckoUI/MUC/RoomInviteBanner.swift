@@ -17,7 +17,7 @@ struct RoomInviteBanner: View {
                 }
                 .padding(.vertical, 4)
                 .background(Palette.accent.opacity(0.1))
-                .accessibilityIdentifier("room-invite-banner")
+                .containerAccessibilityIdentifier("room-invite-banner")
             }
         }
         // On a container that outlives the `if`, so the last invite going away while its field is focused still
@@ -93,6 +93,7 @@ private struct RoomInviteRow: View {
                 }
                 .tint(.green)
                 .disabled(nickname.isEmpty)
+                .accessibilityIdentifier("room-invite-accept")
 
                 Button("Decline") {
                     decline()
@@ -112,10 +113,11 @@ private struct RoomInviteRow: View {
     private func accept() {
         let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !nick.isEmpty, let accountID = account?.id else { return }
+        let openRoom = openChat.joinStarted()
         Task {
             do {
                 try await environment.chatService.acceptInvite(invite, nickname: nick, accountID: accountID)
-                openChat.afterJoining(invite.roomJIDString, accountID: accountID)
+                openRoom(invite.roomJIDString, accountID, nil)
                 errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription

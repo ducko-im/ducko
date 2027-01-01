@@ -2,7 +2,8 @@ import DuckoCore
 import SwiftUI
 
 /// The fields of a room join: Address, Account, Nickname, and Password. With a `FixedRoomJoin`, the room and the account
-/// can't be changed. A directory lists the account's rooms above the fields, and picking one fills Address.
+/// can't be changed. A `RoomPrefill` only fills the fields in. A directory lists the account's rooms above the fields,
+/// and picking one fills Address.
 struct JoinRoomForm: View {
     enum Field: Hashable {
         case search, nickname
@@ -12,8 +13,9 @@ struct JoinRoomForm: View {
     @Environment(\.dismiss) private var dismiss
     private let fixedJoin: FixedRoomJoin?
     private let directory: RoomDirectoryModel?
-    /// Called once the room is joined, with the error of a bookmark update that failed after it.
-    private let onJoin: (String, UUID, (any Error)?) -> Void
+    /// Called as a join starts. What it returns is called once the room is joined, with the error of a bookmark update
+    /// that failed after the join.
+    private let onJoin: () -> (String, UUID, (any Error)?) -> Void
     /// Called with the room, the account and the error of a join that failed after the form closed, which the form no
     /// longer shows.
     private let onLateFailure: (String, UUID, any Error) -> Void
@@ -21,42 +23,46 @@ struct JoinRoomForm: View {
     @State private var nickname: String
     @State private var selectedAccountID: UUID?
     @State private var defaultNickname: DefaultNickname
-    @State private var password = ""
+    @State private var password: String
     @State private var errorMessage: String?
     @State private var submission = SubmissionOpenings()
     @FocusState private var focusedField: Field?
 
     init(
         fixedJoin: FixedRoomJoin,
-        onJoin: @escaping (String, UUID, (any Error)?) -> Void,
+        onJoin: @escaping () -> (String, UUID, (any Error)?) -> Void,
         onLateFailure: @escaping (String, UUID, any Error) -> Void
     ) {
-        self.init(fixedJoin: fixedJoin, directory: nil, onJoin: onJoin, onLateFailure: onLateFailure)
+        self.init(fixedJoin: fixedJoin, prefill: nil, directory: nil, onJoin: onJoin, onLateFailure: onLateFailure)
     }
 
-    /// A join of a room picked from `directory` or typed in.
+    /// A join of a room picked from `directory` or typed in, or of the room in `prefill`, which leaves the directory out.
     init(
         directory: RoomDirectoryModel,
-        onJoin: @escaping (String, UUID, (any Error)?) -> Void,
+        prefill: RoomPrefill?,
+        onJoin: @escaping () -> (String, UUID, (any Error)?) -> Void,
         onLateFailure: @escaping (String, UUID, any Error) -> Void
     ) {
-        self.init(fixedJoin: nil, directory: directory, onJoin: onJoin, onLateFailure: onLateFailure)
+        self.init(fixedJoin: nil, prefill: prefill, directory: prefill == nil ? directory : nil, onJoin: onJoin, onLateFailure: onLateFailure)
     }
 
     private init(
         fixedJoin: FixedRoomJoin?,
+        prefill: RoomPrefill?,
         directory: RoomDirectoryModel?,
-        onJoin: @escaping (String, UUID, (any Error)?) -> Void,
+        onJoin: @escaping () -> (String, UUID, (any Error)?) -> Void,
         onLateFailure: @escaping (String, UUID, any Error) -> Void
     ) {
         self.fixedJoin = fixedJoin
         self.directory = directory
         self.onJoin = onJoin
         self.onLateFailure = onLateFailure
-        _roomJID = State(initialValue: fixedJoin?.roomJID ?? "")
-        _nickname = State(initialValue: fixedJoin?.nickname ?? "")
-        _selectedAccountID = State(initialValue: fixedJoin?.accountID)
-        _defaultNickname = State(initialValue: DefaultNickname(keeping: fixedJoin?.nickname))
+        let nickname = fixedJoin?.nickname ?? prefill?.nickname
+        _roomJID = State(initialValue: fixedJoin?.roomJID ?? prefill?.address ?? "")
+        _nickname = State(initialValue: nickname ?? "")
+        _selectedAccountID = State(initialValue: fixedJoin?.accountID ?? prefill?.accountID)
+        _defaultNickname = State(initialValue: DefaultNickname(keeping: nickname))
+        _password = State(initialValue: prefill?.password?.text ?? "")
     }
 
     private var account: Account? {
@@ -126,7 +132,8 @@ struct JoinRoomForm: View {
             await directory?.selectAccount(account?.id, environment: environment)
         }
         // The Join Room window keeps its state when closed, so each opening starts over with no join in progress,
-        // keeping only the account. The directory reloads the account's rooms as the window opens again.
+        // keeping only the account. The directory reloads the account's rooms as the window opens again. A prefilled form
+        // is not opened again, since its window drops it with the prefill.
         .onDisappear { clearFields() }
     }
 
@@ -148,6 +155,7 @@ struct JoinRoomForm: View {
 
         let pw = password.isEmpty ? nil : password
         let token = submission.begin()
+        let finishJoin = onJoin()
         Task {
             defer { submission.finish(token) }
             let fail = { (error: any Error, room: String) in showError(error, room: room, accountID: accountID, token: token) }
@@ -163,7 +171,7 @@ struct JoinRoomForm: View {
                 // resolveMUCService sends at most a service-discovery IQ; its result
                 // can't be confused for a room join echo, so awaiting before
                 // waiter registration is safe.
-                guard let service = await directory?.resolveMUCService(for: accountID, environment: environment) else {
+                guard let service = await resolveMUCService(for: accountID) else {
                     fail(JoinRoomFailure("No MUC service found on server"), trimmedInput)
                     return
                 }
@@ -183,10 +191,15 @@ struct JoinRoomForm: View {
                 return
             }
 
-            // The room is joined even if the form closed meanwhile, so `onJoin` still runs.
-            onJoin(resolvedJID, accountID, outcome.bookmarkError)
+            // The room is joined even if the form closed meanwhile, so `finishJoin` still runs.
+            finishJoin(resolvedJID, accountID, outcome.bookmarkError)
             if submission.isCurrent(token) { dismiss() }
         }
+    }
+
+    private func resolveMUCService(for accountID: UUID) async -> String? {
+        guard let directory else { return await environment.chatService.discoverMUCService(accountID: accountID) }
+        return await directory.resolveMUCService(for: accountID, environment: environment)
     }
 
     /// Shows `error` in the form, or hands it to `onLateFailure` once the form closed after the opening that began the

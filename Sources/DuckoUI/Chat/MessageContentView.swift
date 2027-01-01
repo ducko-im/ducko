@@ -347,8 +347,9 @@ struct MessageContentView: View {
 }
 
 /// A message's text is selectable, and its links take the bubble's text color, underlined, since a link color would
-/// vanish on a sent message's bubble. `MessageLinks.openAction` decides which links open.
+/// vanish on a sent message's bubble. `MessageLinks.openAction(_:)` decides which links open.
 private struct MessageTextBehavior: ViewModifier {
+    @Environment(\.openXMPPLink) private var openXMPPLink
     let isOutgoing: Bool
     let hasLinks: Bool
 
@@ -357,7 +358,7 @@ private struct MessageTextBehavior: ViewModifier {
             .linkPointer(hasLinks: hasLinks)
             .textSelection(.enabled)
             .tint(Palette.bubbleText(isOutgoing: isOutgoing))
-            .environment(\.openURL, MessageLinks.openAction)
+            .environment(\.openURL, MessageLinks.openAction(openXMPPLink))
     }
 }
 

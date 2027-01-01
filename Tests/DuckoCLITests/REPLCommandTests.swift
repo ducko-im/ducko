@@ -218,11 +218,11 @@ struct REPLCommandTests {
 
 private let expectedREPLHelp = """
 Commands:
-  send <jid> <message>     Send a message
+  send <jid> <message>     Send a message; <jid> can be an xmpp: link
   /roster                  Show contacts with presence
   /status [status] [msg]   Get or set presence
   /who                     Show online contacts
-  /add <jid> [name]        Add contact to roster
+  /add <jid> [name]        Add contact to roster; <jid> can be an xmpp: link
   /remove <jid>            Remove contact from roster
   /group <jid> [group]     Set a contact's group, or clear it
   /group-add <jid> <group> Add a contact to a group, keeping their others
@@ -248,7 +248,7 @@ Commands:
   /check-registration [jid]  Show server registration form
   /submit-registration [jid] Submit registration to server/component
   /change-password         Change the account's password on the server
-  /join <room> [nick]      Join a MUC room
+  /join <room> [nick]      Join a MUC room; <room> can be an xmpp: link
   /leave [room]            Leave a MUC room
   /rejoin [room]           Rejoin a room you left
   /remove-room <room> keep-history|delete-history  Remove a room from the list

@@ -7,7 +7,7 @@ import Testing
 
 @MainActor
 struct ChatContainerStateTests {
-    private struct Fixture {
+    struct Fixture {
         let container: ChatContainerState
         let environment: AppEnvironment
         let store: MockPersistenceStore
@@ -22,7 +22,7 @@ struct ChatContainerStateTests {
         }
     }
 
-    private static func makeFixture() async throws -> Fixture {
+    static func makeFixture() async throws -> Fixture {
         let store = MockPersistenceStore()
         let transcripts = MockTranscriptStore()
         let account = try Account(
@@ -63,7 +63,7 @@ struct ChatContainerStateTests {
         )
     }
 
-    private func key(_ jid: String, _ accountID: UUID) -> ConversationKey {
+    func key(_ jid: String, _ accountID: UUID) -> ConversationKey {
         ConversationKey(accountID: accountID, jid: jid)
     }
 
@@ -274,7 +274,7 @@ struct ChatContainerStateTests {
 
         container.newChat()
         #expect(!container.canCycleTabs)
-        container.isShowingNewChat = false
+        container.newChatRequest = nil
 
         container.selectedState?.showFileImporter()
         #expect(!container.canCycleTabs)

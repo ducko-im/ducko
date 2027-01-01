@@ -75,22 +75,25 @@ struct ChatView: View {
         .fileDropTarget(windowState: windowState)
         .animation(.easeInOut(duration: 0.2), value: windowState.showParticipantSidebar)
         .sheet(item: $fixedRoomJoin) { join in
-            JoinRoomForm(fixedJoin: join, onJoin: finishJoin, onLateFailure: reportLateJoinFailure)
+            JoinRoomForm(fixedJoin: join, onJoin: startJoin, onLateFailure: reportLateJoinFailure)
         }
     }
 
     /// This tab's own room is open already, so its join only has a bookmark error to report. Another room, the one that
-    /// replaced this one, opens its chat, and its bookmark error goes to Contacts.
-    private func finishJoin(of jidString: String, accountID: UUID, bookmarkError: (any Error)?) {
-        guard !isOwnRoom(jidString, accountID: accountID) else {
-            if let bookmarkError {
-                windowState.lastSendError = bookmarkError.localizedDescription
+    /// replaced this one, gets its chat as `OpenChatAction.joinStarted()` decides, and its bookmark error goes to Contacts.
+    private func startJoin() -> (String, UUID, (any Error)?) -> Void {
+        let openRoom = openChat.joinStarted()
+        return { jidString, accountID, bookmarkError in
+            guard !isOwnRoom(jidString, accountID: accountID) else {
+                if let bookmarkError {
+                    windowState.lastSendError = bookmarkError.localizedDescription
+                }
+                return
             }
-            return
-        }
-        openChat.afterJoining(jidString, accountID: accountID)
-        if let bookmarkError {
-            presentFailureInContacts(bookmarkError, room: jidString, accountID: accountID)
+            openRoom(jidString, accountID, nil)
+            if let bookmarkError {
+                presentFailureInContacts(bookmarkError, room: jidString, accountID: accountID)
+            }
         }
     }
 

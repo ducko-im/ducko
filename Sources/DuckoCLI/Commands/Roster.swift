@@ -47,26 +47,26 @@ extension DuckoCLI {
 
             @OptionGroup var accountOption: AccountOption
 
-            @Argument(help: "The JID to add")
+            @Argument(help: "The JID to add, or an xmpp: link in single quotes")
             var jid: String
 
-            @Option(name: .long, help: "Display name for the contact")
+            @Option(name: .long, help: "Display name for the contact (defaults to the one in the link)")
             var name: String?
 
-            @Option(name: .long, help: "Group for the contact")
+            @Option(name: .long, help: "Group for the contact (defaults to the one in the link)")
             var group: String?
 
             func run() async throws {
                 let formatter = global.formatter
 
-                guard let bareJID = BareJID.parse(jid) else {
-                    throw CLIError.invalidJID(jid)
-                }
+                let contact = try AddressArgument(jid)
 
                 try await RosterCommandOutput.run(formatter: formatter) {
                     try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
-                        let groups = group.map { [$0] } ?? []
-                        return try await env.rosterService.addContact(jid: bareJID, name: name, groups: groups, accountID: selectedAccount.id)
+                        let groups = (group ?? contact.group).map { [$0] } ?? []
+                        return try await env.rosterService.addContact(
+                            jid: contact.bareJID, name: name ?? contact.name, groups: groups, accountID: selectedAccount.id
+                        )
                     }
                 }
             }

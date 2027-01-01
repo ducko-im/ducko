@@ -1,3 +1,4 @@
+import DuckoCore
 import Foundation
 import SwiftUI
 import Testing
@@ -30,15 +31,26 @@ struct MessageLinksTests {
     @Test(arguments: [
         "file:///Users/alice/secret.txt",
         "aesgcm://upload.example.com/photo.jpg#0123456789abcdef",
-        "xmpp:room@conference.example.com?join"
+        "xmpp:example.org",
+        "xmpp:?join"
     ])
-    func `A link that is not a web or email address stays text`(body: String) {
+    func `Any other link stays text`(body: String) {
         #expect(links(in: MessageLinks.linked("open \(body) now")).isEmpty)
     }
 
-    @Test
-    func `An address in code is not a link`() {
-        var code = AttributedString("https://example.com/api")
+    @Test(arguments: [
+        ("xmpp:bob@example.com", "xmpp:bob@example.com"),
+        ("xmpp:room@conference.example.com?join;password=a%20b", "xmpp:room@conference.example.com?join;password=a%20b"),
+        ("xmpp:j\u{FC}rgen@example.com?message;body=\u{FC}%0Aa", "xmpp:j%C3%BCrgen@example.com?message;body=%C3%BC%0Aa")
+    ])
+    func `An address of a person or room is a link, without the punctuation around it`(address: String, url: String) {
+        #expect(links(in: MessageLinks.linked("join (\(address)), now")) == ["\(address) -> \(url)"])
+        #expect(links(in: MessageLinks.linked("join \(address).")) == ["\(address) -> \(url)"])
+    }
+
+    @Test(arguments: ["https://example.com/api", "xmpp:bob@example.com"])
+    func `An address in code is not a link`(address: String) {
+        var code = AttributedString(address)
         code.inlinePresentationIntent = .code
 
         let text = MessageLinks.linking(AttributedString("call ") + code)
@@ -63,11 +75,56 @@ struct MessageLinksTests {
         ("http://example.com", true),
         ("mailto:bob@example.com", true),
         ("file:///etc/hosts", false),
-        ("xmpp:bob@example.com", false),
+        ("xmpp:bob@example.com", true),
+        ("xmpp:example.org", false),
         ("javascript:alert(1)", false)
     ] as [(String, Bool)])
-    func `Only web and email addresses open`(link: String, opens: Bool) throws {
+    func `Only web and email addresses and links to a person or room open`(link: String, opens: Bool) throws {
         #expect(try MessageLinks.opens(#require(URL(string: link))) == opens)
+    }
+
+    /// What opening `link` tells the system, and what it hands to Ducko. `OpenURLAction.Result` can't be compared, but
+    /// prints which one it is.
+    private func open(_ link: String) throws -> (result: String, links: [XMPPLink]) {
+        var links: [XMPPLink] = []
+        let result = try MessageLinks.open(#require(URL(string: link)), OpenXMPPLinkAction { link, _ in links.append(link) })
+        return (String(describing: result), links)
+    }
+
+    @Test(arguments: ["xmpp:bob@example.com?message;body=Hi", "XMPP:room@conference.example.com?join"])
+    func `A link to a person or room opens in Ducko and never in the default app`(link: String) throws {
+        let opened = try open(link)
+
+        #expect(opened.result == String(describing: OpenURLAction.Result.handled))
+        #expect(try opened.links == [#require(XMPPLink(link))])
+    }
+
+    @Test(arguments: [
+        ("https://example.com", .systemAction),
+        ("mailto:bob@example.com", .systemAction),
+        ("file:///etc/hosts", .discarded),
+        ("xmpp:example.org", .discarded)
+    ] as [(String, OpenURLAction.Result)])
+    func `A web or email address opens in the default app, and nothing else does`(link: String, expected: OpenURLAction.Result) throws {
+        let opened = try open(link)
+
+        #expect(opened.result == String(describing: expected))
+        #expect(opened.links.isEmpty)
+    }
+
+    @Test(arguments: [
+        ("xmpp:room@conference.example.com?join;password=a%20b", "xmpp:room@conference.example.com?join;password=a%20b"),
+        ("xmpp:bob@example.com?message;body=caf\u{E9}%0Aa", "xmpp:bob@example.com?message;body=caf%C3%A9%0Aa")
+    ])
+    func `A formatted link to a person or room keeps its whole address`(address: String, url: String) throws {
+        let text = try Self.importedText("<p>join <a href=\"\(address)\">our room</a></p>")
+
+        #expect(links(in: text) == ["our room -> \(url)"])
+    }
+
+    @Test
+    func `A formatted link to a server alone stays text`() throws {
+        #expect(try !Self.importedText("<p>see <a href=\"xmpp:example.org\">our server</a></p>").containsLink)
     }
 
     // MARK: - Hiding a previewed link

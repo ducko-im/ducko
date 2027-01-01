@@ -1,14 +1,33 @@
 import DuckoCore
 import SwiftUI
 
+/// The New Chat sheet, which opens its chat in `container`. A newer request replaces the form of a sheet that is up, which
+/// SwiftUI would otherwise only update, leaving the older address in place.
 struct NewChatSheet: View {
+    let request: NewChatRequest
+    let container: ChatContainerState
+
+    var body: some View {
+        NewChatForm(request: request, container: container)
+            .id(request.id)
+    }
+}
+
+private struct NewChatForm: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
-    var onStartChat: (String, UUID) -> Void
-    @State private var jidString = ""
+    private let request: NewChatRequest
+    private let container: ChatContainerState
+    @State private var jidString: String
     @State private var selectedAccountID: UUID?
     @State private var errorMessage: String?
     @FocusState private var isAddressFocused: Bool
+
+    init(request: NewChatRequest, container: ChatContainerState) {
+        self.request = request
+        self.container = container
+        _jidString = State(initialValue: request.address)
+    }
 
     private var account: Account? {
         environment.accountService.enabledAccounts.first { $0.id == selectedAccountID }
@@ -42,7 +61,7 @@ struct NewChatSheet: View {
             return
         }
         errorMessage = nil
-        onStartChat(trimmed, accountID)
+        container.open(trimmed, accountID: accountID, draft: request.draft)
         dismiss()
     }
 }

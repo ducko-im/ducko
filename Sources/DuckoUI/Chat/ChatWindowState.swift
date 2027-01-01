@@ -571,7 +571,11 @@ public final class ChatWindowState {
     /// Sends `body` as a new message, or as a reply to `replyTarget`. The composer has emptied the draft already, and
     /// what the user types while the message is sent stays in it. A body that fails to send goes back ahead of that.
     func sendMessage(_ body: String, replyingTo replyTarget: ChatMessage?) async {
-        guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation else { return }
+        guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation else {
+            // The user is out of the room, or the chat is still loading or couldn't load.
+            restoreDraft(body)
+            return
+        }
         answerNewMessages()
 
         do {

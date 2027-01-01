@@ -8,7 +8,7 @@ Route external URLs into in-app destinations while falling back to system handli
 
 - Centralize URL handling in the router (`handle(url:)`, `handleDeepLink(url:)`).
 - Inject an `OpenURLAction` handler that delegates to the router.
-- Use `.onOpenURL` for app scheme links and convert them to web URLs if needed.
+- Use `.onOpenURL` for app scheme links and convert them to web URLs if needed. In a macOS app with several windows, take them in the app delegate instead; see [Links From Other Apps](../macos-scenes.md#links-from-other-apps).
 - Let the router decide whether to navigate or open externally.
 
 ## Example: router entry points

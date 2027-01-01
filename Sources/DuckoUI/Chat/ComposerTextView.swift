@@ -64,19 +64,23 @@ final class ComposerTextView: NSTextView {
         setFrameSize(NSSize(width: width, height: frame.height))
         defer { setFrameSize(NSSize(width: shownWidth, height: frame.height)) }
         let lineHeight = Self.lineHeight
+        let maxHeight = lineHeight * CGFloat(maxLines)
         var textHeight = lineHeight
         var textWidth: CGFloat = 0
         if let layoutManager = textLayoutManager {
-            layoutManager.ensureLayout(for: layoutManager.documentRange)
-            textWidth = layoutManager.usageBoundsForTextContainer.width
+            if hugsText {
+                layoutManager.ensureLayout(for: layoutManager.documentRange)
+                textWidth = layoutManager.usageBoundsForTextContainer.width
+            }
+            // Only as far as the height counts, since laying out thousands of lines takes seconds.
             layoutManager.enumerateTextLayoutFragments(
-                from: layoutManager.documentRange.endLocation, options: [.reverse, .ensuresLayout, .ensuresExtraLineFragment]
+                from: layoutManager.documentRange.location, options: [.ensuresLayout, .ensuresExtraLineFragment]
             ) { fragment in
                 textHeight = max(textHeight, fragment.layoutFragmentFrame.maxY)
-                return false
+                return textHeight < maxHeight
             }
         }
-        let height = min(textHeight, lineHeight * CGFloat(maxLines)).rounded(.up)
+        let height = min(textHeight, maxHeight).rounded(.up)
         guard hugsText else { return CGSize(width: width, height: height) }
         if string.isEmpty {
             textWidth = NSAttributedString(string: placeholder, attributes: [.font: Self.font]).size().width
@@ -258,6 +262,9 @@ struct ComposerTextEditor: View {
     /// Asks the editor to take the keyboard, with the cursor at the end, once it is in a window.
     var takesFocus = false
     var onFocusTaken: @MainActor () -> Void = {}
+    /// Runs once the user's own edit, such as typing, a paste, or an undo, is in `text`. Text set by the app, such as
+    /// another tab's draft, doesn't count.
+    var onUserEdit: @MainActor () -> Void = {}
     let onSubmit: @MainActor () -> Void
     let onCancel: @MainActor () -> Void
     var onUpArrow: @MainActor () -> Bool = { false }
@@ -315,8 +322,8 @@ struct ComposerTextEditor: View {
                 )
             }
             // Text that fills its width is measured at the width it is offered. A zero or missing width is measured at
-            // the width the text is shown at instead: SwiftUI asks for those on every change, and laying a long text out
-            // at an ideal width each time would take seconds.
+            // the width the text is shown at instead: SwiftUI asks for those on every change, and measuring at another
+            // width throws away the layout the text is shown with.
             let shownWidth = textView.frame.width > 0 ? textView.frame.width : Self.idealWidth
             let layoutWidth = proposed.flatMap { $0 > 0 ? $0 : nil } ?? shownWidth
             let size = textView.fittingSize(width: layoutWidth, maxLines: editor.maxLines, hugsText: false, placeholder: editor.placeholder)
@@ -452,6 +459,7 @@ struct ComposerTextEditor: View {
         ) {
             guard !isApplying, editedMask.contains(.editedCharacters) else { return }
             editor.text = textStorage.string
+            editor.onUserEdit()
             textView?.enclosingScrollView?.invalidateIntrinsicContentSize()
         }
     }

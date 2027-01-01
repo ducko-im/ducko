@@ -8,19 +8,21 @@ func handleSendCommand(_ arguments: String, context: REPLContext) async {
         print(context.formatter.formatUsageError("Usage: send <jid> <message>"))
         return
     }
-    let jidString = String(parts[0])
     let messageBody = String(parts[1])
     let environment = context.environment
     let accountID = context.accountID
 
-    guard let recipientJID = BareJID.parse(jidString) else {
-        print(context.formatter.formatError(CLIError.invalidJID(jidString)))
+    let recipientJID: BareJID
+    do {
+        recipientJID = try AddressArgument(String(parts[0])).bareJID
+    } catch {
+        print(context.formatter.formatError(error))
         return
     }
 
     do {
         let (isRoom, looksLikeUnjoinedRoom) = await MainActor.run {
-            let joined = !environment.chatService.participants(forRoomJIDString: jidString, accountID: accountID).isEmpty
+            let joined = !environment.chatService.participants(forRoomJIDString: recipientJID.description, accountID: accountID).isEmpty
             let unjoinedRoom = !joined && environment.chatService.knownRoomDomains(accountID: accountID).contains(recipientJID.domainPart)
             return (joined, unjoinedRoom)
         }

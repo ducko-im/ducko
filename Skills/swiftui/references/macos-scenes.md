@@ -9,6 +9,7 @@
 - [MenuBarExtra (macOS-only)](#menubarextra-macos-only)
 - [WindowGroup (macOS behavior)](#windowgroup-macos-behavior)
 - [Window](#window)
+- [Links From Other Apps](#links-from-other-apps)
 - [UtilityWindow (macOS-only)](#utilitywindow-macos-only)
 - [DocumentGroup](#documentgroup)
 - [Platform Conditionals](#platform-conditionals)
@@ -220,6 +221,60 @@ Observed with the macOS 27 SDK, a window's `onDisappear` fires while the app ter
 An `onChange` in a view of a scene whose window the user can close (`Window`, `WindowGroup`, `Settings`) sees nothing while that window is closed. On reopening, even `onChange(of:initial: true)` reports only the current value, not the changes it missed. Don't maintain app-level shared state, such as an object injected into several scenes, from such an observer. Change it where the action happens, in every scene that can trigger it.
 
 Closing a `Window` hides it rather than destroying it, so its views keep their `@State` and a form shows the last input again on reopening. Reset such state in `onDisappear`. Give an async submit that can outlive the window a token per opening: change it in `onDisappear`, have the Task compare it before writing, and route a result that arrives after close elsewhere, such as a notice in another window, rather than into the hidden form. Observed with the macOS 27 SDK, state written in `onDisappear` stays readable from a Task still running after a `WindowGroup` window or a sheet closed.
+
+---
+
+## Links From Other Apps
+
+To decide per link which window opens, take links in the app delegate's `application(_:open:)` and put `.handlesExternalEvents(matching: [])` on every `Window` and `WindowGroup`:
+
+```swift
+@main
+struct MyApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Scene {
+        // Here, because the link that launches the app arrives before any window appears.
+        AppDelegate.openWindow = { openWindow(id: $0) }
+        return scenes
+    }
+
+    @SceneBuilder private var scenes: some Scene {
+        Window("Main", id: "main") { MainView() }
+            .handlesExternalEvents(matching: [])
+        Window("Item", id: "item") { ItemView() }
+            .handlesExternalEvents(matching: [])
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    static var openWindow: (_ id: String) -> Void = { _ in }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // Pass the link's content to the window here.
+        Self.openWindow("item")
+    }
+}
+```
+
+- **Without the modifier** — SwiftUI rebuilds the first window on every link, even though the delegate takes it. `onOpenURL` on a `Window` is no way around it: it brings that window up each time (both observed in a probe app on macOS 27.0.1).
+- **With the modifier** — a running app opens only the windows it opens itself, also when all were closed (observed in Ducko on macOS 27.0.1, whose `Settings` and `MenuBarExtra` scenes go without the modifier).
+- **Cold launch by link** — with no saved windows to restore, SwiftUI then opens none by itself (observed in the probe app), so open one for every link, including one the app can't use. The link reaches the delegate before any window appears, too early for an `openWindow` captured in a view. One assigned while `App.body` is evaluated works, with or without saved windows being restored (observed in Ducko on macOS 27.0.1).
+- **Plain `body`** — assign the closure in a `body` with an explicit `return`, and keep the scenes in a `@SceneBuilder` property. `let _ = …` inside the builder compiles too, but SwiftLint's autocorrect turns it into `_ = …`, which doesn't.
+
+### Becoming the default app for a scheme
+
+Call `NSWorkspace.setDefaultApplication(at:toOpenURLsWithScheme:)` from an async function or a `Task`:
+
+```swift
+try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "myscheme")
+```
+
+In the top-level code of a `swift` script, pass a completion handler and wait for it instead. The same `try await` line picks the synchronous overload there, whose completion handler defaults to `nil`, so it doesn't wait for the change or throw its error. The compiler only warns that no `async` operations occur within `await` (observed with Swift 6.4 and the macOS 27 SDK).
+
+For the `xmpp` scheme, the change took effect at once and without a prompt on macOS 27.0.1. Apple's documentation says some schemes need the user's consent, so read the default app again with `urlForApplication(toOpen:)` instead of assuming the change was made.
 
 ---
 

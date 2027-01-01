@@ -18,7 +18,7 @@ extension DuckoCLI {
         @Option(name: .long, help: "Transfer method: auto, http, jingle (default: auto)")
         var method: String?
 
-        @Argument(help: "The recipient JID")
+        @Argument(help: "The recipient JID, or an xmpp: link in single quotes")
         var jid: String
 
         @Argument(help: "The message body")
@@ -33,10 +33,8 @@ extension DuckoCLI {
         func run() async throws {
             let formatter = global.formatter
 
-            guard let parsedJID = JID.parse(jid) else {
-                throw CLIError.invalidJID(jid)
-            }
-            let recipientJID = parsedJID.bareJID
+            let recipient = try AddressArgument(jid, acceptsResource: true)
+            let recipientJID = recipient.bareJID
 
             try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
                 if let file {
@@ -44,7 +42,7 @@ extension DuckoCLI {
                     let ftContext = FileTransferCLIContext(
                         accountID: selectedAccount.id, environment: env, formatter: formatter
                     )
-                    let peerOverride = resolvedMethod == .jingle ? jid : nil
+                    let peerOverride = resolvedMethod == .jingle ? recipient.jid.description : nil
                     try await sendFileFromCLI(
                         filePath: file, recipientJID: recipientJID,
                         body: body, method: resolvedMethod,

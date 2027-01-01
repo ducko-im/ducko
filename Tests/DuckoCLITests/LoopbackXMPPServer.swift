@@ -50,6 +50,8 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
     private(set) var sawStreamClose = false
     /// The message stanzas received.
     private(set) var messages: [DuckoXMPP.XMLElement] = []
+    /// The room joins received.
+    private(set) var joins: [DuckoXMPP.XMLElement] = []
 
     init(responder: Responder, mechanisms: [String] = ["PLAIN"], acknowledgement: LoopbackAcknowledgement? = nil) {
         self.responder = responder
@@ -150,6 +152,7 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
                 send("<iq type='error' id='\(id)'\(from)><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>")
             }
         } else if element.name == "presence", element.attribute("type") == nil, let occupant = element.attribute("to"), occupant.contains("/") {
+            joins.append(element)
             send("<presence from='\(occupant)'><x xmlns='http://jabber.org/protocol/muc#user'><item affiliation='none' role='participant'/><status code='110'/></x></presence>")
         }
     }

@@ -42,7 +42,16 @@ struct AccessibilityTree {
     }
 
     func press(_ identifier: String) -> Bool {
-        guard let element = element(identifier) else { return false }
+        press(element(identifier))
+    }
+
+    /// Presses a `Link`. A link within a text can't be pressed.
+    func pressLink(to address: String) -> Bool {
+        press(element { (read("accessibilityURL", of: $0) as? URL)?.absoluteString == address })
+    }
+
+    private func press(_ element: NSObject?) -> Bool {
+        guard let element else { return false }
         _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
         return true
     }
@@ -57,7 +66,8 @@ struct AccessibilityTree {
         var pending: [Any] = [window]
         while let next = pending.popLast() as? NSObject {
             if isWanted(next) { return next }
-            pending += read("accessibilityChildren", of: next) as? [Any] ?? []
+            // The rows a table lists as its children tell nothing about what is in them, so its row views stand in for them.
+            pending += (next as? NSTableView)?.subviews ?? read("accessibilityChildren", of: next) as? [Any] ?? []
         }
         return nil
     }

@@ -8,6 +8,9 @@ import Foundation
 enum PRECIS {
     /// Maximum octet length of a localpart/resourcepart (RFC 6122 / RFC 7622).
     private static let maxOctets = 1023
+    /// A text longer than this stays over `maxOctets` once composed: composing turns at most 7 octets into 2, as with
+    /// U+1FBE U+0308 U+0301. Checked before composing, whose cost grows with the square of a run of combining marks.
+    private static let maxOctetsBeforeComposing = 4 * maxOctets
 
     /// RFC 8265 §3.3 — width-map, validate, lowercase, NFC, Bidi, then re-validate.
     static func usernameCaseMapped(_ string: String) -> String? {
@@ -18,12 +21,14 @@ enum PRECIS {
         guard validate(widthMapped, freeform: false, checkContextual: false) else { return nil }
 
         let lowered = String(String.UnicodeScalarView(widthMapped)).lowercased()
+        guard lowered.utf8.count <= maxOctetsBeforeComposing else { return nil }
         let normalized = lowered.precomposedStringWithCanonicalMapping
         let scalars = Array(normalized.unicodeScalars)
 
         if BidiRule.isRTLLabel(scalars), !BidiRule.satisfies(scalars) { return nil }
 
-        guard validate(scalars, freeform: false, checkContextual: true), !scalars.isEmpty, normalized.utf8.count <= maxOctets else { return nil }
+        // The length first, because the contextual rules read the whole text again for every Arabic digit in it.
+        guard !scalars.isEmpty, normalized.utf8.count <= maxOctets, validate(scalars, freeform: false, checkContextual: true) else { return nil }
         return normalized
     }
 
@@ -33,10 +38,13 @@ enum PRECIS {
             scalar.properties.generalCategory == .spaceSeparator && scalar.value != 0x20
                 ? Unicode.Scalar(0x20)! : scalar
         }
-        let normalized = String(String.UnicodeScalarView(spaceMapped)).precomposedStringWithCanonicalMapping
+        let mapped = String(String.UnicodeScalarView(spaceMapped))
+        guard mapped.utf8.count <= maxOctetsBeforeComposing else { return nil }
+        let normalized = mapped.precomposedStringWithCanonicalMapping
         let scalars = Array(normalized.unicodeScalars)
 
-        guard validate(scalars, freeform: true, checkContextual: true), !scalars.isEmpty, normalized.utf8.count <= maxOctets else { return nil }
+        // The length first, as in `usernameCaseMapped`.
+        guard !scalars.isEmpty, normalized.utf8.count <= maxOctets, validate(scalars, freeform: true, checkContextual: true) else { return nil }
         return normalized
     }
 

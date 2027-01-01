@@ -19,6 +19,7 @@ struct TranscriptListInputs {
     var environment: AppEnvironment
     /// Nil where the rows of open calls have no controls, as in Chat History.
     var callVideo: CallVideoModel?
+    var openXMPPLink = OpenXMPPLinkAction { _, _ in }
     var accessibilityIdentifier: String?
     var restsShortContentAtEnd: Bool
     /// Space kept between the newest row and the bottom edge, so the row does not sit flush against what is below.
@@ -33,6 +34,7 @@ struct TranscriptListInputs {
 struct TranscriptListView: NSViewRepresentable {
     @Environment(AppEnvironment.self) private var environment
     @Environment(CallVideoModel.self) private var callVideo: CallVideoModel?
+    @Environment(\.openXMPPLink) private var openXMPPLink
 
     let rows: [TranscriptRow]
     let scroller: TranscriptScroller
@@ -66,6 +68,7 @@ struct TranscriptListView: NSViewRepresentable {
             transcriptAttachments: transcriptAttachments,
             environment: environment,
             callVideo: callVideo,
+            openXMPPLink: openXMPPLink,
             accessibilityIdentifier: accessibilityIdentifier,
             restsShortContentAtEnd: restsShortContentAtEnd,
             bottomPadding: bottomPadding,

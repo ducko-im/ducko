@@ -42,6 +42,29 @@ extension DuckoIntegrationTests.UILayer {
             if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
             "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
         ))
+        @MainActor func `clicking a contact link in a message fills in Add Contact`() async throws {
+            try await UISeededApp.withSeededApp { app in
+                try await Self.openChat(app: app)
+                let address = "link-\(UUID().uuidString.prefix(8).lowercased())@example.com"
+
+                // Long enough to fill several lines, so the middle of the bubble is on the link.
+                try await app.type("xmpp:\(address)?roster;name=\(String(repeating: "Link", count: 60))", intoIdentifier: "message-field")
+                try await app.pressReturn(intoIdentifier: "message-field")
+                try await app.pollUntil(timeout: TestTimeout.uiElement) {
+                    try await app.containsDescendant(role: "AXLink", withSubstring: address, underIdentifier: "message-list")
+                }
+                let bubble = try #require(await app.lastIdentifier(matchingPrefix: "message-bubble-", underIdentifier: "message-list"))
+                try await app.clickWithMouse(identifier: bubble)
+
+                try await app.waitForElement(identifier: "add-contact-window")
+                try await app.waitForValue(address, identifier: "add-contact-jid-field")
+            }
+        }
+
+        @Test(.enabled(
+            if: AppAccessor.appBundleExists && AppAccessor.isAccessibilityTrusted && CLIProcess.binaryExists,
+            "Ducko.app missing, AX trust not granted, or DuckoCLI binary missing"
+        ))
         @MainActor func `incoming messages from a CLI bob appear in the chat window`() async throws {
             let bobProfile = "inttest-ui-bob-\(UUID().uuidString.prefix(8))"
             try await UISeededApp.withSeededApp { app in

@@ -26,15 +26,13 @@ func handleRosterCommand(context: REPLContext) async {
 
 func handleAddCommand(_ arguments: String, context: REPLContext) async {
     let parts = arguments.split(separator: " ", maxSplits: 1)
-    let jidString = String(parts[0])
-    guard let bareJID = BareJID.parse(jidString) else {
-        print(context.formatter.formatError(CLIError.invalidJID(jidString)))
-        return
-    }
-    let name: String? = parts.count > 1 ? String(parts[1]) : nil
+    let typedName: String? = parts.count > 1 ? String(parts[1]) : nil
 
     do {
-        let outcome = try await context.environment.rosterService.addContact(jid: bareJID, name: name, groups: [], accountID: context.accountID)
+        let contact = try AddressArgument(String(parts[0]))
+        let outcome = try await context.environment.rosterService.addContact(
+            jid: contact.bareJID, name: typedName ?? contact.name, groups: contact.group.map { [$0] } ?? [], accountID: context.accountID
+        )
         print(context.formatter.formatRosterCommand(outcome))
     } catch {
         print(context.formatter.formatError(error))

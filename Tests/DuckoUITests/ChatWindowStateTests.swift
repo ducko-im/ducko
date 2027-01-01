@@ -232,10 +232,7 @@ struct ChatWindowStateTests {
         await session.transport.answerDiscoInfo(of: room)
         try await fixture.environment.chatService.joinRoom(jidString: room, nickname: "nick", accountID: fixture.accountID)
         _ = try await session.next("to=\"\(room)/nick\"")
-        await session.transport.simulateReceive(
-            "<presence from='\(room)/nick'><x xmlns='http://jabber.org/protocol/muc#user'>"
-                + "<item affiliation='member' role='participant'/><status code='110'/></x></presence>"
-        )
+        await session.admit("\(room)/nick")
         try await eventually { !fixture.windowState.blocksRoomSend }
         return (fixture, session)
     }

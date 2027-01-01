@@ -52,4 +52,12 @@ final class MockServerSession {
         let from = sender.map { " from='\($0)'" } ?? ""
         await transport.simulateReceive("<iq type='\(type)' id='\(id)'\(from)>\(contents)</iq>")
     }
+
+    /// Lets the user into a room as `occupant`, `room@service/nick`.
+    func admit(_ occupant: String) async {
+        await transport.simulateReceive(
+            "<presence from='\(occupant)'><x xmlns='http://jabber.org/protocol/muc#user'>"
+                + "<item affiliation='member' role='participant'/><status code='110'/></x></presence>"
+        )
+    }
 }

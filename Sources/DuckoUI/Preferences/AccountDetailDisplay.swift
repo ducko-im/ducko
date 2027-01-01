@@ -74,10 +74,15 @@ enum AccountDetailDisplay {
         }
     }
 
-    /// Where a server's contact address links to: only web and mail addresses open, like a link in a message, and any
-    /// other address stays plain text.
+    /// Where a server's contact address links to: only an address that a link in a message may open too, and any other
+    /// address stays plain text.
     static func link(for address: String) -> URL? {
-        guard let url = URL(string: address), MessageLinks.opens(url) else { return nil }
+        var text = address
+        if XMPPLink(address) != nil {
+            // `URL(string:)` encodes an escape such as `%0A` again when it finds anything else to encode.
+            text = address.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed.union(CharacterSet(charactersIn: "%#"))) ?? address
+        }
+        guard let url = URL(string: text), MessageLinks.opens(url) else { return nil }
         return url
     }
 

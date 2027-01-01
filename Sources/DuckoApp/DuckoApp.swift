@@ -15,6 +15,8 @@ struct DuckoApp: App {
     @State private var environment: AppEnvironment
     @State private var chatContainer: ChatContainerState
     @State private var transcriptScope = TranscriptScope()
+    @State private var windowPrefills: WindowPrefills
+    @State private var linkOpener: XMPPLinkOpener
     @State private var generalPreferences = GeneralPreferences()
     @State private var statusBarPreferences: StatusBarPreferences
     @State private var contactList = ContactListWindowState()
@@ -48,6 +50,10 @@ struct DuckoApp: App {
             self.environment = env
             let chatContainer = ChatContainerState(environment: env, defaults: PreferencesDefaults.store)
             self.chatContainer = chatContainer
+            let windowPrefills = WindowPrefills()
+            self.windowPrefills = windowPrefills
+            let linkOpener = XMPPLinkOpener(environment: env, chatContainer: chatContainer, prefills: windowPrefills)
+            self.linkOpener = linkOpener
             let statusBarPreferences = StatusBarPreferences()
             self.statusBarPreferences = statusBarPreferences
             self.dockStatusIcon = DockStatusIcon(
@@ -62,6 +68,7 @@ struct DuckoApp: App {
             AppStateObserver.observe(accountService: env.accountService)
             AppDelegate.environment = env
             AppDelegate.chatContainer = chatContainer
+            AppDelegate.linkOpener = linkOpener
         } catch {
             fatalError("Failed to create model container: \(error)")
         }
@@ -69,22 +76,31 @@ struct DuckoApp: App {
 
     /// Built from the app-owned container + `openWindow` so every scene shares one
     /// open-chat behavior: create/select the tab, then surface the single chat window.
-    /// The chat of a room the join created comes up behind that room's Room Settings.
+    /// The chat of a room the join created comes up behind that room's Room Settings. A join that ends after the user
+    /// opened a newer link only adds a tab.
     private var openChatAction: OpenChatAction {
-        OpenChatAction { jidString, accountID in
+        OpenChatAction(prefills: windowPrefills) { jidString, accountID in
             chatContainer.open(jidString, accountID: accountID)
             openChatWindow()
-        } joinedRoomHandler: { roomJIDString, accountID in
-            chatContainer.open(roomJIDString, accountID: accountID)
+        } joinedRoomHandler: { roomJIDString, accountID, draft in
+            chatContainer.open(roomJIDString, accountID: accountID, draft: draft)
             if environment.chatService.isRoomNewlyCreated(jidString: roomJIDString, accountID: accountID) {
                 showChatWindowQuietly(behind: "room-settings")
             } else {
                 openChatWindow()
             }
+        } backgroundHandler: { roomJIDString, accountID, draft in
+            chatContainer.openInBackground(roomJIDString, accountID: accountID, draft: draft)
         } callHandler: { jidString, accountID in
             chatContainer.open(jidString, accountID: accountID)
             openChatWindow()
             Task { await chatContainer.state(for: ConversationKey(accountID: accountID, jid: jidString))?.placeCall() }
+        }
+    }
+
+    private var openXMPPLinkAction: OpenXMPPLinkAction {
+        OpenXMPPLinkAction { [linkOpener] link, accountID in
+            linkOpener.open(link, clickedIn: accountID)
         }
     }
 
@@ -109,11 +125,21 @@ struct DuckoApp: App {
     }
 
     var body: some Scene {
+        // Here, because the link that launches the app arrives before any window appears.
+        linkOpener.openWindow = { openWindow(id: $0) }
+        linkOpener.openChatWindow = openChatWindow
+        return scenes
+    }
+
+    /// `AppDelegate` takes the links other apps open, so no `Window` or `WindowGroup` matches an external event. SwiftUI
+    /// would otherwise open or rebuild a window for each link.
+    @SceneBuilder private var scenes: some Scene {
         Window("Welcome", id: "welcome") {
             WelcomeView()
                 .environment(environment)
                 .environment(importActivity)
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 400, height: 520)
         .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
@@ -134,7 +160,11 @@ struct DuckoApp: App {
                     wireNotifications()
                     wireCallVideo()
                 }
+                .onChange(of: environment.accountService.accounts.isEmpty, initial: true) { _, isEmpty in
+                    if !isEmpty { linkOpener.openWaitingLink() }
+                }
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 280, height: 320)
         .defaultPosition(.topLeading)
         .defaultLaunchBehavior(.presented)
@@ -153,7 +183,9 @@ struct DuckoApp: App {
                 .environment(callVideo)
                 .environment(contactList)
                 .environment(\.openChat, openChatAction)
+                .environment(\.openXMPPLink, openXMPPLinkAction)
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 500, height: 450)
         .windowResizability(.contentMinSize)
 
@@ -162,6 +194,7 @@ struct DuckoApp: App {
                 .environment(environment)
                 .environment(callVideo)
         }
+        .handlesExternalEvents(matching: [])
         .windowToolbarStyle(.unifiedCompact)
         .windowResizability(.contentMinSize)
         .defaultWindowPlacement { _, _ in
@@ -177,6 +210,7 @@ struct DuckoApp: App {
                 .environment(environment)
                 .environment(contactList)
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 400, height: 640)
         // Opened only for a contact, so File ▸ New offers no empty Contact Info window.
         .commandsRemoved()
@@ -186,6 +220,7 @@ struct DuckoApp: App {
                 .environment(environment)
                 .environment(importActivity)
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         // Opened only from the File menu, so the Window menu doesn't list it.
@@ -197,6 +232,7 @@ struct DuckoApp: App {
                     .environment(environment)
             }
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 400, height: 600)
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -209,7 +245,9 @@ struct DuckoApp: App {
             AddContactWindow()
                 .environment(environment)
                 .environment(contactList)
+                .environment(windowPrefills)
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         .commandsRemoved()
@@ -218,8 +256,10 @@ struct DuckoApp: App {
             JoinRoomWindow()
                 .environment(environment)
                 .environment(contactList)
+                .environment(windowPrefills)
                 .environment(\.openChat, openChatAction)
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         .commandsRemoved()
@@ -228,6 +268,7 @@ struct DuckoApp: App {
             BookmarksWindow()
                 .environment(environment)
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 400, height: 300)
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
@@ -238,6 +279,7 @@ struct DuckoApp: App {
                 .environment(environment)
                 .environment(statusBarPreferences)
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
 
@@ -248,6 +290,7 @@ struct DuckoApp: App {
                     .environment(contactList)
             }
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         // Opened only for a room, so File ▸ New offers no empty Invite window.
@@ -260,6 +303,7 @@ struct DuckoApp: App {
                     .environment(contactList)
             }
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         // Opened only for a contact, so File ▸ New offers no empty New Group window.
@@ -272,6 +316,7 @@ struct DuckoApp: App {
                     .environment(contactList)
             }
         }
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
         // Opened only for a room, so File ▸ New offers no empty Room Settings window.
@@ -281,7 +326,9 @@ struct DuckoApp: App {
             TranscriptViewerWindow()
                 .environment(environment)
                 .environment(transcriptScope)
+                .environment(\.openXMPPLink, openXMPPLinkAction)
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 900, height: 600)
         .commands {
             CommandGroup(after: .appInfo) {
@@ -525,6 +572,7 @@ struct DuckoApp: App {
                 .environment(generalPreferences)
                 .environment(statusBarPreferences)
                 .environment(\.updateSettings, updateManager.settings)
+                .environment(\.openXMPPLink, openXMPPLinkAction)
         }
     }
 
@@ -701,6 +749,7 @@ enum AppStateObserver {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     weak static var environment: AppEnvironment?
     weak static var chatContainer: ChatContainerState?
+    weak static var linkOpener: XMPPLinkOpener?
 
     /// Bound on `disconnectAll`. A stuck TCP/TLS write must not be allowed to
     /// hold AppKit's terminate-later reply forever — the user can already see
@@ -724,6 +773,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWindow.allowsAutomaticWindowTabbing = false
         // Not awaited by the launch: runs that ended without quitting can have left much to delete.
         Task.detached(priority: .background) { SessionFiles.sweepAbandoned() }
+    }
+
+    /// Also called for the link that launched the app, before any window appears.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        application.activate()
+        Self.linkOpener?.receive(urls)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

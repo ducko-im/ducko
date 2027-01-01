@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Chooses a contact's group in a form: None, one of the account's groups, or a new group, whose name goes in the
 /// field New Group… reveals. A contact in several groups starts at Multiple Groups, which keeps them all unless
-/// another choice is made. Changing the account starts the choice over.
+/// another choice is made. Changing the account starts the choice over. A current group that no contact of the account
+/// is in is listed too, so the form can start with a new group's name.
 struct GroupPicker: View {
     @Environment(AppEnvironment.self) private var environment
     @Binding var choice: GroupChoice
@@ -16,7 +17,14 @@ struct GroupPicker: View {
     @FocusState private var isNewGroupNameFocused: Bool
 
     private var groupNames: [String] {
-        accountID.map { environment.rosterService.groupNames(for: $0) } ?? []
+        Self.listedGroups(ofAccount: accountID.map { environment.rosterService.groupNames(for: $0) } ?? [], current: currentGroups)
+    }
+
+    /// The account's groups with the `current` ones it lacks sorted in among them.
+    nonisolated static func listedGroups(ofAccount accountGroups: [String], current: [String]) -> [String] {
+        let missing = current.filter { !accountGroups.contains($0) }
+        guard !missing.isEmpty else { return accountGroups }
+        return (accountGroups + missing).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     var body: some View {

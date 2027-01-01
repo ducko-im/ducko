@@ -47,15 +47,12 @@ struct MessageInputView: View {
                     acceptsAttachments: true,
                     reference: reference,
                     accessibilityIdentifier: "message-field",
+                    onUserEdit: noteTyping,
                     onSubmit: sendMessage,
                     onCancel: windowState.cancelReply,
                     onUpArrow: windowState.startEditingLastMessage,
                     onAttachments: windowState.addPastedContent
                 )
-                .onChange(of: windowState.draftText) {
-                    guard !windowState.draftText.isEmpty else { return }
-                    Task { await windowState.userIsTyping() }
-                }
 
                 Button {
                     sendMessage()
@@ -82,6 +79,11 @@ struct MessageInputView: View {
         ) { result in
             windowState.addPickedFiles(result)
         }
+    }
+
+    private func noteTyping() {
+        guard !windowState.draftText.isEmpty else { return }
+        Task { await windowState.userIsTyping() }
     }
 
     private func sendMessage() {

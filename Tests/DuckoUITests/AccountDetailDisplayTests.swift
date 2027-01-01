@@ -68,7 +68,21 @@ struct AccountDetailDisplayTests {
     }
 
     @Test(arguments: [
-        ("xmpp:help@example.com", "help@example.com"),
+        ("xmpp:help@example.com", "xmpp:help@example.com"),
+        ("xmpp:help@example.com?message;body=caf\u{E9}%0Aa%3Bb", "xmpp:help@example.com?message;body=caf%C3%A9%0Aa%3Bb")
+    ])
+    func `an address of a person or room links, with what it carries intact`(address: String, url: String) {
+        #expect(AccountDetailDisplay.link(for: address)?.absoluteString == url)
+    }
+
+    @Test func `an address of a person or room shows without its scheme`() {
+        let contact = AccountDetailDisplay.serverContact(.loaded(ServerInfo(contactAddresses: [ContactAddress(type: .admin, address: "xmpp:help@example.com")])))
+
+        #expect(contact == .init(text: "help@example.com", url: URL(string: "xmpp:help@example.com"), showsDetails: false))
+    }
+
+    @Test(arguments: [
+        ("xmpp:example.com", "example.com"),
         ("file:///etc/passwd", "file:///etc/passwd"),
         ("x-custom-app:open", "x-custom-app:open")
     ])

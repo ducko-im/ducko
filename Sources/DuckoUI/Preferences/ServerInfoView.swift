@@ -4,6 +4,7 @@ import SwiftUI
 struct ServerInfoView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openXMPPLink) private var openXMPPLink
     let accountID: UUID
 
     @State private var serverInfo: ServerInfo?
@@ -77,6 +78,7 @@ struct ServerInfoView: View {
         if let url = AccountDetailDisplay.link(for: address.address) {
             Link(address.address, destination: url)
                 .pointerStyle(.link)
+                .environment(\.openURL, MessageLinks.openAction(openXMPPLink.from(accountID)))
         } else {
             Text(address.address)
         }

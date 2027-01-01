@@ -4,6 +4,7 @@ import SwiftUI
 /// The Accounts detail's Connection, Blocked contacts and Server contact rows, and the sheets they open.
 struct AccountStatusCard: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.openXMPPLink) private var openXMPPLink
     let account: Account
     @State private var serverContact: AccountDetailDisplay.ServerContactLookup?
     @State private var isShowingConnectionInfo = false
@@ -102,6 +103,7 @@ struct AccountStatusCard: View {
                                 .singleLine()
                         }
                         .pointerStyle(.link)
+                        .environment(\.openURL, MessageLinks.openAction(openXMPPLink.from(account.id)))
                     } else {
                         Text(contact.text)
                             .singleLine()

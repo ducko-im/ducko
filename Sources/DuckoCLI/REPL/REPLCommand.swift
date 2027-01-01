@@ -78,11 +78,11 @@ struct REPLCommand {
 
         var helpLines: [String] {
             switch self {
-            case .send: ["  send <jid> <message>     Send a message"]
+            case .send: ["  send <jid> <message>     Send a message; <jid> can be an xmpp: link"]
             case .roster: ["  /roster                  Show contacts with presence"]
             case .status: ["  /status [status] [msg]   Get or set presence"]
             case .who: ["  /who                     Show online contacts"]
-            case .add: ["  /add <jid> [name]        Add contact to roster"]
+            case .add: ["  /add <jid> [name]        Add contact to roster; <jid> can be an xmpp: link"]
             case .remove: ["  /remove <jid>            Remove contact from roster"]
             case .group: ["  /group <jid> [group]     Set a contact's group, or clear it"]
             case .groupAdd: ["  /group-add <jid> <group> Add a contact to a group, keeping their others"]
@@ -108,7 +108,7 @@ struct REPLCommand {
             case .checkRegistration: ["  /check-registration [jid]  Show server registration form"]
             case .submitRegistration: ["  /submit-registration [jid] Submit registration to server/component"]
             case .changePassword: ["  /change-password         Change the account's password on the server"]
-            case .join: ["  /join <room> [nick]      Join a MUC room"]
+            case .join: ["  /join <room> [nick]      Join a MUC room; <room> can be an xmpp: link"]
             case .leave: ["  /leave [room]            Leave a MUC room"]
             case .rejoin: ["  /rejoin [room]           Rejoin a room you left"]
             case .removeRoom: ["  /remove-room <room> keep-history|delete-history  Remove a room from the list"]

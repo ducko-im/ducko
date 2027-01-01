@@ -4,6 +4,7 @@ import SwiftUI
 struct MessageListView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(CallVideoModel.self) private var callVideo: CallVideoModel?
+    @Environment(\.openXMPPLink) private var openXMPPLink
     let windowState: ChatWindowState
 
     var body: some View {
@@ -18,6 +19,7 @@ struct MessageListView: View {
             showsJumpToNewest: true,
             onNearOldest: { Task { await windowState.loadOlderMessages() } }
         )
+        .environment(\.openXMPPLink, openXMPPLink.from(windowState.resolvedAccountID))
         .onChange(of: olderPageRetryKey, initial: true) {
             guard windowState.canLoadAwaitedOlderPage else { return }
             Task { await windowState.loadOlderMessages() }

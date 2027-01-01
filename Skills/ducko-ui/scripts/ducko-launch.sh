@@ -16,22 +16,41 @@ LOG="$(dirname "$COPY")/package.log"
 
 "$SCRIPTS_DIR/ducko-stop.sh" >/dev/null
 
+PLIST_EDITS=(
+    -c "Set :CFBundleExecutable DuckoUITest"
+    -c "Set :CFBundleIdentifier im.ducko.uitest"
+    -c "Add :SUEnableAutomaticChecks bool false"
+)
+# Without the opt-in this runs in the VM. On the Mac the copy must not catch the user's xmpp: links.
+OPENS_LINKS=false
+if [[ "${DUCKO_UI_HOST:-}" != 1 ]]; then
+    OPENS_LINKS=true
+    PLIST_EDITS+=(
+        -c "Add :CFBundleURLTypes array"
+        -c "Add :CFBundleURLTypes:0 dict"
+        -c "Add :CFBundleURLTypes:0:CFBundleTypeRole string Viewer"
+        -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array"
+        -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string xmpp"
+    )
+fi
+
 mkdir -p "$(dirname "$COPY")"
 # Renaming the executable and editing Info.plist break the bundle's seal, so the bundle is signed again. Its nested
 # code keeps the signatures packaging gave it.
 if ! {
     (cd "$ROOT_DIR" && APP_BUNDLE="$COPY" SIGNING_MODE=adhoc ./Scripts/package_app.sh debug) &&
         mv "$COPY/Contents/MacOS/DuckoApp" "$COPY/Contents/MacOS/DuckoUITest" &&
-        /usr/libexec/PlistBuddy \
-            -c "Set :CFBundleExecutable DuckoUITest" \
-            -c "Set :CFBundleIdentifier im.ducko.uitest" \
-            -c "Add :SUEnableAutomaticChecks bool false" \
-            "$COPY/Contents/Info.plist" &&
+        /usr/libexec/PlistBuddy "${PLIST_EDITS[@]}" "$COPY/Contents/Info.plist" &&
         codesign --force -s - --entitlements "$ROOT_DIR/Resources/Entitlements.plist" "$COPY"
 } >"$LOG" 2>&1; then
     tail -20 "$LOG" >&2
     echo "ERROR: building the DuckoUITest copy failed; full output in $LOG" >&2
     exit 1
+fi
+
+# macOS learns of an app's links when the app is opened through Launch Services, which a launch by path skips.
+if [[ "$OPENS_LINKS" == true ]]; then
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$COPY"
 fi
 
 # Launched by its absolute path, which ducko-stop.sh matches.

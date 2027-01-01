@@ -41,6 +41,8 @@
 
         <implements rdf:resource="https://xmpp.org/rfcs/rfc6120.html"/>
         <implements rdf:resource="https://xmpp.org/rfcs/rfc6121.html"/>
+        <!-- RFC 5122: only links to an address with a local part; the resource and the authority are ignored -->
+        <implements rdf:resource="https://www.rfc-editor.org/rfc/rfc5122"/>
         <!-- RFC 5929: only the tls-server-end-point channel binding (section 4), not tls-unique -->
         <implements rdf:resource="https://www.rfc-editor.org/rfc/rfc5929"/>
         <implements rdf:resource="https://www.rfc-editor.org/rfc/rfc7590"/>
@@ -136,6 +138,13 @@
             <xmpp:SupportedXep>
                 <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0115.html"/>
                 <xmpp:status>complete</xmpp:status>
+            </xmpp:SupportedXep>
+        </implements>
+        <implements>
+            <xmpp:SupportedXep>
+                <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0147.html"/>
+                <xmpp:status>partial</xmpp:status>
+                <xmpp:note xml:lang="en">Links with the message, roster, subscribe, and join actions work. The remove and unsubscribe actions are ignored. Of a message's keys, only the body is used, so its subject and thread are ignored. A roster or subscribe link to someone who is already a contact opens their chat instead of editing the contact or sending a request</xmpp:note>
             </xmpp:SupportedXep>
         </implements>
         <implements>

@@ -37,6 +37,18 @@ Each subcommand declares these options itself. Some reject them with "Unknown op
 
 Unless noted otherwise, each subcommand connects, waits for the first attempt to set up this device's OMEMO encryption, performs its action, and disconnects. The wait keeps a command from running before this device can encrypt, or exiting while its new keys are stored or this device is being published for legacy OMEMO. `interactive`, `room join`, and a `presence` that holds a status do not wait.
 
+`send`, `room join`, and `roster add` take an `xmpp:` link in place of the address, and so do `send`, `/join`, and `/add` in `interactive`. On the shell, put the link in single quotes, since `;` and `?` mean something to it. In `interactive` it needs no quotes. A link without the address of a person or room is refused as an invalid address, and the error leaves out everything from the `?` on.
+
+`send` ignores a text in the link, so give the text or `--file` as usual. A link's resource is dropped too, so `--method jingle` needs a typed full JID to reach one session. A join uses the link's password. An added contact gets the link's name and group, unless the command gives its own.
+
+Give every other command an address, never a link. Most, such as `room members` and `room send`, refuse a link and print it whole, a password in it included. Some act anyway: `/topic` sends it to the current room as part of the topic, and `omemo untrust` reports success without changing anything.
+
+```
+ducko send 'xmpp:alice@example.com?message' "Hello"
+ducko room join 'xmpp:chat@conference.example.com?join;password=secret'
+ducko roster add 'xmpp:alice@example.com?roster;name=Alice;group=Friends'
+```
+
 ### `send [--file <path>] [--method auto|http|jingle] <jid> [body]`
 
 Send a message or file, then disconnect. At least one of `--file` or `body` is required. When both are provided, the file is uploaded first, then the body is sent as a separate caption message.
@@ -59,7 +71,7 @@ REPL mode. Connects once, then accepts commands on stdin:
 - `/status [status] [message]` — get or set presence status
 - `/who` — show online contacts only
 - `/history <jid> [limit]` — show message history (default 20 messages)
-- `/join <room> [nickname]` — join a MUC room (sets as current room). As the app's Join does, the room is listed in the app, joined again on every connect, and an existing bookmark of it gets auto-join on. A join the room refuses prints the refusal as `error: <room>: Refused: …`
+- `/join <room> [nickname]` — join a MUC room (sets as current room). As the app's Join does, the room is listed in the app, joined again on every connect, and an existing bookmark of it gets auto-join on. The command takes no password of its own. It uses the one in a link, as in `/join xmpp:chat@conference.example.com?join;password=secret`, else the one in the room's bookmark. A join the room refuses prints the refusal as `error: <room>: Refused: …`
 - `/leave [room]` — leave a MUC room (uses current room if omitted). As the app's Leave Room does, it also stops the room rejoining on connect and turns auto-join off in its bookmark. A bookmark that could not be updated prints as its own error line, and the leave still counts
 - `/rejoin [room]` — join a room you left, under its stored nickname, with the same effects as `/join`. Without an argument it takes the current room, else the room the last `/leave` or `/destroy keep-history` left, unless `/remove-room` took it off the list since. A destroyed room is not joined while its history is kept, whoever destroyed it. The command then prints `error: <room>: Destroyed: <reason> (use /join to create a new room there)`, without `: <reason>` when none was given
 - `/remove-room <room> keep-history|delete-history` — leave the room as `/leave` does and remove it from the app's list, keeping its history or deleting it. Without the choice it prints usage and changes nothing
@@ -84,7 +96,7 @@ REPL mode. Connects once, then accepts commands on stdin:
 - `/calls` — list the account's open calls in the order they became known, such as `[<timestamp>] <- bob@example.com: Audio call, waiting for an answer (id: <id>)`. A call the user placed on another device shows with `->`. One nobody answered within a minute reads `not answered in time` until its outcome is settled a few seconds later. A call that was answered, declined or given up is no longer listed. The CLI carries no sound, so it can neither place nor accept a call, and its session does not announce that it takes calls.
 - `/decline-call [id]` — decline an incoming call, which stops it ringing on the user's other devices too. The id is the one the call's line prints. Without an id, it takes this account's newest incoming call. Prints `Declined the call from <jid>.` (JSON: `action` `decline_call` with `call_id` and `from`), or an error: `No incoming call is waiting for an answer.`, `Call not found: <id>. It may have ended.`, `You placed this call on another device. End it there.`, or, once the minute has passed, `The call is no longer ringing`. When several callers use one id, it asks to leave the id out.
 - `/savefile <jid>` — decrypt the file the contact last shared in an encrypted message in that chat, and save it to `~/Downloads`. Output never prints such a file's link, which holds its key, so this is how the CLI opens one. Prints `Saved encrypted file to <path>`, or the error `No encrypted file received from <jid>.` when there is none. A link that arrived in a plaintext message is not opened, nor is one in a retracted message. Only the chat's newest 10,240 messages are searched.
-- `/add <jid> [name]` — add contact to roster
+- `/add <jid> [name]` — add contact to roster. Only a link can name a group here
 - `/remove <jid>` — remove contact from roster
 - `/group <jid> [group]` — put a contact in that one group on the server, or without a group take them out of every group. Their name and private alias stay. It prints a roster result as `/add` does, in JSON a `roster_command` record with `operation` `update`. A contact not in the roster prints the error `<jid> is not in your contacts.`
 - `/group-add <jid> <group>` and `/group-remove <jid> <group>` — put a contact in one more group, or take them out of one. Their other groups stay, as with `roster group --add` and `--remove`. Everything after the address, trimmed at both ends, is the group's name, so `/group-add alice@example.com Close Friends` adds one group. They print as `/group` does.
