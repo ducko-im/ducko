@@ -435,6 +435,8 @@ struct SearchField: NSViewRepresentable {
 - On macOS 27 it accepts `NSFilenamesPboardType`, `public.url`, image, PDF, and file-promise drags by default, even with `isRichText = false`, and inserts a dropped file's path. Taking those types out of `acceptableDragTypes` does not hand such drags to a drop target behind it: a file from Finder and a browser's picture also carry an address, so a view that still takes text or links gets them, and refuses the file. Decide in `draggingEntered(_:)` whether the drag is yours and remember the answer. For such a drag, answer `draggingUpdated(_:)`, `prepareForDragOperation(_:)`, `performDragOperation(_:)`, and `concludeDragOperation(_:)` without calling `super`, and pass every other drag on to `super`, as `ComposerTextView` does (real drags, macOS 27.0.1, 2026-12-28). Overriding `dragOperation(for:type:)`, which `NSTextView.h` recommends, is not enough: the view matches a drag by the older type names alone, so with `.fileURL` in the list it never calls that method for a file (test program, macOS 27.3, 2026-12-29).
 - In an `acceptableDragTypes` override, list `NSPasteboard.PasteboardType("NSStringPboardType")` for text. With `.string` the view refuses a drag of plain text. With the older name and `.URL`, it inserts dropped text and links at the drop point (real drags from TextEdit and Chrome, macOS 27.0.1, 2026-12-28).
 - Its delegate's `textView(_:doCommandBy:)` receives Return and keypad Enter as `insertNewline:`, Shift+Return also as `insertNewline:`, Option+Return as `insertNewlineIgnoringFieldEditor:`, ↑ as `moveUp:` and Esc as `cancelOperation:`. Tell Return from Shift+Return by the modifiers of the event `keyDown(with:)` receives.
+- To size a field that fills its width to its text, up to a line limit, enumerate the layout fragments from the start with `[.ensuresLayout, .ensuresExtraLineFragment]` and return `false` at the limit, as `ComposerTextView.fittingSize` does. With `ensureLayout(for:)` over the whole document, pasting 10,000 lines kept the main thread busy for 44 s (macOS 27, 2027-01-01). A paragraph is still laid out whole.
+- Measure at the width the view is shown at when `sizeThatFits` proposes a zero or missing width. SwiftUI proposes those on every change, and measuring at another width throws away the layout the view draws with. To test that only the needed part is laid out, call `invalidateLayout(for:)`, measure at the shown width, then enumerate without `.ensuresLayout` and count the fragments whose `state` is `.layoutAvailable`.
 
 ### An `NSTextView` bound to a SwiftUI binding
 
@@ -564,6 +566,13 @@ Observed with the macOS 27 SDK, in a view-based table that gets its row heights 
 - SwiftUI skips `updateNSView` when no input changed. To force a second pass, change an input.
 - Check where the row views are sent right after the change. Their positions after the animation can be right without the fix in a window that is never on screen.
 - To reproduce a bug that shows only on screen without disturbing the user, order a window front with `alphaValue = 0` and `ignoresMouseEvents = true`, and sample `layer?.presentation()`.
+
+### Testing links and sheets
+
+- A window that is never on screen presents no sheet: `attachedSheet` stays `nil`. Host the sheet's content in a view that reads the same state.
+- Synthetic mouse events do nothing in such a window, not even to a plain `Button`. Press the element through accessibility, or leave the click to a UI test with real events.
+- Read in-process, a standalone `Link` is an accessibility element with its address as `accessibilityURL`, and a test can press it. A link inside a `Text` is only a rotor entry there, and pressing it raises "unrecognized selector".
+- In a UI test, which reads the app from another process, a link inside a `Text` is an `AXLink` element, but in a selectable `Text` those elements are gone once the text was clicked. Aim at such a link through `AXBoundsForRange` of the text instead. Raise the window before clicking, because the first click in a window that isn't key only brings it forward (macOS 27, 2026-12-31).
 
 ### The pointer over selectable text
 

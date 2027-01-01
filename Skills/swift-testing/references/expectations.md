@@ -108,6 +108,7 @@ import Testing
 
 - Conform complex domain types to `CustomTestStringConvertible` for concise test output.
 - Keep production `CustomStringConvertible` separate from test-specific descriptions when needed.
+- Conform a type that redacts a secret in `description` to `CustomReflectable` as well, with an empty `customMirror` (`Mirror(self, children: [])`). A failed `#expect` and `dump` print the value's children, and with them the secret.
 
 ### Example: clean diagnostic descriptions
 

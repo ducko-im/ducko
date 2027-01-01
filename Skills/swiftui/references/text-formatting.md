@@ -180,6 +180,18 @@ Measured on macOS 27.0.1 with Foundation probes on 2026-10-08. Measure again bef
 - The locale search folds digits ("2" finds "m²") only in texts of up to 64 UTF-16 units.
 - A match can begin or end inside a `Character`. To widen it, walk one index forward over character boundaries, carrying it on from match to match instead of starting over for each. `rangeOfComposedCharacterSequences(for:)` rereads a run of flags from its start at every match, and it doesn't treat CR LF as one sequence.
 
+### Comparing Long or Untrusted Text
+
+- Check a text from outside against a length limit in `utf8.count` before the first comparison. Hashing it (a dictionary key, a set member), composing it (NFC), and comparing one of its `Character`s (`hasSuffix`, `contains`, `firstIndex(of:)`, `split`) take time that grows with the square of a run of combining marks: 1 s to hash 40,000 marks, 8 s for `hasSuffix(".")` on 100,000 (Swift 6.4, 2027-01-01). A lookup in a list of allowed names is such a comparison too.
+- Look for an ASCII separator in `unicodeScalars`, which takes linear time. It also finds a separator that a combining mark follows, which a search by `Character` misses.
+- To refuse a text before composing it, allow four times the final limit. Composing shortens UTF-8 at most 3.5 times (U+1FBE U+0308 U+0301 to U+0390).
+- In a test, repeat the pair U+0301 U+0323, whose marks composing has to reorder, and place the run at the end of each part as well as inside it. A domain of marks followed by `.com` hid the slow `hasSuffix(".")`.
+
+### Reading a Link's Text
+
+- Parse a typed link from its text, or encode its raw characters before `URL(string:)`. With raw non-ASCII characters and `%` escapes in one string, `URL(string:)` encodes the escapes again: `café%0Aa` became `caf%C3%A9%250Aa` (macOS 27, 2026-12-31). The URLs that `NSDataDetector` and the HTML import make keep the escapes as they were.
+- `NSDataDetector` marked no link longer than about 30,000 characters (macOS 27, 2027-01-01). A link another app hands over has no such limit: 600 KB arrived whole.
+
 ### Case-Insensitive Comparison
 
 ```swift

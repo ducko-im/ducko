@@ -42,6 +42,17 @@ var body: some View {
 
 **Why**: `.sheet(item:)` automatically handles presentation state and avoids optional unwrapping in the sheet body.
 
+**Give the content the item's identity when the item can change while the sheet is up.** Apple's documentation says that a changed item replaces the sheet. Without the identity, though, the open sheet only got the new item, and its `@State` kept the values the first one had seeded, so a form showed one address and used the other's text (macOS 27, 2027-01-01).
+
+```swift
+.sheet(item: $request) { request in
+    RequestForm(request: request)
+        .id(request.id)
+}
+```
+
+The same goes for a form in a `Window` that a shared request fills in. Nothing clears that request by itself, so clear it in an `onDisappear` attached outside the `.id`. Inside, replacing the form would clear the newer request.
+
 ### Sheets Own Their Actions
 
 **Sheets should handle their own dismiss and actions internally.**

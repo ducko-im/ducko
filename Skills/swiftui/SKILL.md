@@ -331,7 +331,7 @@ End of example.
 - [references/api.md](references/api.md) — updating code for modern API, the deprecated code it replaces, and toolbars.
 - [references/views.md](references/views.md) — view structure, composition, animation, reordering, and swipe actions.
 - [references/data.md](references/data.md) — data flow, shared state, property wrappers, and edit forms over data that changes elsewhere.
-- [references/navigation.md](references/navigation.md) — navigation using `NavigationStack`/`NavigationSplitView`, plus alerts (which keys close them on macOS, a second message while one is open), confirmation dialogs, and sheets.
+- [references/navigation.md](references/navigation.md) — navigation using `NavigationStack`/`NavigationSplitView`, plus alerts (which keys close them on macOS, a second message while one is open, an `NSAlert` shown from a task), confirmation dialogs, and sheets.
 - [references/design.md](references/design.md) — guidance for building accessible apps that meet Apple's Human Interface Guidelines.
 - [references/accessibility.md](references/accessibility.md) — Dynamic Type, VoiceOver, Reduce Motion, and other accessibility requirements.
 - [references/performance.md](references/performance.md) — optimizing SwiftUI code for maximum performance.
@@ -349,14 +349,14 @@ End of example.
 ### Modern APIs
 
 - [references/modern-apis.md](references/modern-apis.md) — modern API usage and deprecated replacements.
-- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations, finding every match in long or untrusted text, `AttributedString` ranges, finding a run's place in a text (`TextAttribute`, `Text.LayoutKey`), importing HTML, keeping a file extension visible in a cut-off name, measuring text height, probing `Text` layout off-screen (fit beside the last line, line extents, hyphenation on macOS), rendering the app's own views to images.
+- [references/text-formatting.md](references/text-formatting.md) — modern text formatting and string operations, finding every match in long or untrusted text, comparing such text without a freeze, reading a link's text, `AttributedString` ranges, finding a run's place in a text (`TextAttribute`, `Text.LayoutKey`), importing HTML, keeping a file extension visible in a cut-off name, measuring text height, probing `Text` layout off-screen (fit beside the last line, line extents, hyphenation on macOS), rendering the app's own views to images.
 - [references/localization.md](references/localization.md) — localizing user-facing text, String Catalogs, `bundle: #bundle` for package targets, `LocalizedStringResource`.
 
 ### Lists, scrolling, sheets, navigation patterns
 
 - [references/list-patterns.md](references/list-patterns.md) — `ForEach` identity, stability, unary rows (`-LogForEachSlowPath`), list best practices, keyboard focus after a click (macOS), selection painting in a sidebar list (macOS), the empty state of a sectioned list (macOS).
 - [references/scroll-patterns.md](references/scroll-patterns.md) — `ScrollView` patterns and programmatic scrolling, horizontal strips of tabs or chips (macOS), probing scroll behavior (macOS).
-- [references/sheet-navigation-patterns.md](references/sheet-navigation-patterns.md) — sheet presentation and navigation patterns.
+- [references/sheet-navigation-patterns.md](references/sheet-navigation-patterns.md) — sheet presentation and navigation patterns, a sheet whose item changes while it is up.
 
 ### Performance
 
@@ -378,7 +378,7 @@ End of example.
 
 - [references/macos-scenes.md](references/macos-scenes.md) — scene types: `WindowGroup`, `Window`, `UtilityWindow`, `Settings`, `MenuBarExtra` (closing its panel from code), `DocumentGroup`, `openWindow`, links from other apps (which window opens, becoming a scheme's default app).
 - [references/macos-window-styling.md](references/macos-window-styling.md) — window/toolbar styles, buttons that must stay in the title bar, `windowResizability`, `defaultSize`/`defaultPosition`, placing a window beside another on every opening (`defaultWindowPlacement` runs only at creation), keeping a window open while it writes (`windowDismissBehavior`), animating a window's frame in AppKit, `Inspector`, `CommandGroup`, keyboard shortcuts.
-- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop (files a browser only promises, where to put a drop view, text and files an `NSTextView` refuses), custom-UTI `onCopyCommand`, `onPasteCommand` on a focused `TextField` and `DragGesture` cancellation traps, reordering by drag, popovers that turn on a camera or microphone, Esc in a window with a popover and a text field, `NSViewRepresentable` + Coordinator, an `NSTextView` bound to a binding (stale text, undo, input methods), the macOS emoji panel (first responder, popovers), context menus, hover controls and popovers on hosted `NSTableView` rows, the Quick Look panel, touch, drag-destination overrides on an `NSTableView` subclass (`super.draggingEnded(_:)` crash), animated row changes in an `NSTableView` that grows with its window (overlapping rows, scrolling into empty space), testing and probing animated AppKit layout (Reduce Motion in CI, sleeping display, a test window that shrinks to its content), the pointer over selectable text, the color and width of a borderless `Menu`.
+- [references/macos-views.md](references/macos-views.md) — `Table`, `HSplitView`/`VSplitView`, `fileImporter`/`fileExporter` (security-scoped access), cross-app drag & drop (files a browser only promises, where to put a drop view, text and files an `NSTextView` refuses), custom-UTI `onCopyCommand`, `onPasteCommand` on a focused `TextField` and `DragGesture` cancellation traps, reordering by drag, popovers that turn on a camera or microphone, Esc in a window with a popover and a text field, `NSViewRepresentable` + Coordinator, sizing an `NSTextView` to long text, an `NSTextView` bound to a binding (stale text, undo, input methods), the macOS emoji panel (first responder, popovers), context menus, hover controls and popovers on hosted `NSTableView` rows, the Quick Look panel, touch, drag-destination overrides on an `NSTableView` subclass (`super.draggingEnded(_:)` crash), animated row changes in an `NSTableView` that grows with its window (overlapping rows, scrolling into empty space), testing links and sheets (in a window that is never on screen, clicking a link in a UI test), testing and probing animated AppKit layout (Reduce Motion in CI, sleeping display, a test window that shrinks to its content), the pointer over selectable text, the color and width of a borderless `Menu`.
 
 ### Component patterns (`references/components/`)
 

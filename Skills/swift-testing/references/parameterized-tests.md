@@ -280,6 +280,8 @@ func arrowMapsToBit(keyCode: UInt16, expected: Held) {
 
 ## Common Pitfalls
 
+**Huge argument values:** a failing case prints its arguments in full, hundreds of kilobytes for a long text. Pass a short pattern, and build the large input from it in the test body.
+
 **Derived expected values masking bugs:** when the expected value is derived from the same input expression as the system under test, both sides shift together and bugs pass silently. Use concrete literals in `#expect` for case-specific expectations.
 
 ```swift
