@@ -557,6 +557,10 @@ Observed with the macOS 27 SDK, in a view-based table that gets its row heights 
 - Don't give the scroll view its final height through a constraint instead of overriding `visibleRect`. SwiftUI's container then grows upward before the window does, and the table takes its top rows for scrolled away.
 - Starting an animated resize during another one runs the first one's completion handler early. Number the resizes, and let only the latest one's completion clean up.
 
+### An NSTableView squeezed to no height
+
+When the views around a table leave its scroll view 0 points high, the table loses its scroll position. AppKit moves the clip view before it reports the new size, and drops the bottom content inset while there is no room for it. Two attempts to restore the position in the message list's coordinator failed. Put `.frame(minHeight:)` on the SwiftUI view that holds the table instead, small enough that the views around it still fit the smallest window, as `Sources/DuckoUI/Chat/ChatView.swift` does for the message list.
+
 ### Testing and probing animated AppKit layout
 
 - Pass Reduce Motion into the view as an input from `@Environment(\.accessibilityReduceMotion)`, and set it to false in the test. GitHub's macOS runner images turn Reduce Motion on, so a view that reads the setting itself, from `NSWorkspace` or from the read-only environment value, takes its unanimated path there: a test of the animation fails, or passes without testing anything.
@@ -584,6 +588,16 @@ With `.textSelection(.enabled)`, a system view (`AppKitTextInteractionView`) lie
 - What works is an `NSView` over the text that adds cursor rects in `resetCursorRects()` and returns itself from `hitTest(_:)` only while the current event is a pointer move (`.mouseMoved`, `.mouseEntered`, `.mouseExited`, `.cursorUpdate`) over a link. Clicks, drags, and menus reach the text. Intersect each cursor rect with `visibleRect`, since a scroll view does not clip them.
 
 `Sources/DuckoUI/Chat/LinkPointer.swift` does this for message text. To find where the links are, see "Finding a Run's Place in a Text" in [text-formatting.md](text-formatting.md).
+
+### A button that changes between bordered and prominent
+
+Measured on macOS 27.3 by comparing accessibility elements in a window that is never on screen, not with VoiceOver or Voice Control running.
+
+- Choosing between `.bordered` and `.borderedProminent` with a condition replaces the button's accessibility element, also when a `PrimitiveButtonStyle` holds the condition. VoiceOver can then lose its place on the button just pressed. Keep `.borderedProminent` and vary its tint: `.tint(isProminent ? nil : Color(nsColor: .tertiarySystemFill))`, with the label in `Color(nsColor: .labelColor)` while the button is not prominent. Don't make `.bordered` the one style: a tint leaves its bezel nearly invisible.
+- A symbol that appears in the label, such as a checkmark, replaces the element as well. Put `.accessibilityHidden(true)` on the label and `.accessibilityLabel(_:)` on the button, starting with the visible title. VoiceOver no longer reads the symbol then, so add `.accessibilityAddTraits(.isSelected)` while the button is the chosen one. For Voice Control, add `.accessibilityInputLabels(_:)` with the visible title first.
+- In a window that is not active, macOS draws the accent fill gray. Mark the chosen button with a symbol too.
+
+`Sources/DuckoUI/Chat/DeviceDecisionRow.swift` applies all of this.
 
 ### Color and width of a borderless Menu
 
