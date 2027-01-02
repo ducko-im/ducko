@@ -49,10 +49,12 @@ enum OMEMOTrustTests {
         }
 
         @Test(arguments: [
-            ([("", OMEMOTrustLevel.verified), (f1, .trusted)], f1, OMEMOTrustLevel.verified),
+            ([("", OMEMOTrustLevel.verified), (f1, .trusted)], f1, OMEMOTrustLevel.trusted),
+            ([("", .verified), (f1, .undecided)], f1, .undecided),
+            ([("", .trusted)], "", .undecided),
             ([(f1, .trusted), ("", .untrusted)], f1, .untrusted),
             ([(f1, .verified), (f2, .trusted)], "", .untrusted),
-            ([("", .undecided), ("", .trusted)], "", .trusted),
+            ([("", .undecided), ("", .trusted)], "", .undecided),
             ([(f1, .trusted), (f2, .trusted), (f1, .trusted)], "", .untrusted),
             ([(f1, .undecided), ("", .trusted), (f1, .verified)], f1, .verified)
         ])

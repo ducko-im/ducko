@@ -163,8 +163,7 @@ extension ChatService {
         _ amendment: TranscriptAmendment, of message: ChatMessage, in conversationID: UUID, accountID: UUID, publishesCount: Bool
     ) async throws -> Bool {
         // A room repeats its retractions on join, as does an archive that is read again.
-        let isNewlyMarked = amendment.isFromUntrustedDevice == true && !message.isFromUntrustedDevice
-        guard !message.isRetracted || isNewlyMarked else { return false }
+        guard !message.isRetracted || message.isNewlyMarked(by: amendment) else { return false }
         var unread: [ChatMessage] = []
         if let conversation = try? await storedConversation(id: conversationID, accountID: accountID), conversation.countsAsUnread(message) {
             unread = await messagesSinceUnreadStart(of: conversation).filter(\.countsWhenReceived)
@@ -196,7 +195,7 @@ extension ChatService {
             if !arrivedJustNow {
                 guard correction.timestamp.wholeSeconds >= editedAt.wholeSeconds else { return false }
                 let isNewlyMarked = (correction.isEncrypted == true && !message.isEncrypted)
-                    || (correction.isFromUntrustedDevice == true && !message.isFromUntrustedDevice)
+                    || message.isNewlyMarked(by: correction)
                 let isCopy = correction.timestamp.wholeSeconds == editedAt.wholeSeconds && message.isEdited(like: correction)
                 guard !isCopy || isNewlyMarked else { return false }
             }

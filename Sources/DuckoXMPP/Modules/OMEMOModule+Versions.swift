@@ -189,15 +189,22 @@ extension OMEMOModule {
         return payload
     }
 
-    /// `devices` by the version each receives a message in: legacy OMEMO for a device only its owner's legacy list holds,
-    /// OMEMO 2 for any other.
+    /// The version `device` receives a message in: legacy OMEMO for a device only its owner's legacy list in `deviceLists`
+    /// holds, OMEMO 2 for any other.
+    static func receivingVersion(
+        of device: OMEMODeviceKey, in deviceLists: [OMEMOWireFormat: [BareJID: [UInt32]]]
+    ) -> OMEMOWireFormat {
+        let isListed = { (version: OMEMOWireFormat) in deviceLists[version]?[device.jid]?.contains(device.deviceID) == true }
+        return !isListed(.omemo2) && isListed(.legacy) ? .legacy : .omemo2
+    }
+
+    /// `devices` by the version each receives a message in.
     private func receivingVersions(
         of devices: [(jid: BareJID, deviceID: UInt32)]
     ) -> [(OMEMOWireFormat, [(jid: BareJID, deviceID: UInt32)])] {
         let deviceLists = state.withLock { $0.deviceLists }
-        let grouped = Dictionary(grouping: devices) { device -> OMEMOWireFormat in
-            let isListed = { (version: OMEMOWireFormat) in deviceLists[version]?[device.jid]?.contains(device.deviceID) == true }
-            return !isListed(.omemo2) && isListed(.legacy) ? .legacy : .omemo2
+        let grouped = Dictionary(grouping: devices) { device in
+            Self.receivingVersion(of: OMEMODeviceKey(jid: device.jid, deviceID: device.deviceID), in: deviceLists)
         }
         return OMEMOWireFormat.allCases.compactMap { version in grouped[version].map { (version, $0) } }
     }

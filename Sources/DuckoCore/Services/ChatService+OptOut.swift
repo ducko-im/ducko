@@ -5,12 +5,12 @@ import Logging
 private let log = Logger(label: "im.ducko.core.chat")
 
 /// A decrypted message someone else sent, as the rules for requests for unencrypted messages and for switching
-/// encryption on read it: who sent it and when, and whether their device is trusted for encryption.
+/// encryption on read it: who sent it and when, and their device when it is not trusted for encryption.
 struct ReceivedDecryptedMessage {
     let message: XMPPMessage
     let sender: String
     let sentTime: Date
-    let isFromUntrustedDevice: Bool
+    let untrustedDevice: OMEMOSenderDevice?
 }
 
 /// A contact's request for unencrypted messages (XEP-0384 §5.7). It blocks encrypted sends in the conversation until the
@@ -27,9 +27,9 @@ extension ChatService {
     /// Takes up an encrypted message as `takeUpDecryptedMessage` does, unless the user sent it, it is room history
     /// replayed on join, or it could not be read.
     func takeUpEncryptedMessage(_ arrival: EncryptedArrival, storedAs outcome: EncryptedMessageStoreOutcome?, in conversation: Conversation, accountID: UUID) async {
-        guard !arrival.isOutgoing, !arrival.isReplayed, case let .decrypted(message, _, isFromUntrustedDevice) = arrival.content else { return }
+        guard !arrival.isOutgoing, !arrival.isReplayed, case let .decrypted(message, _, untrustedDevice) = arrival.content else { return }
         let received = ReceivedDecryptedMessage(
-            message: message, sender: arrival.sender, sentTime: arrival.sentTime, isFromUntrustedDevice: isFromUntrustedDevice
+            message: message, sender: arrival.sender, sentTime: arrival.sentTime, untrustedDevice: untrustedDevice
         )
         await takeUpDecryptedMessage(received, storedAs: outcome, in: conversation, accountID: accountID)
     }
@@ -41,7 +41,8 @@ extension ChatService {
     /// Any other message stored in a 1:1 chat, new or replacing a notice, switches encryption on unless the user's
     /// switch-off or a held request keeps it off. Once the user answered a request by switching encryption off, a new
     /// message from a trusted device notes instead that the contact sent encrypted messages again. A replaced notice
-    /// does not, since it can be older than the user's answer.
+    /// does not, since it can be older than the user's answer. Either note is stamped with the time of the message's row,
+    /// which for a replaced notice is the notice's.
     func takeUpDecryptedMessage(
         _ received: ReceivedDecryptedMessage, storedAs outcome: EncryptedMessageStoreOutcome?, in conversation: Conversation, accountID: UUID
     ) async {
@@ -50,9 +51,18 @@ extension ChatService {
             await noteOptOut(carriedBy: received, in: conversation, accountID: accountID)
             return
         }
-        guard let outcome, conversation.isDirectChat else { return }
-        if outcome == .inserted, !received.isFromUntrustedDevice, await noteResumedEncryption(in: conversation, accountID: accountID) { return }
-        await enableEncryptionForContact(in: conversation, accountID: accountID)
+        guard conversation.isDirectChat else { return }
+        switch outcome {
+        case .inserted:
+            let sentTime = received.sentTime
+            if received.untrustedDevice == nil,
+               await noteResumedEncryption(in: conversation, accountID: accountID, messageTime: sentTime) { return }
+            await enableEncryptionForContact(in: conversation, accountID: accountID, messageTime: sentTime)
+        case let .upgraded(_, noticeTime):
+            await enableEncryptionForContact(in: conversation, accountID: accountID, messageTime: noticeTime)
+        case .duplicate, nil:
+            break
+        }
     }
 
     /// Records the opt-out that `received`, a new decrypted message, carries: the conversation holds the request,
@@ -66,7 +76,7 @@ extension ChatService {
     func noteOptOut(carriedBy received: ReceivedDecryptedMessage, in conversation: Conversation, accountID: UUID) async {
         let requester = received.sender
         let sentTime = received.sentTime
-        guard !received.isFromUntrustedDevice, let optOut = received.message.omemoOptOut, plaintextRequestsInFlight.insert(conversation.id).inserted else { return }
+        guard received.untrustedDevice == nil, let optOut = received.message.omemoOptOut, plaintextRequestsInFlight.insert(conversation.id).inserted else { return }
         defer { plaintextRequestsInFlight.remove(conversation.id) }
         let reason = optOut.reason
         let subject = conversation.isDirectChat ? nil : requester
@@ -81,9 +91,9 @@ extension ChatService {
             }
             try await loadConversations(for: accountID)
             guard stored?.plaintextRequest?.isSame(requester: requester, reason: reason) == true else { return }
-            try await transcripts.appendNote(TimelineNote(
+            try await appendEncryptionNote(TimelineNote(
                 conversationID: conversation.id, timestamp: sentTime, kind: .plaintextRequested, subject: subject, detail: reason
-            ))
+            ), in: conversation)
         } catch {
             log.warning("Could not record a request for unencrypted messages")
             log.debug("Could not record a request for unencrypted messages: \(error)")
@@ -93,10 +103,11 @@ extension ChatService {
     }
 
     /// Notes that the contact of the 1:1 `conversation` sent a new encrypted message after the user answered their request
-    /// for unencrypted messages by switching encryption off. The request is dropped and encryption stays off. Returns
-    /// whether it did, so the message does not also switch encryption on.
+    /// for unencrypted messages by switching encryption off. The note is stamped `messageTime`, the time the chat shows
+    /// for that message. The request is dropped and encryption stays off. Returns whether it did, so the message does
+    /// not also switch encryption on.
     @discardableResult
-    func noteResumedEncryption(in conversation: Conversation, accountID: UUID) async -> Bool {
+    func noteResumedEncryption(in conversation: Conversation, accountID: UUID, messageTime: Date) async -> Bool {
         guard conversation.plaintextRequest?.isConfirmed == true, !conversation.encryptionEnabled,
               encryptionSwitchesInFlight.insert(conversation.id).inserted else { return false }
         defer { encryptionSwitchesInFlight.remove(conversation.id) }
@@ -114,12 +125,20 @@ extension ChatService {
             return false
         }
         do {
-            try await transcripts.appendNote(TimelineNote(conversationID: conversation.id, kind: .encryptionResumedByContact))
+            try await appendEncryptionNote(
+                TimelineNote(conversationID: conversation.id, timestamp: messageTime, kind: .encryptionResumedByContact), in: conversation
+            )
         } catch {
             log.warning("Could not note that a contact sent encrypted messages again")
             log.debug("Could not note that a contact sent encrypted messages again: \(error)")
         }
         bumpRevision(for: conversation.id)
         return true
+    }
+
+    /// Stores `note` in the timeline of `conversation` and hands it to `onEncryptionNote`.
+    func appendEncryptionNote(_ note: TimelineNote, in conversation: Conversation) async throws {
+        try await transcripts.appendNote(note)
+        onEncryptionNote?(note, current(conversation))
     }
 }

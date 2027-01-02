@@ -7,25 +7,33 @@ enum DeviceTrustChoice: Hashable {
     case verified
     case trusted
     case notTrusted
+    /// The user has not decided about the device, which counts as trusted while Trust On First Use is on. The pop-up shows
+    /// this and never offers it.
+    case undecided(isTrustedOnFirstUse: Bool)
     case resetSession
 
-    /// The trust a device is treated as: an undecided device counts as trusted while Trust On First Use is on.
     init(_ level: OMEMOTrustLevel, trustOnFirstUse: Bool) {
-        switch level.effective(trustOnFirstUse: trustOnFirstUse) {
+        switch level {
         case .verified: self = .verified
         case .trusted: self = .trusted
-        case .undecided, .untrusted: self = .notTrusted
+        case .untrusted: self = .notTrusted
+        case .undecided: self = .undecided(isTrustedOnFirstUse: trustOnFirstUse)
         }
     }
 
-    /// The trust states, in the order the pop-up lists them above Reset Session.
-    static let trustStates: [DeviceTrustChoice] = [.verified, .trusted, .notTrusted]
+    /// The trust states the pop-up of a device with `level` lists above Reset Session, in this order.
+    static func choices(for level: OMEMOTrustLevel, trustOnFirstUse: Bool) -> [DeviceTrustChoice] {
+        let current = DeviceTrustChoice(level, trustOnFirstUse: trustOnFirstUse)
+        let decisions: [DeviceTrustChoice] = [.verified, .trusted, .notTrusted]
+        return decisions.contains(current) ? decisions : [current] + decisions
+    }
 
     var title: LocalizedStringKey {
         switch self {
         case .verified: "Verified"
         case .trusted: "Trusted"
         case .notTrusted: "Not Trusted"
+        case let .undecided(isTrustedOnFirstUse): isTrustedOnFirstUse ? "Trusted on First Use" : "Not Decided"
         case .resetSession: "Reset Session"
         }
     }
@@ -35,12 +43,17 @@ enum DeviceTrustChoice: Hashable {
         case .verified: "checkmark.seal.fill"
         case .trusted: "checkmark.circle"
         case .notTrusted: "exclamationmark.triangle"
+        case .undecided: "questionmark.circle"
         case .resetSession: nil
         }
     }
 
-    /// Verifying compares a fingerprint, so it can't be chosen until the device's is known.
+    /// A trust holds for a key, so none can be chosen until the device's fingerprint is known.
     func isDisabled(forFingerprint fingerprint: String) -> Bool {
-        self == .verified && fingerprint.isEmpty
+        switch self {
+        case .verified, .trusted: fingerprint.isEmpty
+        case .undecided: true
+        case .notTrusted, .resetSession: false
+        }
     }
 }

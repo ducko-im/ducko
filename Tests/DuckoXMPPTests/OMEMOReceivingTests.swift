@@ -23,6 +23,16 @@ struct OMEMOReceivingTests {
         #expect(decrypted.sentTime == testEnvelopeTime)
     }
 
+    /// The second message repeats the key exchange of the session it is read through.
+    @Test func `a decrypted message names the key of its sender, from a key exchange and through the session it built`() async throws {
+        for id in ["m1", "m2"] {
+            try await parties.bob.handleMessage(parties.aliceSends([bodyElement(id)], id: id))
+        }
+
+        let key = try #require(parties.alice.ownDevice?.fingerprint)
+        #expect(parties.bobRecorder.decryptedEvents.map(\.senderFingerprint) == [key, key])
+    }
+
     /// The envelope names who wrote it and to whom (XEP-0420), so a stanza readdressed on the way is not believed.
     @Test(arguments: [("alice@example.org/phone", "bob@example.org/desktop", true), ("mallory@example.org/x", "bob@example.org/desktop", false),
                       ("alice@example.org/phone", "carol@example.org/desktop", false)])
@@ -426,13 +436,14 @@ struct OMEMOReceivingTests {
     /// taken for a replay. Once the device is trusted again, the next one decrypts.
     @Test func `every message from a refused device shows why, and a later trust lets the next one through`() async throws {
         let trustGuard = OMEMOTrustGuard()
-        trustGuard.mergeRow(peer: parties.aliceJID, deviceID: 100, fingerprint: "", decision: .untrusted)
+        let alicesKey = omemoFingerprint(of: parties.aliceIdentity.identityKeyPair.publicKeyBytes, format: .omemo2)
+        trustGuard.mergeRow(peer: parties.aliceJID, deviceID: 100, fingerprint: alicesKey, decision: .untrusted)
         parties.bob.configureTrustGuard(trustGuard)
         for id in ["m1", "m2"] {
             try await parties.bob.handleMessage(parties.aliceSends([bodyElement(id)], id: id))
         }
 
-        trustGuard.mergeRow(peer: parties.aliceJID, deviceID: 100, fingerprint: "", decision: .granted)
+        trustGuard.mergeRow(peer: parties.aliceJID, deviceID: 100, fingerprint: alicesKey, decision: .granted)
         try await parties.bob.handleMessage(parties.aliceSends([bodyElement("m3")], id: "m3"))
 
         #expect(parties.bobRecorder.outcomes.map(\.reason) == [.untrustedDevice, .untrustedDevice, nil])

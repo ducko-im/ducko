@@ -58,6 +58,7 @@ struct REPLContext {
     let environment: AppEnvironment
     let accountID: UUID
     let accountJID: BareJID
+    let heldSends = HeldREPLSends()
 }
 
 /// Handlers that can change the current room report the change.

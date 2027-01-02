@@ -504,6 +504,17 @@ struct OMEMOLegacyReceivingTests {
         #expect(recorder.deviceListFetches == ["alice@example.com"])
     }
 
+    /// The second message repeats the key exchange of the session it is read through.
+    @Test func `a decrypted legacy message names the key of its sender, from a key exchange and through the session it built`() throws {
+        var sender = try legacySender()
+        for id in ["m1", "m2"] {
+            try bob.handleMessage(chatMessage(sender.encrypted(id), id: id))
+        }
+
+        let key = try omemoFingerprint(of: OMEMOX3DH.identityKey(of: aliceIdentity.identityKeyPair, format: .legacy), format: .legacy)
+        #expect(recorder.decryptedEvents.map(\.senderFingerprint) == [key, key])
+    }
+
     enum RoomSender: CaseIterable {
         case revealed, hidden, archivedPrivateUnrecorded
     }

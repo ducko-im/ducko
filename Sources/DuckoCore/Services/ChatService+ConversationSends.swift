@@ -122,6 +122,36 @@ extension ChatService {
         return stored
     }
 
+    /// The message `messageID` as stored once everything that arrived from the side of `conversation` before is, such as a
+    /// reaction or a retraction from another of the user's devices, and once a refusal that is just being undone is undone.
+    /// Nil when the chat does not hold it. Carries its marks as stored, so what is shown comes from `fetchMessages`. Never
+    /// called from an operation of a queue, since it waits for the queues.
+    func settledMessage(withID messageID: UUID, in conversation: Conversation, accountID: UUID) async throws -> ChatMessage? {
+        await waitForArrivals(from: conversation.jid, accountID: accountID)
+        let conversationID = conversation.id
+        let lookup = enqueueOperation(in: conversationID, accountID: accountID) { [self] in
+            try await transcripts.findMessage(id: messageID, conversationID: conversationID)
+        }
+        return try await lookup.value ?? nil
+    }
+
+    /// The chat `conversation` as stored now, with `message`, the one a held action changes, if any, as `settledMessage` reads
+    /// it. Nil when the action would go out in the clear now, since neither the chat nor the message is encrypted, and when
+    /// the chat is gone. A message the chat no longer holds comes back as nil, and counts as it was.
+    public func storedForHeldAction(
+        changing message: ChatMessage?, in conversation: Conversation, accountID: UUID
+    ) async throws -> (conversation: Conversation, message: ChatMessage?)? {
+        var stored: ChatMessage?
+        if let message {
+            stored = try await settledMessage(withID: message.id, in: conversation, accountID: accountID)
+        }
+        // Read last, since the message can take a while and encryption must not be switched off unnoticed meanwhile.
+        try await loadConversations(for: accountID)
+        guard let conversation = conversationsByAccount[accountID]?.first(where: { $0.id == conversation.id }),
+              conversation.encryptionEnabled || (stored ?? message)?.isEncrypted == true else { return nil }
+        return (conversation, stored)
+    }
+
     /// `message` as stored in `conversation`, after what arrived there before, since the caller's copy can be from before a
     /// change another device made. One the store does not hold is returned as it is. Never called from an operation of a
     /// queue.

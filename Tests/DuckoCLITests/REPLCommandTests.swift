@@ -282,13 +282,14 @@ Commands:
   /mute <jid> on|off       Mute or unmute a contact or room
   /pins                    List pinned contacts and rooms in order
   /omemo-devices <jid>     List a contact's or your own OMEMO devices
-  /omemo-trust <jid> <id>  Trust a contact's OMEMO device
+  /omemo-trust <jid> [id]  Trust an OMEMO device this session showed, or all those a held send listed
   /omemo-untrust <jid> <id>  Untrust a contact's OMEMO device
   /omemo-verify <jid> <id> <fingerprint>  Mark a device verified after comparing its fingerprint
   /omemo-reset <jid> [id]  Reset OMEMO sessions with a contact's or your other devices
   /omemo-setup             Retry setting up this device's OMEMO encryption
   /pref chatstates on|off  Toggle chat state notifications
   /pref markers on|off      Toggle displayed markers (read receipts)
+  /pref tofu on|off        Toggle Trust On First Use, which sends to new devices without asking
   help                     Show this help
   quit                     Disconnect and exit
 """

@@ -27,9 +27,15 @@ protocol CLIFormatter: Sendable {
     /// message, except that a `/me` line the user sent from another device names the row's sender address rather than
     /// the account's. A room's message names its sender as a room line does, `room/nick`, after `[PM]` in a private chat.
     func formatEncryptedMessage(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String
+    /// A note about encryption as it was stored in `conversation`, printed the way `history` prints it, except that it names
+    /// the chat by its address and a room's occupant as a room line does.
+    func formatLiveNote(_ note: TimelineNote, in conversation: Conversation, accountID: UUID) -> String
     /// The warning that `message`, sent in `conversation`, may be lost: its session ended without a sign that the server
     /// has it.
     func formatUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String
+    /// The warning that the people in `leftOut` cannot read a message just sent in `conversation`. The human-readable formats
+    /// name the command that trusts a device with `suggestsTrusting`.
+    func formatDevicesLeftOut(_ leftOut: LeftOutDevices, in conversation: Conversation, suggestsTrusting: Bool, accountID: UUID) -> String
     /// `jid` is `room/nick` for an occupant typing in a room, and a bare address otherwise.
     func formatTypingIndicator(from jid: JID, state: ChatState) -> String?
     func formatRoom(_ room: DiscoveredRoom) -> String
@@ -56,7 +62,8 @@ protocol CLIFormatter: Sendable {
     func formatSearchedChannel(_ channel: SearchedChannel) -> String
     func formatOMEMOFingerprint(_ fingerprint: String) -> String
     func formatOMEMODevice(_ device: OMEMODeviceInfo) -> String
-    func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel) -> String
+    /// `fingerprint` is that of the key an approval holds for, or nil for a refusal.
+    func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel, fingerprint: String?) -> String
     func formatOMEMOSessionReset(_ report: OMEMOSessionResetReport) -> String
 }
 
@@ -184,6 +191,18 @@ func namingRoomSender(of message: ChatMessage, in conversation: Conversation) ->
     return named
 }
 
+/// `note` with the occupant it is about written as `namingRoomSender` writes a message's sender.
+func namingRoomSubject(of note: TimelineNote, in conversation: Conversation) -> TimelineNote {
+    guard let subject = note.subject else { return note }
+    var named = note
+    if conversation.type == .groupchat {
+        named.subject = "\(conversation.jid)/\(subject)"
+    } else if conversation.occupantNickname != nil {
+        named.subject = "[PM] \(conversation.chatAddress)"
+    }
+    return named
+}
+
 func jingleProgressState(bytesTransferred: Int64, totalBytes: Int64) -> (progress: Double, state: String) {
     let progress = Double(bytesTransferred) / Double(totalBytes)
     let state = progress < 1.0 ? "transferring" : "finishing"
@@ -271,8 +290,24 @@ func omemoVersionsSuffix(_ versions: Set<OMEMOWireFormat>) -> String {
     versions.isEmpty ? "" : "  " + orderedOMEMOVersions(versions).map(omemoVersionName).joined(separator: ", ")
 }
 
-func omemoTrustChangeText(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel) -> String {
-    "\(trustLevel.rawValue.capitalized) device \(deviceID) for \(jid)."
+func omemoTrustChangeText(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel, fingerprint: String?) -> String {
+    "\(trustLevel.rawValue.capitalized) device \(deviceID) for \(jid)" + (fingerprint.map { ": \(OMEMODeviceInfo.formatFingerprint($0))" } ?? ".")
+}
+
+/// The command that trusts a device. It also works beside a running session, since each send reads the stored decisions.
+let omemoTrustCommand = "ducko omemo trust <jid> <device-id> <fingerprint>"
+
+/// The line the human-readable formatters print for those a message left out.
+func devicesLeftOutLine(_ leftOut: LeftOutDevices, suggestsTrusting: Bool) -> String {
+    let people = leftOut.people.map { person in
+        let ids = person.undecidedDeviceIDs
+        let devices = ids.isEmpty ? "no OMEMO devices" : (ids.count == 1 ? "device " : "devices ") + ids.map(String.init).joined(separator: ", ")
+        return "\(person.jid) (\(devices))"
+    }
+    // The line names only device IDs, so the fingerprints to compare come first.
+    let hint = suggestsTrusting && leftOut.people.contains { !$0.undecidedDeviceIDs.isEmpty }
+        ? ". To see and trust devices, run: ducko omemo devices <jid>, then \(omemoTrustCommand)" : ""
+    return "OMEMO: can't read this message: " + people.joined(separator: ", ") + hint
 }
 
 /// The line above the devices of a session reset, which says so when there were none.

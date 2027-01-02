@@ -6,11 +6,10 @@ import Testing
 @testable import DuckoData
 @testable import DuckoXMPP
 
-/// Stored fingerprints of three Ed25519 keys, and the first key's legacy form.
+/// Stored fingerprints of three Ed25519 keys.
 private let f1 = omemoFingerprint(of: [UInt8](repeating: 0x11, count: 32), format: .omemo2)
 private let f2 = omemoFingerprint(of: [UInt8](repeating: 0x22, count: 32), format: .omemo2)
 private let f3 = omemoFingerprint(of: [UInt8](repeating: 0x33, count: 32), format: .omemo2)
-private let f1Legacy = omemoFingerprint(of: OMEMOCurveConversion.ed25519ToX25519([UInt8](repeating: 0x11, count: 32)) ?? [], format: .legacy)
 
 /// Round-trip tests for the SwiftData persistence side of the new
 /// seen-device classification cache and the orphan trust/session delete
@@ -69,7 +68,7 @@ struct SwiftDataOMEMOStoreTests {
                         accountJID: account, peerJID: "bob@example.com", deviceID: 8, fingerprint: "cd", trustLevel: .undecided
                     ))
                 case .markUntrusted:
-                    try await readOnly.markTrust(.untrusted, accountJID: account, peerJID: "bob@example.com", deviceID: 7, fallbackFingerprint: "")
+                    try await readOnly.markUntrusted(accountJID: account, peerJID: "bob@example.com", deviceID: 7, fallbackFingerprint: "")
                 case .fillFingerprint:
                     _ = try await readOnly.fillTrustFingerprint(accountJID: account, peerJID: "bob@example.com", deviceID: 8, fingerprint: "cd")
                 case .deleteTrust: try await readOnly.deleteTrust(accountJID: account, peerJID: "bob@example.com", deviceID: 7)
@@ -274,10 +273,7 @@ struct SwiftDataOMEMOStoreTests {
         #expect(rows.map(\.trustLevel) == [.verified, .undecided])
     }
 
-    @Test(arguments: [OMEMOTrustLevel.untrusted, .trusted, .verified])
-    func `markTrust sets the level, keeps a stored fingerprint, fills an empty one and creates a missing row with the fallback`(
-        level: OMEMOTrustLevel
-    ) async throws {
+    @Test func `markUntrusted keeps a stored fingerprint, fills an empty one and creates a missing row with the fallback`() async throws {
         let store = try makeStore()
         for (deviceID, fingerprint) in [(UInt32(1), f1), (2, "")] {
             try await store.saveTrust(OMEMOTrust(
@@ -286,12 +282,12 @@ struct SwiftDataOMEMOStoreTests {
         }
 
         for (deviceID, fallback) in [(UInt32(1), "other"), (2, f2), (3, f3)] {
-            try await store.markTrust(level, accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: deviceID, fallbackFingerprint: fallback)
+            try await store.markUntrusted(accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: deviceID, fallbackFingerprint: fallback)
         }
 
         let rows = try await store.loadAllDevices(for: "bob@example.com", accountJID: "alice@example.com").sorted { $0.deviceID < $1.deviceID }
         #expect(rows.map(\.fingerprint) == [f1, f2, f3])
-        #expect(rows.map(\.trustLevel) == [level, level, level])
+        #expect(rows.map(\.trustLevel) == [.untrusted, .untrusted, .untrusted])
     }
 
     /// Duplicates come from two processes each creating the device's row, which one store's own writes cannot do.
@@ -307,10 +303,11 @@ struct SwiftDataOMEMOStoreTests {
     }
 
     @Test(arguments: [
-        ([("", OMEMOTrustLevel.verified), (f1, .trusted)], f1, OMEMOTrustLevel.verified),
+        ([("", OMEMOTrustLevel.verified), (f1, .trusted)], f1, OMEMOTrustLevel.trusted),
+        ([("", .trusted), (f1, .undecided)], f1, .undecided),
         ([(f1, .trusted), ("", .untrusted)], f1, .untrusted),
         ([(f1, .verified), (f2, .trusted)], "", .untrusted),
-        ([("", .undecided), ("", .trusted)], "", .trusted),
+        ([("", .undecided), ("", .trusted)], "", .undecided),
         ([(f1, .trusted), (f2, .trusted), (f1, .trusted)], "", .untrusted)
     ])
     func `Duplicate rows of a device read as one, untrusted when any is or when their fingerprints differ`(
@@ -328,43 +325,16 @@ struct SwiftDataOMEMOStoreTests {
         }
     }
 
-    @Test func `A grant over duplicate rows that disagree is refused, and a distrust still applies`() async throws {
+    /// The session that fills the key in may be the first the user hears of it.
+    @Test(arguments: [OMEMOTrustLevel.trusted, .verified])
+    func `A grant without a key becomes undecided once a session fills the key in`(level: OMEMOTrustLevel) async throws {
         let store = try makeStore()
-        try Self.insertDuplicates([(f1, .undecided), (f2, .undecided)], into: store)
+        try await store.saveTrust(OMEMOTrust(accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fingerprint: "", trustLevel: level))
 
-        await #expect(throws: OMEMOStoreError.self) {
-            try await store.markTrust(.trusted, accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fallbackFingerprint: "")
-        }
-        let afterGrant = try ModelContext(store.modelContainer).fetch(FetchDescriptor<OMEMOTrustRecord>()).map(\.trustLevel)
-        try await store.markTrust(.untrusted, accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fallbackFingerprint: "")
+        let differing = try await store.fillTrustFingerprint(accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fingerprint: f1)
 
-        #expect(afterGrant == ["undecided", "undecided"])
-        #expect(try ModelContext(store.modelContainer).fetch(FetchDescriptor<OMEMOTrustRecord>()).map(\.trustLevel) == ["untrusted", "untrusted"])
-    }
-
-    /// The empty row is filled with the fallback, so a fallback other than the stored fingerprint would leave the rows
-    /// disagreeing.
-    @Test(arguments: [
-        ("", false, ["trusted ", "trusted \(f1)"]),
-        (f1, false, ["trusted \(f1)", "trusted \(f1)"]),
-        (f2, true, ["undecided ", "undecided \(f1)"]),
-        (f1Legacy, false, ["trusted \(f1Legacy)", "trusted \(f1)"].sorted())
-    ])
-    func `A grant over duplicate rows fills the empty one, refused when that would make them disagree`(
-        fallback: String, isRefused: Bool, rows: [String]
-    ) async throws {
-        let store = try makeStore()
-        try Self.insertDuplicates([(f1, .undecided), ("", .undecided)], into: store)
-
-        var refused = false
-        do {
-            try await store.markTrust(.trusted, accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fallbackFingerprint: fallback)
-        } catch OMEMOStoreError.conflictingFingerprints {
-            refused = true
-        }
-
-        #expect(refused == isRefused)
-        #expect(try ModelContext(store.modelContainer).fetch(FetchDescriptor<OMEMOTrustRecord>()).map { "\($0.trustLevel) \($0.fingerprint)" }.sorted() == rows)
+        #expect(differing == nil)
+        #expect(try ModelContext(store.modelContainer).fetch(FetchDescriptor<OMEMOTrustRecord>()).map { "\($0.trustLevel) \($0.fingerprint)" } == ["undecided \(f1)"])
     }
 
     @Test func `saveTrust changes every duplicate row of the device`() async throws {
@@ -381,7 +351,7 @@ struct SwiftDataOMEMOStoreTests {
         let store = try makeStore()
         try Self.insertDuplicates([(f1, .trusted), ("", .verified)], into: store)
 
-        try await store.markTrust(.untrusted, accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fallbackFingerprint: f1)
+        try await store.markUntrusted(accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fallbackFingerprint: f1)
         let untrusted = try ModelContext(store.modelContainer).fetch(FetchDescriptor<OMEMOTrustRecord>()).map { "\($0.trustLevel) \($0.fingerprint)" }
         try await store.deleteTrust(accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1)
 
@@ -389,7 +359,7 @@ struct SwiftDataOMEMOStoreTests {
         #expect(try ModelContext(store.modelContainer).fetch(FetchDescriptor<OMEMOTrustRecord>()).isEmpty)
     }
 
-    @Test func `fillTrustFingerprint fills an empty fingerprint keeping the level, creates a missing row, and reports a differing one`() async throws {
+    @Test func `fillTrustFingerprint fills an empty fingerprint keeping a refusal, creates a missing row, and reports a differing one`() async throws {
         let store = try makeStore()
         try await store.saveTrust(OMEMOTrust(accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 1, fingerprint: "", trustLevel: .untrusted))
         try await store.saveTrust(OMEMOTrust(accountJID: "alice@example.com", peerJID: "bob@example.com", deviceID: 3, fingerprint: f3, trustLevel: .trusted))

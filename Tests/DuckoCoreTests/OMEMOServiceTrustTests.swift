@@ -4,7 +4,7 @@ import Testing
 @testable import DuckoCore
 @testable import DuckoXMPP
 
-private let peer = BareJID(localPart: "peer", domainPart: "example.com")!
+private let peer = PeerListing.peer
 private let keyA = [UInt8](repeating: 0xAA, count: 32)
 private let fingerprintA = omemoFingerprint(of: keyA, format: .omemo2)
 private let fingerprintB = omemoFingerprint(of: [UInt8](repeating: 0xBB, count: 32), format: .omemo2)
@@ -21,7 +21,7 @@ private struct ServiceProcess {
     }
 
     init(store: MockOMEMOStore) async throws {
-        self.service = OMEMOService(omemoStore: store)
+        self.service = OMEMOService(omemoStore: store, trustOnFirstUse: { true })
         self.accounts = makeAccountService(store: MockPersistenceStore())
         service.setAccountService(accounts)
         _ = try await accounts.createAccount(jidString: testJIDString, requireTLS: false)
@@ -123,7 +123,7 @@ extension OMEMOServiceTests {
 
         @Test func `An untrust whose save fails throws and still refuses the device, which a stored trusted row does not loosen`() async throws {
             try await seedTrust(fingerprint: fingerprintA, level: .trusted)
-            await store.setFailing(.markTrust)
+            await store.setFailing(.markUntrusted)
 
             await #expect(throws: MockOMEMOStore.InjectedFailure.self) { try await untrust() }
             await prepareSend()
@@ -135,7 +135,7 @@ extension OMEMOServiceTests {
         @Test func `A device whose untrust failed to save is not trusted for encryption, though its stored row says trusted`() async throws {
             try await seedTrust(fingerprint: fingerprintA, level: .trusted)
             try #require(await service.isTrustedForEncryption(jid: peer, deviceID: 1, accountID: accountID))
-            await store.setFailing(.markTrust)
+            await store.setFailing(.markUntrusted)
 
             try? await untrust()
 
@@ -145,7 +145,7 @@ extension OMEMOServiceTests {
 
         @Test func `An untrust made before the account's first module is built stays when the module loads the stored rows`() async throws {
             try await seedTrust(fingerprint: fingerprintA, level: .trusted)
-            await store.setFailing(.markTrust)
+            await store.setFailing(.markUntrusted)
             try? await untrust()
 
             _ = try await service.buildModule(for: #require(BareJID.parse(testJIDString)), accountID: accountID, pepModule: PEPModule())
@@ -206,7 +206,7 @@ extension OMEMOServiceTests {
 
         @Test func `A trust after a failed untrust lifts the refusal, even with a send merging the device during its save`() async throws {
             try await seedTrust(fingerprint: fingerprintA, level: .trusted)
-            await store.setFailing(.markTrust)
+            await store.setFailing(.markUntrusted)
             try? await untrust()
             await prepareSendDuringNextTrustWrite()
 
@@ -226,17 +226,6 @@ extension OMEMOServiceTests {
             #expect(trustGuard.heldFingerprint(peer: peer, deviceID: 1) == fingerprintA)
         }
 
-        /// Another process may have stored the device's first key; a Trust that compared nothing must not erase it.
-        @Test func `A trust from a list without a fingerprint keeps the one another process stored`() async throws {
-            try await seedTrust(fingerprint: fingerprintB, level: .undecided)
-
-            try await trust(fingerprint: "")
-
-            let stored = try await storedTrust()
-            #expect(stored?.fingerprint == fingerprintB)
-            #expect(stored?.trustLevel == .trusted)
-        }
-
         @Test func `A verify of the held fingerprint stores Verified and keeps the device admitted`() async throws {
             try await seedTrust(fingerprint: "", level: .trusted)
             #expect(verdict == .accepted)
@@ -245,16 +234,6 @@ extension OMEMOServiceTests {
 
             #expect(try await storedTrust()?.trustLevel == .verified)
             #expect(verdict == .accepted)
-        }
-
-        /// The stored rows of the device's duplicates disagree, so a Trust without a fingerprint would certify neither.
-        @Test func `A trust without a fingerprint of a device whose rows disagree is refused`() async throws {
-            try await seedTrust(fingerprint: "", level: .untrusted)
-            await store.setFailing(.markTrustConflict)
-
-            let error = await #expect(throws: OMEMOServiceError.self) { try await trust(fingerprint: "") }
-
-            if case .conflictingFingerprints? = error {} else { Issue.record("Expected conflicting fingerprints, got \(String(describing: error))") }
         }
 
         @Test func `A trust and the device list use the device's normalized address, whatever case was typed`() async throws {
@@ -266,26 +245,22 @@ extension OMEMOServiceTests {
             #expect(await service.deviceInfoList(for: "Peer@Example.com", accountID: accountID).map(\.trustLevel) == [.trusted])
         }
 
-        @Test func `A verify without a fingerprint is refused, changing nothing`() async throws {
-            try await seedTrust(fingerprint: "", level: .trusted)
-
-            let error = await #expect(throws: OMEMOServiceError.self) {
-                try await service.verifyDevice(accountID: accountID, peerJID: peer.description, deviceID: 1, fingerprint: "")
-            }
-
-            if case .noFingerprintToVerify? = error {} else { Issue.record("Expected a missing fingerprint, got \(String(describing: error))") }
-            #expect(try await storedTrust()?.trustLevel == .trusted)
-        }
-
-        @Test func `A trust from a list without a fingerprint saves the one held`() async throws {
+        /// The approval would hold for a key nobody saw.
+        @Test(arguments: [OMEMOTrustLevel.trusted, .verified])
+        func `A trust or verify without a fingerprint is refused, changing nothing, though a key is held`(level: OMEMOTrustLevel) async throws {
             try await seedTrust(fingerprint: "", level: .undecided)
             #expect(verdict == .accepted)
 
-            try await trust(fingerprint: "")
+            let error = await #expect(throws: OMEMOServiceError.self) {
+                if level == .trusted {
+                    try await trust(fingerprint: "")
+                } else {
+                    try await service.verifyDevice(accountID: accountID, peerJID: peer.description, deviceID: 1, fingerprint: "")
+                }
+            }
 
-            let stored = try await storedTrust()
-            #expect(stored?.fingerprint == fingerprintA)
-            #expect(stored?.trustLevel == .trusted)
+            if case .unknownFingerprint? = error {} else { Issue.record("Expected an unknown fingerprint, got \(String(describing: error))") }
+            #expect(try await storedTrust()?.trustLevel == .undecided)
         }
 
         @Test func `A verify of another fingerprint than the one held is refused, changing nothing`() async throws {
@@ -360,7 +335,7 @@ extension OMEMOServiceTests {
             let accounts = makeAccountService(
                 store: MockPersistenceStore(), clientFactory: MockXMPPClientFactory(transport: transport, modules: [omemoModule])
             )
-            let service = OMEMOService(omemoStore: store)
+            let service = OMEMOService(omemoStore: store, trustOnFirstUse: { true })
             service.setAccountService(accounts)
             let accountID = try await accounts.createAccount(jidString: testJIDString, requireTLS: false)
             let (_, connection) = try await driveMockConnect(accounts, accountID: accountID, transport: transport)
@@ -414,11 +389,7 @@ extension OMEMOServiceTests {
             let stored = try await harness.store.loadAllDevices(for: peer.description, accountJID: testJIDString)
             #expect(stored.map(\.deviceID) == [1])
             #expect(stored.map(\.trustLevel) == [.undecided])
-            if OMEMOPreferences.shared.trustOnFirstUse {
-                #expect(resolved.trustedDeviceIDs == [1])
-            } else {
-                #expect(resolved.isNoTrustedDevices)
-            }
+            #expect(resolved.trustedDeviceIDs == [1])
             await harness.disconnect()
         }
 
@@ -527,98 +498,9 @@ extension OMEMOServiceTests {
     }
 }
 
-/// A connected account whose module holds device 100, talking to a server that lists `listing` as the peer's devices, or
-/// refuses the peer's list when nil, and hands out a bundle for each of the peer's devices. With `otherOwnDevices`, the
-/// server lists those devices next to device 100 as the account's and hands them out too.
-@MainActor
-private struct PeerListing {
-    let store: MockOMEMOStore
-    let service: OMEMOService
-    /// Held here, since the service holds it weakly.
-    let accounts: AccountService
-    let accountID: UUID
-    let connection: Task<Void, any Error>
-
-    static func connect(listing: [UInt32]?, otherOwnDevices: [UInt32] = [], trustOnFirstUse: Bool = true) async throws -> PeerListing {
-        let transport = MockTransport()
-        let peerKeys = OMEMOIdentityKeyPair()
-        let signedPreKey = try OMEMOPreKeyManager.generateSignedPreKey(keyID: 1, identityKey: peerKeys)
-        let bundles = Dictionary(uniqueKeysWithValues: ([1, 2] + otherOwnDevices).map { deviceID in
-            let bundle = OMEMOPreKeyManager.buildBundle(
-                deviceID: OMEMODeviceID(value: deviceID), identityKeyPair: peerKeys, signedPreKey: signedPreKey, preKeys: [OMEMOPreKey(keyID: 7)]
-            )
-            return ("\(deviceID)", OMEMOModule(pepModule: PEPModule()).buildBundleElement(bundle).xmlString)
-        })
-        let ownListing = otherOwnDevices.isEmpty ? nil : [100] + otherOwnDevices
-        await transport.autoReply { stanza in reply(to: stanza, listing: listing, ownListing: ownListing, bundles: bundles) }
-        let pepModule = PEPModule()
-        let omemoModule = OMEMOModule(pepModule: pepModule)
-        let ownKeys = OMEMOIdentityKeyPair()
-        let ownSignedPreKey = try OMEMOPreKeyManager.generateSignedPreKey(keyID: 1, identityKey: ownKeys)
-        omemoModule.configureIdentity(OMEMOModule.OMEMOIdentityData(
-            deviceID: 100, identityKeyRaw: ownKeys.rawRepresentation, signedPreKeyID: 1,
-            signedPreKeyRaw: ownSignedPreKey.rawRepresentation, signedPreKeySignature: ownSignedPreKey.signature,
-            preKeys: [.init(keyID: 1, keyRaw: OMEMOPreKey(keyID: 1).rawRepresentation)]
-        ))
-        let accounts = makeAccountService(
-            store: MockPersistenceStore(), clientFactory: MockXMPPClientFactory(transport: transport, modules: [pepModule, omemoModule])
-        )
-        let store = MockOMEMOStore()
-        let service = OMEMOService(omemoStore: store, trustOnFirstUse: { trustOnFirstUse })
-        service.setAccountService(accounts)
-        let accountID = try await accounts.createAccount(jidString: testJIDString, requireTLS: false)
-        let (_, connection) = try await driveMockConnect(accounts, accountID: accountID, transport: transport)
-        return PeerListing(store: store, service: service, accounts: accounts, accountID: accountID, connection: connection)
-    }
-
-    func disconnect() async {
-        await accounts.disconnect(accountID: accountID)
-        _ = await connection.result
-    }
-
-    /// The server's answer to a PubSub request; nil for anything else. `ownListing` is the account's device list, or nil
-    /// to answer it with no items.
-    private nonisolated static func reply(to stanza: String, listing: [UInt32]?, ownListing: [UInt32]?, bundles: [String: String]) -> String? {
-        guard stanza.hasPrefix("<iq"), let id = value(of: " id=\"", in: stanza) else { return nil }
-        let to = value(of: " to=\"", in: stanza)
-        let from = to.map { " from=\"\($0)\"" } ?? ""
-        if stanza.contains(XMPPNamespaces.omemoBundles), stanza.contains("<items"), let itemID = value(of: "<item id=\"", in: stanza), let bundle = bundles[itemID] {
-            return "<iq type=\"result\" id=\"\(id)\"\(from)><pubsub xmlns=\"\(XMPPNamespaces.pubsub)\"><items node=\"\(XMPPNamespaces.omemoBundles)\">"
-                + "<item id=\"\(itemID)\">\(bundle)</item></items></pubsub></iq>"
-        }
-        if stanza.contains(XMPPNamespaces.omemoDevices), stanza.contains("<items"), to == peer.description {
-            guard let listing else {
-                return "<iq type=\"error\" id=\"\(id)\"\(from)><error type=\"wait\"><internal-server-error xmlns=\"urn:ietf:params:xml:ns:xmpp-stanzas\"/></error></iq>"
-            }
-            let devices = listing.map { "<device id=\"\($0)\"/>" }.joined()
-            return "<iq type=\"result\" id=\"\(id)\"\(from)><pubsub xmlns=\"\(XMPPNamespaces.pubsub)\"><items node=\"\(XMPPNamespaces.omemoDevices)\">"
-                + "<item id=\"current\"><devices xmlns=\"\(XMPPNamespaces.omemo)\">\(devices)</devices></item></items></pubsub></iq>"
-        }
-        if stanza.contains(XMPPNamespaces.omemoDevices), stanza.contains("<items"), to == nil || to == testJIDString, let ownListing {
-            let devices = ownListing.map { "<device id=\"\($0)\"/>" }.joined()
-            return "<iq type=\"result\" id=\"\(id)\"\(from)><pubsub xmlns=\"\(XMPPNamespaces.pubsub)\"><items node=\"\(XMPPNamespaces.omemoDevices)\">"
-                + "<item id=\"current\"><devices xmlns=\"\(XMPPNamespaces.omemo)\">\(devices)</devices></item></items></pubsub></iq>"
-        }
-        if stanza.contains(XMPPNamespaces.pubsub) {
-            return "<iq type=\"result\" id=\"\(id)\"\(from)/>"
-        }
-        return nil
-    }
-
-    /// The text from the first `prefix` in `stanza` up to the next quote.
-    private nonisolated static func value(of prefix: String, in stanza: String) -> String? {
-        guard let start = stanza.range(of: prefix), let end = stanza[start.upperBound...].firstIndex(of: "\"") else { return nil }
-        return String(stanza[start.upperBound ..< end])
-    }
-}
-
 private extension OMEMOService.EncryptionResolution {
     var trustedDeviceIDs: [UInt32]? {
-        if case let .proceed(deviceIDs) = self { deviceIDs } else { nil }
-    }
-
-    var isNoTrustedDevices: Bool {
-        if case .noTrustedDevicesForPeer = self { true } else { false }
+        if case let .proceed(deviceIDs, _) = self { deviceIDs } else { nil }
     }
 
     var isDeviceListUnavailable: Bool {
@@ -650,8 +532,6 @@ extension OMEMOServiceTests {
             storedVersion: OMEMOWireFormat
         ) async throws {
             let harness = try await EncryptedSendHarness.connect(legacyDeviceLists: [contact: [200]])
-            let module = try #require(await harness.accountService.connectedClient(for: harness.accountID)?.module(ofType: OMEMOModule.self))
-            module.configureTrustGuard(harness.omemoService.trustGuard(forAccountJID: testJIDString))
             let storedKeys = try storedVersion == .omemo2 ? harness.bob : #require(harness.legacyKeys[200])
             let stored = try omemoFingerprint(
                 of: OMEMOX3DH.identityKey(of: OMEMOIdentityKeyPair(rawRepresentation: storedKeys.identityKeyRaw), format: storedVersion),

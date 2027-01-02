@@ -87,7 +87,7 @@ struct ChatServiceEncryptedIngestTests {
         self.chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
         chatService.featureSource = FixedFeatureSource.archiving()
         chatService.setAccountService(accountService)
-        self.service = OMEMOService(omemoStore: MockOMEMOStore())
+        self.service = OMEMOService(omemoStore: MockOMEMOStore(), trustOnFirstUse: { true })
         service.setAccountService(accountService)
         service.setChatService(chatService)
         chatService.setOMEMOService(service)

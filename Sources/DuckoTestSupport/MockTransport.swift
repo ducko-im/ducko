@@ -356,6 +356,11 @@ public actor MockTransport: XMPPTransport {
         }
     }
 
+    /// How many sends `blockSends(where:)` holds at the moment.
+    public var blockedSendCount: Int {
+        blockedSends.count
+    }
+
     /// Suspends until `blockSends(where:)` holds a send, so a test acts on it only once it is actually in flight.
     public func waitForBlockedSend() async {
         guard blockedSends.isEmpty else { return }
@@ -394,6 +399,24 @@ public actor MockTransport: XMPPTransport {
             guard stanza.hasPrefix("<iq "), stanza.contains("type=\"get\""), stanza.contains("to=\"\(entity)\""),
                   stanza.contains(XMPPNamespaces.discoInfo), let id = extractIQID(from: stanza) else { return nil }
             return reply(id)
+        }
+    }
+
+    /// Plays a server whose upload service grants each request a slot at `link`.
+    public func grantUploads(to link: String) {
+        autoReply { stanza in
+            guard let id = stanza.firstMatch(of: /\sid=["']([^"']+)["']/)?.output.1,
+                  let to = stanza.firstMatch(of: /\sto=["']([^"']+)["']/)?.output.1 else { return nil }
+            let body: String? = if stanza.contains("disco#items") {
+                "<query xmlns='http://jabber.org/protocol/disco#items'><item jid='upload.example.com'/></query>"
+            } else if stanza.contains("disco#info"), to == "upload.example.com" {
+                "<query xmlns='http://jabber.org/protocol/disco#info'><feature var='urn:xmpp:http:upload:0'/></query>"
+            } else if stanza.contains("urn:xmpp:http:upload:0") {
+                "<slot xmlns='urn:xmpp:http:upload:0'><put url='\(link)'/><get url='\(link)'/></slot>"
+            } else {
+                nil
+            }
+            return body.map { "<iq type='result' id='\(id)' from='\(to)'>\($0)</iq>" }
         }
     }
 

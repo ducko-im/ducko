@@ -4,10 +4,10 @@ import os
 
 /// An HTTP/1.1 responder on 127.0.0.1 that answers each connection with the next scripted response (the last one
 /// repeats), so a download through `URLSession` can be driven without a network.
-final class LoopbackHTTPServer: Sendable {
-    struct Response: Sendable {
+public final class LoopbackHTTPServer: Sendable {
+    public struct Response: Sendable {
         /// How the body's end is marked, which is what decides whether a body cut short can pass for a whole one.
-        enum Framing: Sendable {
+        public enum Framing: Sendable {
             /// A `Content-Length` matching the body.
             case contentLength
             /// A `Content-Length` of `declared`, whatever the body's own length.
@@ -20,23 +20,30 @@ final class LoopbackHTTPServer: Sendable {
 
         let status: Int
         let body: [UInt8]
-        var framing: Framing = .contentLength
-        var extraHeaders: [String] = []
+        let framing: Framing
+        let extraHeaders: [String]
+
+        public init(status: Int, body: [UInt8], framing: Framing = .contentLength, extraHeaders: [String] = []) {
+            self.status = status
+            self.body = body
+            self.framing = framing
+            self.extraHeaders = extraHeaders
+        }
     }
 
-    let port: UInt16
+    public let port: UInt16
     private let fd: Int32
     private let responses: OSAllocatedUnfairLock<[Response]>
     private let isHeld = OSAllocatedUnfairLock(initialState: false)
     private let requestHeads = OSAllocatedUnfairLock<[String]>(initialState: [])
 
     /// The head of every request received so far, in arrival order.
-    var requests: [String] {
+    public var requests: [String] {
         requestHeads.withLock { $0 }
     }
 
     /// Listens on an ephemeral loopback port; `nil` when the socket cannot be set up.
-    init?(responses: [Response]) {
+    public init?(responses: [Response]) {
         precondition(!responses.isEmpty)
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
@@ -61,21 +68,21 @@ final class LoopbackHTTPServer: Sendable {
         Thread.detachNewThread { [self] in serve() }
     }
 
-    func url(path: String = "report.bin") -> URL {
+    public func url(path: String = "report.bin") -> URL {
         URL(string: "http://127.0.0.1:\(port)/\(path)")!
     }
 
     /// Keeps the next response unsent until `release()`, so a test can act while a download is in flight.
-    func hold() {
+    public func hold() {
         isHeld.withLock { $0 = true }
     }
 
-    func release() {
+    public func release() {
         isHeld.withLock { $0 = false }
     }
 
     /// Stops accepting connections.
-    func stop() {
+    public func stop() {
         release()
         shutdown(fd, SHUT_RDWR)
         Darwin.close(fd)

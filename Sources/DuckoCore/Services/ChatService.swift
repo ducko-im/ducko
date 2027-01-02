@@ -46,6 +46,9 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// A correction, retraction or reaction that came encrypted and was applied, as the event a plaintext one comes in,
     /// whether a device the user has not trusted sent it, and its account.
     public var onDecryptedAmendment: ((_ event: XMPPEvent, _ isFromUntrustedDevice: Bool, _ accountID: UUID) -> Void)?
+    /// A note, as stored, that a contact's message switched encryption on, asked for unencrypted messages or was encrypted
+    /// again after such a request, and its conversation.
+    public var onEncryptionNote: ((TimelineNote, Conversation) -> Void)?
     /// A conversation and its account whose read position moved because the chat was looked at here.
     var onReadHere: ((_ conversationID: UUID, _ accountID: UUID) -> Void)?
     /// An account whose archives have been read as far as they can be on this connection. A room put off until its join
@@ -60,6 +63,14 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// A stored message whose session ended without proof that the server has it, and its conversation. A requested
     /// disconnect waits for it, so it must not disconnect the account itself.
     public var onSendUnconfirmed: (@MainActor (ChatMessage, Conversation) async -> Void)?
+    /// Called once an encrypted message to a contact or a room was sent, a file's included, with who cannot read it, also
+    /// when that is nobody. The send waits for it. A correction, a retraction or a reaction does not call it, since a new
+    /// device never got what they change.
+    public var onDevicesLeftOut: (@MainActor (Conversation, LeftOutDevices) async -> Void)?
+    /// Whether a message or a file to a contact waits until the user has decided about each new device of the contact
+    /// and of their own. Otherwise it waits only when the contact has no approved device, and else goes to the approved
+    /// ones and leaves the others out.
+    @ObservationIgnored public var asksAboutUndecidedDevices = false
 
     let store: any PersistenceStore
     let transcripts: any TranscriptStore
@@ -319,13 +330,11 @@ public final class ChatService { // swiftlint:disable:this type_body_length
 
         let filtered = await filterBody(body, direction: .outgoing, accountID: accountID, fallback: jid, allowBodyMutation: true)
         let stanzaID = client.generateID()
-        let trustedDeviceIDs = try await trustedDeviceIDsForSend(
-            jid: jid, accountID: accountID, conversation: conversation
-        )
+        let trusted = try await trustedDeviceIDsForSend(.content, to: jid, in: conversation, accountID: accountID)
         var reply: MessageReply?
         if let quoted {
             reply = try await messageReply(
-                quoting: quoted, by: contactAuthor(of: quoted, with: jid, accountID: accountID), inPlaintext: trustedDeviceIDs == nil,
+                quoting: quoted, by: contactAuthor(of: quoted, with: jid, accountID: accountID), inPlaintext: trusted == nil,
                 in: conversation, accountID: accountID
             )
         }
@@ -336,35 +345,16 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             fromJID: jid.description, body: wireBody, htmlBody: filtered.htmlBody,
             timestamp: Date(), isOutgoing: true, isDelivered: false, isEdited: false,
             type: "chat", replyToID: reply?.id, replyToJID: reply?.author.description, replyFallbackRange: reply?.fallbackRange,
-            isEncrypted: trustedDeviceIDs != nil, attachments: attachments
+            isEncrypted: trusted != nil, attachments: attachments
         )
         try await storeAndSend(message, in: conversation, over: client, accountID: accountID) {
             try await dispatchSend(SendDispatchContext(
                 jid: jid, body: wireBody, stanzaID: stanzaID,
-                trustedDeviceIDs: trustedDeviceIDs, accountID: accountID,
+                trustedDeviceIDs: trusted?.deviceIDs, accountID: accountID,
                 chatModule: chatModule, additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? [])
             ))
         }
-    }
-
-    /// Resolves encryption for a 1:1 send and converts fail-closed resolutions into typed throws.
-    /// Returns trusted device IDs or nil for user-opted-out plaintext.
-    func trustedDeviceIDsForSend(
-        jid: BareJID, accountID: UUID, conversation: Conversation
-    ) async throws -> [UInt32]? {
-        try refuseWhilePlaintextRequested(in: conversation)
-        let resolution = await resolveEncryption(
-            jid: jid, accountID: accountID,
-            conversationEncryptionEnabled: conversation.encryptionEnabled
-        )
-        switch resolution {
-        case let .proceed(ids): return ids
-        case .userDisabled: return nil
-        case .noLocalDevicesForPeer: throw ChatServiceError.omemoNoLocalDevices(conversationJID: jid)
-        case .noTrustedDevicesForPeer: throw ChatServiceError.omemoNoTrustedDevices(conversationJID: jid)
-        case .deviceListUnavailable: throw ChatServiceError.omemoDeviceListUnavailable(conversationJID: jid)
-        case .serviceUnavailable: throw ChatServiceError.omemoServiceUnavailable(conversationJID: jid)
-        }
+        if let leftOut = trusted?.leftOut { await onDevicesLeftOut?(conversation, leftOut) }
     }
 
     private struct SendDispatchContext {
@@ -476,9 +466,10 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     /// Switches a 1:1 chat's encryption on because the contact sent an encrypted message, so the reply is not sent in
-    /// the clear. Leaves a note in the timeline saying so, and does nothing once the user has switched it off or while
-    /// the contact's request for unencrypted messages is held.
-    func enableEncryptionForContact(in conversation: Conversation, accountID: UUID) async {
+    /// the clear. Leaves a note in the timeline saying so, stamped `messageTime`, the time the chat shows for that
+    /// message. Does nothing once the user has switched encryption off or while the contact's request for unencrypted
+    /// messages is held.
+    func enableEncryptionForContact(in conversation: Conversation, accountID: UUID, messageTime: Date) async {
         let conversationID = conversation.id
         // Catch-up loads the account's conversations only once its whole archive is read, so a chat it found or made
         // may not be loaded yet. The passed copy then stands in.
@@ -503,7 +494,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             return
         }
         do {
-            try await transcripts.appendNote(TimelineNote(conversationID: conversationID, kind: .encryptionEnabledByContact))
+            try await appendEncryptionNote(TimelineNote(conversationID: conversationID, timestamp: messageTime, kind: .encryptionEnabledByContact), in: conversation)
         } catch {
             log.warning("Could not note that encryption was switched on")
             log.debug("Could not note that encryption was switched on: \(error)")
@@ -703,7 +694,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         // Resolve encryption before persisting so a "no trusted devices" throw leaves nothing persisted
         // (mirrors 1:1).
         let prepared = try await prepareGroupMessage(
-            room: room, body: wireBody, conversation: conversation,
+            .content, room: room, body: wireBody, conversation: conversation,
             additionalElements: attachments.map(Self.oobElement) + (reply?.elements ?? [])
         )
         if let quoted {
@@ -735,6 +726,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             try await sendPreparedGroupMessage(prepared, room: room, stanzaID: stanzaID, mucModule: mucModule)
         }
         didSendContentMessage(to: .room(room), carryingChatState: false, accountID: accountID)
+        if let leftOut = prepared.leftOut { await onDevicesLeftOut?(conversation, leftOut) }
     }
 
     public func joinRoom(jidString: String, nickname: String, password: String? = nil, accountID: UUID) async throws {
@@ -938,15 +930,18 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         /// lists none. Surfaced to the UI so the composer text is retained instead of silently downgrading to
         /// plaintext.
         case omemoNoLocalDevices(conversationJID: BareJID)
-        /// Conversation has encryption enabled and the peer lists devices, but none of them is trusted.
+        /// Conversation has encryption enabled and the user refused every device the peer lists.
         case omemoNoTrustedDevices(conversationJID: BareJID)
+        /// Encryption enabled, and the user has yet to decide about the devices named before the message can go out. In a
+        /// room these are the members', none of whom has an approved device.
+        case undecidedDevices(conversationJID: BareJID, UndecidedDevices)
         /// Encryption enabled but the device list of the peer, or of one room member, could not be read.
         case omemoDeviceListUnavailable(conversationJID: BareJID)
         /// Encryption enabled but OMEMO service unavailable (not connected, module rebuild in progress).
         /// Thrown from both 1:1 and group send paths; the parameter is `conversationJID` (peer or room).
         case omemoServiceUnavailable(conversationJID: BareJID)
         /// Group conversation has encryption enabled but every occupant
-        /// resolves to `omemoNoLocalDevices` or `omemoNoTrustedDevices`.
+        /// resolves to `omemoNoLocalDevices` or `omemoNoTrustedDevices`, or has undecided devices without a usable key.
         case omemoNoTrustedDevicesInRoom(roomJID: BareJID, untrustedJIDs: [BareJID])
         /// Room encryption enabled, but the room is not known to show its members' real addresses (XEP-0384).
         case omemoRoomNotNonAnonymous(roomJID: BareJID)
@@ -989,13 +984,15 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             case .omemoNoLocalDevices:
                 "Cannot send: the contact has no OMEMO devices on their device list. They may not have OMEMO set up."
             case .omemoNoTrustedDevices:
-                "Cannot send: no trusted devices for this contact. Verify a device fingerprint first."
+                "Cannot send: none of the contact's devices is trusted. Trust one of them first."
+            case .undecidedDevices:
+                "Cannot send: you have not decided yet which devices may read your messages. Decide about the devices first."
             case .omemoDeviceListUnavailable:
                 "Cannot send: the list of devices to encrypt for could not be read. Try again shortly."
             case .omemoServiceUnavailable:
                 "Cannot send: encryption service unavailable. Try reconnecting."
             case .omemoNoTrustedDevicesInRoom:
-                "Cannot send: room has no occupants with trusted devices."
+                "Cannot send: none of the members' devices is trusted. To trust one, open Device Fingerprints in a chat with that member."
             case .omemoRoomNotNonAnonymous:
                 "Cannot send: the room hides its members' addresses, so the message cannot be encrypted for them."
             case .roomMemberListUnavailable:
@@ -1005,7 +1002,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             case let .roomJoinRefused(_, refusal): refusal.displayText
             case .nicknameInUse: "That nickname is taken in this room."
             case .roomBusy: "The room is still being joined, or its bookmarks are loading. Try again in a moment."
-            case .notInRoom: "You are not in the room, so the message was not sent."
+            case .notInRoom: "You are not in the room, so nothing was sent."
             }
         }
     }
@@ -1487,25 +1484,27 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// encryption failure throws with nothing persisted (mirrors how 1:1 resolves `trustedDeviceIDsForSend` first). An
     /// encrypted message is marked inside its envelope.
     struct PreparedGroupMessage {
-        let isEncrypted: Bool
         let body: String?
         let additionalElements: [DuckoXMPP.XMLElement]
+        let isEncrypted: Bool
+        /// Who cannot read the message. Nil when OMEMO does not apply, and for a change of a message.
+        var leftOut: LeftOutDevices?
     }
 
     /// Resolves OMEMO for a group message and prepares the wire payload without sending. An encrypted one goes to
     /// `groupRecipients`, and none is prepared where that throws.
     func prepareGroupMessage(
-        room: BareJID, body: String,
+        _ kind: EncryptedSendKind, room: BareJID, body: String,
         conversation: Conversation, additionalElements: [DuckoXMPP.XMLElement]
     ) async throws -> PreparedGroupMessage {
         guard conversation.encryptionEnabled, let accountID = conversation.accountID else {
-            return PreparedGroupMessage(isEncrypted: false, body: body, additionalElements: additionalElements)
+            return PreparedGroupMessage(body: body, additionalElements: additionalElements, isEncrypted: false)
         }
-        let recipients = try await groupRecipients(in: conversation, accountID: accountID)
+        let (recipients, leftOut) = try await groupRecipients(kind, in: conversation, accountID: accountID)
         let stanza = try await encryptedGroupStanza(
             Self.envelopeContent(body: body, additionalElements, isMarkable: true), in: room, for: recipients, accountID: accountID
         )
-        return PreparedGroupMessage(isEncrypted: true, body: stanza.body, additionalElements: stanza.elements)
+        return PreparedGroupMessage(body: stanza.body, additionalElements: stanza.elements, isEncrypted: true, leftOut: leftOut)
     }
 
     /// Sends a prepared group payload. The only step that touches the transport — kept separate so callers
@@ -1517,19 +1516,6 @@ public final class ChatService { // swiftlint:disable:this type_body_length
             to: room, body: prepared.body, id: stanzaID, markable: !prepared.isEncrypted,
             additionalElements: prepared.additionalElements
         )
-    }
-
-    /// Prepares and sends a group message in one step, for a caller that stores its amendment only once the send went
-    /// through.
-    func encryptAndSendGroupMessage(
-        room: BareJID, body: String, stanzaID: String,
-        conversation: Conversation, mucModule: MUCModule,
-        additionalElements: [DuckoXMPP.XMLElement] = []
-    ) async throws {
-        let prepared = try await prepareGroupMessage(
-            room: room, body: body, conversation: conversation, additionalElements: additionalElements
-        )
-        try await sendPreparedGroupMessage(prepared, room: room, stanzaID: stanzaID, mucModule: mucModule)
     }
 
     /// Throws `notInRoom` unless the user is joined to `room`, or `notConnected` when the account is offline.
@@ -1809,7 +1795,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
         limit: Int
     ) async throws -> [ChatMessage] {
         let messages = try await transcripts.fetchMessages(for: conversationID, before: before, limit: limit)
-        return messages.reversed()
+        return await resolvingTrust(in: messages.reversed())
     }
 
     /// The chat's newest messages before `before` that its window shows, oldest first: all but those that wait for a running
@@ -1853,7 +1839,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     /// The messages of one day that a search for `query` finds, oldest first. Each call reads one
     /// day's file, so messages can be stored between the calls of a search over many days.
     public func matchingMessages(_ query: String, on day: TranscriptDay) async throws -> [ChatMessage] {
-        try await transcripts.matchingMessages(query, in: day.conversationID, on: day.date)
+        try await resolvingTrust(in: transcripts.matchingMessages(query, in: day.conversationID, on: day.date))
     }
 
     /// The newest `limit` messages of the given conversations that a search for `query` finds. They are grouped by
@@ -1908,7 +1894,7 @@ public final class ChatService { // swiftlint:disable:this type_body_length
     }
 
     public func fetchMessageHistory(for conversationID: UUID, on date: Date) async throws -> [ChatMessage] {
-        try await transcripts.fetchMessages(for: conversationID, on: date)
+        try await resolvingTrust(in: transcripts.fetchMessages(for: conversationID, on: date))
     }
 
     /// The timeline notes stamped at or after `since` and before `before`. A nil bound is open.

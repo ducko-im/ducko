@@ -57,6 +57,7 @@ extension FileTransferService {
     private func upload(_ row: ActiveTransfer, messageID: UUID, onProgress: (@MainActor @Sendable (Double) -> Void)?) async throws -> String {
         guard let fileURL = row.fileURL, let conversationID = row.conversationID else { throw FileTransferError.uploadNotWaiting }
         let file = try FileInfo(readingAttributesAt: fileURL)
+        try await chatService?.requireDecidedDevices(inConversation: conversationID, accountID: row.accountID)
         let slot = try await requestUploadSlot(fileName: file.name, fileSize: file.size, mimeType: file.mimeType, accountID: row.accountID)
         let downloadURL = try await performUpload(fileURL: file.url, slot: slot, mimeType: file.mimeType, transferID: row.id, onProgress: onProgress)
         // A stop that landed while the last bytes went out still holds: the message is not sent.
@@ -103,13 +104,14 @@ extension FileTransferService {
     }
 
     /// Uploads a failed upload's file again, in the same row. When its message would be refused now, as in a room the
-    /// user is not in, the row reads why instead, and nothing is uploaded.
-    public func retryUpload(id: UUID) async {
+    /// user is not in, the row reads why instead, and nothing is uploaded. Returns why the attempt failed, if it did.
+    @discardableResult
+    public func retryUpload(id: UUID) async -> (any Error)? {
         guard let index = activeTransfers.firstIndex(where: { $0.id == id }), activeTransfers[index].isUpload,
-              case .failed = activeTransfers[index].state, uploadTasks[id] == nil else { return }
+              case .failed = activeTransfers[index].state, uploadTasks[id] == nil else { return nil }
         if let blocker = uploadBlocker(for: activeTransfers[index]) {
             setTransferState(.failed(blocker.localizedDescription), at: index)
-            return
+            return blocker
         }
         // Replaced rather than moved on, since a failed row takes no other state.
         var retried = activeTransfers[index]
@@ -117,7 +119,12 @@ extension FileTransferService {
         retried.rate = nil
         retried.isSendingMessage = false
         activeTransfers[index] = retried
-        _ = try? await runUpload(id: id)
+        do {
+            try await runUpload(id: id)
+            return nil
+        } catch {
+            return error
+        }
     }
 
     /// Takes a failed upload, or one still waiting its turn, out of its chat.

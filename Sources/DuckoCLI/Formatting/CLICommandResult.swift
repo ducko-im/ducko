@@ -27,6 +27,9 @@ enum CLICommandResult {
     case muted(jid: String, muted: Bool)
     case pinMoved(jid: String, direction: PinMoveDirection)
     case omemoSetupRetried(accountID: UUID)
+    /// A send waits for the user's decisions about the devices printed before it.
+    case sendHeld(jid: String)
+    case heldSendDropped(jid: String, reason: HeldSendDropReason)
     case directedPresenceSent(jid: String)
     case subscriptionApproved(jid: String)
     case subscriptionDenied(jid: String)
@@ -57,6 +60,13 @@ enum CLICommandResult {
         case up, down
     }
 
+    /// Why a held send was dropped without going out, which JSON reports as `reason`.
+    enum HeldSendDropReason: String {
+        case encryptionOff = "encryption_off"
+        /// Something else, such as another device, brought about what the change was to do.
+        case alreadyDone = "already_done"
+    }
+
     var message: String {
         switch self {
         case .unregisterCancelled: "Canceled."
@@ -84,6 +94,13 @@ enum CLICommandResult {
         case let .muted(jid, muted): "\(muted ? "Muted" : "Unmuted") \(jid)."
         case let .pinMoved(jid, direction): "Moved \(jid) \(direction.rawValue)."
         case .omemoSetupRetried: "Retrying OMEMO setup."
+        case let .sendHeld(jid):
+            "Held until you decide about each device. /omemo-trust \(jid) trusts them all, and /omemo-untrust <jid> <device-id> refuses one."
+        case let .heldSendDropped(jid, reason):
+            switch reason {
+            case .encryptionOff: "Dropped what was held for \(jid), since encryption is off now."
+            case .alreadyDone: "Dropped what was held for \(jid), since it is already done."
+            }
         case let .directedPresenceSent(jid): "Sent directed presence to \(jid)."
         case let .subscriptionApproved(jid): "Approved subscription from \(jid)."
         case let .subscriptionDenied(jid): "Denied subscription from \(jid)."

@@ -99,6 +99,7 @@ enum ChatServiceRoomAmendmentTests {
                 timestamp: Date(), isOutgoing: true, isDelivered: false, isEdited: false, type: "groupchat"
             )
             await transcripts.addMessage(own)
+            await service.confirmJoin(of: roomJID, accountID: harness.accountID)
 
             try await service.retractMessage(own, in: room, accountID: harness.accountID)
 

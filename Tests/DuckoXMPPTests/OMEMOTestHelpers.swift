@@ -66,6 +66,34 @@ func deviceListItems(_ devices: [UInt32], answering iq: XMLElement, in version: 
     guard iq.child(named: "pubsub")?.child(named: "items")?.attribute("node") == node else { return nil }
     var item = XMLElement(name: "item", attributes: ["id": "current"])
     item.addChild(list)
+    return pubsubItems(item, node: node)
+}
+
+/// The `<pubsub>` answer to a bundle fetch, carrying `identity`'s bundle.
+func bundleItems(for identity: TestOMEMOIdentity) -> XMLElement {
+    bundleItems(OMEMOPreKeyManager.buildBundle(
+        deviceID: OMEMODeviceID(value: identity.data.deviceID),
+        identityKeyPair: identity.identityKeyPair,
+        signedPreKey: identity.signedPreKey,
+        preKeys: identity.preKeys
+    ))
+}
+
+/// The `<pubsub>` answer to a bundle fetch, carrying `bundle`.
+func bundleItems(_ bundle: OMEMOBundle) -> XMLElement {
+    var item = XMLElement(name: "item", attributes: ["id": "\(bundle.deviceID.value)"])
+    item.addChild(OMEMOModule(pepModule: PEPModule()).buildBundleElement(bundle))
+    return pubsubItems(item, node: XMPPNamespaces.omemoBundles)
+}
+
+/// The `<pubsub>` answer to a legacy bundle fetch, carrying `bundle`.
+func legacyBundleItems(_ bundle: OMEMOBundle) -> XMLElement {
+    var item = XMLElement(name: "item", attributes: ["id": "current"])
+    item.addChild(OMEMOModule(pepModule: PEPModule()).buildLegacyBundleElement(bundle))
+    return pubsubItems(item, node: XMPPNamespaces.omemoLegacyBundles(deviceID: bundle.deviceID.value))
+}
+
+private func pubsubItems(_ item: XMLElement, node: String) -> XMLElement {
     var items = XMLElement(name: "items", attributes: ["node": node])
     items.addChild(item)
     var pubsub = XMLElement(name: "pubsub", namespace: XMPPNamespaces.pubsub)

@@ -7,16 +7,16 @@ private let log = Logger(label: "im.ducko.core.chat")
 /// What an encrypted message holds for the transcript: the message as its sender wrote it, or why it cannot be read.
 enum EncryptedContent {
     /// `message` carries the received stanza's attributes and the encrypted elements. `sentTime` is the envelope's
-    /// `time` affix. `isFromUntrustedDevice` marks a message from a device the user has not trusted for encryption.
-    case decrypted(XMPPMessage, sentTime: String?, isFromUntrustedDevice: Bool)
+    /// `time` affix. `untrustedDevice` is the device that sent it, when the user has not trusted that for encryption.
+    case decrypted(XMPPMessage, sentTime: String?, untrustedDevice: OMEMOSenderDevice?)
     case undecryptable(UndecryptableReason)
     /// An archived copy of a message this device read before, which shows nothing.
     case alreadyRead
 
-    init(_ outcome: OMEMOReceiveOutcome, isFromUntrustedDevice: Bool = false) {
+    init(_ outcome: OMEMOReceiveOutcome, untrustedDevice: OMEMOSenderDevice? = nil) {
         switch outcome {
         case let .decrypted(decrypted):
-            self = .decrypted(decrypted.message, sentTime: decrypted.sentTime, isFromUntrustedDevice: isFromUntrustedDevice)
+            self = .decrypted(decrypted.message, sentTime: decrypted.sentTime, untrustedDevice: untrustedDevice)
         case let .undecryptable(reason):
             self = switch reason {
             case .decryptionFailed: .undecryptable(.decryptionFailed)
@@ -118,10 +118,10 @@ extension ChatService {
             if reception.isSentHere { return nil }
         }
         let content = checkingTime(of: received, sentAt: sentTime)
-        if case let .decrypted(message, _, isFromUntrustedDevice) = content,
+        if case let .decrypted(message, _, untrustedDevice) = content,
            await applyAmendment(
                carriedBy: message, chatWith: .full(occupant), sentAt: roomArrival.stampedTime, delayedTime: roomArrival.delayedTime,
-               roomAuthor: roomAuthor, isDecrypted: true, isFromUntrustedDevice: isFromUntrustedDevice, facts: facts
+               roomAuthor: roomAuthor, isDecrypted: true, untrustedDevice: untrustedDevice, facts: facts
            ) {
             return nil
         }
@@ -180,10 +180,10 @@ extension ChatService {
         let accountID = facts.accountID
         let sentTime = arrived.sentTime
         let content = checkingTime(of: content, sentAt: sentTime)
-        if case let .decrypted(message, _, isFromUntrustedDevice) = content,
+        if case let .decrypted(message, _, untrustedDevice) = content,
            await applyAmendment(
                carriedBy: message, chatWith: peer, sentAt: sentTime, delayedTime: arrived.delayedTime, roomAuthor: roomAuthor,
-               isDecrypted: true, isFromUntrustedDevice: isFromUntrustedDevice, facts: facts
+               isDecrypted: true, untrustedDevice: untrustedDevice, facts: facts
            ) {
             return nil
         }
@@ -290,8 +290,8 @@ extension ChatService {
             isEncrypted: true
         )
         switch arrival.content {
-        case let .decrypted(decrypted, _, isFromUntrustedDevice):
-            return await decryptedRow(message, reading: decrypted, isFromUntrustedDevice: isFromUntrustedDevice, in: conversation, accountID: accountID)
+        case let .decrypted(decrypted, _, untrustedDevice):
+            return await decryptedRow(message, reading: decrypted, untrustedDevice: untrustedDevice, in: conversation, accountID: accountID)
         case let .undecryptable(reason):
             message.isUndecryptable = true
             message.undecryptableReason = reason
@@ -302,11 +302,11 @@ extension ChatService {
     }
 
     /// `row`, an encrypted message's row with its ids, filled from `decrypted`, the message its sender encrypted: the
-    /// filtered body, the reply, the attachments and whether its device is trusted. A body that shares an encrypted file
-    /// (XEP-0454) becomes the file's attachment and leaves no text, and the key of any other `aesgcm://` link the body
-    /// mentions is hidden. Nil for a message without a body or attachment.
+    /// filtered body, the reply, the attachments and the device that sent it, when that is untrusted. A body that shares an
+    /// encrypted file (XEP-0454) becomes the file's attachment and leaves no text, and the key of any other `aesgcm://`
+    /// link the body mentions is hidden. Nil for a message without a body or attachment.
     func decryptedRow(
-        _ row: ChatMessage, reading decrypted: XMPPMessage, isFromUntrustedDevice: Bool, in conversation: Conversation, accountID: UUID
+        _ row: ChatMessage, reading decrypted: XMPPMessage, untrustedDevice: OMEMOSenderDevice?, in conversation: Conversation, accountID: UUID
     ) async -> ChatMessage? {
         let inner = InboundMessageMetadata(decrypted)
         guard let received = decrypted.body ?? inner.attachments.first?.url else { return nil }
@@ -330,9 +330,11 @@ extension ChatService {
         message.replyToJID = inner.replyToJID
         message.replyFallbackRange = replyFallbackRange
         message.attachments = attachments
-        message.isFromUntrustedDevice = isFromUntrustedDevice
         message.isUndecryptable = false
         message.undecryptableReason = nil
+        if let untrustedDevice {
+            message.markUntrusted(by: untrustedDevice)
+        }
         return message
     }
 }

@@ -1,10 +1,11 @@
 #!/bin/bash
 # Set an OMEMO device's trust from its pop-up (trust-popup-DEVICE_ID) in the Device Fingerprints sheet.
 # Open the sheet first with ducko-encrypt.sh fingerprints.
-# Succeeds once the pop-up shows the chosen trust.
+# Succeeds once the pop-up shows the chosen trust. An undecided device shows Not Decided, or Trusted on
+# First Use with that setting on, until a trust is chosen.
 # When the change did not take, such as a Verified for a fingerprint that no longer matches the key, it fails with the
 # device's status caption (device-status-DEVICE_ID), or else with the trust the pop-up shows.
-# Verified cannot be chosen while the device has no fingerprint.
+# Verified and Trusted cannot be chosen while the device has no fingerprint.
 #
 # Walks the sheet via findByAttr rather than `entire contents`, which collapses on the nested device list on macOS 26.
 # Usage: ducko-device-trust.sh DEVICE_ID TRUST

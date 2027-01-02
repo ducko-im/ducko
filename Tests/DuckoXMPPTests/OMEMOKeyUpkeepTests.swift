@@ -660,6 +660,21 @@ extension OMEMOModuleTests {
             #expect(peer.stanzas.isEmpty)
         }
 
+        /// The device still holds its session, so a refused look at its bundle is no reason to lose ours.
+        @Test(arguments: [XMPPStanzaError.Condition.forbidden, .notAuthorized, .notAllowed])
+        func `A reset of a device whose bundle may not be read fails and keeps its session`(condition: XMPPStanzaError.Condition) async throws {
+            let peer = StubPEPPeer { _ in throw XMPPStanzaError(errorType: .auth, condition: condition) }
+            let module = makeInstalledModule(identity: sender.data, peer: peer)
+            let restored = try await sessionEntries()
+            module.restoreSessions(restored)
+
+            let error = await #expect(throws: XMPPStanzaError.self) { _ = try await module.resetSession(jid: recipientJID, deviceID: 200, versions: [.omemo2]) }
+
+            #expect(error?.condition == condition)
+            #expect(module.allSessionEntries().map(\.sessionData) == restored.map(\.sessionData))
+            #expect(peer.stanzas.isEmpty)
+        }
+
         @Test func `A reset of a device marked untrusted only discards its session`() async throws {
             let recipient = recipient
             let trustGuard = OMEMOTrustGuard()
@@ -901,16 +916,6 @@ extension OMEMOModuleTests {
 private let recipientJID = BareJID(localPart: "user", domainPart: "example.com")!
 private let peerJID = FullJID.parse("peer@example.com/i")!
 
-/// The `<pubsub>` answer to a bundle fetch, carrying `identity`'s bundle.
-func bundleItems(for identity: TestOMEMOIdentity) -> XMLElement {
-    bundleItems(OMEMOPreKeyManager.buildBundle(
-        deviceID: OMEMODeviceID(value: identity.data.deviceID),
-        identityKeyPair: identity.identityKeyPair,
-        signedPreKey: identity.signedPreKey,
-        preKeys: identity.preKeys
-    ))
-}
-
 /// A bundle that carries `identity`'s key under `signer`'s signed pre-key and signature, which do not verify for it,
 /// and lists no pre-key.
 private func forgedBundle(of identity: TestOMEMOIdentity, signedBy signer: TestOMEMOIdentity) -> OMEMOBundle {
@@ -919,28 +924,6 @@ private func forgedBundle(of identity: TestOMEMOIdentity, signedBy signer: TestO
         signedPreKeyID: signer.signedPreKey.keyID, signedPreKey: signer.signedPreKey.publicKeyBytes, signedPreKeySignature: signer.signedPreKey.signature,
         preKeys: []
     )
-}
-
-/// The `<pubsub>` answer to a bundle fetch, carrying `bundle`.
-private func bundleItems(_ bundle: OMEMOBundle) -> XMLElement {
-    var item = XMLElement(name: "item", attributes: ["id": "\(bundle.deviceID.value)"])
-    item.addChild(OMEMOModule(pepModule: PEPModule()).buildBundleElement(bundle))
-    return pubsubItems(item, node: XMPPNamespaces.omemoBundles)
-}
-
-/// The `<pubsub>` answer to a legacy bundle fetch, carrying `bundle`.
-private func legacyBundleItems(_ bundle: OMEMOBundle) -> XMLElement {
-    var item = XMLElement(name: "item", attributes: ["id": "current"])
-    item.addChild(OMEMOModule(pepModule: PEPModule()).buildLegacyBundleElement(bundle))
-    return pubsubItems(item, node: XMPPNamespaces.omemoLegacyBundles(deviceID: bundle.deviceID.value))
-}
-
-private func pubsubItems(_ item: XMLElement, node: String) -> XMLElement {
-    var items = XMLElement(name: "items", attributes: ["node": node])
-    items.addChild(item)
-    var pubsub = XMLElement(name: "pubsub", namespace: XMPPNamespaces.pubsub)
-    pubsub.addChild(items)
-    return pubsub
 }
 
 /// `encrypted` with the required pre-key id field left out of its key exchange.

@@ -7,7 +7,6 @@ struct ChatHeaderView: View {
     @Environment(\.openWindow) private var openWindow
     let conversation: Conversation
     var windowState: ChatWindowState?
-    @State private var showDeviceFingerprints = false
 
     private var connectionState: AccountService.ConnectionState {
         conversation.accountID.flatMap { environment.accountService.connectionStates[$0] } ?? .disconnected
@@ -58,6 +57,10 @@ struct ChatHeaderView: View {
 
     private var chatName: String {
         conversation.title(with: knownContact)
+    }
+
+    private var isShowingDeviceFingerprints: Binding<Bool> {
+        windowState.map { Bindable($0).isShowingDeviceFingerprints } ?? .constant(false)
     }
 
     var body: some View {
@@ -227,7 +230,7 @@ struct ChatHeaderView: View {
                 }
                 if !isMUCPrivateMessage {
                     Button("Device Fingerprints…") {
-                        showDeviceFingerprints = true
+                        windowState?.isShowingDeviceFingerprints = true
                     }
                 }
             } label: {
@@ -246,12 +249,13 @@ struct ChatHeaderView: View {
             .tooltip("Encryption")
             .accessibilityValue(conversation.encryptionEnabled ? "On" : "Off")
             .accessibilityIdentifier("encryption-menu")
-            .sheet(isPresented: $showDeviceFingerprints) {
+            .sheet(isPresented: isShowingDeviceFingerprints) {
                 DeviceFingerprintsSheet(
                     peerJID: conversation.jid.description,
                     peerName: chatName,
                     isRoom: isGroupchat,
-                    accountID: accountID
+                    accountID: accountID,
+                    windowState: windowState
                 )
             }
         }

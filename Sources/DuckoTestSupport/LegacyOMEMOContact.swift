@@ -1,4 +1,3 @@
-import DuckoCore
 import DuckoXMPP
 
 /// Answers each request for OMEMO data on behalf of a server where `contact` has one device, which reads only legacy
@@ -15,15 +14,5 @@ public func replyWithLegacyOMEMODevice(of contact: String, on transport: MockTra
         return "<iq type='result' id='\(id)'\(sender)><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
             + "<items node='\(XMPPNamespaces.omemoLegacyDeviceList)'><item id='current'><list xmlns='\(XMPPNamespaces.omemoLegacy)'>"
             + "<device id='201'/></list></item></items></pubsub></iq>"
-    }
-}
-
-public extension MockOMEMOStore {
-    /// A store in which `account` trusts the device that `replyWithLegacyOMEMODevice` lists for `contact`, so a test does not
-    /// depend on whether trust on first use is on.
-    static func trustingLegacyDevice(of contact: String, for account: String) async throws -> MockOMEMOStore {
-        let store = MockOMEMOStore()
-        try await store.saveTrust(OMEMOTrust(accountJID: account, peerJID: contact, deviceID: 201, fingerprint: "", trustLevel: .trusted))
-        return store
     }
 }

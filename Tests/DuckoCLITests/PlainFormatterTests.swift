@@ -382,6 +382,11 @@ struct PlainFormatterTests {
         #expect(output == "[2026-02-28T12:00:00.000Z] -- Encryption enabled because bob@example.com sent an encrypted message")
     }
 
+    @Test(arguments: LiveNoteFixture.allCases)
+    func `live note names its chat`(live: LiveNoteFixture) {
+        #expect(formatter.formatLiveNote(live.note, in: live.conversation, accountID: LiveNoteFixture.accountID) == live.line)
+    }
+
     // MARK: - formatSearchDay
 
     @Test(arguments: [(1, "1 match"), (3, "3 matches")])

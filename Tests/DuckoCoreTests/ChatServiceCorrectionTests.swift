@@ -164,6 +164,10 @@ enum ChatServiceCorrectionTests {
             Case(testDescription: "just now, same text", secondsLater: nil, isStored: true)
         ]
 
+        private func untrustedDevice(_ deviceID: UInt32) -> OMEMOSenderDevice {
+            OMEMOSenderDevice(jid: contactJID, deviceID: deviceID, fingerprint: "")
+        }
+
         private func amendment(
             _ body: String, at time: Date?, isDecrypted: Bool = false, isUntrusted: Bool = false, isQuote: Bool = false, in chat: Conversation
         ) throws -> MessageAmendment {
@@ -177,7 +181,7 @@ enum ChatServiceCorrectionTests {
             // A clock behind the stored time, for one that arrives just now.
             return try #require(MessageAmendment(
                 message, timestamp: time ?? Self.editedAt.addingTimeInterval(-60), delayedTime: time, roomAuthor: nil, in: chat,
-                isDecrypted: isDecrypted, isFromUntrustedDevice: isUntrusted
+                isDecrypted: isDecrypted, untrustedDevice: isUntrusted ? untrustedDevice(1) : nil
             ))
         }
 
@@ -261,17 +265,19 @@ enum ChatServiceCorrectionTests {
             var stanza = XMPPMessage(type: .chat, id: "r1")
             stanza.from = JID.parse("contact@example.com/res")
             stanza.element.addChild(DuckoXMPP.XMLElement(name: "retract", namespace: XMPPNamespaces.messageRetract, attributes: ["id": "msg-original"]))
-            let retractions = try [false, false, true, true].map { isUntrusted in
+            let devices = [nil, nil, untrustedDevice(1), untrustedDevice(1), untrustedDevice(2), untrustedDevice(1)]
+            let retractions = try devices.map { device in
                 try #require(MessageAmendment(
                     stanza, timestamp: Self.editedAt, delayedTime: Self.editedAt, roomAuthor: nil, in: chat, isDecrypted: true,
-                    isFromUntrustedDevice: isUntrusted
+                    untrustedDevice: device
                 ))
             }
 
             let outcomes = await apply(retractions, in: chat)
 
-            #expect(outcomes.map { if case .applied = $0 { true } else { false } } == [true, false, true, false])
-            #expect(await transcripts.amendments.count == 2)
+            #expect(outcomes.map { if case .applied = $0 { true } else { false } } == [true, false, true, false, true, false])
+            #expect(await transcripts.amendments.count == 3)
+            #expect(try await message(in: chat).untrustedDevices == [untrustedDevice(1), untrustedDevice(2)])
         }
 
         @Test func `a retracted message takes no correction`() async throws {

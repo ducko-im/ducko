@@ -48,6 +48,18 @@ struct ChatMessageReactionsTests {
         #expect(shown.map(\.people) == [[Self.lena, Self.jonas]])
     }
 
+    @Test
+    func `The user has the emoji they reacted with, in any spelling, and not those of others`() {
+        let message = Self.message(reactions: [
+            MessageReaction(reactor: Self.lena, emojis: ["👍"], timestamp: Self.start),
+            MessageReaction(reactor: Self.user, emojis: ["❤\u{FE0F}"], timestamp: Self.start)
+        ])
+
+        #expect(message.hasOwnReaction("❤"))
+        #expect(!message.hasOwnReaction("👍"))
+        #expect(!Self.message().hasOwnReaction("👍"))
+    }
+
     /// Reading a transcript applies every change ever made. With work that grows with everyone's emoji at each of them, this
     /// takes minutes, else less than a second.
     @Test(.timeLimit(.minutes(1)))

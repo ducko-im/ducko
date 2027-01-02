@@ -152,6 +152,25 @@ extension AppEnvironmentPurgeTests {
         await env.shutdown(within: .seconds(2))
     }
 
+    @Test(arguments: Teardown.allCases)
+    static func `only a delete forgets whom the account's room messages left out`(teardown: Teardown) async throws {
+        let store = MockPersistenceStore()
+        let env = makeEnvironment(store: store)
+        let account = try await seedCaches(env, store: store, name: "first")
+        let room = try Conversation(
+            id: UUID(), accountID: account.id, jid: #require(BareJID.parse("room@conference.example.com")), type: .groupchat,
+            isMuted: false, unreadCount: 0, encryptionEnabled: true, createdAt: Date()
+        )
+        let leftOut = LeftOutDevices(people: [LeftOutDevices.Person(jid: "bob@example.com", undecidedDeviceIDs: [], hasApprovedDevice: false)])
+        await env.omemoService.noteDevicesLeftOut(leftOut, in: room)
+
+        try await teardown.run(on: env, store: store, accountID: account.id)
+
+        let kept = env.omemoService.leftOutDevices(inRoom: room.jid.description, accountID: account.id)
+        #expect(kept == (teardown == .delete ? nil : leftOut))
+        await env.shutdown(within: .seconds(2))
+    }
+
     @Test
     static func `disconnect cancels suspended roster dispatch before it can restore cache or store state`() async throws {
         let store = MockPersistenceStore()

@@ -37,6 +37,7 @@ public final class AppEnvironment {
         transcripts: any TranscriptStore,
         credentialStore: (any CredentialStore)? = nil,
         omemoStore: (any OMEMOStore)? = nil,
+        trustOnFirstUse: @escaping @MainActor () -> Bool = { OMEMOPreferences.shared.trustOnFirstUse },
         linkPreviewFetcher: any LinkPreviewFetcher = NoOpLinkPreviewFetcher(),
         downloadsDirectory: URL = .downloadsDirectory,
         sessionFiles: SessionFiles = SessionFiles(),
@@ -51,6 +52,7 @@ public final class AppEnvironment {
 
         let pipeline = MessageFilterPipeline()
         let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: pipeline)
+        chatService.asksAboutUndecidedDevices = true
         let presenceService = PresenceService()
         let rosterService = RosterService(store: store)
         let accountService = AccountService(
@@ -68,7 +70,7 @@ public final class AppEnvironment {
             downloadsDirectory: downloadsDirectory, sessionFiles: sessionFiles, uncachedFileDownload: uncachedFileDownload
         )
         let linkPreviewService = LinkPreviewService(fetcher: linkPreviewFetcher, store: store)
-        let omemoService = OMEMOService(omemoStore: omemoStore ?? NoOpOMEMOStore())
+        let omemoService = OMEMOService(omemoStore: omemoStore ?? NoOpOMEMOStore(), trustOnFirstUse: trustOnFirstUse)
         let callService = CallService(engine: callEngine, preferences: .shared)
 
         self.store = store
@@ -124,6 +126,9 @@ public final class AppEnvironment {
         fileTransferService.setPresenceService(presenceService)
         omemoService.setAccountService(accountService)
         omemoService.setChatService(chatService)
+        chatService.onDevicesLeftOut = { [weak omemoService] conversation, leftOut in
+            await omemoService?.noteDevicesLeftOut(leftOut, in: conversation)
+        }
         accountService.setOMEMOService(omemoService)
         accountService.sharesIdle = { [weak presenceService] in presenceService?.sharesIdle ?? false }
         accountService.onRosterSessionStarted = { [weak rosterService] accountID, sessionID, client in
@@ -179,9 +184,11 @@ public final class AppEnvironment {
             profileService.forgetAccount(accountID)
             chatService.forgetAccount(accountID)
             callService.forgetAccount(accountID)
-            // The OMEMO seen-device cache and setup dismissals outlive a disconnect, so only a delete drops them.
+            // The OMEMO seen-device cache, setup dismissals and who was left out outlive a disconnect, so only a delete drops
+            // them.
             omemoService.purgeSeenDeviceClassifications(accountID: accountID)
             omemoService.forgetSetupDismissals(accountID: accountID)
+            omemoService.forgetLeftOutDevices(accountID: accountID)
         }
     }
 

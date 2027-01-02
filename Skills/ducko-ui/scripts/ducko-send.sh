@@ -1,7 +1,8 @@
 #!/bin/bash
 # Type a message in the active chat tab and press Return to send it.
 # Raises the chat window first, since the keystrokes go to whatever window is key.
-# Succeeds once the message list holds more messages with the text than before.
+# Succeeds once the message list holds more messages with the text than before. Fails when the message waits for the
+# user's decisions about devices, which ducko-device-approval.sh makes.
 # Usage: ducko-send.sh MESSAGE
 set -euo pipefail
 
@@ -38,6 +39,7 @@ on run argv
                 delay 0.5
                 if (count of (my messageTextsContaining(msgRoot, msg))) > priorCount then return "ok"
             end repeat
+            if (my findByAttr(chatWin, "AXIdentifier", "device-approval-bar", 0, 30)) is not missing value then return "ERROR: the message waits for decisions about devices, which ducko-device-approval.sh makes"
             return "ERROR: the message did not appear in the chat"
         end tell
     end tell

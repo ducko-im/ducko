@@ -46,6 +46,12 @@ enum CLIError: Error, LocalizedError {
     case malformedQuotedArgument(String)
     case omemoDeviceNotFound(deviceID: UInt32, jid: String)
     case omemoFingerprintMismatch(deviceID: UInt32, jid: String)
+    /// The session printed no fingerprint for the device yet, so the user has none to approve it by.
+    case omemoFingerprintNotShown(deviceID: UInt32, jid: String)
+    /// No key is known for the device, and none it publishes could be read.
+    case omemoKeyUnreadable(deviceID: UInt32, jid: String)
+    /// Something sent earlier in the chat waits for the user's decisions about devices.
+    case sendAlreadyHeld(String)
     case accountNotConnected
     case omemoSetupNotIncomplete
     case unlistedOption(String)
@@ -128,6 +134,12 @@ enum CLIError: Error, LocalizedError {
             "Device \(deviceID) not found for \(jid)."
         case let .omemoFingerprintMismatch(deviceID, jid):
             "The fingerprint does not match the key of device \(deviceID) for \(jid)."
+        case let .omemoFingerprintNotShown(deviceID, jid):
+            "This session has not shown the fingerprint of device \(deviceID) for \(jid) yet. Use /omemo-devices \(jid) to see it first."
+        case let .omemoKeyUnreadable(deviceID, jid):
+            "The key of device \(deviceID) for \(jid) could not be read, so the device cannot be trusted."
+        case let .sendAlreadyHeld(jid):
+            "Cannot send: an earlier send to \(jid) is still held, and this one was not kept. Decide about the devices first."
         case .accountNotConnected:
             "The account is not connected."
         case .omemoSetupNotIncomplete:

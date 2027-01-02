@@ -210,7 +210,7 @@ struct ChatServiceReactionLimitTests {
     @Test(arguments: [ReactionSendHarness.Place.room, .privateChat])
     func `a reaction in a room the user is not in, or in its private chat, is refused`(place: ReactionSendHarness.Place) async throws {
         try await Harness.run(isJoined: false) { harness in
-            await isRefused(as: "You are not in the room, so the message was not sent.") { try await harness.toggle("👍", in: place) }
+            await isRefused(as: "You are not in the room, so nothing was sent.") { try await harness.toggle("👍", in: place) }
             let sent = try await harness.sent()
             #expect(sent.isEmpty)
         }

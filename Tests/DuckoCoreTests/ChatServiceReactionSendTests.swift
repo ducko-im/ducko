@@ -330,6 +330,25 @@ struct ChatServiceReactionSendTests {
 
     // MARK: - Clocks and Copies
 
+    @Test func `a settled message has the reaction that had arrived from another device before, and a plain read does not`() async throws {
+        try await Harness.run { harness in
+            let (chatService, accountID) = (harness.chatService, harness.accountID)
+            let (message, conversation) = try (#require(harness.messages[.direct]), #require(harness.conversations[.direct]))
+            let turn = AsyncSemaphore()
+            _ = chatService.enqueueOperation(on: .arrivals(ArrivalPeer(accountID: accountID, jid: conversation.jid)), accountID: accountID) {
+                await turn.wait()
+                try await harness.storeElsewhere(["👍"], stanzaID: "elsewhere")
+            }
+            let settled = Task { try await chatService.settledMessage(withID: message.id, in: conversation, accountID: accountID) }
+            await leaveTimeForUnwantedWork()
+            #expect(await chatService.fetchMessages(withIDs: [message.id], in: conversation.id)[message.id]?.hasOwnReaction("👍") == false)
+
+            await turn.signal()
+
+            #expect(try await settled.value?.hasOwnReaction("👍") == true)
+        }
+    }
+
     @Test func `with a set stored at a later time, a change and its refusal still take effect`() async throws {
         try await Harness.run { harness in
             let later = Date(timeIntervalSinceNow: 3600)

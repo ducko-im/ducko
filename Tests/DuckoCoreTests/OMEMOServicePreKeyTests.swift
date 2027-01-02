@@ -493,7 +493,7 @@ extension OMEMOServiceTests {
     @MainActor
     struct SavesWhileConnecting {
         /// The client stays in its handshake, so the account counts as connecting, as it does while the server replays
-        /// stanzas after a resume. A row the user decided on keeps its level, and only its missing fingerprint is filled.
+        /// stanzas after a resume. A refusal keeps its level, and a grant made without a key becomes undecided.
         @Test(arguments: [nil, OMEMOTrustLevel.untrusted, .trusted])
         func `A session and its trust row are saved while the account is still connecting`(storedLevel: OMEMOTrustLevel?) async throws {
             let store = MockPersistenceStore()
@@ -527,7 +527,7 @@ extension OMEMOServiceTests {
             #expect(try await omemoStore.loadSessions(for: testJIDString).map(\.peerDeviceID) == [7])
             let trust = try await omemoStore.loadAllDevices(for: peer.description, accountJID: testJIDString)
             #expect(trust.map(\.fingerprint) == [String(repeating: "ab", count: 32)])
-            #expect(trust.map(\.trustLevel) == [storedLevel ?? .undecided])
+            #expect(trust.map(\.trustLevel) == [storedLevel == .untrusted ? .untrusted : .undecided])
             await accounts.disconnect(accountID: accountID)
             _ = await connection.result
         }

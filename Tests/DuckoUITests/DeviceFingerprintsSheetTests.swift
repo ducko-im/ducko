@@ -19,18 +19,25 @@ struct DeviceFingerprintsSheetTests {
         TrustCase(level: .verified, trustOnFirstUse: true, choice: .verified),
         TrustCase(level: .trusted, trustOnFirstUse: false, choice: .trusted),
         TrustCase(level: .untrusted, trustOnFirstUse: true, choice: .notTrusted),
-        TrustCase(level: .undecided, trustOnFirstUse: true, choice: .trusted),
-        TrustCase(level: .undecided, trustOnFirstUse: false, choice: .notTrusted)
+        TrustCase(level: .undecided, trustOnFirstUse: true, choice: .undecided(isTrustedOnFirstUse: true)),
+        TrustCase(level: .undecided, trustOnFirstUse: false, choice: .undecided(isTrustedOnFirstUse: false))
     ])
-    func `the pop-up shows the trust the device is treated as`(_ trust: TrustCase) {
+    func `the pop-up shows the user's decision, and a device without one as undecided`(_ trust: TrustCase) {
         #expect(DeviceTrustChoice(trust.level, trustOnFirstUse: trust.trustOnFirstUse) == trust.choice)
     }
 
-    @Test func `Verified can't be chosen until the device's fingerprint is known`() {
-        #expect(DeviceTrustChoice.verified.isDisabled(forFingerprint: ""))
-        #expect(!DeviceTrustChoice.verified.isDisabled(forFingerprint: "05ab"))
-        #expect(!DeviceTrustChoice.trusted.isDisabled(forFingerprint: ""))
-        #expect(!DeviceTrustChoice.notTrusted.isDisabled(forFingerprint: ""))
+    @Test func `an undecided device shows that and offers every decision, and a decided one offers only decisions`() {
+        let undecided = DeviceTrustChoice.undecided(isTrustedOnFirstUse: true)
+
+        #expect(DeviceTrustChoice.choices(for: .undecided, trustOnFirstUse: true) == [undecided, .verified, .trusted, .notTrusted])
+        #expect(undecided.isDisabled(forFingerprint: "05ab"))
+        #expect(DeviceTrustChoice.choices(for: .trusted, trustOnFirstUse: true) == [.verified, .trusted, .notTrusted])
+    }
+
+    @Test(arguments: [(DeviceTrustChoice.verified, true), (.trusted, true), (.notTrusted, false), (.resetSession, false)])
+    func `a trust can't be chosen until the device's fingerprint is known`(_ choice: DeviceTrustChoice, _ needsFingerprint: Bool) {
+        #expect(choice.isDisabled(forFingerprint: "") == needsFingerprint)
+        #expect(!choice.isDisabled(forFingerprint: "05ab"))
     }
 
     // MARK: - Layout

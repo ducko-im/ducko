@@ -241,22 +241,23 @@ struct OMEMOTrustGuardTests {
         #expect(admitSession(keyA) == .untrusted)
     }
 
-    /// A placeholder for a listed device, as one re-created after its row was purged, is no decision to reverse one.
+    /// A placeholder for a listed device, as one re-created after its row was purged, is no decision to reverse one, and
+    /// a grant that names no key was made for a key nobody saw.
     @Test(arguments: [OMEMOTrustGuard.StoredTrust.Decision.granted, .undecided])
-    func `Only a granted row lifts a refusal, also with no fingerprint`(decision: OMEMOTrustGuard.StoredTrust.Decision) {
+    func `A row without a fingerprint lifts no refusal`(decision: OMEMOTrustGuard.StoredTrust.Decision) {
         #expect(admitSession(keyA) == .accepted)
         mergeRow(fingerprint: fingerprintA, decision: .untrusted)
 
         mergeRow(fingerprint: "", decision: decision)
 
-        #expect(admitSession(keyA) == (decision == .granted ? .accepted : .untrusted))
+        #expect(admitSession(keyA) == .untrusted)
     }
 
     @Test(arguments: [true, false])
     func `Duplicate rows of a device in one load keep its saved refusal whichever comes first`(untrustedFirst: Bool) {
-        mergeRow(fingerprint: "", decision: .untrusted)
+        mergeRow(fingerprint: fingerprintA, decision: .untrusted)
         let rows = [OMEMOTrustGuard.StoredTrust.Decision.untrusted, .granted].map {
-            OMEMOTrustGuard.StoredTrust(peer: peer, deviceID: 1, fingerprint: "", decision: $0)
+            OMEMOTrustGuard.StoredTrust(peer: peer, deviceID: 1, fingerprint: fingerprintA, decision: $0)
         }
 
         trustGuard.merge(untrustedFirst ? rows : rows.reversed(), loadedAfter: trustGuard.currentStamp())
@@ -365,12 +366,13 @@ struct OMEMOTrustGuardTests {
         #expect(admitSession(keyA) == .untrusted)
     }
 
-    @Test func `A grant holds the fingerprint the user compared, or the held one when they compared none, and refuses another`() throws {
+    @Test func `A grant holds the fingerprint the user saw, and refuses another one or none`() throws {
         let compared = try #require(trustGuard.prepareGrant(peer: peer, deviceID: 1, fingerprint: fingerprintA))
         #expect(compared.fingerprint == fingerprintA)
         #expect(trustGuard.heldFingerprint(peer: peer, deviceID: 1) == fingerprintA)
 
-        #expect(trustGuard.prepareGrant(peer: peer, deviceID: 1, fingerprint: "")?.fingerprint == fingerprintA)
+        #expect(trustGuard.prepareGrant(peer: peer, deviceID: 1, fingerprint: "") == nil)
+        #expect(trustGuard.prepareGrant(peer: peer, deviceID: 2, fingerprint: "") == nil)
         #expect(trustGuard.prepareGrant(peer: peer, deviceID: 1, fingerprint: fingerprintB) == nil)
         #expect(trustGuard.heldFingerprint(peer: peer, deviceID: 1) == fingerprintA)
     }

@@ -276,13 +276,8 @@ struct ChatWindowReactionTests {
         #expect(windowState.reactionActions(for: plain)?.goUnencrypted == true)
     }
 
-    private static func trustingStore() async throws -> MockOMEMOStore {
-        try await .trustingLegacyDevice(of: "bob@example.com", for: "alice@example.com")
-    }
-
     /// A connected chat with one encrypted and one plain message of the contact, whose only device reads legacy OMEMO alone.
-    private func legacyChat(omemoStore: MockOMEMOStore? = nil) async throws -> (fixture: ChatWindowFixture, transport: MockTransport) {
-        let omemoStore = if let omemoStore { omemoStore } else { try await Self.trustingStore() }
+    private func legacyChat(omemoStore: MockOMEMOStore = MockOMEMOStore()) async throws -> (fixture: ChatWindowFixture, transport: MockTransport) {
         let transport = MockTransport()
         await replyWithLegacyOMEMODevice(of: "bob@example.com", on: transport)
         let pep = PEPModule()
@@ -344,7 +339,7 @@ struct ChatWindowReactionTests {
     /// After a reaction was held back, one click comes before the user has read the text, and one after. Looking up the
     /// contact's devices takes so long that the second click waits for the first.
     @Test func `clicks held back late neither ask for more time to read nor leave their text once the reaction went out`() async throws {
-        let omemoStore = try await Self.trustingStore()
+        let omemoStore = MockOMEMOStore()
         let (fixture, transport) = try await legacyChat(omemoStore: omemoStore)
         let windowState = fixture.windowState
         let encryption = windowState.reactions.encryption

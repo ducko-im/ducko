@@ -43,6 +43,7 @@ extension ChatWindowState {
     /// correction re-sends as it was.
     func startEdit(of message: ChatMessage) {
         let text = message.hidingReplyFallback().body
+        endEditSession()
         editingMessage = message
         editText = text
         editBaseline = text
@@ -65,7 +66,16 @@ extension ChatWindowState {
         composerFocusRequest += 1
     }
 
+    /// What waits for decisions about devices goes with the edit it is for.
+    private func endEditSession() {
+        editSession = UUID()
+        if case .edit? = deviceApproval?.action {
+            endDeviceApproval()
+        }
+    }
+
     private func closeEdit() {
+        endEditSession()
         editingMessage = nil
         editText = ""
         editError = nil
@@ -90,6 +100,8 @@ extension ChatWindowState {
             cancelEdit()
             return
         }
+        let action = beginEncryptedAction()
+        let session = editSession
         do {
             try await environment.chatService.sendCorrection(of: editing, newBody: sent, in: conversation, accountID: accountID)
             guard editingMessage?.id == editing.id else { return }
@@ -100,6 +112,11 @@ extension ChatWindowState {
                 editBaseline = sent
             }
         } catch {
+            if devicesToDecide(refusedBy: error) != nil {
+                guard editSession == session else { return }
+                editError = nil
+                guard await !holdForDecisions(.edit(of: editing, session: session), refusedWith: error, startedAs: action) else { return }
+            }
             log.warning("Correction failed")
             log.debug("The correction failed with: \(error)")
             guard editingMessage?.id == editing.id else { return }

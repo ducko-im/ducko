@@ -30,7 +30,7 @@ extension OMEMOServiceTests {
                 await harness.omemoService.handleEvent(event, accountID: harness.accountID)
             }
             await harness.omemoStore.seedFromIdentityData(harness.ownKeys, accountJID: testJIDString)
-            let restarted = OMEMOService(omemoStore: harness.omemoStore)
+            let restarted = OMEMOService(omemoStore: harness.omemoStore, trustOnFirstUse: { true })
             let reader = try await installedModule(of: restarted, accountID: harness.accountID)
             let outcome = try reader.receiveForwardedMessage(legacyMessage(sender.encrypted("again"), id: "m2"))
 

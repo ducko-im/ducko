@@ -37,7 +37,7 @@ struct ChatServiceDelayTests {
         try await accountService.loadAccounts()
         self.chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
         chatService.setAccountService(accountService)
-        self.omemoService = OMEMOService(omemoStore: omemoStore)
+        self.omemoService = OMEMOService(omemoStore: omemoStore, trustOnFirstUse: { true })
         omemoService.setAccountService(accountService)
         omemoService.setChatService(chatService)
         chatService.setOMEMOService(omemoService)

@@ -55,7 +55,7 @@ private func makeConnectedHarness(modules: [any XMPPModule]) async throws -> Loc
     let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
     chatService.featureSource = FixedFeatureSource.archiving()
     chatService.setAccountService(accountService)
-    let omemoService = OMEMOService(omemoStore: MockOMEMOStore())
+    let omemoService = OMEMOService(omemoStore: MockOMEMOStore(), trustOnFirstUse: { true })
     omemoService.setChatService(chatService)
     chatService.setOMEMOService(omemoService)
 

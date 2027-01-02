@@ -11,12 +11,17 @@ extension ChatWindowState {
         guard let accountID = resolvedAccountID, let conversation,
               message.stanzaID != nil else { return }
 
+        // An earlier error leaves the send error banner first.
+        lastSendError = nil
+        let action = beginEncryptedAction()
         do {
             try await environment.chatService.retractMessage(message, in: conversation, accountID: accountID)
             await refreshMessages()
         } catch {
+            guard await !holdForDecisions(.retraction(of: message), refusedWith: error, startedAs: action) else { return }
             log.warning("Failed to retract message")
             log.debug("Failed to retract message: \(error)")
+            lastSendError = error.localizedDescription
         }
     }
 

@@ -123,6 +123,8 @@ public final class ChatWindowState {
     var pendsEditFocus = false
     /// Why the last save of the open edit failed, shown under its bubble.
     var editError: String?
+    /// Changes whenever an edit starts or closes, which tells two edits of one message apart.
+    @ObservationIgnored var editSession = UUID()
     /// Changes whenever the composer is to take the keyboard back, as after an edit is closed.
     var composerFocusRequest = 0
 
@@ -143,6 +145,37 @@ public final class ChatWindowState {
 
     /// What stands in the way of the call the user placed here, which the chat window asks about.
     var callQuestion: CallQuestion?
+
+    // MARK: - Device Approval
+
+    /// What waits for the user's decisions about devices. A tab holds one thing at a time, and any further send or
+    /// change ends what it holds.
+    var deviceApproval: DeviceApproval?
+    /// Counts the sends and changes the user started here, which tells which of two started later.
+    @ObservationIgnored var encryptedActionCount = 0
+    /// Whose device each decision was about, in their order. An action that was refused while one was made may have been
+    /// refused for a device that is decided by now.
+    @ObservationIgnored var decidedOwners: [String] = []
+    /// Whether the tab was closed. An action still on its way can end after that.
+    @ObservationIgnored var isClosed = false
+    /// The review of the devices the room's last message left out, from Review Devices on.
+    var leftOutReview: LeftOutReview?
+    /// Whether what the composer held is being sent, which holds back another send of it.
+    var isSubmitting = false
+    /// The text of a link that was opened during that send.
+    @ObservationIgnored var waitingLinkText: RedactedText?
+    /// Whether this tab shows Device Fingerprints.
+    var isShowingDeviceFingerprints = false {
+        didSet {
+            if oldValue, !isShowingDeviceFingerprints {
+                onFingerprintSheetClose?()
+            }
+        }
+    }
+
+    /// Whether any tab of the window shows Device Fingerprints.
+    @ObservationIgnored var isFingerprintSheetOpen: (() -> Bool)?
+    @ObservationIgnored var onFingerprintSheetClose: (() -> Void)?
 
     // MARK: - Attachments
 
@@ -196,8 +229,15 @@ public final class ChatWindowState {
         roomMembership.map { $0 != .joined } ?? false
     }
 
-    /// The banner's joins are offered once the account's bookmark list is settled, which room actions need.
-    var canJoinFromBanner: Bool {
+    /// Why the room takes nothing while it is being joined. Nil otherwise, since the membership banner says why in a room the
+    /// user is out of.
+    var joiningRoomProblem: String? {
+        guard let conversation, roomMembership == .joining else { return nil }
+        return ChatService.ChatServiceError.notInRoom(conversation.jid).localizedDescription
+    }
+
+    /// Whether the account's bookmark list is settled, which joins and other room actions need.
+    var isBookmarkListSettled: Bool {
         resolvedAccountID.map { environment.bookmarksService.isBookmarkListSettled(accountID: $0) } ?? false
     }
 
@@ -254,6 +294,11 @@ public final class ChatWindowState {
         return environment.fileTransferService.activeTransfers.filter { $0.isUpload && $0.conversationID == conversationID }
     }
 
+    /// Whether the user still wants the upload `id` sent: they neither stopped it nor took its bubble out of the chat.
+    func wantsUpload(id: UUID) -> Bool {
+        sendingTransfers.contains { $0.id == id } && !environment.fileTransferService.wasUploadStopped(id: id)
+    }
+
     /// Stops a transfer of this chat, uploaded, sent directly or being received, by its row's id.
     func cancelTransfer(id: UUID) async {
         await environment.fileTransferService.cancelTransfer(id: id)
@@ -263,7 +308,13 @@ public final class ChatWindowState {
     func retryTransfer(id: UUID) async {
         let service = environment.fileTransferService
         if service.activeTransfers.contains(where: { $0.id == id && $0.isUpload }) {
-            await service.retryUpload(id: id)
+            let action = beginEncryptedAction()
+            if let error = await service.retryUpload(id: id) {
+                // A failure that is not held shows in the file's bubble.
+                _ = await holdForDecisions(.upload(id: id), refusedWith: error, startedAs: action)
+            } else {
+                leftOutReview?.noteMessageSent()
+            }
             return
         }
         guard let accountID = resolvedAccountID, let conversation, conversation.isDirectChat,
@@ -287,6 +338,9 @@ public final class ChatWindowState {
     /// Takes a failed upload's bubble out of the chat.
     func removeTransfer(id: UUID) {
         environment.fileTransferService.removeUpload(id: id)
+        if case .upload(id)? = deviceApproval?.action {
+            endDeviceApproval()
+        }
     }
 
     // MARK: - Groupchat
@@ -569,8 +623,10 @@ public final class ChatWindowState {
     }
 
     /// Sends `body` as a new message, or as a reply to `replyTarget`. The composer has emptied the draft already, and
-    /// what the user types while the message is sent stays in it. A body that fails to send goes back ahead of that.
-    func sendMessage(_ body: String, replyingTo replyTarget: ChatMessage?) async {
+    /// what the user types while the message is sent stays in it. A body that fails to send goes back ahead of that. It is
+    /// part of the action `started`, or an action of its own.
+    func sendMessage(_ body: String, replyingTo replyTarget: ChatMessage?, startedAs started: EncryptedAction? = nil) async {
+        let action = started ?? beginEncryptedAction()
         guard !blocksRoomSend, let accountID = resolvedAccountID, let conversation else {
             // The user is out of the room, or the chat is still loading or couldn't load.
             restoreDraft(body)
@@ -581,6 +637,7 @@ public final class ChatWindowState {
         do {
             try await environment.chatService.sendMessage(body, in: conversation, replyingTo: replyTarget, accountID: accountID)
             clearSendError()
+            leftOutReview?.noteMessageSent()
             closeReply(to: replyTarget)
         } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
             lastSendError = nil
@@ -602,8 +659,9 @@ public final class ChatWindowState {
             // A failed send leaves no message in the chat, so the composer restores the body. It keeps the reply too, unless
             // the message it answers was retracted.
             clearSendError()
-            lastSendError = error.localizedDescription
             restoreDraft(body)
+            guard await !holdForDecisions(.composer, refusedWith: error, startedAs: action) else { return }
+            lastSendError = error.localizedDescription
             log.warning("Send failed")
             log.debug("The send failed with: \(error)")
         }
@@ -616,6 +674,7 @@ public final class ChatWindowState {
         let replyTarget = blockedSendReplyTarget
         // Taken before the first wait, so pressing Send Unencrypted again meanwhile finds nothing left to send.
         clearSendError()
+        endDeviceApproval()
         do {
             try await environment.chatService.setEncryptionEnabled(false, for: conversation.id, accountID: accountID)
         } catch {
@@ -644,15 +703,17 @@ public final class ChatWindowState {
     }
 
     /// Puts an unsent body back in the composer, ahead of any draft started meanwhile, so neither is lost.
-    private func restoreDraft(_ body: String) {
+    func restoreDraft(_ body: String) {
         guard !body.isEmpty else { return }
         draftText = draftText.isEmpty ? body : body + "\n" + draftText
     }
 
-    /// Keeps a body the room refused because it put the user out. The membership banner says why, so any earlier send
-    /// error or blocked send is cleared. The body goes back in the composer, ahead of any draft started meanwhile.
+    /// Keeps a body the room can't take because the user is not in it. The membership banner says why, so any earlier send
+    /// error or blocked send is cleared. While the room is being joined there is no banner, so an error says it. The body
+    /// goes back in the composer, ahead of any draft started meanwhile.
     func keepUnsentRoomMessage(_ body: String) {
         clearSendError()
+        lastSendError = joiningRoomProblem
         restoreDraft(body)
     }
 
@@ -1052,106 +1113,9 @@ public final class ChatWindowState {
     func clearAttachments() {
         pendingAttachments = []
     }
-
-    func sendAttachments() async {
-        guard let accountID = resolvedAccountID, let conversation else { return }
-
-        let directly = sendsAttachmentsDirectly
-        // An uploaded file goes out as a message, which the contact's unanswered request for unencrypted messages
-        // blocks. The files stay queued instead of being uploaded for nothing.
-        if !directly, let request = liveConversation?.unansweredPlaintextRequest {
-            showPlaintextRequestBlockingFiles(requester: request.requester, reason: request.reason)
-            return
-        }
-
-        let attachmentsToSend = pendingAttachments
-        answerNewMessages()
-        clearAttachments()
-        lastSendError = nil
-
-        if directly {
-            await sendDirectly(attachmentsToSend, in: conversation, accountID: accountID)
-        } else {
-            await upload(attachmentsToSend, in: conversation, accountID: accountID)
-        }
-    }
-
-    /// Only a chat with one contact sends directly, so no room can refuse the files.
-    private func sendDirectly(_ attachments: [DraftAttachment], in conversation: Conversation, accountID: UUID) async {
-        for attachment in attachments {
-            do {
-                // Returns once the file has its row in the chat, which reports how the transfer goes from there.
-                try await environment.fileTransferService.startDirectTransfer(url: attachment.url, in: conversation, accountID: accountID)
-            } catch {
-                lastSendError = error.localizedDescription
-            }
-        }
-    }
-
-    /// Every file gets its bubble at once, in the order chosen, and then they upload one after another. A file that
-    /// cannot be read gets no bubble and shows as a send error. A failure stays
-    /// in its file's bubble. What refuses the rest, the room putting the user out or the contact's request for
-    /// unencrypted messages, puts the file and the ones still waiting back in the queue instead.
-    private func upload(_ attachments: [DraftAttachment], in conversation: Conversation, accountID: UUID) async {
-        let service = environment.fileTransferService
-        var queued: [(attachment: DraftAttachment, id: UUID)] = []
-        for attachment in attachments {
-            do {
-                try queued.append((attachment, service.queueUpload(url: attachment.url, in: conversation, accountID: accountID)))
-            } catch {
-                lastSendError = error.localizedDescription
-            }
-        }
-        // The file at `index`, unless the user stopped it, and the files after it still waiting their turn go back in the
-        // queue without bubbles.
-        func putBack(from index: Int) {
-            let returned = queued[index...].enumerated().filter { offset, entry in
-                offset == 0 ? !service.wasUploadStopped(id: entry.id) : service.isUploadWaiting(id: entry.id)
-            }.map(\.element)
-            for entry in returned {
-                service.removeUpload(id: entry.id)
-            }
-            requeue(returned.map(\.attachment))
-        }
-        for (index, entry) in queued.enumerated() {
-            // One the user stopped, retried or removed meanwhile is left as it is.
-            guard service.isUploadWaiting(id: entry.id) else { continue }
-            // The room may put the user out while the files upload.
-            guard !blocksRoomSend else {
-                putBack(from: index)
-                return
-            }
-            do {
-                try await service.runUpload(id: entry.id)
-            } catch let ChatService.ChatServiceError.plaintextRequested(requester, reason) {
-                putBack(from: index)
-                showPlaintextRequestBlockingFiles(requester: requester, reason: reason)
-                return
-            } catch {
-                // Being put out of the room fails the file as not in the room, or in other ways, such as a member list
-                // the room no longer gives out.
-                let isNotInRoom = if case ChatService.ChatServiceError.notInRoom = error { true } else { false }
-                if isNotInRoom || blocksRoomSend {
-                    putBack(from: index)
-                    return
-                }
-            }
-        }
-    }
-
-    /// Puts files back in the queue, ahead of any added meanwhile.
-    private func requeue(_ attachments: [DraftAttachment]) {
-        pendingAttachments = attachments + pendingAttachments
-    }
-
-    /// Send Unencrypted resends only text, so the banner does not offer it for files.
-    private func showPlaintextRequestBlockingFiles(requester: String, reason: String?) {
-        clearSendError()
-        plaintextRequest = (requester, reason)
-    }
 }
 
-private extension ChatMessage {
+extension ChatMessage {
     /// The emoji the user has on the message, each as the key all its spellings share.
     var ownReactionKeys: Set<String> {
         Set(reactions.first(where: \.reactor.isOwn)?.emojis.map(ReactionEmoji.key(of:)) ?? [])

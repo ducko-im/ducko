@@ -8,7 +8,7 @@ private let testAccountJID = BareJID(localPart: "alice", domainPart: "example.co
 
 @MainActor
 private func makeOMEMOService(store: MockOMEMOStore) -> OMEMOService {
-    OMEMOService(omemoStore: store)
+    OMEMOService(omemoStore: store, trustOnFirstUse: { true })
 }
 
 // MARK: - Tests
@@ -199,6 +199,8 @@ enum OMEMOServiceTests {
             let notes = await fixture.transcripts.notes
             #expect(notes.map(\.kind) == [.encryptionEnabledByContact])
             #expect(notes.first?.conversationID == conversation.id)
+            let message = try #require(await fixture.transcripts.messages.first)
+            #expect(notes.first?.timestamp == message.timestamp)
         }
 
         @Test
@@ -227,10 +229,10 @@ enum OMEMOServiceTests {
             await fixture.store.installConversationWriteGate(entered: entered, release: release)
 
             let first = Task { @MainActor in
-                await fixture.chatService.enableEncryptionForContact(in: fixture.seeded, accountID: fixture.accountID)
+                await fixture.chatService.enableEncryptionForContact(in: fixture.seeded, accountID: fixture.accountID, messageTime: Date())
             }
             await entered.wait()
-            await fixture.chatService.enableEncryptionForContact(in: fixture.seeded, accountID: fixture.accountID)
+            await fixture.chatService.enableEncryptionForContact(in: fixture.seeded, accountID: fixture.accountID, messageTime: Date())
             await release.signal()
             await first.value
 
@@ -247,7 +249,7 @@ enum OMEMOServiceTests {
             try await fixture.store.updateConversation(fixture.seeded.id) { $0.encryptionOptedOut = true }
             try #require(fixture.conversation?.encryptionOptedOut == false)
 
-            await fixture.chatService.enableEncryptionForContact(in: fixture.seeded, accountID: fixture.accountID)
+            await fixture.chatService.enableEncryptionForContact(in: fixture.seeded, accountID: fixture.accountID, messageTime: Date())
 
             let conversation = try #require(fixture.conversation)
             #expect(!conversation.encryptionEnabled)
@@ -266,7 +268,7 @@ enum OMEMOServiceTests {
             await fixture.store.addConversation(room)
             try await fixture.chatService.loadConversations(for: fixture.accountID)
 
-            await fixture.chatService.enableEncryptionForContact(in: room, accountID: fixture.accountID)
+            await fixture.chatService.enableEncryptionForContact(in: room, accountID: fixture.accountID, messageTime: Date())
 
             #expect(fixture.chatService.openConversations.first { $0.id == room.id }?.encryptionEnabled == false)
             #expect(await fixture.transcripts.notes.isEmpty)

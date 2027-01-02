@@ -34,24 +34,6 @@ struct FileTransferServiceUploadTests {
         return reason
     }
 
-    /// Plays a server whose upload service grants each request a slot at `link`.
-    private static func grantUploads(to link: String, on transport: MockTransport) async {
-        await transport.autoReply { stanza in
-            guard let id = stanza.firstMatch(of: /\sid=["']([^"']+)["']/)?.output.1,
-                  let to = stanza.firstMatch(of: /\sto=["']([^"']+)["']/)?.output.1 else { return nil }
-            let body: String? = if stanza.contains("disco#items") {
-                "<query xmlns='http://jabber.org/protocol/disco#items'><item jid='upload.example.com'/></query>"
-            } else if stanza.contains("disco#info"), to == "upload.example.com" {
-                "<query xmlns='http://jabber.org/protocol/disco#info'><feature var='urn:xmpp:http:upload:0'/></query>"
-            } else if stanza.contains("urn:xmpp:http:upload:0") {
-                "<slot xmlns='urn:xmpp:http:upload:0'><put url='\(link)'/><get url='\(link)'/></slot>"
-            } else {
-                nil
-            }
-            return body.map { "<iq type='result' id='\(id)' from='\(to)'>\($0)</iq>" }
-        }
-    }
-
     @Test func `a queued file gets a waiting row that carries what its bubble shows`() async throws {
         let service = FileTransferService()
         let accountID = UUID()
@@ -144,6 +126,59 @@ struct FileTransferServiceUploadTests {
         }
     }
 
+    /// The upload and the retry ask for no slot, and the retry hands its reason to the caller.
+    @Test func `a file is not uploaded while its message would wait for a decision about a device`() async throws {
+        let bob = UndecidedSendHarness.bob
+        let harness = try await UndecidedSendHarness.connect(devices: [bob: [1, 2]], levels: [bob: [1: .trusted]])
+        await harness.server.transport.grantUploads(to: "https://upload.example.com/photo.png")
+        let service = harness.environment.fileTransferService
+        try await Self.withFile { fileURL in
+            let id = try service.queueUpload(url: fileURL, in: harness.chat(), accountID: harness.accountID)
+
+            let error = await #expect(throws: ChatService.ChatServiceError.self) { try await service.runUpload(id: id) }
+            #expect(try harness.refusal(#require(error)) == "decide about bob/2")
+            #expect(Self.failure(of: id, in: service) == error?.localizedDescription)
+
+            let retryError = try #require(await service.retryUpload(id: id))
+            #expect(try harness.refusal(retryError) == "decide about bob/2")
+            #expect(Self.failure(of: id, in: service) == error?.localizedDescription)
+        }
+        #expect(await harness.slotRequests() == 0)
+        #expect(await harness.sentMessages().isEmpty)
+        await harness.close()
+    }
+
+    @Test func `a device that appears during an upload holds the file's message, and Retry sends the file once it is decided`() async throws {
+        let bob = UndecidedSendHarness.bob
+        let web = try #require(LoopbackHTTPServer(responses: [.init(status: 201, body: [])]))
+        defer { web.stop() }
+        let harness = try await UndecidedSendHarness.connect(devices: [bob: [1]], levels: [bob: [1: .trusted]])
+        await harness.server.transport.grantUploads(to: web.url(path: "photo.png").absoluteString)
+        let service = harness.environment.fileTransferService
+        let module = try #require(await harness.environment.accountService.connectedClient(for: harness.accountID)?.module(ofType: OMEMOModule.self))
+        try await Self.withFile { fileURL in
+            let id = try service.queueUpload(url: fileURL, in: harness.chat(), accountID: harness.accountID)
+            web.hold()
+            let upload = Task { try await service.runUpload(id: id) }
+            try await eventually { !web.requests.isEmpty }
+            try harness.server.setDevices([1, 2], of: bob.description)
+            _ = try await module.fetchListedDevices(of: bob, forceRefresh: true)
+            web.release()
+
+            let error = await #expect(throws: ChatService.ChatServiceError.self) { try await upload.value }
+            #expect(try harness.refusal(#require(error)) == "decide about bob/2")
+            #expect(Self.failure(of: id, in: service) == error?.localizedDescription)
+            #expect(await harness.sentMessages().isEmpty)
+
+            try await harness.environment.omemoService.untrustDevice(accountID: harness.accountID, peerJID: bob.description, deviceID: 2)
+            let retryError = await service.retryUpload(id: id)
+            #expect(retryError == nil)
+        }
+        #expect(await harness.sentMessages().count == 1)
+        #expect(harness.reports.all.map(\.leftOut.people.count) == [0])
+        await harness.close()
+    }
+
     @Test func `Remove takes a failed or waiting upload away`() async throws {
         let service = FileTransferService()
         let accountID = UUID()
@@ -165,7 +200,7 @@ struct FileTransferServiceUploadTests {
         defer { server.stop() }
         let link = server.url(path: "photo.png").absoluteString
         let transport = MockTransport()
-        await Self.grantUploads(to: link, on: transport)
+        await transport.grantUploads(to: link)
         let store = MockPersistenceStore()
         let accountService = makeAccountService(
             store: store, clientFactory: MockXMPPClientFactory(transport: transport, modules: [ChatModule(), HTTPUploadModule()])

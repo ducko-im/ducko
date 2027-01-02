@@ -30,15 +30,24 @@ func handleSendFileREPLCommand(_ arguments: String, context: REPLContext, curren
         return
     }
 
-    do {
-        if directly {
-            try await startDirectTransferFromREPL(filePath: filePath, recipientJID: recipientJID, context: context)
-        } else {
-            let ftContext = FileTransferCLIContext(
-                accountID: context.accountID, environment: context.environment, formatter: context.formatter
-            )
+    guard directly else {
+        let ftContext = FileTransferCLIContext(accountID: context.accountID, environment: context.environment, formatter: context.formatter)
+        await printLines(context.heldSends.run(in: .bare(recipientJID), context: context, send: {
             try await sendFileFromCLI(filePath: filePath, recipientJID: recipientJID, body: nil, context: ftContext)
-        }
+            return []
+        }, repeated: { conversation, _ in
+            // The refused attempt's row makes way for this one's. It is the chat's last upload, since the hold refuses others.
+            let service = context.environment.fileTransferService
+            if let refused = service.activeTransfers.last(where: { $0.isUpload && $0.conversationID == conversation.id }) {
+                service.removeUpload(id: refused.id)
+            }
+            try await sendFileFromCLI(filePath: filePath, recipientJID: recipientJID, in: conversation, body: nil, context: ftContext)
+            return []
+        }))
+        return
+    }
+    do {
+        try await startDirectTransferFromREPL(filePath: filePath, recipientJID: recipientJID, context: context)
     } catch {
         print(context.formatter.formatError(error))
     }

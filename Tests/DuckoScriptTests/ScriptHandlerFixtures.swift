@@ -71,6 +71,9 @@ let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-contact-menu.sh", arguments: [scriptSpecialArgument, "remove"], appleScriptArguments: ["-", scriptSpecialArgument, "remove", "Remove Contact…"], invocations: ["pgrep", "osascript"]),
     HandlerScriptCase(script: "ducko-contact-search.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], response: "REPORT:Matches: 0\n"),
     HandlerScriptCase(script: "ducko-destroy-room.sh", arguments: [scriptSpecialArgument, "delete"], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["pgrep", "ducko-room-settings.sh", "osascript"]),
+    HandlerScriptCase(script: "ducko-device-approval.sh", arguments: ["trust", scriptSpecialArgument, "123"], appleScriptArguments: ["-", "trust-device-\(scriptSpecialArgument)-123", "device-problem-\(scriptSpecialArgument)-123"]),
+    HandlerScriptCase(script: "ducko-device-approval.sh", arguments: ["refuse", "bob@example.com", "123"], appleScriptArguments: ["-", "refuse-device-bob@example.com-123", "device-problem-bob@example.com-123"]),
+    HandlerScriptCase(script: "ducko-device-approval.sh", arguments: ["trust-all"], appleScriptArguments: ["-", "trust-all-devices-button", ""]),
     HandlerScriptCase(script: "ducko-device-trust.sh", arguments: [scriptSpecialArgument, "Not Trusted"], appleScriptArguments: ["-", scriptSpecialArgument, "Not Trusted"]),
     HandlerScriptCase(script: "ducko-drag-tab.sh", arguments: [scriptSpecialArgument, "before", scriptSpecialArgument], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-drag-tab.sh", arguments: [scriptSpecialArgument, "hold-end", "0.5"], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
@@ -180,6 +183,7 @@ let handlerScriptCases: [HandlerScriptCase] = [
     HandlerScriptCase(script: "ducko-toggle-sidebar.sh", arguments: [], appleScriptArguments: []),
     HandlerScriptCase(script: "ducko-reply.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-react.sh", arguments: ["👍", scriptSpecialArgument], appleScriptArguments: ["-", "👍", scriptSpecialArgument], response: "ADDED"),
+    HandlerScriptCase(script: "ducko-retract.sh", arguments: [scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument]),
     HandlerScriptCase(script: "ducko-hover-action.sh", arguments: ["react", scriptSpecialArgument], appleScriptArguments: [], invocations: ["osascript", "swift"], environment: ["DUCKO_PID": "4242"]),
     HandlerScriptCase(script: "ducko-connection-info.sh", arguments: [], appleScriptArguments: ["-", ""], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"]),
     HandlerScriptCase(script: "ducko-connection-info.sh", arguments: ["open", scriptSpecialArgument], appleScriptArguments: ["-", scriptSpecialArgument], invocations: ["ducko-preferences.sh", "ducko-preferences-tab.sh", "osascript"])

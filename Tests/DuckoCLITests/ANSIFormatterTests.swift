@@ -206,6 +206,12 @@ struct ANSIFormatterTests {
         #expect(output.hasPrefix("\u{001B}[2m"))
     }
 
+    @Test(arguments: LiveNoteFixture.allCases)
+    func `live note is dimmed and names its chat`(live: LiveNoteFixture) {
+        let output = formatter.formatLiveNote(live.note, in: live.conversation, accountID: LiveNoteFixture.accountID)
+        #expect(output == "\u{001B}[2m\(live.line)\u{001B}[0m")
+    }
+
     // MARK: - Search
 
     @Test func `search day is bold`() throws {

@@ -22,7 +22,7 @@ struct ChatPreferencesView: View {
                     .help("New conversations will have OMEMO encryption enabled by default.")
                 Toggle("Trust On First Use (TOFU)", isOn: Bindable(omemoPreferences).trustOnFirstUse)
                     .accessibilityIdentifier("tofuToggle")
-                    .help("Automatically trust new devices on first contact. Disable for manual trust decisions only.")
+                    .help("Send encrypted messages to new devices without asking. Otherwise, you decide which devices can read them.")
             }
         }
         .formStyle(.grouped)

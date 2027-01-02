@@ -84,6 +84,7 @@ extension OMEMOService {
                 accountJID: accountJID, peerJID: peer.description, deviceID: deviceID, fingerprint: changedKey.new, trustLevel: .untrusted
             ))
             trustGuard.distrustSaved(peer: peer, deviceID: deviceID, decision: decision)
+            trustDecisionStored(accountID: accountID, peer: peer, deviceID: deviceID, isApproved: false)
             outcome = .keyChanged(previousFingerprint: changedKey.previous, newFingerprint: changedKey.new)
         } else {
             try await storeKnownKey(reset.knownFingerprint, of: deviceID, with: peer, module: module, accountJID: accountJID)
@@ -105,9 +106,10 @@ extension OMEMOService {
         return outcome
     }
 
-    /// Fills the device's trust row with `fingerprint`, the key it is known by, keeping the row's trust level, so the key
-    /// outlasts the sessions a reset deletes. An empty one stores nothing. Throws `conflictingFingerprints` when the row
-    /// names another key, as another process over the same store can have stored, so the reset deletes nothing.
+    /// Fills the device's trust row with `fingerprint`, the key it is known by, so the key outlasts the sessions a reset
+    /// deletes. A row that held no key keeps its trust level unless it is a grant, which becomes undecided. An empty
+    /// fingerprint stores nothing. Throws `conflictingFingerprints` when the row names another key, as another process
+    /// over the same store can have stored, so the reset deletes nothing.
     private func storeKnownKey(
         _ fingerprint: String, of deviceID: UInt32, with peer: BareJID, module: OMEMOModule, accountJID: String
     ) async throws {

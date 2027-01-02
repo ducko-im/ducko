@@ -129,6 +129,39 @@ struct ChatServiceOptOutTests {
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
+    /// Each event is handled in a task of its own, as the app dispatches them.
+    @Test(arguments: [TimelineNote.Kind.encryptionEnabledByContact, .plaintextRequested, .encryptionResumedByContact])
+    func `a burst of the contact's messages reports the one note it stores`(kind: TimelineNote.Kind) async throws {
+        let harness = try await EncryptedSendHarness.connect(encryptionEnabled: kind != .encryptionEnabledByContact)
+        let chat = try await conversation(bob, in: harness)
+        if kind == .encryptionResumedByContact {
+            try await harness.chatService.handleEvent(Self.optOut(), accountID: harness.accountID)
+            try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
+        }
+        let events = try (1 ... 3).map { index in
+            try kind == .plaintextRequested
+                ? Self.optOut(id: "opt-\(index)") : Self.decrypted(from: "\(bob)/phone", id: "m\(index)", body: "hello")
+        }
+        var reported: [TimelineNote] = []
+        var reportedChats: [Conversation] = []
+        harness.chatService.onEncryptionNote = { note, conversation in
+            reported.append(note)
+            reportedChats.append(conversation)
+        }
+
+        await withTaskGroup(of: Void.self) { group in
+            for event in events {
+                group.addTask { await harness.chatService.handleEvent(event, accountID: harness.accountID) }
+            }
+        }
+
+        #expect(reported.map(\.kind) == [kind])
+        #expect(try await reported == notes(in: chat, of: harness).filter { $0.kind == kind })
+        #expect(reportedChats.map(\.id) == [chat.id])
+        #expect(try await reportedChats.map(\.encryptionEnabled) == [conversation(bob, in: harness).encryptionEnabled])
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
     @Test func `a room member's opt-out blocks encrypted room sends`() async throws {
         let harness = try await EncryptedSendHarness.connect()
 
@@ -196,7 +229,7 @@ struct ChatServiceOptOutTests {
         let message = XMPPMessage(element: Self.optOutMessage())
         try await harness.chatService.noteOptOut(
             carriedBy: ReceivedDecryptedMessage(
-                message: message, sender: inRoom ? "bob" : bob.description, sentTime: noted.timestamp, isFromUntrustedDevice: false
+                message: message, sender: inRoom ? "bob" : bob.description, sentTime: noted.timestamp, untrustedDevice: nil
             ),
             in: conversation(inRoom ? room : bob, in: harness), accountID: harness.accountID
         )
@@ -226,7 +259,9 @@ struct ChatServiceOptOutTests {
         let chat = try await conversation(bob, in: harness)
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
 
-        let resumed = try await harness.chatService.noteResumedEncryption(in: conversation(bob, in: harness), accountID: harness.accountID)
+        let resumed = try await harness.chatService.noteResumedEncryption(
+            in: conversation(bob, in: harness), accountID: harness.accountID, messageTime: Date()
+        )
 
         #expect(resumed)
         let stored = try await conversation(bob, in: harness)
@@ -316,7 +351,7 @@ struct ChatServiceOptOutTests {
         content.element.addChild(Self.optOutElement())
 
         await harness.chatService.receiveEncryptedMessage(
-            stanza, content: .decrypted(content, sentTime: nil, isFromUntrustedDevice: false), origin: .carbon(isOutgoing: true, sentTime: Date()),
+            stanza, content: .decrypted(content, sentTime: nil, untrustedDevice: nil), origin: .carbon(isOutgoing: true, sentTime: Date()),
             accountID: harness.accountID
         )
 
@@ -334,7 +369,7 @@ struct ChatServiceOptOutTests {
         }
         try await harness.chatService.loadConversations(for: harness.accountID)
 
-        await harness.chatService.enableEncryptionForContact(in: chat, accountID: harness.accountID)
+        await harness.chatService.enableEncryptionForContact(in: chat, accountID: harness.accountID, messageTime: Date())
 
         #expect(try await !conversation(bob, in: harness).encryptionEnabled)
         #expect(try await notes(in: chat, of: harness).isEmpty)

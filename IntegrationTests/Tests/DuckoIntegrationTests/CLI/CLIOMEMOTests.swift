@@ -53,9 +53,10 @@ extension DuckoIntegrationTests.CLILayer {
                 // Guaranteed, deterministic coverage of the underlying `OMEMOService.trustDevice`/
                 // `untrustDevice` transitions lives in-process in `Protocol/OMEMOTests` (seeded via
                 // `omemoStore`); this block only exercises the CLI command wiring opportunistically.
-                guard let device = Self.parseDeviceLines(output.stdout).first else { return }
+                // A device that publishes no usable key cannot be trusted.
+                guard let device = Self.parseDeviceLines(output.stdout).first(where: { !$0.fingerprint.isEmpty }) else { return }
 
-                let trusted = try await cli.run(["omemo", "trust", bob, device.id])
+                let trusted = try await cli.run(["omemo", "trust", bob, device.id] + device.fingerprint)
                 #expect(trusted.stdout.contains("Trusted device \(device.id)"))
                 let afterTrust = try await cli.run(["omemo", "devices", bob])
                 #expect(Self.parseDeviceLines(afterTrust.stdout).first(where: { $0.id == device.id })?.level == OMEMOTrustLevel.trusted.rawValue)
@@ -76,8 +77,8 @@ extension DuckoIntegrationTests.CLILayer {
                 try await cli.seedAccount(TestCredentials.alice)
                 let bob = TestCredentials.bob.jid
 
-                // A sentinel deviceID guaranteed absent from any real devicelist.
-                let output = try await cli.run(["omemo", "trust", bob, "\(Self.sentinelDeviceID)"])
+                // A sentinel deviceID guaranteed absent from any real devicelist, so its fingerprint can be any.
+                let output = try await cli.run(["omemo", "trust", bob, "\(Self.sentinelDeviceID)", "00000000"])
                 #expect(output.exitCode != 0)
                 #expect(output.stderr.contains("Device \(Self.sentinelDeviceID) not found for \(bob)."))
             }
@@ -169,8 +170,15 @@ extension DuckoIntegrationTests.CLILayer {
             }.filter { $0["type"] == "message" }
         }
 
-        /// Parses `  <id>  <fp>  [<level>]` device lines into their ID and trust level.
-        private static func parseDeviceLines(_ stdout: String) -> [(id: String, level: String)] {
+        private struct DeviceLine {
+            let id: String
+            /// Its groups, or none when no fingerprint is shown.
+            let fingerprint: [String]
+            let level: String
+        }
+
+        /// Parses `  <id>  <fp>  [<level>]` device lines. A fingerprint prints as eight groups of eight hex digits.
+        private static func parseDeviceLines(_ stdout: String) -> [DeviceLine] {
             stdout.split(separator: "\n").compactMap { line in
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 guard let id = trimmed.split(separator: " ").first.map(String.init),
@@ -179,7 +187,8 @@ extension DuckoIntegrationTests.CLILayer {
                       levelStart < levelEnd
                 else { return nil }
                 let level = String(trimmed[trimmed.index(after: levelStart) ..< levelEnd])
-                return (id: id, level: level)
+                let groups = trimmed[..<levelStart].split(separator: " ").dropFirst().map(String.init)
+                return DeviceLine(id: id, fingerprint: groups.count == 8 && groups.allSatisfy { $0.count == 8 } ? groups : [], level: level)
             }
         }
     }

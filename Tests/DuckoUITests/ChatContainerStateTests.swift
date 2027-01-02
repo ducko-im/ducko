@@ -294,6 +294,30 @@ struct ChatContainerStateTests {
         #expect(!stateA.isShowingFileImporter)
     }
 
+    /// What takes a tab out of view while its fingerprint sheet is up, as a link or a notification can.
+    enum SheetEnd: CaseIterable {
+        case otherTabSelected, windowClosed, tabClosed
+    }
+
+    @Test(arguments: SheetEnd.allCases)
+    func `a tab that goes out of view closes its fingerprint sheet`(_ end: SheetEnd) async throws {
+        let fixture = try await Self.makeFixture()
+        let container = fixture.container
+        let id = fixture.accountID
+        container.isWindowOpen = true
+        container.open("a@example.com", accountID: id)
+        let state = try #require(container.selectedState)
+        state.isShowingDeviceFingerprints = true
+
+        switch end {
+        case .otherTabSelected: container.open("b@example.com", accountID: id)
+        case .windowClosed: container.isWindowOpen = false
+        case .tabClosed: container.close(key("a@example.com", id))
+        }
+
+        #expect(!state.isShowingDeviceFingerprints)
+    }
+
     @Test func `a background tab finishing its load leaves the selected tab active`() async throws {
         let fixture = try await Self.makeFixture()
         let container = fixture.container

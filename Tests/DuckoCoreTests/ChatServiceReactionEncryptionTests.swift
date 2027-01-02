@@ -410,7 +410,7 @@ struct ChatServiceReactionEncryptionTests {
         let sender = try #require(decrypted.from)
         await chatService.receiveEncryptedMessage(
             makeEncryptedStanza(from: sender, id: "x1", type: inRoom ? .groupchat : .chat),
-            content: .decrypted(decrypted, sentTime: nil, isFromUntrustedDevice: false), origin: .live,
+            content: .decrypted(decrypted, sentTime: nil, untrustedDevice: nil), origin: .live,
             roomAuthor: inRoom ? RoomAuthorIdentity(roomSupportsOccupantIDs: false, realJID: account) : nil, accountID: bobsAccount.id
         )
 
@@ -489,7 +489,7 @@ private extension EncryptedSendHarness {
         ))
         guard !savesRow else { return }
         await omemoStore.setFailing(.saveTrust)
-        await omemoStore.setFailing(.markTrust)
+        await omemoStore.setFailing(.markUntrusted)
         await #expect(throws: (any Error).self) {
             try await omemoService.untrustDevice(accountID: accountID, peerJID: owner.description, deviceID: deviceID)
         }

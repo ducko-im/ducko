@@ -24,7 +24,8 @@ struct ChatServiceArrivalOrderTests {
 
     init() async throws {
         self.environment = AppEnvironment(
-            store: store, transcripts: transcripts, credentialStore: NullCredentialStore(), omemoStore: omemoStore
+            store: store, transcripts: transcripts, credentialStore: NullCredentialStore(), omemoStore: omemoStore,
+            trustOnFirstUse: { true }
         )
         self.accountID = try await environment.accountService.createAccount(jidString: testJIDString)
         environment.chatService.featureSource = FixedFeatureSource.archiving(roomFeatures: [XMPPNamespaces.occupantID])

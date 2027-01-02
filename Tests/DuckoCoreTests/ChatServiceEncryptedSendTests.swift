@@ -430,6 +430,7 @@ func parsed(_ xml: String) throws -> DuckoXMPP.XMLElement {
 /// - `newDevice`: the account has no device yet, and its setup's read of the account's list is held until the test
 ///   releases or fails it.
 /// - `holdsSetupRead`: that read is held the same way for device 100.
+/// - `trustOnFirstUse`: whether undecided devices count as approved.
 @MainActor
 struct EncryptedSendHarness {
     let transport: MockTransport
@@ -454,7 +455,7 @@ struct EncryptedSendHarness {
         contactDevices: [UInt32] = [200], deviceLists: [BareJID: [UInt32]] = [:], legacyDeviceLists: [BareJID: [UInt32]] = [:],
         missingLegacyBundles: Set<UInt32> = [], legacyBundlesWithoutPreKeys: Set<UInt32> = [], legacySharesBobsKey: Bool = false,
         failingContactList: OMEMOWireFormat? = nil,
-        newDevice: Bool = false, holdsSetupRead: Bool = false
+        newDevice: Bool = false, holdsSetupRead: Bool = false, trustOnFirstUse: Bool = true
     ) async throws -> EncryptedSendHarness {
         let store = MockPersistenceStore()
         let transport = MockTransport()
@@ -488,7 +489,7 @@ struct EncryptedSendHarness {
         chatService.featureSource = archiving
             ? FixedFeatureSource.archiving(roomFeatures: [XMPPNamespaces.mucNonAnonymous])
             : FixedFeatureSource(roomFeatures: [XMPPNamespaces.mucNonAnonymous])
-        let (omemoService, omemoStore) = makeOMEMOService(accountService: accountService, chatService: chatService)
+        let (omemoService, omemoStore) = makeOMEMOService(for: omemoModule, accountService: accountService, chatService: chatService, trustOnFirstUse: trustOnFirstUse)
 
         let connectTask = Task { @MainActor in
             try await accountService.createAndConnect(jidString: testJIDString, password: "secret", host: "example.com", port: 5222)
@@ -580,16 +581,19 @@ struct EncryptedSendHarness {
     }
 
     /// An OMEMO service wired to the account and chat services, which takes in the account's setup events in order but
-    /// handles no other events.
-    private static func makeOMEMOService(accountService: AccountService, chatService: ChatService) -> (OMEMOService, MockOMEMOStore) {
+    /// handles no other events. `module` checks sessions against its trust guard, as a module the service builds does.
+    private static func makeOMEMOService(
+        for module: OMEMOModule, accountService: AccountService, chatService: ChatService, trustOnFirstUse: Bool
+    ) -> (OMEMOService, MockOMEMOStore) {
         let omemoStore = MockOMEMOStore()
-        let omemoService = OMEMOService(omemoStore: omemoStore)
+        let omemoService = OMEMOService(omemoStore: omemoStore, trustOnFirstUse: { trustOnFirstUse })
         omemoService.setAccountService(accountService)
         omemoService.setChatService(chatService)
         chatService.setOMEMOService(omemoService)
         accountService.onEvent = { [weak omemoService] event, accountID in
             omemoService?.receiveSetupEvent(event, accountID: accountID)
         }
+        module.configureTrustGuard(omemoService.trustGuard(forAccountJID: testJIDString))
         return (omemoService, omemoStore)
     }
 

@@ -6,22 +6,17 @@ struct MessageInputView: View {
     @Bindable var windowState: ChatWindowState
     /// Lets the chat window find the field.
     let reference: MessageFieldReference
-    @State private var isSending = false
-
-    private var trimmedText: String {
-        windowState.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var canSend: Bool {
-        (!trimmedText.isEmpty || !windowState.pendingAttachments.isEmpty) && !isSending && !windowState.blocksRoomSend
-    }
 
     var body: some View {
-        let canSend = canSend
+        let canSend = windowState.canSubmit
         VStack(spacing: 0) {
             SendErrorBanner(windowState: windowState)
 
             PlaintextRequestBanner(windowState: windowState)
+
+            DeviceApprovalBar(windowState: windowState)
+
+            LeftOutMembersBar(windowState: windowState)
 
             ReplyComposeBar(windowState: windowState)
 
@@ -87,12 +82,7 @@ struct MessageInputView: View {
     }
 
     private func sendMessage() {
-        guard canSend else { return }
-        isSending = true
-        let submission = windowState.submit(trimmedText)
-        Task {
-            await submission.value
-            isSending = false
-        }
+        guard windowState.canSubmit else { return }
+        windowState.submit(windowState.trimmedDraft)
     }
 }

@@ -30,8 +30,17 @@ struct ThrowawayProfile {
 
     /// The store the CLI reads its accounts and conversations from.
     func makeStore() throws -> SwiftDataPersistenceStore {
+        try SwiftDataPersistenceStore(modelContainer: makeContainer())
+    }
+
+    /// The store the CLI reads the decisions about devices from.
+    func makeOMEMOStore() throws -> SwiftDataOMEMOStore {
+        try SwiftDataOMEMOStore(modelContainer: makeContainer())
+    }
+
+    private func makeContainer() throws -> ModelContainer {
         let configuration = ModelConfiguration(url: directory.appending(path: "default.store"))
-        return try SwiftDataPersistenceStore(modelContainer: ModelContainer(for: ModelContainerFactory.schema, configurations: [configuration]))
+        return try ModelContainer(for: ModelContainerFactory.schema, configurations: [configuration])
     }
 
     /// Runs the built CLI in this profile with `input` on its standard input and waits for it to end. A run still

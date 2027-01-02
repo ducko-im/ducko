@@ -44,11 +44,11 @@ extension ChatService {
     /// room or a room's private chat. `delayedTime` is the time a trusted delay on a live message names. It is nil for one
     /// that arrived just now, as a carbon does.
     ///
-    /// `isDecrypted` tells that `message` is what an encrypted one decrypted to, and `isFromUntrustedDevice` that this one
-    /// came from a device the user has not trusted for encryption. `facts` is what the session told as it arrived.
+    /// `isDecrypted` tells that `message` is what an encrypted one decrypted to, and `untrustedDevice` is the device that
+    /// sent it, when the user has not trusted that for encryption. `facts` is what the session told as it arrived.
     func applyAmendment(
         carriedBy message: XMPPMessage, chatWith peer: JID, sentAt sentTime: Date, delayedTime: Date? = nil,
-        roomAuthor: RoomAuthorIdentity? = nil, isDecrypted: Bool, isFromUntrustedDevice: Bool = false, facts: SessionFacts
+        roomAuthor: RoomAuthorIdentity? = nil, isDecrypted: Bool, untrustedDevice: OMEMOSenderDevice? = nil, facts: SessionFacts
     ) async -> Bool {
         let accountID = facts.accountID
         guard message.carriesAmendment else { return false }
@@ -56,12 +56,12 @@ extension ChatService {
         guard let conversation = await amendedConversation(chatWith: peer, messageType: messageType, accountID: accountID),
               let amendment = MessageAmendment(
                   message, timestamp: sentTime, delayedTime: delayedTime, roomAuthor: roomAuthor, in: conversation, isDecrypted: isDecrypted,
-                  isFromUntrustedDevice: isFromUntrustedDevice
+                  untrustedDevice: untrustedDevice
               ),
               case .applied = await apply(amendment, in: conversation, facts: facts)
         else { return true }
         if isDecrypted {
-            onDecryptedAmendment?(amendment.event(messageType: messageType), isFromUntrustedDevice, accountID)
+            onDecryptedAmendment?(amendment.event(messageType: messageType), untrustedDevice != nil, accountID)
         }
         return true
     }
@@ -108,7 +108,7 @@ extension ChatService {
                     body: filtered.body, htmlBody: filtered.htmlBody, replyFallbackRange: replyFallbackRange,
                     replyToID: amendment.isDecrypted ? metadata.replyToID : nil, replyToJID: amendment.isDecrypted ? metadata.replyToJID : nil,
                     attachments: amendment.isDecrypted ? metadata.attachments : nil,
-                    isEncrypted: amendment.isDecrypted ? true : nil, isFromUntrustedDevice: amendment.isFromUntrustedDevice ? true : nil
+                    isEncrypted: amendment.isDecrypted ? true : nil, untrustedDevice: amendment.untrustedDevice
                 ),
                 of: original, arrivedJustNow: amendment.delayedTime == nil, in: conversation.id
             )
@@ -166,7 +166,7 @@ extension ChatService {
             let isStored = try await storeRetraction(
                 TranscriptAmendment(
                     action: .retract, targetMessageID: original.id, targetStanzaID: original.stanzaID, timestamp: amendment.timestamp,
-                    isFromUntrustedDevice: amendment.isFromUntrustedDevice ? true : nil
+                    untrustedDevice: amendment.untrustedDevice
                 ),
                 of: original, in: conversation.id, accountID: accountID, publishesCount: publishesCount
             )

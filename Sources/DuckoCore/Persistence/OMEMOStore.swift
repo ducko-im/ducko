@@ -127,37 +127,24 @@ public enum OMEMOTrustLevel: String, Sendable, Codable {
         self == .trusted || self == .verified
     }
 
-    /// The level a device is treated as: an undecided one counts as trusted while Trust On First Use is on.
-    public func effective(trustOnFirstUse: Bool) -> OMEMOTrustLevel {
-        self == .undecided && trustOnFirstUse ? .trusted : self
-    }
-
-    /// Whether this trust level allows encrypting, respecting the TOFU preference.
+    /// Whether this trust level allows encrypting. An undecided device counts as trusted while Trust On First Use is on.
     public func isTrustedForEncryption(trustOnFirstUse: Bool) -> Bool {
-        effective(trustOnFirstUse: trustOnFirstUse).isTrustedForEncryption
+        isTrustedForEncryption || (self == .undecided && trustOnFirstUse)
     }
 }
 
-/// Why a store refused a trust write.
-public enum OMEMOStoreError: Error {
-    /// The device's duplicate rows would name different fingerprints, so a grant would certify a key nobody compared.
-    case conflictingFingerprints
-}
-
-public extension OMEMOTrust {
-    /// Whether one device's rows name different keys, whatever form each names its key in. An empty fingerprint names
-    /// no key, and one with no Curve25519 form conflicts with any other.
-    static func fingerprintsConflict(_ fingerprints: some Sequence<String>) -> Bool {
-        let named = fingerprints.filter { !$0.isEmpty }
-        guard let first = named.first else { return false }
-        return named.dropFirst().contains { !OMEMOFingerprint.matches(first, $0) }
+extension OMEMOTrust {
+    /// The level the row counts as. A grant that names no key counts as no decision, since nobody saw one.
+    var decidedLevel: OMEMOTrustLevel {
+        trustLevel.isTrustedForEncryption && fingerprint.isEmpty ? .undecided : trustLevel
     }
 }
 
 public extension [OMEMOTrust] {
     /// One row per device. The app and the CLI each write the store through their own container, so two can each create
     /// a row for one device. Duplicates combine so that no decision weakens: untrusted when any row is, or when rows
-    /// name different fingerprints, else the strongest grant with the one fingerprint any of them holds.
+    /// name different fingerprints, else the strongest grant with the one fingerprint any of them holds. A grant without a
+    /// fingerprint counts as undecided.
     func collapsingDuplicateDevices() -> [OMEMOTrust] {
         var order: [OMEMOTrust.Device] = []
         var rowsByDevice: [OMEMOTrust.Device: [OMEMOTrust]] = [:]
@@ -189,13 +176,21 @@ private extension OMEMOTrust {
         Device(accountJID: accountJID, peerJID: peerJID, deviceID: deviceID)
     }
 
+    /// Whether one device's rows name different keys, whatever form each names its key in. An empty fingerprint names
+    /// no key, and one with no Curve25519 form conflicts with any other.
+    static func fingerprintsConflict(_ fingerprints: some Sequence<String>) -> Bool {
+        let named = fingerprints.filter { !$0.isEmpty }
+        guard let first = named.first else { return false }
+        return named.dropFirst().contains { !OMEMOFingerprint.matches(first, $0) }
+    }
+
     /// `rows` are one device's, at least one.
     init(collapsing rows: [OMEMOTrust]) {
         let isConflicting = OMEMOTrust.fingerprintsConflict(rows.map(\.fingerprint))
         let level: OMEMOTrustLevel = if isConflicting || rows.contains(where: { $0.trustLevel == .untrusted }) {
             .untrusted
         } else {
-            rows.map(\.trustLevel).max { $0.grantRank < $1.grantRank } ?? .undecided
+            rows.map(\.decidedLevel).max { $0.grantRank < $1.grantRank } ?? .undecided
         }
         self.init(
             accountJID: rows[0].accountJID, peerJID: rows[0].peerJID, deviceID: rows[0].deviceID,
@@ -250,12 +245,12 @@ public protocol OMEMOStore: Sendable {
 
     func saveTrust(_ trust: OMEMOTrust) async throws
     func insertTrustIfAbsent(_ trust: OMEMOTrust) async throws
-    /// Sets the device's trust level, keeping the fingerprint a row holds. An empty or missing fingerprint becomes
-    /// `fallbackFingerprint`, and a missing row is created. Any level but untrusted throws `conflictingFingerprints`,
-    /// writing nothing, when the device's rows would then hold different fingerprints.
-    func markTrust(_ level: OMEMOTrustLevel, accountJID: String, peerJID: String, deviceID: UInt32, fallbackFingerprint: String) async throws
-    /// Fills the fingerprint of a row that has none, keeping its trust level, or creates an undecided row. Returns the
-    /// stored fingerprint when it differs from `fingerprint`, which stays as it was.
+    /// Marks the device untrusted, keeping the fingerprint a row holds. An empty or missing fingerprint becomes
+    /// `fallbackFingerprint`, and a missing row is created.
+    func markUntrusted(accountJID: String, peerJID: String, deviceID: UInt32, fallbackFingerprint: String) async throws
+    /// Fills the fingerprint of a row that has none, or creates an undecided row. A row that refuses the device keeps its
+    /// level, and one that grants it becomes undecided, since the user never saw this key. Returns the stored fingerprint
+    /// when it differs from `fingerprint`, which stays as it was.
     func fillTrustFingerprint(accountJID: String, peerJID: String, deviceID: UInt32, fingerprint: String) async throws -> String?
     /// Collapses duplicate rows of a device (`collapsingDuplicateDevices`).
     func loadAllDevices(for peerJID: String, accountJID: String) async throws -> [OMEMOTrust]

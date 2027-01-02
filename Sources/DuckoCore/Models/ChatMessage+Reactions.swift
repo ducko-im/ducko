@@ -27,6 +27,11 @@ public extension ChatMessage {
             uses[key].map { ShownReaction(id: key, emoji: ReactionEmoji.displayForm(of: $0.emoji), people: $0.people) }
         }
     }
+
+    /// Whether the user has `emoji`, in any of its spellings, on this message.
+    func hasOwnReaction(_ emoji: String) -> Bool {
+        ownReaction?.has(emoji) == true
+    }
 }
 
 extension ChatMessage {
@@ -52,6 +57,12 @@ extension ChatMessage {
     mutating func removeReactions() {
         reactions = []
         reactionOrder = ReactionOrder()
+    }
+}
+
+extension MessageReaction {
+    func has(_ emoji: String) -> Bool {
+        emojis.contains { ReactionEmoji.key(of: $0) == ReactionEmoji.key(of: emoji) }
     }
 }
 

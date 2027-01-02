@@ -228,20 +228,16 @@ public actor SwiftDataOMEMOStore: OMEMOStore {
         }
     }
 
-    public func markTrust(_ level: OMEMOTrustLevel, accountJID: String, peerJID: String, deviceID: UInt32, fallbackFingerprint: String) throws {
+    public func markUntrusted(accountJID: String, peerJID: String, deviceID: UInt32, fallbackFingerprint: String) throws {
         try write {
             let existing = try trustRecords(accountJID: accountJID, peerJID: peerJID, deviceID: deviceID)
             guard !existing.isEmpty else {
                 return insertTrustRecord(OMEMOTrust(
-                    accountJID: accountJID, peerJID: peerJID, deviceID: deviceID, fingerprint: fallbackFingerprint, trustLevel: level
+                    accountJID: accountJID, peerJID: peerJID, deviceID: deviceID, fingerprint: fallbackFingerprint, trustLevel: .untrusted
                 ))
             }
-            let written = existing.map { $0.fingerprint.isEmpty ? fallbackFingerprint : $0.fingerprint }
-            guard level == .untrusted || !OMEMOTrust.fingerprintsConflict(written) else {
-                throw OMEMOStoreError.conflictingFingerprints
-            }
             for record in existing {
-                record.trustLevel = level.rawValue
+                record.trustLevel = OMEMOTrustLevel.untrusted.rawValue
                 if record.fingerprint.isEmpty {
                     record.fingerprint = fallbackFingerprint
                 }
@@ -261,6 +257,9 @@ public actor SwiftDataOMEMOStore: OMEMOStore {
             for record in existing {
                 if record.fingerprint.isEmpty {
                     record.fingerprint = fingerprint
+                    if record.trustLevel != OMEMOTrustLevel.untrusted.rawValue {
+                        record.trustLevel = OMEMOTrustLevel.undecided.rawValue
+                    }
                 } else if !OMEMOFingerprint.matches(record.fingerprint, fingerprint) {
                     differing = record.fingerprint
                 }

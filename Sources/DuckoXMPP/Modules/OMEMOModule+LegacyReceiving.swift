@@ -43,7 +43,8 @@ extension OMEMOModule {
         }
         let body = try decryptLegacyPayload(of: parsed, keyMaterial: transport.keyMaterial)
         return DecryptionResult(
-            content: body.map { .legacyBody($0) }, senderDeviceID: parsed.sid, needsEmptyReply: transport.needsEmptyReply, delivery: delivery
+            content: body.map { .legacyBody($0) }, senderDeviceID: parsed.sid, senderFingerprint: transport.senderFingerprint,
+            needsEmptyReply: transport.needsEmptyReply, delivery: delivery
         )
     }
 

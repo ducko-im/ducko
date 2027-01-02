@@ -6,9 +6,12 @@ private let log = Logger(label: "im.ducko.xmpp.omemo")
 /// Reading OMEMO messages (XEP-0384) and their Stanza Content Encryption envelopes (XEP-0420).
 extension OMEMOModule {
     /// The key a message's `<key>` element carried, and whether its sender is owed an empty message: one that confirms
-    /// a session a key exchange built, or a heartbeat.
+    /// a session a key exchange built, or a heartbeat. `senderFingerprint` is the stored fingerprint of the key of the
+    /// session it was decrypted with, read together with the decryption, since a reset can replace the session right after.
+    /// Empty when that key could not be read.
     struct KeyTransport {
         let keyMaterial: [UInt8]
+        let senderFingerprint: String
         let needsEmptyReply: Bool
     }
 
@@ -24,6 +27,8 @@ extension OMEMOModule {
         /// Nil for a message that carries only key material.
         let content: DecryptedContent?
         let senderDeviceID: UInt32
+        /// As in `KeyTransport`.
+        let senderFingerprint: String
         let needsEmptyReply: Bool
         /// Remembered once the message is shown, so a copy that arrives again is a replay.
         let delivery: ReadDelivery
@@ -150,7 +155,8 @@ extension OMEMOModule {
                 return nil
             }
             return .decrypted(OMEMODecryptedMessage(
-                message: rebuiltLegacyMessage(message, body: body), sentTime: nil, senderJID: sender, senderDeviceID: result.senderDeviceID
+                message: rebuiltLegacyMessage(message, body: body), sentTime: nil, senderJID: sender, senderDeviceID: result.senderDeviceID,
+                senderFingerprint: result.senderFingerprint
             ))
         }
         // XEP-0384 requires the envelope of a message sent through a room, as a room message or a room's private
@@ -163,7 +169,7 @@ extension OMEMOModule {
         recordReadDelivery(result.delivery)
         return .decrypted(OMEMODecryptedMessage(
             message: rebuiltMessage(message, content: envelope.content), sentTime: envelope.time, senderJID: sender,
-            senderDeviceID: result.senderDeviceID
+            senderDeviceID: result.senderDeviceID, senderFingerprint: result.senderFingerprint
         ))
     }
 
@@ -315,7 +321,8 @@ extension OMEMOModule {
         }
         let envelope = try decryptPayload(encrypted, keyMaterial: transport.keyMaterial)
         return DecryptionResult(
-            content: envelope.map { .envelope($0) }, senderDeviceID: header.sid, needsEmptyReply: transport.needsEmptyReply, delivery: delivery
+            content: envelope.map { .envelope($0) }, senderDeviceID: header.sid, senderFingerprint: transport.senderFingerprint,
+            needsEmptyReply: transport.needsEmptyReply, delivery: delivery
         )
     }
 
@@ -427,7 +434,7 @@ extension OMEMOModule {
             identityKey: header.identityKey, consumedPreKeyID: preKey.keyID
         ))
         // A new session is confirmed with an empty message (XEP-0384).
-        return KeyTransport(keyMaterial: keyMaterial, needsEmptyReply: true)
+        return KeyTransport(keyMaterial: keyMaterial, senderFingerprint: session.peerFingerprint ?? "", needsEmptyReply: true)
     }
 
     /// Installs a session `keyExchange` built, replacing any earlier one with that device in its version and leaving the
@@ -479,14 +486,15 @@ extension OMEMOModule {
             guard var session = state.sessions[sessionKey] else {
                 throw OMEMOModuleError.noSession
             }
-            guard state.trustGuard.admitsDecryption(from: sessionKey.device, fingerprint: session.peerFingerprint) else {
+            let fingerprint = session.peerFingerprint
+            guard state.trustGuard.admitsDecryption(from: sessionKey.device, fingerprint: fingerprint) else {
                 throw OMEMOModuleError.changedIdentityKey
             }
             let keyMaterial = try session.decrypt(message)
             state.sessions[sessionKey] = session
             let isHeartbeatDue = message.messageNumber >= Self.heartbeatThreshold && message.dhPublicKey == session.ratchet.dhRecvPublicKey
                 && state.heartbeatChains[sessionKey.version, default: []].insert(message.dhPublicKey).inserted
-            return KeyTransport(keyMaterial: keyMaterial, needsEmptyReply: isHeartbeatDue)
+            return KeyTransport(keyMaterial: keyMaterial, senderFingerprint: fingerprint ?? "", needsEmptyReply: isHeartbeatDue)
         }
     }
 

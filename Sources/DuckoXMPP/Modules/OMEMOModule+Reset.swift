@@ -42,6 +42,11 @@ package extension OMEMOModule {
         state.withLock { $0.ownIdentity?.deviceID.value }
     }
 
+    /// This device's id and the stored fingerprint of its identity key, or nil while the module has no identity.
+    var ownDevice: (deviceID: UInt32, fingerprint: String)? {
+        state.withLock { $0.ownIdentity }.map { ($0.deviceID.value, omemoFingerprint(of: $0.identityKeyPair.publicKeyBytes, format: .omemo2)) }
+    }
+
     /// Exports the session in `version` with `jid`'s device `deviceID`, reading under one lock whether the module still
     /// has its identity, so a session the disconnect dropped never reads as one the module holds none in. Throws
     /// `notSetUp` once the identity is gone.
@@ -94,7 +99,7 @@ package extension OMEMOModule {
     }
 
     /// A version's bundle fetched for a reset, the stored fingerprint of its key, and whether its signed pre-key
-    /// signature verifies, which a bundle that copies another device's identity key cannot make it do.
+    /// signature verifies.
     private struct ResetCandidate {
         let version: OMEMOWireFormat
         let bundle: OMEMOBundle
@@ -105,9 +110,7 @@ package extension OMEMOModule {
             self.version = version
             self.bundle = bundle
             self.fingerprint = omemoFingerprint(of: bundle.identityKey, format: version)
-            self.isSigned = (try? OMEMOX3DH.verifySignedPreKey(
-                signedPreKeyPublic: bundle.signedPreKey, signature: bundle.signedPreKeySignature, identityKey: bundle.identityKey, format: version
-            )) == true
+            self.isSigned = bundle.isSigned(format: version)
         }
     }
 
@@ -148,8 +151,11 @@ package extension OMEMOModule {
             return (rebuilding, reset)
         }
     }
+}
 
-    private static func meansNoBundle(_ error: any Error) -> Bool {
+extension OMEMOModule {
+    /// Whether a bundle fetch failed with `error` because the device publishes no bundle, or none that can be parsed.
+    static func meansNoBundle(_ error: any Error) -> Bool {
         switch error {
         case OMEMOModuleError.bundleNotFound: true
         case let stanzaError as XMPPStanzaError: stanzaError.condition == .itemNotFound

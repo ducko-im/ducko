@@ -16,12 +16,15 @@ public struct OMEMODecryptedMessage: Sendable {
     /// Whose session read the message: the sender's address, or a room occupant's real one.
     public let senderJID: BareJID
     public let senderDeviceID: UInt32
+    /// The stored fingerprint of the key the message was decrypted with. Empty when that could not be read.
+    public let senderFingerprint: String
 
-    public init(message: XMPPMessage, sentTime: String?, senderJID: BareJID, senderDeviceID: UInt32) {
+    public init(message: XMPPMessage, sentTime: String?, senderJID: BareJID, senderDeviceID: UInt32, senderFingerprint: String = "") {
         self.message = message
         self.sentTime = sentTime
         self.senderJID = senderJID
         self.senderDeviceID = senderDeviceID
+        self.senderFingerprint = senderFingerprint
     }
 }
 

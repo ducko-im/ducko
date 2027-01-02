@@ -9,7 +9,7 @@ import Testing
 @MainActor
 struct ReactREPLTests {
     private static func react(_ arguments: String, context: REPLContext) async throws -> [String: String] {
-        let line = await reactREPLLine(arguments, context: context)
+        let line = try #require(await reactREPLLines(arguments, context: context).first)
         return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: String])
     }
 

@@ -51,8 +51,16 @@ struct PlainFormatter: CLIFormatter {
         formatMessage(namingRoomSender(of: message, in: conversation))
     }
 
+    func formatLiveNote(_ note: TimelineNote, in conversation: Conversation, accountID: UUID) -> String {
+        formatNote(namingRoomSubject(of: note, in: conversation), contactName: conversation.chatAddress.description)
+    }
+
     func formatUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
         unconfirmedSendLine(message, in: conversation)
+    }
+
+    func formatDevicesLeftOut(_ leftOut: LeftOutDevices, in conversation: Conversation, suggestsTrusting: Bool, accountID: UUID) -> String {
+        devicesLeftOutLine(leftOut, suggestsTrusting: suggestsTrusting)
     }
 
     func formatNote(_ note: TimelineNote, contactName: String) -> String {
@@ -555,8 +563,8 @@ struct PlainFormatter: CLIFormatter {
         "  \(device.deviceID)  \(omemoFingerprintText(device))  [\(device.trustLevel.rawValue)]\(omemoVersionsSuffix(device.versions))"
     }
 
-    func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel) -> String {
-        omemoTrustChangeText(jid: jid, deviceID: deviceID, trustLevel: trustLevel)
+    func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel, fingerprint: String?) -> String {
+        omemoTrustChangeText(jid: jid, deviceID: deviceID, trustLevel: trustLevel, fingerprint: fingerprint)
     }
 
     func formatOMEMOSessionReset(_ report: OMEMOSessionResetReport) -> String {

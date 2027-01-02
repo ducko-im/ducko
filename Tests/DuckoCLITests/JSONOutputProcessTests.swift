@@ -158,7 +158,7 @@ struct JSONOutputProcessTests {
             #expect(records.contains { $0["action"] == "unregister_account" && $0["result"] == "cancelled" }, Comment(rawValue: run.output))
             let errors = records.filter { $0["type"] == "error" }.map { $0["message"] ?? "" }
             #expect(errors == [
-                "Usage: /pref chatstates on|off", "Unknown preference: bogus. Available: chatstates, markers",
+                "Usage: /pref chatstates on|off", "Unknown preference: bogus. Available: chatstates, markers, tofu",
                 "Unknown command: /bogus. Type 'help' for commands.", "Usage: send <jid> <message>", "Usage: /reply <jid> <message>",
                 "No conversation target. Use: /sendfile [jid] <path>", "Usage: /senddirect <jid> <path>"
             ], Comment(rawValue: run.output))

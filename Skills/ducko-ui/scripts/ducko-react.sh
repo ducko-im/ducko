@@ -2,6 +2,8 @@
 # Right-click a message in the active chat window, select React… and pick an emoji, which adds the user's reaction or
 # removes the one they have there. Succeeds once the message shows the change, for which it opens the list behind "+N"
 # when the emoji is not among the chips shown.
+# In an encrypted chat where nobody has a trusted device, the reaction waits for the user's decisions about devices, which
+# ducko-device-approval.sh makes, and the script fails.
 # Usage: ducko-react.sh EMOJI [TEXT]
 #   EMOJI:      one of the emoji the picker offers, spelled as it draws in color (❤️ rather than ❤)
 #   No TEXT:    reacts to the last message
@@ -107,6 +109,7 @@ on run argv
                 if (current date) > changeDeadline then exit repeat
             end repeat
             if opensList and frontmost then key code 53
+            if outcome starts with "ERROR" and (my findByAttr(chatWin, "AXIdentifier", "device-approval-bar", 0, 30)) is not missing value then return "ERROR: the reaction waits for decisions about devices, which ducko-device-approval.sh makes"
             return outcome
         end tell
     end tell

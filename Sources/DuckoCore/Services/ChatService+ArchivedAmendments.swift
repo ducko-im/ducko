@@ -29,9 +29,9 @@ struct MessageAmendment {
     let delayedTime: Date?
     /// Whether it came inside an encrypted message.
     let isDecrypted: Bool
-    /// Whether that message came from a device the user has not trusted for encryption, which marks the message it
+    /// The device that sent that message, when the user has not trusted it for encryption, which marks the message it
     /// changes.
-    let isFromUntrustedDevice: Bool
+    let untrustedDevice: OMEMOSenderDevice?
 
     var sender: AmendmentSender {
         AmendmentSender(from: from, roomAuthor: roomAuthor)
@@ -50,7 +50,7 @@ struct MessageAmendment {
     /// Returns nil when `message` names no message to change, and for a moderation that does not come from the room itself.
     init?(
         _ message: XMPPMessage, timestamp: Date, delayedTime: Date? = nil, roomAuthor: RoomAuthorIdentity?, in conversation: Conversation, isDecrypted: Bool,
-        isFromUntrustedDevice: Bool = false
+        untrustedDevice: OMEMOSenderDevice? = nil
     ) {
         guard let from = message.from else { return nil }
         if let retract = message.element.child(named: "retract", namespace: XMPPNamespaces.messageRetract) {
@@ -79,7 +79,7 @@ struct MessageAmendment {
         self.timestamp = timestamp
         self.delayedTime = delayedTime
         self.isDecrypted = isDecrypted
-        self.isFromUntrustedDevice = isFromUntrustedDevice
+        self.untrustedDevice = untrustedDevice
     }
 
     /// The event a live amendment of `messageType` comes in, for consumers that show those. A correction's text has the

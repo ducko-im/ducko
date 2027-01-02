@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Orange warning banner with a message, an optional trailing control, and a dismiss button.
-struct DismissibleBanner<Accessory: View>: View {
+/// Orange warning banner with a message, an optional trailing control, a dismiss button, and optional details below the
+/// message.
+struct DismissibleBanner<Accessory: View, Details: View>: View {
     let message: String
     let symbol: String
     let alignment: VerticalAlignment
@@ -9,6 +10,7 @@ struct DismissibleBanner<Accessory: View>: View {
     let dismissalShortcut: KeyboardShortcut?
     let onDismiss: () -> Void
     let accessory: Accessory
+    let details: Details
 
     init(
         message: String,
@@ -17,7 +19,8 @@ struct DismissibleBanner<Accessory: View>: View {
         dismissalLabel: String = "Dismiss error",
         dismissalShortcut: KeyboardShortcut? = nil,
         onDismiss: @escaping () -> Void,
-        @ViewBuilder accessory: () -> Accessory
+        @ContentBuilder accessory: () -> Accessory,
+        @ContentBuilder details: () -> Details
     ) {
         self.message = message
         self.symbol = symbol
@@ -26,6 +29,7 @@ struct DismissibleBanner<Accessory: View>: View {
         self.dismissalShortcut = dismissalShortcut
         self.onDismiss = onDismiss
         self.accessory = accessory()
+        self.details = details()
     }
 
     var body: some View {
@@ -33,17 +37,23 @@ struct DismissibleBanner<Accessory: View>: View {
             Image(systemName: symbol)
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text(message.withUnhyphenatedBreaks)
-                .font(.callout)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(message)
-            accessory
-            Button(action: onDismiss) {
-                Image(systemName: "xmark.circle.fill")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: alignment, spacing: 8) {
+                    Text(message.withUnhyphenatedBreaks)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel(message)
+                    accessory
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(dismissalLabel)
+                    .keyboardShortcut(dismissalShortcut)
+                }
+                details
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(dismissalLabel)
-            .keyboardShortcut(dismissalShortcut)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -51,7 +61,23 @@ struct DismissibleBanner<Accessory: View>: View {
     }
 }
 
-extension DismissibleBanner where Accessory == EmptyView {
+extension DismissibleBanner where Details == EmptyView {
+    init(
+        message: String,
+        symbol: String = "exclamationmark.triangle.fill",
+        alignment: VerticalAlignment = .top,
+        dismissalLabel: String = "Dismiss error",
+        onDismiss: @escaping () -> Void,
+        @ContentBuilder accessory: () -> Accessory
+    ) {
+        self.init(
+            message: message, symbol: symbol, alignment: alignment, dismissalLabel: dismissalLabel, onDismiss: onDismiss,
+            accessory: accessory, details: { EmptyView() }
+        )
+    }
+}
+
+extension DismissibleBanner where Accessory == EmptyView, Details == EmptyView {
     init(
         message: String,
         symbol: String = "exclamationmark.triangle.fill",
@@ -61,7 +87,7 @@ extension DismissibleBanner where Accessory == EmptyView {
     ) {
         self.init(
             message: message, symbol: symbol, dismissalLabel: dismissalLabel, dismissalShortcut: dismissalShortcut,
-            onDismiss: onDismiss, accessory: { EmptyView() }
+            onDismiss: onDismiss, accessory: { EmptyView() }, details: { EmptyView() }
         )
     }
 }

@@ -93,7 +93,7 @@ extension OMEMOModule {
         return list
     }
 
-    func buildBundleElement(
+    package func buildBundleElement(
         _ bundle: OMEMOBundle
     ) -> XMLElement {
         var bundleEl = XMLElement(

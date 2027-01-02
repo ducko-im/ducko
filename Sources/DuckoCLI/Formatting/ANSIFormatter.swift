@@ -66,8 +66,16 @@ struct ANSIFormatter: CLIFormatter {
         formatMessage(namingRoomSender(of: message, in: conversation))
     }
 
+    func formatLiveNote(_ note: TimelineNote, in conversation: Conversation, accountID: UUID) -> String {
+        formatNote(namingRoomSubject(of: note, in: conversation), contactName: conversation.chatAddress.description)
+    }
+
     func formatUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) -> String {
         "\(Color.yellow)⚠ \(unconfirmedSendLine(message, in: conversation))\(Color.reset)"
+    }
+
+    func formatDevicesLeftOut(_ leftOut: LeftOutDevices, in conversation: Conversation, suggestsTrusting: Bool, accountID: UUID) -> String {
+        "\(Color.yellow)⚠ \(devicesLeftOutLine(leftOut, suggestsTrusting: suggestsTrusting))\(Color.reset)"
     }
 
     func formatNote(_ note: TimelineNote, contactName: String) -> String {
@@ -612,9 +620,9 @@ struct ANSIFormatter: CLIFormatter {
         return "  \(Color.bold)\(device.deviceID)\(Color.reset)  \(omemoFingerprintText(device))  \(color)[\(device.trustLevel.rawValue)]\(Color.reset)\(omemoVersionsSuffix(device.versions))"
     }
 
-    func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel) -> String {
+    func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel, fingerprint: String?) -> String {
         let color = trustLevel.isTrustedForEncryption ? Color.green : Color.yellow
-        return "\(color)\(omemoTrustChangeText(jid: jid, deviceID: deviceID, trustLevel: trustLevel))\(Color.reset)"
+        return "\(color)\(omemoTrustChangeText(jid: jid, deviceID: deviceID, trustLevel: trustLevel, fingerprint: fingerprint))\(Color.reset)"
     }
 
     func formatOMEMOSessionReset(_ report: OMEMOSessionResetReport) -> String {

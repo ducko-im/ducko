@@ -8,15 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Show who can't read your messages in an encrypted room, and review their new devices there (XEP-0384)
+- Name the devices that couldn't read an encrypted message in `ducko send`, `ducko room send`, and `ducko interactive` (XEP-0384)
+- Hold a message in `ducko interactive` until you decide about new devices, and trust them all at once with `/omemo-trust <jid>` (XEP-0384)
+- Say so in `ducko interactive` when a contact switches encryption on or asks for unencrypted messages
+- Turn Trust On First Use on or off for `ducko` with `/pref tofu` in `ducko interactive`
 - Open `xmpp:` links in messages and from other apps, such as your browser, as a chat or with Add Contact or Join Room filled in, and send nothing until you do
 - Choose which app opens `xmpp:` links in Settings ▸ General, when you have more than one that can
 - Take an `xmpp:` link in place of an address in `ducko send`, `room join`, and `roster add`, and in `send`, `/join`, and `/add` in `ducko interactive`
 
+### Changed
+
+- Ask before a contact's new device, or another of your own, can read your messages, unless you turn on Trust On First Use in Settings ▸ Chat (XEP-0384)
+- Ask once after this update, in encrypted chats, about devices that Ducko trusted on first use until now
+- Encrypt in `ducko send` and `ducko room send` only to devices you trust, so trust a contact's device in the app or with `ducko omemo trust` before a script writes to them (XEP-0384)
+- Require a device's fingerprint in `ducko omemo trust`, and let `/omemo-trust` in `ducko interactive` trust only a key the session has already shown, so that you trust the key you compared and no other (XEP-0384)
+- Take the orange shield off a message once you trust the device it came from, in chats and in `ducko history`
+- Show the fingerprints of devices you haven't exchanged messages with yet in Device Fingerprints and `ducko omemo devices`
+
 ### Fixed
 
+- Show the note that a contact switched encryption on above the message that did it, not below it
 - Put a message back into the message field when you send it before its chat has loaded, instead of losing it
 - Stop telling a contact that you are typing when you only switch to a chat with an unsent message in it
 - Keep Ducko quick while the message field holds a very long text
+- Say so when you retract a message in a room you're not in, instead of showing it as retracted only to you
 - Go offline right away when a room refuses `ducko room join`, instead of appearing online for up to 10 minutes
 - Show the pointing hand over links inside message text too
 - Hide the scroll bar of a chat in which nothing scrolls when the Mac always shows scroll bars

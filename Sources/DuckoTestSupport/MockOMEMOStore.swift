@@ -31,15 +31,13 @@ public actor MockOMEMOStore: OMEMOStore {
     /// Failure switches: each call named here throws instead of touching the store.
     public enum FailingCall: Hashable, Sendable {
         case loadIdentity, loadPreKeys, loadSignedPreKeys, loadSessions, loadAllTrust, saveIdentity, savePreKeys, saveSignedPreKey, consumePreKey,
-             saveSession, saveTrust, markTrust, fillTrustFingerprint,
-             // Makes `markTrust` refuse a grant as a store does when a device's rows would disagree.
-             markTrustConflict
+             saveSession, saveTrust, insertTrustIfAbsent, markUntrusted, fillTrustFingerprint
     }
 
     public struct InjectedFailure: Error {}
 
     private var failingCalls: Set<FailingCall> = []
-    /// Runs once, at the next `saveTrust` or `markTrust` that does not fail, before it writes.
+    /// Runs once, at the next `saveTrust` or `markUntrusted` that does not fail, before it writes.
     private var beforeTrustWrite: (@Sendable () async -> Void)?
 
     public func setBeforeTrustWrite(_ action: @escaping @Sendable () async -> Void) {
@@ -228,17 +226,17 @@ public actor MockOMEMOStore: OMEMOStore {
     }
 
     public func insertTrustIfAbsent(_ trust: OMEMOTrust) async throws {
+        try failIfSwitched(.insertTrustIfAbsent)
         guard trustRow(accountJID: trust.accountJID, peerJID: trust.peerJID, deviceID: trust.deviceID) == nil else { return }
         upsertTrust(trust)
     }
 
-    public func markTrust(_ level: OMEMOTrustLevel, accountJID: String, peerJID: String, deviceID: UInt32, fallbackFingerprint: String) async throws {
-        try failIfSwitched(.markTrust)
-        if level != .untrusted, failingCalls.contains(.markTrustConflict) { throw OMEMOStoreError.conflictingFingerprints }
+    public func markUntrusted(accountJID: String, peerJID: String, deviceID: UInt32, fallbackFingerprint: String) async throws {
+        try failIfSwitched(.markUntrusted)
         await runBeforeTrustWrite()
         let stored = trustRow(accountJID: accountJID, peerJID: peerJID, deviceID: deviceID)?.fingerprint ?? ""
         let fingerprint = stored.isEmpty ? fallbackFingerprint : stored
-        upsertTrust(OMEMOTrust(accountJID: accountJID, peerJID: peerJID, deviceID: deviceID, fingerprint: fingerprint, trustLevel: level))
+        upsertTrust(OMEMOTrust(accountJID: accountJID, peerJID: peerJID, deviceID: deviceID, fingerprint: fingerprint, trustLevel: .untrusted))
     }
 
     public func fillTrustFingerprint(accountJID: String, peerJID: String, deviceID: UInt32, fingerprint: String) async throws -> String? {
@@ -251,7 +249,8 @@ public actor MockOMEMOStore: OMEMOStore {
             return nil
         }
         guard existing.fingerprint.isEmpty else { return OMEMOFingerprint.matches(existing.fingerprint, fingerprint) ? nil : existing.fingerprint }
-        upsertTrust(OMEMOTrust(accountJID: accountJID, peerJID: peerJID, deviceID: deviceID, fingerprint: fingerprint, trustLevel: existing.trustLevel))
+        let level: OMEMOTrustLevel = existing.trustLevel == .untrusted ? .untrusted : .undecided
+        upsertTrust(OMEMOTrust(accountJID: accountJID, peerJID: peerJID, deviceID: deviceID, fingerprint: fingerprint, trustLevel: level))
         return nil
     }
 

@@ -1,4 +1,3 @@
-import CryptoKit
 import DuckoXMPP
 import Foundation
 import Logging
@@ -44,12 +43,18 @@ public final class OMEMOService {
     public internal(set) var retryingSetupAccounts: Set<UUID> = []
     /// The conversations, per account, whose setup notice the user dismissed, until the account's next failed attempt.
     var dismissedSetupProblems: [UUID: Set<String>] = [:]
+    /// Whom the last encrypted message to each room left out, by account and the room's address.
+    var leftOutRecords: [UUID: [String: LeftOutRecord]] = [:]
 
     /// UI-supplied confirmation closure before the emergency-retract path publishes a singleton devicelist.
     /// Default `nil` preserves the pre-feature bail behavior. `@Sendable`; callers hop to `MainActor` inside.
     public var emergencyRetractConfirmation: (@Sendable (_ deviceCount: Int, _ ownDeviceID: UInt32) async -> Bool)?
+    /// Runs once this process stored a decision about `peerJID`'s device, by the user or by a reset that found its key
+    /// changed, with whether the device is approved now. A decision of another process, such as `ducko`, does not run
+    /// it.
+    public var onTrustDecision: ((_ accountID: UUID, _ peerJID: String, _ deviceID: UInt32, _ isApproved: Bool) -> Void)?
     /// Whether the user trusts a device on first use, read at each decision so a change applies to the next send.
-    let trustOnFirstUse: @MainActor () -> Bool
+    public let trustOnFirstUse: @MainActor () -> Bool
 
     public init(omemoStore: any OMEMOStore, trustOnFirstUse: @escaping @MainActor () -> Bool = { OMEMOPreferences.shared.trustOnFirstUse }) {
         self.omemoStore = omemoStore
@@ -267,13 +272,13 @@ public final class OMEMOService {
     private func mergeStoredTrust(_ rows: [OMEMOTrust], accountJID: String, loadedAfter stamp: UInt64) {
         let stored = rows.compactMap { row in
             BareJID.parse(row.peerJID).map {
-                OMEMOTrustGuard.StoredTrust(peer: $0, deviceID: row.deviceID, fingerprint: row.fingerprint, decision: row.trustLevel.storedDecision)
+                OMEMOTrustGuard.StoredTrust(peer: $0, deviceID: row.deviceID, fingerprint: row.fingerprint, decision: row.decidedLevel.storedDecision)
             }
         }
         trustGuard(forAccountJID: accountJID).merge(stored, loadedAfter: stamp)
     }
 
-    func trustGuard(forAccountJID accountJID: String) -> OMEMOTrustGuard {
+    package func trustGuard(forAccountJID accountJID: String) -> OMEMOTrustGuard {
         if let existing = trustGuardsByAccountJID[accountJID] { return existing }
         let created = OMEMOTrustGuard()
         trustGuardsByAccountJID[accountJID] = created
@@ -282,6 +287,8 @@ public final class OMEMOService {
 
     // MARK: - Trust Management
 
+    /// Trusts the device under the key `fingerprint` names, the one the user saw. Throws `unknownFingerprint` when it is
+    /// empty, and `identityKeyMismatch` when the device is known by another key by now.
     public func trustDevice(accountID: UUID, peerJID: String, deviceID: UInt32, fingerprint: String) async throws {
         try await setTrustLevel(.trusted, accountID: accountID, peerJID: peerJID, deviceID: deviceID, fingerprint: fingerprint)
     }
@@ -292,16 +299,16 @@ public final class OMEMOService {
         guard let accountJID = accountJIDString(for: accountID), let peer = BareJID.parse(peerJID) else { return }
         let trustGuard = trustGuard(forAccountJID: accountJID)
         let decision = trustGuard.applyDistrust(peer: peer, deviceID: deviceID)
-        try await omemoStore.markTrust(
-            .untrusted, accountJID: accountJID, peerJID: peer.description, deviceID: deviceID,
+        try await omemoStore.markUntrusted(
+            accountJID: accountJID, peerJID: peer.description, deviceID: deviceID,
             fallbackFingerprint: trustGuard.heldFingerprint(peer: peer, deviceID: deviceID)
         )
         trustGuard.distrustSaved(peer: peer, deviceID: deviceID, decision: decision)
+        trustDecisionStored(accountID: accountID, peer: peer, deviceID: deviceID, isApproved: false)
     }
 
-    /// Throws `noFingerprintToVerify` for an empty `fingerprint`, since a key the user never saw cannot have been compared.
+    /// Marks the device verified under the key `fingerprint` names, the one the user compared. Throws as `trustDevice` does.
     public func verifyDevice(accountID: UUID, peerJID: String, deviceID: UInt32, fingerprint: String) async throws {
-        guard !fingerprint.isEmpty else { throw OMEMOServiceError.noFingerprintToVerify }
         try await setTrustLevel(.verified, accountID: accountID, peerJID: peerJID, deviceID: deviceID, fingerprint: fingerprint)
     }
 
@@ -309,56 +316,49 @@ public final class OMEMOService {
         await ownDeviceInfo(accountID: accountID)?.fingerprint
     }
 
-    /// The peer's stored devices with their trust, for display, each once whichever of its lists hold it: those on its
-    /// device lists as last fetched or notified, as sends use, or every stored one when the lists cannot be read, as
-    /// without a connection. For the account's own JID this device is included when it has a row.
+    /// The peer's devices with their trust, for display, each once whichever of its lists hold it: those on its device
+    /// lists as last fetched or notified, as sends use, or every stored one when the lists cannot be read, as without a
+    /// connection. Each shows the level the user's decisions give it, before Trust On First Use counts, and the key it is
+    /// known by. For the account's own JID this device is among them.
     public func deviceInfoList(for peerJID: String, accountID: UUID) async -> [OMEMODeviceInfo] {
         await deviceInfoListing(for: peerJID, accountID: accountID).devices
     }
 
     /// The devices `deviceInfoList` shows, and whether the lists were read. When they were not, an empty result says
-    /// nothing about whether the peer uses encryption.
-    public func deviceInfoListing(for peerJID: String, accountID: UUID) async -> (devices: [OMEMODeviceInfo], isListed: Bool) {
+    /// nothing about whether the peer uses encryption. With `lookingUpKeys`, each listed device without a known key shows
+    /// the one it publishes, or none when that cannot be read.
+    public func deviceInfoListing(
+        for peerJID: String, accountID: UUID, lookingUpKeys: Bool = false
+    ) async -> (devices: [OMEMODeviceInfo], isListed: Bool) {
         guard let accountJID = accountJIDString(for: accountID), let peer = BareJID.parse(peerJID) else { return ([], false) }
-        let devices: [OMEMOTrust]
+        let devices: [UInt32]
         let isListed: Bool
         do {
             devices = try await listedDevices(of: peer, accountID: accountID, accountJID: accountJID)
             isListed = true
         } catch {
             log.debug("OMEMO device list of \(peer) could not be read; showing every stored device: \(error)")
-            devices = await loadAllDevicesMergingTrust(for: peer.description, accountJID: accountJID)
+            devices = await loadAllDevicesMergingTrust(for: peer.description, accountJID: accountJID).map(\.deviceID)
             isListed = false
         }
-        let versions = await listedVersions(of: peer, accountID: accountID)
-        let infos = devices.map {
-            OMEMODeviceInfo(
-                peerJID: $0.peerJID, deviceID: $0.deviceID,
-                fingerprint: $0.fingerprint, trustLevel: $0.trustLevel, versions: versions[$0.deviceID] ?? []
-            )
-        }
-        return (infos, isListed)
+        let infos = await judged(devices, of: peer, accountID: accountID).map(\.info)
+        return await (isListed && lookingUpKeys ? self.lookingUpKeys(of: infos, accountID: accountID) : infos, isListed)
     }
 
     /// Returns own device info (device ID + fingerprint) for side-by-side verification.
     public func ownDeviceInfo(accountID: UUID) async -> OMEMODeviceInfo? {
-        guard let accountJID = accountJIDString(for: accountID), let identity = try? await omemoStore.loadIdentity(for: accountJID), let privateKey = try? Curve25519.Signing.PrivateKey(rawRepresentation: identity.identityKeyData) else {
-            return nil
-        }
-        let fingerprint = omemoFingerprint(of: privateKey.publicKey.rawRepresentation, format: .omemo2)
-        var versions: Set<OMEMOWireFormat> = []
-        if let ownJID = BareJID.parse(accountJID) {
-            versions = await listedVersions(of: ownJID, accountID: accountID)[identity.deviceID] ?? []
-        }
+        guard let accountJID = accountJIDString(for: accountID),
+              let thisDevice = await thisDevice(accountID: accountID, accountJID: accountJID) else { return nil }
+        let versions = await listedVersions(of: thisDevice.owner, accountID: accountID)[thisDevice.deviceID] ?? []
         return OMEMODeviceInfo(
-            peerJID: accountJID, deviceID: identity.deviceID,
-            fingerprint: fingerprint, trustLevel: .verified, versions: versions
+            peerJID: accountJID, deviceID: thisDevice.deviceID,
+            fingerprint: thisDevice.fingerprint, trustLevel: .verified, versions: versions
         )
     }
 
     /// The versions whose list of `jid`, as the connected module last fetched or was notified of it, holds each device.
     /// None without a connection.
-    private func listedVersions(of jid: BareJID, accountID: UUID) async -> [UInt32: Set<OMEMOWireFormat>] {
+    func listedVersions(of jid: BareJID, accountID: UUID) async -> [UInt32: Set<OMEMOWireFormat>] {
         await accountService?.connectedClient(for: accountID)?.module(ofType: OMEMOModule.self)?.listedVersions(of: jid) ?? [:]
     }
 
@@ -586,35 +586,36 @@ public final class OMEMOService {
         }
     }
 
-    /// Saves a Trust or Verify of the key the user compared, `fingerprint`. Throws `identityKeyMismatch` without saving
-    /// when another key is held. A Trust without a fingerprint authorizes the device's first key rather than certifying
-    /// one, so it keeps a fingerprint another process stored and otherwise stores the held one. It throws
-    /// `conflictingFingerprints` without saving when the device's rows would then name different keys. The guard lifts
-    /// a refusal only once the save succeeds.
+    /// Saves a Trust or Verify of the key the user saw, `fingerprint`. Throws without saving `unknownFingerprint` when it is
+    /// empty, since the approval would then hold for a key nobody saw, and `identityKeyMismatch` when another key is held.
+    /// The guard lifts a refusal only once the save succeeds.
     private func setTrustLevel(
         _ level: OMEMOTrustLevel, accountID: UUID,
         peerJID: String, deviceID: UInt32, fingerprint: String
     ) async throws {
+        guard !fingerprint.isEmpty else { throw OMEMOServiceError.unknownFingerprint }
         guard let accountJID = accountJIDString(for: accountID), let peer = BareJID.parse(peerJID) else { return }
         let trustGuard = trustGuard(forAccountJID: accountJID)
         guard let grant = trustGuard.prepareGrant(peer: peer, deviceID: deviceID, fingerprint: fingerprint) else {
             throw OMEMOServiceError.identityKeyMismatch
         }
-        if fingerprint.isEmpty {
-            do {
-                try await omemoStore.markTrust(
-                    level, accountJID: accountJID, peerJID: peer.description, deviceID: deviceID, fallbackFingerprint: grant.fingerprint
-                )
-            } catch OMEMOStoreError.conflictingFingerprints {
-                throw OMEMOServiceError.conflictingFingerprints
-            }
-        } else {
-            try await omemoStore.saveTrust(OMEMOTrust(
-                accountJID: accountJID, peerJID: peer.description,
-                deviceID: deviceID, fingerprint: grant.fingerprint, trustLevel: level
-            ))
-        }
+        try await omemoStore.saveTrust(OMEMOTrust(
+            accountJID: accountJID, peerJID: peer.description,
+            deviceID: deviceID, fingerprint: grant.fingerprint, trustLevel: level
+        ))
         trustGuard.applyGrant(peer: peer, deviceID: deviceID, decision: grant.decision)
+        // A distrust made while the grant was being saved stands.
+        trustDecisionStored(
+            accountID: accountID, peer: peer, deviceID: deviceID, isApproved: !trustGuard.refuses(peer: peer, deviceID: deviceID)
+        )
+    }
+
+    /// What follows once a decision about `peer`'s device is stored, by the user or by a reset that found its key changed.
+    func trustDecisionStored(accountID: UUID, peer: BareJID, deviceID: UInt32, isApproved: Bool) {
+        chatService?.refreshTrustMarks(accountID: accountID)
+        // Before the hook, whose tabs read who is still left out.
+        noteDecisionAboutLeftOut(accountID: accountID, peerJID: peer.description, deviceID: deviceID, isApproved: isApproved)
+        onTrustDecision?(accountID, peer.description, deviceID, isApproved)
     }
 
     func accountJIDString(for accountID: UUID) -> String? {
@@ -799,7 +800,7 @@ enum OMEMOServiceError: Error, LocalizedError {
     case noTrustedRecipients
     case identityKeyMismatch
     case conflictingFingerprints
-    case noFingerprintToVerify
+    case unknownFingerprint
     case thisDeviceNotResettable
     case encryptionNotSetUp
 
@@ -810,7 +811,7 @@ enum OMEMOServiceError: Error, LocalizedError {
         case .noTrustedRecipients: "No trusted OMEMO recipients"
         case .identityKeyMismatch: "The fingerprint does not match the key in use for this device"
         case .conflictingFingerprints: "This device has more than one fingerprint, so it cannot be trusted"
-        case .noFingerprintToVerify: "The device's fingerprint is not known yet, so it cannot be verified"
+        case .unknownFingerprint: "The device's fingerprint is not known yet, so it cannot be trusted"
         case .thisDeviceNotResettable: "This device has no encryption session with itself to reset"
         case .encryptionNotSetUp: "This device's encryption setup is incomplete"
         }

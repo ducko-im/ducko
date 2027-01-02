@@ -33,8 +33,17 @@ struct AccessibilityTree {
         element { read("accessibilityRole", of: $0) as? String == role.rawValue } != nil
     }
 
+    func holds(text: String) -> Bool {
+        element { read("accessibilityValue", of: $0) as? String == text } != nil
+    }
+
     func value(of identifier: String) -> String? {
         element(identifier).flatMap { read("accessibilityValue", of: $0) as? String }
+    }
+
+    /// What Voice Control takes for the element's name.
+    func inputLabels(of identifier: String) -> [String]? {
+        element(identifier).flatMap { read("accessibilityUserInputLabels", of: $0) as? [String] }
     }
 
     func isEnabled(_ identifier: String) -> Bool? {
@@ -56,7 +65,7 @@ struct AccessibilityTree {
         return true
     }
 
-    private func element(_ identifier: String) -> NSObject? {
+    func element(_ identifier: String) -> NSObject? {
         element { read("accessibilityIdentifier", of: $0) as? String == identifier }
     }
 

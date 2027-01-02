@@ -11,48 +11,49 @@ extension OMEMOService {
     /// conversation has encryption enabled.
     public enum EncryptionResolution: Sendable {
         /// Encryption authorized for these recipient device IDs. Never empty, since no trusted device resolves to
-        /// `.noTrustedDevicesForPeer`.
-        case proceed(trustedDeviceIDs: [UInt32])
+        /// `.noTrustedDevicesForPeer`. The peer's `undecided` devices are not among them.
+        case proceed(trustedDeviceIDs: [UInt32], undecided: [OMEMODeviceInfo])
         /// Conversation has encryption disabled by the user, so plaintext is intentional.
         case userDisabled
-        /// No device on the peer's device list has a trust row: the peer has no OMEMO, or lists no devices.
+        /// The peer lists no devices, as without OMEMO.
         case noLocalDevicesForPeer
-        /// The peer lists devices, but none of them is trusted.
-        case noTrustedDevicesForPeer
+        /// The peer lists devices, but none of them is trusted. The user has yet to decide about those in `undecided`.
+        case noTrustedDevicesForPeer(undecided: [OMEMODeviceInfo])
         /// The peer's device list could not be read, so the devices to encrypt to are unknown.
         case deviceListUnavailable
         /// Service not wired (tests only; production wires at app start). Distinct from `.proceed` so callers throw
         /// `omemoServiceUnavailable` without a nil check.
         case serviceUnavailable
+
+        /// What `decisions` about the peer's listed devices come to.
+        init(_ decisions: DeviceDecisions) {
+            self = if decisions.isEmpty {
+                .noLocalDevicesForPeer
+            } else if decisions.approved.isEmpty {
+                .noTrustedDevicesForPeer(undecided: decisions.undecided)
+            } else {
+                .proceed(trustedDeviceIDs: decisions.approved.map(\.deviceID), undecided: decisions.undecided)
+            }
+        }
     }
 
     /// Resolves encryption for a send to `jid`.
     func shouldEncrypt(jid: BareJID, accountID: UUID, conversationEncryptionEnabled: Bool) async -> EncryptionResolution {
         guard conversationEncryptionEnabled else { return .userDisabled }
-        guard let accountJID = accountJIDString(for: accountID) else {
+        guard accountJIDString(for: accountID) != nil else {
             return .noLocalDevicesForPeer
         }
-        let listed: [OMEMOTrust]
         do {
-            listed = try await listedDevices(of: jid, accountID: accountID, accountJID: accountJID)
+            return try await EncryptionResolution(deviceDecisions(of: jid, accountID: accountID))
         } catch {
             return .deviceListUnavailable
         }
-        if listed.isEmpty {
-            return .noLocalDevicesForPeer
-        }
-        let tofu = trustOnFirstUse()
-        let trusted = listed.filter { $0.trustLevel.isTrustedForEncryption(trustOnFirstUse: tofu) }.map(\.deviceID)
-        if trusted.isEmpty {
-            return .noTrustedDevicesForPeer
-        }
-        return .proceed(trustedDeviceIDs: trusted)
     }
 
     /// The devices on either of `jid`'s device lists, OMEMO 2 and legacy, as last fetched or notified, each fetched when
     /// none or an empty one is cached. A missing list counts as empty, and either list failing to read throws. Each
-    /// listed device without a trust row gets an undecided one, so it counts under trust on first use at once.
-    func currentDeviceIDs(for jid: BareJID, accountID: UUID) async throws -> Set<UInt32> {
+    /// listed device without a trust row gets an undecided one.
+    private func currentDeviceIDs(for jid: BareJID, accountID: UUID) async throws -> [UInt32] {
         guard let client = accountService?.connectedClient(for: accountID) else {
             throw OMEMOServiceError.notConnected(accountID)
         }
@@ -61,43 +62,31 @@ extension OMEMOService {
         }
         let devices = try await omemoModule.fetchListedDevices(of: jid)
         await seedUndecidedTrust(for: jid, devices: devices, accountID: accountID)
-        return Set(devices)
+        return devices
     }
 
     /// The account's other devices are trusted like a contact's, so with trust on first use off a new one receives
     /// nothing until the user trusts it. None when the account's own list cannot be read: the message then misses the
     /// user's other devices, which discloses nothing, rather than failing every send.
     func trustedOwnDeviceIDs(accountID: UUID) async -> [UInt32] {
-        guard let accountJID = accountJIDString(for: accountID), let ownJID = BareJID.parse(accountJID) else { return [] }
+        await ownDeviceDecisions(accountID: accountID).approved.map(\.deviceID)
+    }
+
+    /// The account's own listed devices, this one included, by the user's decisions. None when the list cannot be read.
+    func ownDeviceDecisions(accountID: UUID) async -> DeviceDecisions {
+        guard let accountJID = accountJIDString(for: accountID), let ownJID = BareJID.parse(accountJID) else { return DeviceDecisions() }
         do {
-            let tofu = trustOnFirstUse()
-            return try await listedDevices(of: ownJID, accountID: accountID, accountJID: accountJID)
-                .filter { $0.trustLevel.isTrustedForEncryption(trustOnFirstUse: tofu) }.map(\.deviceID)
+            return try await deviceDecisions(of: ownJID, accountID: accountID)
         } catch {
             log.warning("OMEMO own device list could not be read; encrypting to none of the account's other devices")
             log.debug("OMEMO own device list could not be read: \(error)")
-            return []
+            return DeviceDecisions()
         }
     }
 
-    /// Whether `jid`'s device `deviceID` counts as trusted for encryption, as a send to it would count it. A device
-    /// without a trust row counts as undecided, and one the account's trust guard refuses is not trusted whatever its
-    /// stored row says, as after a distrust whose save failed.
+    /// Whether `jid`'s device `deviceID` counts as trusted for encryption, as a send to it would count it.
     func isTrustedForEncryption(jid: BareJID, deviceID: UInt32, accountID: UUID) async -> Bool {
         await !trustedForEncryption([deviceID], of: jid, accountID: accountID).isEmpty
-    }
-
-    /// Those of `jid`'s devices `deviceIDs` that `isTrustedForEncryption` holds for.
-    private func trustedForEncryption(_ deviceIDs: [UInt32], of jid: BareJID, accountID: UUID) async -> [UInt32] {
-        guard let accountJID = accountJIDString(for: accountID) else { return [] }
-        let rows = await loadAllDevicesMergingTrust(for: jid.description, accountJID: accountJID)
-        let trustGuard = trustGuard(forAccountJID: accountJID)
-        let tofu = trustOnFirstUse()
-        return deviceIDs.filter { deviceID in
-            guard !trustGuard.refuses(peer: jid, deviceID: deviceID) else { return false }
-            let level = rows.first { $0.deviceID == deviceID }?.trustLevel ?? .undecided
-            return level.isTrustedForEncryption(trustOnFirstUse: tofu)
-        }
     }
 
     /// Those of `recipients`' devices a message now reaches, and whether any device it is meant for reads legacy OMEMO
@@ -141,12 +130,10 @@ extension OMEMOService {
         return (reached, includesLegacyOnly)
     }
 
-    /// `peer`'s stored trust rows for the devices on its current list. The guard takes in the stored rows before the
-    /// list is read, so another process's decisions reach it even when the list cannot be read, and again once the list
-    /// has seeded rows for newly listed devices.
-    func listedDevices(of peer: BareJID, accountID: UUID, accountJID: String) async throws -> [OMEMOTrust] {
+    /// The devices on `peer`'s current lists. The guard takes in the stored rows before the lists are read, so another
+    /// process's decisions reach it even when the lists cannot be read.
+    func listedDevices(of peer: BareJID, accountID: UUID, accountJID: String) async throws -> [UInt32] {
         _ = await loadAllDevicesMergingTrust(for: peer.description, accountJID: accountJID)
-        let listed = try await currentDeviceIDs(for: peer, accountID: accountID)
-        return await loadAllDevicesMergingTrust(for: peer.description, accountJID: accountJID).filter { listed.contains($0.deviceID) }
+        return try await currentDeviceIDs(for: peer, accountID: accountID)
     }
 }

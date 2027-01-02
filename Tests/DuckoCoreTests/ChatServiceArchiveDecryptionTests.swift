@@ -259,10 +259,12 @@ struct ChatServiceArchiveDecryptionTests {
         let harness = try await EncryptedSendHarness.connect(archiving: true)
         let bob = try await harness.liveSession()
         let chat = try #require(harness.chatService.openConversations.first { $0.jid == contact && $0.isDirectChat })
+        let sentAt = try Date.ISO8601FormatStyle().parse(archiveStamp)
+        let requestedAt = sentAt.addingTimeInterval(-60)
         var optOut = XMPPMessage(type: .chat, id: "o1")
         optOut.element.addChild(optOutElement())
         await harness.chatService.noteOptOut(
-            carriedBy: ReceivedDecryptedMessage(message: optOut, sender: contact.description, sentTime: Date(), isFromUntrustedDevice: false),
+            carriedBy: ReceivedDecryptedMessage(message: optOut, sender: contact.description, sentTime: requestedAt, untrustedDevice: nil),
             in: chat, accountID: harness.accountID
         )
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
@@ -275,6 +277,7 @@ struct ChatServiceArchiveDecryptionTests {
         #expect(!stored.encryptionEnabled)
         let notes = try await harness.transcripts.fetchNotes(for: chat.id, since: nil, before: nil)
         #expect(notes.map(\.kind) == [.plaintextRequested, .encryptionResumedByContact])
+        #expect(notes.map(\.timestamp) == [requestedAt, sentAt])
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
@@ -317,6 +320,34 @@ struct ChatServiceArchiveDecryptionTests {
         let reply = try #require(await harness.transport.sentStrings.last { $0.hasPrefix("<message") })
         #expect(reply.contains("<payload"))
         #expect(!reply.contains("<body"))
+        await harness.accountService.disconnect(accountID: harness.accountID)
+    }
+
+    /// The message takes the row of the notice, which keeps its time, and the note has to stand above that row.
+    @Test func `the note about a message catch-up fills a live notice in with has the notice's time`() async throws {
+        let harness = try await EncryptedSendHarness.connect(encryptionEnabled: false, archiving: true)
+        let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
+        let keyExchange = try await bob.keyExchange()
+        bob.confirmSession()
+        let message = try await bob.message([bodyElement("hi")], id: "m1")
+        let chat = try #require(harness.chatService.openConversations.first { $0.jid == contact && $0.isDirectChat })
+        let module = try #require(await harness.accountService.client(for: harness.accountID)?.module(ofType: OMEMOModule.self))
+        let outcome = try #require(module.receiveForwardedMessage(message))
+        await harness.chatService.handleEvent(
+            .omemoEncryptedMessageReceived(message: message, outcome: outcome, roomAuthor: nil), accountID: harness.accountID
+        )
+        let notice = try #require(try await harness.transcripts.fetchMessages(for: chat.id, before: nil, limit: 10).first)
+        try #require(notice.isUndecryptable)
+        try #require(try notice.timestamp > Date.ISO8601FormatStyle().parse(archiveStamp))
+
+        try await harness.catchUp(account: [("A1", keyExchange), ("A2", message)])
+
+        let upgraded = try #require(try await harness.storedMessage(archiveID: "A2", in: contact))
+        #expect(upgraded.id == notice.id)
+        #expect(!upgraded.isUndecryptable)
+        let notes = try await harness.transcripts.fetchNotes(for: chat.id, since: nil, before: nil)
+        #expect(notes.map(\.kind) == [.encryptionEnabledByContact])
+        #expect(notes.first?.timestamp == notice.timestamp)
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 
@@ -366,7 +397,7 @@ struct ChatServiceArchiveDecryptionTests {
         var optOut = XMPPMessage(type: .chat, id: "o1")
         optOut.element.addChild(optOutElement())
         await harness.chatService.noteOptOut(
-            carriedBy: ReceivedDecryptedMessage(message: optOut, sender: contact.description, sentTime: Date(), isFromUntrustedDevice: false),
+            carriedBy: ReceivedDecryptedMessage(message: optOut, sender: contact.description, sentTime: Date(), untrustedDevice: nil),
             in: chat, accountID: harness.accountID
         )
         try await harness.chatService.setEncryptionEnabled(false, for: chat.id, accountID: harness.accountID)
@@ -483,18 +514,21 @@ struct ChatServiceArchiveDecryptionTests {
     }
 
     /// A server can invent a device for a contact, and what it encrypts must not pass for the contact's.
-    @Test(arguments: EncryptedChange.allCases, [(OMEMOTrustLevel.untrusted, true), (.untrusted, false), (.trusted, false)])
+    @Test(arguments: EncryptedChange.allCases, [(OMEMOTrustLevel.undecided, true), (.undecided, false), (.trusted, false)])
     func `a message changed from a device not trusted for encryption is marked, live and from the archive`(
         change: EncryptedChange, device: (trust: OMEMOTrustLevel, isLive: Bool)
     ) async throws {
-        let harness = try await EncryptedSendHarness.connect(archiving: true)
-        for (deviceID, trust) in [(UInt32(200), OMEMOTrustLevel.trusted), (300, device.trust)] {
+        let harness = try await EncryptedSendHarness.connect(archiving: true, trustOnFirstUse: false)
+        let tabletKeys = try EncryptedSendHarness.device(300, preKeyID: 9).keys
+        for (keys, trust) in [(harness.bob, OMEMOTrustLevel.trusted), (tabletKeys, device.trust)] {
+            let identityKey = try OMEMOIdentityKeyPair(rawRepresentation: keys.identityKeyRaw).publicKeyBytes
             try await harness.omemoStore.saveTrust(OMEMOTrust(
-                accountJID: testJIDString, peerJID: contact.description, deviceID: deviceID, fingerprint: "", trustLevel: trust
+                accountJID: testJIDString, peerJID: contact.description, deviceID: keys.deviceID,
+                fingerprint: omemoFingerprint(of: identityKey, format: .omemo2), trustLevel: trust
             ))
         }
         let bob = TestDevice(keys: harness.bob, jid: "\(contact)/desktop", peerBundle: harness.ownBundle)
-        let tablet = try TestDevice(keys: EncryptedSendHarness.device(300, preKeyID: 9).keys, jid: "\(contact)/tablet", peerBundle: harness.ownBundle)
+        let tablet = TestDevice(keys: tabletKeys, jid: "\(contact)/tablet", peerBundle: harness.ownBundle)
         let original = try await bob.message([bodyElement("helo")], id: "m1")
         let amendment = try await tablet.message(
             change == .correction ? [bodyElement("hello"), replaceElement(of: "m1")] : [retractElement(of: "m1")], id: "m2",
@@ -513,7 +547,7 @@ struct ChatServiceArchiveDecryptionTests {
 
         let stored = try #require(try await harness.storedMessages(in: contact).first)
         #expect(change == .correction ? stored.body == "hello" : stored.isRetracted)
-        #expect(stored.isFromUntrustedDevice == (device.trust == .untrusted))
+        #expect(stored.isFromUntrustedDevice == (device.trust == .undecided))
         await harness.accountService.disconnect(accountID: harness.accountID)
     }
 

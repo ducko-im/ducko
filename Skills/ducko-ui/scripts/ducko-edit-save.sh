@@ -74,6 +74,7 @@ $(ducko_as_find_scene_window "chat" "chatWin")
                 end if
             end repeat
             if editClosed then return "ERROR: the edited bubble does not show the saved text"
+            if (my findByAttr(chatWin, "AXIdentifier", "device-approval-bar", 0, 30)) is not missing value then return "ERROR: the edit waits for decisions about devices, which ducko-device-approval.sh makes"
             return "ERROR: the edit did not close"
         end tell
     end tell

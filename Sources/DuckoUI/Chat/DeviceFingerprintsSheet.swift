@@ -15,6 +15,8 @@ struct DeviceFingerprintsSheet: View {
     let peerName: String
     let isRoom: Bool
     let accountID: UUID
+    /// The chat, which can hold a message until the sheet is closed.
+    let windowState: ChatWindowState?
 
     @State private var devices: [OMEMODeviceInfo] = []
     /// Whether `devices` was read from the server, rather than taken from what is stored because it couldn't be.
@@ -53,6 +55,10 @@ struct DeviceFingerprintsSheet: View {
         environment.accountService.accounts.first { $0.id == accountID }?.jid.description
     }
 
+    private var trustsOnFirstUse: Bool {
+        environment.omemoService.trustOnFirstUse()
+    }
+
     private var layout: DeviceFingerprintsLayout {
         DeviceFingerprintsLayout(isRoom: isRoom, peerJID: peerJID, ownJID: ownJID)
     }
@@ -68,6 +74,12 @@ struct DeviceFingerprintsSheet: View {
     private var unlistedDeviceStatus: DeviceStatus? {
         guard let deviceStatus, !(otherOwnDevices + devices).contains(where: { $0.id == deviceStatus.deviceInfoID }) else { return nil }
         return deviceStatus
+    }
+
+    /// The device to show when the sheet opens with more devices than fit.
+    private var firstUndecidedDevice: OMEMODeviceInfo? {
+        guard !trustsOnFirstUse else { return nil }
+        return (devices + otherOwnDevices).first { $0.trustLevel == .undecided }
     }
 
     var body: some View {
@@ -116,21 +128,27 @@ struct DeviceFingerprintsSheet: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Form {
-                ForEach(layout.sections(hasThisMac: ownDevice != nil, hasOtherOwnDevices: !otherOwnDevices.isEmpty), id: \.self) { section in
-                    switch section {
-                    case .thisMac:
-                        thisMacSection
-                    case .contactDevices:
-                        contactDevicesSection
-                    case .otherOwnDevices:
-                        Section("Your Other Devices") {
-                            deviceRows(otherOwnDevices)
+            ScrollViewReader { proxy in
+                Form {
+                    ForEach(layout.sections(hasThisMac: ownDevice != nil, hasOtherOwnDevices: !otherOwnDevices.isEmpty), id: \.self) { section in
+                        switch section {
+                        case .thisMac:
+                            thisMacSection
+                        case .contactDevices:
+                            contactDevicesSection
+                        case .otherOwnDevices:
+                            Section("Your Other Devices") {
+                                deviceRows(otherOwnDevices)
+                            }
                         }
                     }
                 }
+                .formStyle(.grouped)
+                .onAppear {
+                    guard let firstUndecidedDevice else { return }
+                    proxy.scrollTo(firstUndecidedDevice.id, anchor: .center)
+                }
             }
-            .formStyle(.grouped)
         }
     }
 
@@ -184,7 +202,7 @@ struct DeviceFingerprintsSheet: View {
 
     private func trustPopUp(_ device: OMEMODeviceInfo) -> some View {
         Picker("Trust for Device \(String(device.deviceID))", selection: trustSelection(of: device)) {
-            ForEach(DeviceTrustChoice.trustStates, id: \.self) { choice in
+            ForEach(DeviceTrustChoice.choices(for: device.trustLevel, trustOnFirstUse: trustsOnFirstUse), id: \.self) { choice in
                 trustLabel(choice)
                     .tag(choice)
                     .selectionDisabled(choice.isDisabled(forFingerprint: device.fingerprint))
@@ -211,7 +229,7 @@ struct DeviceFingerprintsSheet: View {
     /// Shows the device's trust. Choosing another state changes it, and choosing Reset Session resets the device while
     /// the pop-up keeps showing its trust.
     private func trustSelection(of device: OMEMODeviceInfo) -> Binding<DeviceTrustChoice> {
-        let current = DeviceTrustChoice(device.trustLevel, trustOnFirstUse: OMEMOPreferences.shared.trustOnFirstUse)
+        let current = DeviceTrustChoice(device.trustLevel, trustOnFirstUse: trustsOnFirstUse)
         return Binding {
             current
         } set: { choice in
@@ -253,7 +271,7 @@ struct DeviceFingerprintsSheet: View {
 
                 Spacer()
 
-                Button("Done") { dismiss() }
+                Button(windowState?.sendsOnFingerprintSheetClose == true ? "Send Message" : "Done") { dismiss() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(controls.isDoneDisabled)
@@ -280,13 +298,13 @@ struct DeviceFingerprintsSheet: View {
         let ownDevice = await omemoService.ownDeviceInfo(accountID: accountID)
         self.ownDevice = ownDevice
         if let ownDevice {
-            otherOwnDevices = await omemoService.deviceInfoList(for: ownDevice.peerJID, accountID: accountID)
+            otherOwnDevices = await omemoService.deviceInfoListing(for: ownDevice.peerJID, accountID: accountID, lookingUpKeys: true).devices
                 .filter { $0.deviceID != ownDevice.deviceID }
         } else {
             otherOwnDevices = []
         }
         if layout.showsContactDevices {
-            (devices, isListed) = await omemoService.deviceInfoListing(for: peerJID, accountID: accountID)
+            (devices, isListed) = await omemoService.deviceInfoListing(for: peerJID, accountID: accountID, lookingUpKeys: true)
         } else {
             devices = []
         }
@@ -326,6 +344,9 @@ struct DeviceFingerprintsSheet: View {
             }
         case .resetSession:
             await resetSession(device)
+        case .undecided:
+            // The pop-up does not offer it.
+            break
         }
     }
 

@@ -53,12 +53,14 @@ struct DeviceFingerprintsLayout {
         )
     }
 
+    static let unlistedText = "Devices can't be listed right now."
+
     /// An empty list read from the server means the contact has no encryption. One that couldn't be read, offline or
     /// because the request failed, says nothing about that.
     static func emptyContactDevicesText(peerName: String, isListed: Bool) -> String {
         isListed
             ? "\(peerName) hasn't set up encryption yet, so your messages can't be encrypted."
-            : "Devices can't be listed right now."
+            : unlistedText
     }
 
     /// A fingerprint's eight groups as two lines of four.

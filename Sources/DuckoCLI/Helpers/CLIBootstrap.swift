@@ -45,6 +45,8 @@ enum CLIBootstrap {
         environment.readStateService.syncsReadState = false
         // Nor may it list a room in the app or change the nickname the app joins it again with.
         environment.chatService.roomJoinsAreVisits = true
+        // Only a session the user can answer in holds a message back to ask about a new device.
+        environment.chatService.asksAboutUndecidedDevices = isInteractive
         // A failed connect ends the command instead of retrying, so a script does not hang.
         environment.accountService.retriesFailedConnects = false
         // Plaintext messages print from their events. An encrypted one prints once stored, which a duplicate never is.
@@ -60,13 +62,28 @@ enum CLIBootstrap {
                 await eventHandler.handleEvent(event, isFromUntrustedDevice: isFromUntrustedDevice, accountID: accountID)
             }
         }
-        // Awaited, so a one-shot command, whose message settles as it disconnects, prints the warning before it exits.
-        environment.chatService.onSendUnconfirmed = { message, conversation in
+        environment.chatService.onEncryptionNote = { note, conversation in
+            guard let accountID = conversation.accountID else { return }
+            Task {
+                await eventHandler.handleEncryptionNote(note, in: conversation, accountID: accountID)
+            }
+        }
+        printSendWarnings(of: environment.chatService, through: eventHandler)
+
+        return CLIContext(environment: environment)
+    }
+
+    /// Both hooks are awaited, so a one-shot command prints the warning before it exits. Whether the server has its
+    /// message settles only as it disconnects.
+    private static func printSendWarnings(of chatService: ChatService, through eventHandler: CLIEventHandler) {
+        chatService.onSendUnconfirmed = { message, conversation in
             guard let accountID = conversation.accountID else { return }
             await eventHandler.handleUnconfirmedSend(message, in: conversation, accountID: accountID)
         }
-
-        return CLIContext(environment: environment)
+        chatService.onDevicesLeftOut = { conversation, leftOut in
+            guard let accountID = conversation.accountID else { return }
+            await eventHandler.handleDevicesLeftOut(leftOut, in: conversation, accountID: accountID)
+        }
     }
 
     @Sendable

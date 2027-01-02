@@ -41,7 +41,15 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
     /// Why an undecryptable message could not be decrypted, when more is known than that it failed.
     public var undecryptableReason: UndecryptableReason?
     /// A decrypted message from, or corrected or retracted from, a device the user has not trusted for encryption.
-    public var isFromUntrustedDevice: Bool
+    public var isFromUntrustedDevice: Bool {
+        isMarkedWithoutDevice || !untrustedDevices.isEmpty
+    }
+
+    /// The devices behind that mark: those that sent, corrected or retracted the message.
+    private(set) var untrustedDevices: Set<OMEMOSenderDevice>
+    /// Whether something marked the message without naming its device, as records from before devices were stored do, so
+    /// trusting `untrustedDevices` says nothing about it.
+    private(set) var isMarkedWithoutDevice: Bool
     public var attachments: [Attachment]
     /// What each person has on this message, one entry per person. An entry stays without emoji once its person removed
     /// them all.
@@ -80,6 +88,7 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         isUndecryptable: Bool = false,
         undecryptableReason: UndecryptableReason? = nil,
         isFromUntrustedDevice: Bool = false,
+        untrustedDevice: OMEMOSenderDevice? = nil,
         attachments: [Attachment] = [],
         reactions: [MessageReaction] = [],
         call: CallRecord? = nil
@@ -111,11 +120,34 @@ public struct ChatMessage: Sendable, Identifiable, Equatable {
         self.isEncrypted = isEncrypted
         self.isUndecryptable = isUndecryptable
         self.undecryptableReason = undecryptableReason
-        self.isFromUntrustedDevice = isFromUntrustedDevice
+        self.untrustedDevices = untrustedDevice.map { [$0] } ?? []
+        self.isMarkedWithoutDevice = isFromUntrustedDevice && untrustedDevice == nil
         self.attachments = attachments
         self.reactions = reactions
         self.reactionOrder = ReactionOrder(reactions)
         self.call = call
+    }
+
+    /// Marks the message as sent or changed by `device`, which the user has not trusted for encryption, or by one that is
+    /// not known when it is nil.
+    mutating func markUntrusted(by device: OMEMOSenderDevice?) {
+        if let device {
+            untrustedDevices.insert(device)
+        } else {
+            isMarkedWithoutDevice = true
+        }
+    }
+
+    /// Takes the mark off, for a message shown once every device behind it is trusted. What is stored keeps it. A
+    /// message that something marked without naming its device stays marked.
+    mutating func removeUntrustedMark() {
+        untrustedDevices = []
+    }
+
+    /// The device a record of this message names beside its mark. Nil unless it is the only one behind the mark, so a
+    /// record never names fewer devices than marked the message.
+    var soleUntrustedDevice: OMEMOSenderDevice? {
+        !isMarkedWithoutDevice && untrustedDevices.count == 1 ? untrustedDevices.first : nil
     }
 
     /// The id by which a copy of the user's own room message finds it.

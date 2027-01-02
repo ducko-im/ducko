@@ -27,6 +27,8 @@ enum TranscriptRecord: Codable {
         var undecryptableReason: UndecryptableReason?
         /// Optional so records written before the flag existed decode.
         var isFromUntrustedDevice: Bool?
+        /// Optional so records written before devices were stored decode. Those keep the flag alone.
+        var untrustedDevice: OMEMOSenderDevice?
         var messageType: String
         var replyToID: String?
         var replyToJID: String?
@@ -52,6 +54,7 @@ enum TranscriptRecord: Codable {
         /// Optional so records written before the field existed decode.
         var isEncrypted: Bool?
         var isFromUntrustedDevice: Bool?
+        var untrustedDevice: OMEMOSenderDevice?
         var errorText: String?
         var serverID: String?
         var reaction: MessageReaction?
@@ -128,6 +131,7 @@ enum TranscriptRecord: Codable {
             isUndecryptable: message.isUndecryptable,
             undecryptableReason: message.undecryptableReason,
             isFromUntrustedDevice: message.isFromUntrustedDevice,
+            untrustedDevice: message.soleUntrustedDevice,
             messageType: message.type,
             replyToID: message.replyToID,
             replyToJID: message.replyToJID,
@@ -152,6 +156,7 @@ enum TranscriptRecord: Codable {
             attachments: amendment.attachments,
             isEncrypted: amendment.isEncrypted,
             isFromUntrustedDevice: amendment.isFromUntrustedDevice,
+            untrustedDevice: amendment.untrustedDevice,
             errorText: amendment.errorText,
             serverID: amendment.serverID,
             reaction: amendment.reaction,
@@ -196,6 +201,7 @@ enum TranscriptRecord: Codable {
             isUndecryptable: isUndecryptable,
             undecryptableReason: entry.undecryptableReason,
             isFromUntrustedDevice: entry.isFromUntrustedDevice ?? false,
+            untrustedDevice: entry.untrustedDevice,
             attachments: entry.attachments,
             call: entry.call
         )
@@ -225,6 +231,7 @@ enum TranscriptRecord: Codable {
             attachments: entry.attachments,
             isEncrypted: entry.isEncrypted,
             isFromUntrustedDevice: entry.isFromUntrustedDevice,
+            untrustedDevice: entry.untrustedDevice,
             errorText: entry.errorText,
             serverID: entry.serverID,
             reaction: entry.reaction,

@@ -7,22 +7,21 @@ public final class OMEMOPreferences {
         static let encryptByDefault = "omemoEncryptByDefault"
     }
 
-    private static let defaults = PreferencesDefaults.store
+    public static let shared = OMEMOPreferences(defaults: PreferencesDefaults.store)
 
-    public static let shared = OMEMOPreferences()
+    private let defaults: UserDefaults
 
     public var trustOnFirstUse: Bool {
-        didSet { Self.defaults.set(trustOnFirstUse, forKey: Keys.trustOnFirstUse) }
+        didSet { defaults.set(trustOnFirstUse, forKey: Keys.trustOnFirstUse) }
     }
 
     public var encryptByDefault: Bool {
-        didSet { Self.defaults.set(encryptByDefault, forKey: Keys.encryptByDefault) }
+        didSet { defaults.set(encryptByDefault, forKey: Keys.encryptByDefault) }
     }
 
-    private init() {
-        let storedTOFU = Self.defaults.object(forKey: Keys.trustOnFirstUse) as? Bool
-        self.trustOnFirstUse = storedTOFU ?? true
-        let storedDefault = Self.defaults.object(forKey: Keys.encryptByDefault) as? Bool
-        self.encryptByDefault = storedDefault ?? false
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        self.trustOnFirstUse = defaults.object(forKey: Keys.trustOnFirstUse) as? Bool ?? false
+        self.encryptByDefault = defaults.object(forKey: Keys.encryptByDefault) as? Bool ?? false
     }
 }

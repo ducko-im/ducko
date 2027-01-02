@@ -35,7 +35,7 @@ struct ChatServiceEncryptedFileTests {
         try await accountService.loadAccounts()
         self.chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
         chatService.setAccountService(accountService)
-        self.omemoService = OMEMOService(omemoStore: MockOMEMOStore())
+        self.omemoService = OMEMOService(omemoStore: MockOMEMOStore(), trustOnFirstUse: { true })
         omemoService.setAccountService(accountService)
         omemoService.setChatService(chatService)
         chatService.setOMEMOService(omemoService)

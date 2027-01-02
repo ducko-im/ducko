@@ -27,7 +27,7 @@ struct NoOpOMEMOStore: OMEMOStore {
     func saveSession(_: OMEMOStoredSession) async throws {}
     func saveTrust(_: OMEMOTrust) async throws {}
     func insertTrustIfAbsent(_: OMEMOTrust) async throws {}
-    func markTrust(_: OMEMOTrustLevel, accountJID _: String, peerJID _: String, deviceID _: UInt32, fallbackFingerprint _: String) async throws {}
+    func markUntrusted(accountJID _: String, peerJID _: String, deviceID _: UInt32, fallbackFingerprint _: String) async throws {}
     func fillTrustFingerprint(accountJID _: String, peerJID _: String, deviceID _: UInt32, fingerprint _: String) async throws -> String? {
         nil
     }

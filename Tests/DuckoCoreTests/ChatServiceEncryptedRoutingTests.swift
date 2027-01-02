@@ -40,7 +40,7 @@ struct ChatServiceEncryptedRoutingTests {
         self.chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
         chatService.featureSource = FixedFeatureSource.archiving()
         chatService.setAccountService(accountService)
-        self.omemoService = OMEMOService(omemoStore: MockOMEMOStore())
+        self.omemoService = OMEMOService(omemoStore: MockOMEMOStore(), trustOnFirstUse: { true })
         omemoService.setAccountService(accountService)
         omemoService.setChatService(chatService)
         chatService.setOMEMOService(omemoService)
@@ -599,7 +599,7 @@ struct ChatServiceEncryptedRoutingTests {
 
         let content = EncryptedContent(
             encryptedOutcome(of: stanza, body: "hello", elements: [amendment(of: isRetraction ? "R1" : "m1", isRetraction: isRetraction)]),
-            isFromUntrustedDevice: true
+            untrustedDevice: OMEMOSenderDevice(jid: contact, deviceID: 300, fingerprint: "")
         )
 
         await chatService.receiveEncryptedMessage(stanza, content: content, origin: .live, roomAuthor: carol, accountID: accountID)

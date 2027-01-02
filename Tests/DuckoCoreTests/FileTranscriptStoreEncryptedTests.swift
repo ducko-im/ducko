@@ -1,9 +1,12 @@
 import DuckoTestSupport
+import DuckoXMPP
 import Foundation
 import Testing
 @testable import DuckoCore
 
 private let conversationID = UUID()
+private let laptop = OMEMOSenderDevice(jid: BareJID(localPart: "alice", domainPart: "example.com")!, deviceID: 1, fingerprint: "aa")
+private let tablet = OMEMOSenderDevice(jid: BareJID(localPart: "alice", domainPart: "example.com")!, deviceID: 2, fingerprint: "bb")
 
 extension FileTranscriptStoreTests {
     struct EncryptedMessages {
@@ -181,12 +184,14 @@ extension FileTranscriptStoreTests {
         func `A message keeps whether it came from an untrusted device, across a restart`(isFromUntrustedDevice: Bool) async throws {
             try await withTemporaryDirectory { dir in
                 var message = encrypted(stanzaID: "ducko-7", serverID: "S1", body: "hello")
-                message.isFromUntrustedDevice = isFromUntrustedDevice
+                if isFromUntrustedDevice { message.markUntrusted(by: laptop) }
 
                 try await FileTranscriptStore(baseDirectory: dir).appendMessage(message)
 
                 let stored = try #require(try await FileTranscriptStore(baseDirectory: dir).fetchMessages(for: conversationID, before: nil, limit: 10).first)
                 #expect(stored.isFromUntrustedDevice == isFromUntrustedDevice)
+                #expect(stored.untrustedDevices == (isFromUntrustedDevice ? [laptop] : []))
+                #expect(!stored.isMarkedWithoutDevice)
             }
         }
 
@@ -198,13 +203,15 @@ extension FileTranscriptStoreTests {
                 let placeholder = encrypted(stanzaID: "ducko-8", serverID: "S1", isUndecryptable: true)
                 try await FileTranscriptStore(baseDirectory: dir).appendMessage(placeholder)
                 var copy = encrypted(stanzaID: "ducko-8", serverID: "S1", body: "hello")
-                copy.isFromUntrustedDevice = isFromUntrustedDevice
+                if isFromUntrustedDevice { copy.markUntrusted(by: laptop) }
 
                 _ = try await FileTranscriptStore(baseDirectory: dir).storeEncryptedMessage(copy, fromArchive: false)
 
                 let message = try #require(try await FileTranscriptStore(baseDirectory: dir).fetchMessages(for: conversationID, before: nil, limit: 10).first)
                 #expect(message.id == placeholder.id)
                 #expect(message.isFromUntrustedDevice == isFromUntrustedDevice)
+                #expect(message.untrustedDevices == (isFromUntrustedDevice ? [laptop] : []))
+                #expect(!message.isMarkedWithoutDevice)
             }
         }
 
@@ -237,7 +244,7 @@ extension FileTranscriptStoreTests {
             try await withTemporaryDirectory { dir in
                 let store = FileTranscriptStore(baseDirectory: dir)
                 var message = encrypted(stanzaID: "ducko-4", serverID: "S2", isUndecryptable: false)
-                message.isFromUntrustedDevice = true
+                message.markUntrusted(by: laptop)
                 try await store.appendMessage(message)
 
                 try await store.appendAmendment(
@@ -247,6 +254,54 @@ extension FileTranscriptStoreTests {
                 let stored = try #require(try await store.fetchMessages(for: conversationID, before: nil, limit: 10).first)
                 #expect(stored.body == "corrected")
                 #expect(stored.isFromUntrustedDevice)
+            }
+        }
+
+        @Test(arguments: [TranscriptAmendment.Action.retract, .edit])
+        func `A message names each untrusted device that sent or changed it, across a restart`(change: TranscriptAmendment.Action) async throws {
+            try await withTemporaryDirectory { dir in
+                var message = encrypted(stanzaID: "ducko-9", serverID: "S1", body: "hello")
+                message.markUntrusted(by: laptop)
+                try await FileTranscriptStore(baseDirectory: dir).appendMessage(message)
+
+                try await FileTranscriptStore(baseDirectory: dir).appendAmendment(
+                    TranscriptAmendment(action: change, targetMessageID: message.id, body: "bye", untrustedDevice: tablet),
+                    conversationID: conversationID
+                )
+
+                let stored = try #require(try await FileTranscriptStore(baseDirectory: dir).fetchMessages(for: conversationID, before: nil, limit: 10).first)
+                #expect(stored.untrustedDevices == [laptop, tablet])
+                #expect(!stored.isMarkedWithoutDevice)
+            }
+        }
+
+        /// What an earlier version stored: the flag alone.
+        @Test(arguments: [false, true])
+        func `A record that marks a message without naming a device decodes and tells so`(inAmendment: Bool) async throws {
+            try await withTemporaryDirectory { dir in
+                let store = FileTranscriptStore(baseDirectory: dir)
+                var message = encrypted(stanzaID: "ducko-10", serverID: "S1", body: "hello")
+                message.markUntrusted(by: laptop)
+                try await store.appendMessage(message)
+                try await store.appendAmendment(
+                    TranscriptAmendment(action: .edit, targetMessageID: message.id, body: "bye", untrustedDevice: tablet),
+                    conversationID: conversationID
+                )
+                let file = try #require(FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?
+                    .compactMap { $0 as? URL }.first { $0.pathExtension == "jsonl" })
+                var lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
+                let index = inAmendment ? 1 : 0
+                var record = try #require(JSONSerialization.jsonObject(with: Data(lines[index].utf8)) as? [String: Any])
+                try #require(record.removeValue(forKey: "untrustedDevice") != nil)
+                lines[index] = try String(decoding: JSONSerialization.data(withJSONObject: record), as: UTF8.self)
+                try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)
+
+                let stored = try #require(try await FileTranscriptStore(baseDirectory: dir).fetchMessages(for: conversationID, before: nil, limit: 10).first)
+
+                #expect(stored.body == "bye")
+                #expect(stored.isFromUntrustedDevice)
+                #expect(stored.isMarkedWithoutDevice)
+                #expect(stored.untrustedDevices == [inAmendment ? laptop : tablet])
             }
         }
     }

@@ -57,16 +57,17 @@ public extension ChatService {
         guard var conversation = try? await storedConversation(id: conversation.id, accountID: accountID) else { return false }
         conversation.encryptionEnabled = true
         if conversation.type == .groupchat, (try? requireJoined(conversation.jid, accountID: accountID)) == nil { return false }
-        return await (try? reactionProtection(in: conversation, accountID: accountID))?.encryption == .missing
+        return await (try? reactionProtection(.inquiry, in: conversation, accountID: accountID))?.encryption == .missing
     }
 
     /// The messages of `ids` as they are stored now, by id, for a chat that shows them from an earlier read.
     func fetchMessages(withIDs ids: [UUID], in conversationID: UUID) async -> [UUID: ChatMessage] {
-        var found: [UUID: ChatMessage] = [:]
+        var found: [ChatMessage] = []
         for id in ids {
-            found[id] = try? await transcripts.findMessage(id: id, conversationID: conversationID)
+            guard let message = try? await transcripts.findMessage(id: id, conversationID: conversationID) else { continue }
+            found.append(message)
         }
-        return found
+        return await Dictionary(resolvingTrust(in: found).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 }
 
@@ -102,14 +103,10 @@ extension ChatService {
         guard ReactionEmoji.isEmoji(emoji) else { throw ChatServiceError.notAnEmoji }
         guard let client = accountService?.connectedClient(for: accountID) else { throw ChatServiceError.notConnected(accountID) }
 
-        // A retraction or an encrypted correction of the message that arrived before counts.
-        await waitForArrivals(from: conversation.jid, accountID: accountID)
         let conversationID = conversation.id
-        // Read on the queue, after a refusal that is just being undone.
-        let lookup = enqueueOperation(in: conversationID, accountID: accountID) { [self] in
-            try await transcripts.findMessage(id: messageID, conversationID: conversationID)
+        guard let message = try await settledMessage(withID: messageID, in: conversation, accountID: accountID) else {
+            throw ChatServiceError.messageNotInConversation
         }
-        guard let message = try await lookup.value ?? nil else { throw ChatServiceError.messageNotInConversation }
         // Read last, so encryption that was switched on while this waited counts.
         var conversation = try await storedConversation(id: conversationID, accountID: accountID)
         if !conversation.isDirectChat { try requireJoined(conversation.jid, accountID: accountID) }
@@ -125,7 +122,7 @@ extension ChatService {
         conversation.encryptionEnabled = conversation.encryptionEnabled || message.isEncrypted
         let reaction = try await OutgoingReaction(
             reactions: MessageReactions(to: targetID, emojis: emojis), stanzaID: client.generateID(), recipient: conversation.recipient(),
-            protection: reactionProtection(in: conversation, accountID: accountID)
+            protection: reactionProtection(.change, in: conversation, accountID: accountID)
         )
         let encryption = try await requireReactable(
             message, under: reaction.protection.encryption, acceptsUnencrypted: acceptsUnencrypted, in: conversation, accountID: accountID
@@ -200,16 +197,17 @@ extension ChatService {
 
     /// Decides how a reaction in `conversation`, which counts as encrypted when its message is, goes out by the device
     /// lists as they are now. This is the only place that lets one out of an encrypted chat in the clear. Throws what a
-    /// message throws where it could not be encrypted.
-    private func reactionProtection(in conversation: Conversation, accountID: UUID) async throws -> ReactionProtection {
+    /// message throws where it could not be encrypted. `kind` is `inquiry` where nothing is sent.
+    private func reactionProtection(_ kind: EncryptedSendKind, in conversation: Conversation, accountID: UUID) async throws -> ReactionProtection {
         guard conversation.encryptionEnabled else { return .notNeeded }
         guard conversation.occupantNickname == nil else { throw ChatServiceError.encryptionFailed(Self.privateChatsUnencrypted) }
         let jid = conversation.jid
         let isRoom = conversation.type == .groupchat
         let trusted: [(jid: BareJID, deviceIDs: [UInt32])] = if isRoom {
-            try await groupRecipients(in: conversation, accountID: accountID)
+            try await groupRecipients(kind, in: conversation, accountID: accountID).recipients
         } else {
-            try await trustedDeviceIDsForSend(jid: jid, accountID: accountID, conversation: conversation).map { [(jid: jid, deviceIDs: $0)] } ?? []
+            try await trustedDeviceIDsForSend(kind, to: jid, in: conversation, accountID: accountID)
+                .map { [(jid: jid, deviceIDs: $0.deviceIDs)] } ?? []
         }
         guard let omemoService else { throw ChatServiceError.omemoServiceUnavailable(conversationJID: jid) }
         let (recipients, includesLegacyOnly) = try await omemoService.reachableDevices(of: trusted, accountID: accountID)
@@ -357,11 +355,5 @@ private extension ChatRecipient {
         case let .room(room): address == .bare(room)
         case let .occupant(occupant): address == .full(occupant)
         }
-    }
-}
-
-private extension MessageReaction {
-    func has(_ emoji: String) -> Bool {
-        emojis.contains { ReactionEmoji.key(of: $0) == ReactionEmoji.key(of: emoji) }
     }
 }

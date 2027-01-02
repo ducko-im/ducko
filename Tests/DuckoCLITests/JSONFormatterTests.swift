@@ -299,6 +299,13 @@ struct JSONFormatterTests {
         #expect(json["detail"] == "The transfer was canceled")
     }
 
+    @Test(arguments: LiveNoteFixture.allCases)
+    func `live note carries its chat and account`(live: LiveNoteFixture) throws {
+        let output = formatter.formatLiveNote(live.note, in: live.conversation, accountID: LiveNoteFixture.accountID)
+        expectSnakeCaseKeys(output)
+        #expect(try jsonRecords(output) == [live.json])
+    }
+
     // MARK: - Search
 
     @Test func `search day carries the conversation, the day and the count`() throws {

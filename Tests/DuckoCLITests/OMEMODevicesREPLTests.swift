@@ -10,7 +10,7 @@ import Testing
 @MainActor
 struct OMEMODevicesREPLTests {
     private static let storedFingerprint = "0fd5e4fad8f18fa13f85465f9dc312c5c17d0c8242439220b6db11a5498f3ae9"
-    private static let displayFingerprint = "d9f71a68 33945da8 bda259e2 9a179ad2 e5092fe1 4d7372af 800da323 3b16ce4f"
+    static let displayFingerprint = "d9f71a68 33945da8 bda259e2 9a179ad2 e5092fe1 4d7372af 800da323 3b16ce4f"
 
     /// A REPL session for `alice@example.com`, offline, whose store holds bob's devices `deviceIDs`, trusted.
     static func context(formatter: any CLIFormatter, storing deviceIDs: [UInt32]) async throws -> REPLContext {
@@ -57,6 +57,30 @@ struct OMEMODevicesREPLTests {
         let lines = await omemoDevicesREPLLines("bob@example.com", context: context)
 
         #expect(lines == [JSONFormatter().formatEmptyResult(.omemoDevices(jid: "bob@example.com", accountID: context.accountID, isListed: false))])
+    }
+
+    /// The first list the user compares names each device's key, before any message went either way.
+    @Test func `a device without a known key shows the one it publishes, and verifying it reads that device's key alone`() async throws {
+        let bob = "bob@example.com"
+        let server = try await OMEMOServerFixture(devices: [bob: [7, 8]])
+        try await withBobsChat(messages: [], omemoServer: server, trustOnFirstUse: false) { context, transport in
+            let bundleRequests = {
+                await transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
+                    .count { $0.contains(XMPPNamespaces.omemoBundles) && $0.contains("<items") && $0.contains(bob) }
+            }
+
+            let fingerprint = try server.fingerprint(of: 7, ownedBy: bob)
+            let verified = await omemoVerifyREPLLines("\(bob) 7 \(OMEMODeviceInfo.formatFingerprint(fingerprint))", context: context)
+            #expect(verified == [context.formatter.formatOMEMOTrustChange(jid: bob, deviceID: 7, trustLevel: .verified, fingerprint: fingerprint)])
+            #expect(await bundleRequests() == 1)
+            let records = try await omemoDevicesREPLLines(bob, context: context).map {
+                try #require(JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any])
+            }
+
+            let fingerprints = try [7, 8].map { try server.fingerprint(of: $0, ownedBy: bob) }
+            #expect(records.map { $0["fingerprint"] as? String } == fingerprints)
+            #expect(records.map { $0["trust"] as? String } == ["verified", "undecided"])
+        }
     }
 
     @Test(arguments: ["bob@example.com 7", "bob@example.com  extra"])

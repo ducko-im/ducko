@@ -36,7 +36,7 @@ public enum OMEMOPreKeyManager {
     }
 
     /// Builds a publishable OMEMO bundle from local key material.
-    static func buildBundle(
+    package static func buildBundle(
         deviceID: OMEMODeviceID,
         identityKeyPair: OMEMOIdentityKeyPair,
         signedPreKey: OMEMOSignedPreKey,

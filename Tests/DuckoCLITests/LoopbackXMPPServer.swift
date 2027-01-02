@@ -88,6 +88,8 @@ actor LoopbackXMPPServer<Responder: LoopbackIQResponder> {
 
     private func accept(_ connection: NWConnection) {
         self.connection = connection
+        authenticated = false
+        parser = XMPPStreamParser()
         connection.start(queue: queue)
         receive()
     }

@@ -60,8 +60,8 @@ final class SendSessionHarness {
         self.factory = try SendSessionFactory(transports: transports, encrypts: encrypts)
         let omemoStore = MockOMEMOStore()
         self.environment = AppEnvironment(
-            store: store, transcripts: transcripts, credentialStore: MockCredentialStore(), omemoStore: omemoStore, clientFactory: factory,
-            callEngine: callEngine
+            store: store, transcripts: transcripts, credentialStore: MockCredentialStore(), omemoStore: omemoStore,
+            trustOnFirstUse: { true }, clientFactory: factory, callEngine: callEngine
         )
         self.accountID = try await environment.accountService.createAccount(jidString: testJIDString, host: "example.com", port: 5222, requireTLS: false)
         accounts.reconnectDelay = { _ in .seconds(600) }

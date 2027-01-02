@@ -21,6 +21,8 @@ public final class ChatContainerState {
             // would otherwise reopen the picker when that tab comes back.
             guard let oldValue, oldValue != selectedKey else { return }
             states[oldValue]?.isShowingFileImporter = false
+            // The same goes for the one fingerprint sheet.
+            states[oldValue]?.isShowingDeviceFingerprints = false
             states[oldValue]?.isShown = false
             states[oldValue]?.leaveNewMessages()
         }
@@ -43,6 +45,7 @@ public final class ChatContainerState {
                 return
             }
             for state in states.values {
+                state.isShowingDeviceFingerprints = false
                 state.leaveNewMessages()
                 state.scroller.reset(to: .newest)
             }
@@ -120,6 +123,14 @@ public final class ChatContainerState {
         self.defaults = defaults
         self.reactionSuggestions = ReactionSuggestions(defaults: defaults)
 
+        environment.omemoService.onTrustDecision = { [weak self] accountID, peerJID, deviceID, isApproved in
+            guard let self else { return }
+            // Every tab, selected or not, can wait for the decision.
+            for state in states.values {
+                state.noteTrustDecision(accountID: accountID, peerJID: peerJID, deviceID: deviceID, isApproved: isApproved)
+            }
+        }
+
         // Here rather than in the chat window's view, so no tab outlives its conversation while the window is closed.
         Task { [weak self] in
             let staleTabs = Observations<[ConversationKey], Never>.untilFinished { [weak self] in
@@ -148,10 +159,21 @@ public final class ChatContainerState {
         !orderedTabs.isEmpty
     }
 
-    /// False while the New Chat sheet or the file importer is up: tab shortcuts still reach the window behind them,
-    /// and a switch would rebind the open importer to another tab.
+    /// False while the New Chat sheet, the file importer or the fingerprint sheet is up: tab shortcuts still reach the
+    /// window behind them, and a switch would rebind the open importer to another tab and close the fingerprint sheet.
     public var canCycleTabs: Bool {
-        orderedTabs.count > 1 && newChatRequest == nil && selectedState?.isShowingFileImporter != true
+        orderedTabs.count > 1 && newChatRequest == nil && selectedState?.isShowingFileImporter != true && !isFingerprintSheetOpen
+    }
+
+    private var isFingerprintSheetOpen: Bool {
+        states.values.contains(where: \.isShowingDeviceFingerprints)
+    }
+
+    /// What was held while the sheet was open can go out now, in every tab.
+    private func fingerprintSheetClosed() {
+        for state in states.values {
+            state.finishApproval()
+        }
     }
 
     public func state(for key: ConversationKey) -> ChatWindowState? {
@@ -187,8 +209,8 @@ public final class ChatContainerState {
     }
 
     private func fillIn(_ draft: RedactedText?, in key: ConversationKey) {
-        guard let draft, let state = states[key], state.draftText.isEmpty else { return }
-        state.draftText = draft.text
+        guard let draft else { return }
+        states[key]?.fillIn(draft)
     }
 
     private func addTab(_ key: ConversationKey, selecting: Bool) {
@@ -198,6 +220,8 @@ public final class ChatContainerState {
             guard let self, let state, state === selectedState else { return }
             syncActiveConversation(showsNewMessages: false)
         }
+        state.isFingerprintSheetOpen = { [weak self] in self?.isFingerprintSheetOpen ?? false }
+        state.onFingerprintSheetClose = { [weak self] in self?.fingerprintSheetClosed() }
         states[key] = state
         orderedTabs.append(key)
         if selecting {
@@ -269,7 +293,7 @@ public final class ChatContainerState {
     public func close(_ key: ConversationKey) {
         guard let index = orderedTabs.firstIndex(of: key) else { return }
         orderedTabs.remove(at: index)
-        states.removeValue(forKey: key)
+        states.removeValue(forKey: key)?.close()
 
         guard selectedKey == key else { return }
         // Pick the tab that shifted into this slot, else the new last tab.
@@ -279,7 +303,11 @@ public final class ChatContainerState {
 
     public func closeAll() {
         orderedTabs.removeAll()
+        let closedStates = states.values
         states.removeAll()
+        for state in closedStates {
+            state.close()
+        }
         selectedKey = nil
         scheduleDeactivation()
     }

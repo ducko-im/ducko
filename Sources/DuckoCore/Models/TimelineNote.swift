@@ -16,6 +16,14 @@ public struct TimelineNote: Sendable, Identifiable, Equatable {
         case sessionsReset = "sessions-reset"
         /// The file `fileName` the contact was sending directly did not arrive, for the reason in `detail`.
         case incomingFileFailed = "incoming-file-failed"
+
+        /// Whether the note is stamped with the time of the message that caused it and goes above that message.
+        var leadsItsMessage: Bool {
+            switch self {
+            case .encryptionEnabledByContact, .encryptionResumedByContact: true
+            case .plaintextRequested, .sessionsReset, .incomingFileFailed: false
+            }
+        }
     }
 
     public var id: UUID

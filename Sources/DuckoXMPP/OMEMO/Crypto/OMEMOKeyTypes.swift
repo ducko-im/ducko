@@ -69,7 +69,7 @@ package struct OMEMOIdentityKeyPair {
     }
 
     /// Ed25519 public key bytes (32 bytes).
-    var publicKeyBytes: [UInt8] {
+    package var publicKeyBytes: [UInt8] {
         Array(signingKey.publicKey.rawRepresentation)
     }
 
@@ -181,5 +181,13 @@ package struct OMEMOBundle {
     package struct PreKeyPublic {
         package let id: UInt32
         package let publicKey: [UInt8]
+    }
+
+    /// Whether the signed pre-key signature of this bundle, read in `format`, verifies, which a bundle that copies
+    /// another device's identity key cannot make it do.
+    func isSigned(format: OMEMOWireFormat) -> Bool {
+        (try? OMEMOX3DH.verifySignedPreKey(
+            signedPreKeyPublic: signedPreKey, signature: signedPreKeySignature, identityKey: identityKey, format: format
+        )) == true
     }
 }

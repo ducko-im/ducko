@@ -137,10 +137,7 @@ struct OMEMOServiceResetTests {
         let harness = try await EncryptedSendHarness.connect(
             contactDevices: version == .omemo2 ? [200] : [], legacyDeviceLists: version == .legacy ? [contact: [200]] : [:]
         )
-        // The harness builds its module without the service, which wires the account's guard into the modules it builds.
         let trustGuard = harness.omemoService.trustGuard(forAccountJID: testJIDString)
-        let module = try #require(await harness.accountService.connectedClient(for: harness.accountID)?.module(ofType: OMEMOModule.self))
-        module.configureTrustGuard(trustGuard)
         let previous = String(repeating: "ab", count: 32)
         trustGuard.merge(
             [OMEMOTrustGuard.StoredTrust(peer: contact, deviceID: 200, fingerprint: previous, decision: .granted)],
@@ -149,10 +146,13 @@ struct OMEMOServiceResetTests {
         try await harness.omemoStore.saveSession(storedSession(1))
         let bundleKeys = try version == .omemo2 ? harness.bob : #require(harness.legacyKeys[200])
         let new = try storedFingerprint(of: bundleKeys, format: version)
+        var decisions: [String] = []
+        harness.omemoService.onTrustDecision = { _, jid, deviceID, isApproved in decisions.append("\(jid) \(deviceID) \(isApproved)") }
 
         let report = try await harness.omemoService.resetSessions(peerJID: contact.description, deviceID: 200, accountID: harness.accountID)
 
         #expect(report.devices == [.init(deviceID: 200, outcome: .keyChanged(previousFingerprint: previous, newFingerprint: new))])
+        #expect(decisions == ["\(contact) 200 false"])
         #expect(new.count == (version == .omemo2 ? 64 : 66))
         #expect(trustGuard.heldFingerprint(peer: contact, deviceID: 200) == new)
         #expect(trustGuard.refuses(OMEMODeviceKey(jid: contact, deviceID: 200)))
@@ -174,8 +174,6 @@ struct OMEMOServiceResetTests {
     ) async throws {
         let harness = try await EncryptedSendHarness.connect(legacyDeviceLists: [contact: [200]], legacySharesBobsKey: legacySharesKey)
         let trustGuard = harness.omemoService.trustGuard(forAccountJID: testJIDString)
-        let module = try #require(await harness.accountService.connectedClient(for: harness.accountID)?.module(ofType: OMEMOModule.self))
-        module.configureTrustGuard(trustGuard)
         let keys = try [OMEMOWireFormat.omemo2: harness.bob, .legacy: #require(harness.legacyKeys[200])]
         let fingerprints = try Dictionary(uniqueKeysWithValues: keys.map { try ($0.key, storedFingerprint(of: $0.value, format: $0.key)) })
         let held = try #require(fingerprints[heldVersion])
@@ -268,7 +266,7 @@ struct OMEMOServiceResetTests {
         #expect(report.devices == [.init(deviceID: 200, outcome: .noBundle)])
         #expect(trustGuard.heldFingerprint(peer: contact, deviceID: 200) == known)
         let rows = try await harness.omemoStore.loadAllDevices(for: contact.description, accountJID: testJIDString)
-        #expect(rows.map { "\($0.deviceID) \($0.fingerprint) \($0.trustLevel)" } == ["200 \(known) trusted"])
+        #expect(rows.map { "\($0.deviceID) \($0.fingerprint) \($0.trustLevel)" } == ["200 \(known) undecided"])
         #expect(try await harness.omemoStore.loadSessions(for: testJIDString).isEmpty)
         let otherBundle = try await module.fetchBundle(from: contact, deviceID: 200, version: .omemo2)
         #expect(throws: OMEMOModuleError.changedIdentityKey) {

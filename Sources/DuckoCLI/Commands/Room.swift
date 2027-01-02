@@ -146,7 +146,12 @@ extension DuckoCLI {
                     let nick = nickname ?? defaultNickname(for: selectedAccount)
                     try await joinRoomForCommand(jid, nickname: nick, accountID: selectedAccount.id, environment: env, formatter: formatter)
 
-                    try await env.chatService.sendGroupMessage(toJIDString: jid, body: body, accountID: selectedAccount.id)
+                    guard let room = BareJID.parse(jid) else { throw CLIError.invalidJID(jid) }
+                    try await listingRefusedOMEMODevices(
+                        sendingTo: room, accountID: selectedAccount.id, environment: env, formatter: formatter
+                    ) {
+                        try await env.chatService.sendGroupMessage(to: room, body: body, accountID: selectedAccount.id)
+                    }
 
                     try await env.chatService.leaveRoom(jidString: jid, accountID: selectedAccount.id, forget: false)
                 }
@@ -189,6 +194,10 @@ private func runRoomLoop(roomJID: String, formatter: any CLIFormatter, environme
                 try await environment.chatService.sendGroupMessage(toJIDString: roomJID, body: body, accountID: accountID)
             } catch {
                 print(formatter.formatError(error))
+                guard let room = BareJID.parse(roomJID) else { continue }
+                let listings = await omemoDevices(refusedWith: error, in: room, accountID: accountID, environment: environment)
+                printLines(omemoDeviceLines(listings, in: room, accountID: accountID, formatter: formatter))
+                printOMEMOTrustHint(for: listings)
             }
         } else {
             printToStandardError("Commands: send <message>, quit")

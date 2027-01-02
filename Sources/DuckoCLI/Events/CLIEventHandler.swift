@@ -74,8 +74,22 @@ actor CLIEventHandler {
         print(formatter.formatEncryptedMessage(message, in: conversation, accountID: accountID))
     }
 
+    func handleEncryptionNote(_ note: TimelineNote, in conversation: Conversation, accountID: UUID) {
+        guard isInteractive else { return }
+        print(formatter.formatLiveNote(note, in: conversation, accountID: accountID))
+    }
+
     func handleUnconfirmedSend(_ message: ChatMessage, in conversation: Conversation, accountID: UUID) {
         print(formatter.formatUnconfirmedSend(message, in: conversation, accountID: accountID))
+    }
+
+    /// Prints nothing when `leftOut` names nobody.
+    func handleDevicesLeftOut(_ leftOut: LeftOutDevices, in conversation: Conversation, accountID: UUID) {
+        guard !leftOut.isEmpty else { return }
+        // A session asks about each device of a contact that could receive the message, so the rest cannot be trusted now.
+        let suggestsTrusting = !(isInteractive && conversation.isDirectChat)
+        let line = formatter.formatDevicesLeftOut(leftOut, in: conversation, suggestsTrusting: suggestsTrusting, accountID: accountID)
+        printWarning(line, formatter: formatter)
     }
 
     private func handleChatState(from: JID, state: ChatState) {

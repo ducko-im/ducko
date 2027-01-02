@@ -79,6 +79,10 @@ struct JSONFormatter: CLIFormatter {
     }
 
     func formatNote(_ note: TimelineNote, contactName: String) -> String {
+        encode(noteFields(note, contactName: contactName))
+    }
+
+    private func noteFields(_ note: TimelineNote, contactName: String) -> [String: String] {
         var dict = [
             "type": "note",
             "kind": note.kind.rawValue.replacing("-", with: "_"),
@@ -88,7 +92,7 @@ struct JSONFormatter: CLIFormatter {
         dict["subject"] = note.subject
         dict["file_name"] = note.fileName
         dict["detail"] = note.detail
-        return encode(dict)
+        return dict
     }
 
     func formatSearchDay(jid: JID, day: Date, matchCount: Int) -> String {
@@ -383,25 +387,6 @@ struct JSONFormatter: CLIFormatter {
         return encode(dict)
     }
 
-    /// Structured per-device drops so JSON consumers can parse without
-    /// splitting on a custom `<jid>/<deviceID>` mini-format. The envelope
-    /// shape diverges from this file's flat-dict pattern intentionally —
-    /// dropped recipients are the only event payload with a real list.
-    private func formatOMEMORecipientsPartial(
-        conversation: BareJID, dropped: [DroppedOMEMORecipient], account: String
-    ) -> String {
-        let envelope = OMEMORecipientsPartialJSON(
-            type: "omemo_recipients_partial",
-            conversation: conversation.description,
-            dropped: dropped.map {
-                OMEMORecipientsPartialJSON.DroppedDevice(jid: $0.jid.description, deviceID: "\($0.deviceID)")
-            },
-            droppedCount: dropped.count,
-            account: account
-        )
-        return encode(envelope)
-    }
-
     private func formatCarbonEvent(_ forwarded: ForwardedMessage, isOutgoing: Bool, account: String) -> String? {
         if let notice = CallNotice(carbon: forwarded, isOutgoing: isOutgoing) { return formatCallNotice(notice, account: account) }
         let jid = isOutgoing ? forwarded.message.to?.bareJID : forwarded.message.from?.bareJID
@@ -472,6 +457,19 @@ struct JSONFormatter: CLIFormatter {
             dict["room"] = conversation.jid.description
             dict["nickname"] = conversation.occupantNickname ?? message.fromJID
             dict["from"] = nil
+        }
+        return encode(dict)
+    }
+
+    /// The chat is named by its address in `from`, or by `room`, with the `nickname` of the occupant the note is about.
+    func formatLiveNote(_ note: TimelineNote, in conversation: Conversation, accountID: UUID) -> String {
+        var dict = noteFields(note, contactName: conversation.chatAddress.description)
+        dict["account"] = accountID.uuidString
+        if conversation.isDirectChat {
+            dict["from"] = conversation.jid.description
+        } else {
+            dict["room"] = conversation.jid.description
+            dict["nickname"] = conversation.occupantNickname ?? note.subject
         }
         return encode(dict)
     }
@@ -767,27 +765,6 @@ struct JSONFormatter: CLIFormatter {
         return encode(dict)
     }
 
-    func formatOMEMOFingerprint(_ fingerprint: String) -> String {
-        encode(["type": "omemo_fingerprint", "fingerprint": fingerprint, "display_fingerprint": OMEMODeviceInfo.formatFingerprint(fingerprint)])
-    }
-
-    func formatOMEMODevice(_ device: OMEMODeviceInfo) -> String {
-        encode(OMEMODeviceOutput(device: device))
-    }
-
-    func formatOMEMOTrustChange(jid: String, deviceID: UInt32, trustLevel: OMEMOTrustLevel) -> String {
-        encode([
-            "type": "omemo_trust",
-            "jid": jid,
-            "device_id": "\(deviceID)",
-            "trust": trustLevel.rawValue
-        ])
-    }
-
-    func formatOMEMOSessionReset(_ report: OMEMOSessionResetReport) -> String {
-        encode(OMEMOSessionResetOutput(report: report))
-    }
-
     func formatProfile(_ profile: ProfileInfo) -> String {
         var json = ProfileJSON()
         json.fullName = profile.fullName
@@ -862,40 +839,6 @@ struct JSONFormatter: CLIFormatter {
     }
 }
 
-/// Synthesized `Encodable` references each stored property in
-/// `encode(to:)`, but Periphery's analyzer still flags them as
-/// assign-only. Suppress per-property rather than write a manual
-/// `encode(to:)` like `ProfileJSON`'s.
-private struct OMEMORecipientsPartialJSON: Encodable {
-    // periphery:ignore
-    let type: String
-    // periphery:ignore
-    let conversation: String
-    // periphery:ignore
-    let dropped: [DroppedDevice]
-    // periphery:ignore
-    let droppedCount: Int
-    // periphery:ignore
-    let account: String
-
-    private enum CodingKeys: String, CodingKey {
-        case type, conversation, dropped, account
-        case droppedCount = "dropped_count"
-    }
-
-    struct DroppedDevice: Encodable {
-        // periphery:ignore
-        let jid: String
-        // periphery:ignore
-        let deviceID: String
-
-        private enum CodingKeys: String, CodingKey {
-            case jid
-            case deviceID = "device_id"
-        }
-    }
-}
-
 /// A message's fields with the reactions it has, one entry for each person. Like the message's own `from`, theirs is an
 /// occupant's nickname in a room.
 private struct MessageJSON: Encodable {
@@ -936,87 +879,5 @@ private struct TLSInfoOutput: Encodable {
         try container.encodeIfPresent(info.certificateIssuer, forKey: .issuer)
         try container.encodeIfPresent(expires, forKey: .expires)
         try container.encodeIfPresent(info.certificateSHA256, forKey: .sha256)
-    }
-}
-
-/// A device with its versions as a list, OMEMO 2 first, which is empty when no device list is known.
-private struct OMEMODeviceOutput: Encodable {
-    let device: OMEMODeviceInfo
-
-    private enum CodingKeys: String, CodingKey {
-        case type, jid, trust, fingerprint, versions
-        case deviceID = "device_id"
-        case displayFingerprint = "display_fingerprint"
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode("omemo_device", forKey: .type)
-        try container.encode(device.peerJID, forKey: .jid)
-        try container.encode("\(device.deviceID)", forKey: .deviceID)
-        try container.encode(device.trustLevel.rawValue, forKey: .trust)
-        if !device.fingerprint.isEmpty {
-            try container.encode(device.fingerprint, forKey: .fingerprint)
-            try container.encode(OMEMODeviceInfo.formatFingerprint(device.fingerprint), forKey: .displayFingerprint)
-        }
-        try container.encode(orderedOMEMOVersions(device.versions).map(\.rawValue), forKey: .versions)
-    }
-}
-
-/// Each device's outcome with the raw and display fingerprints of a changed or refused key, so JSON consumers compare keys
-/// without parsing text.
-private struct OMEMOSessionResetOutput: Encodable {
-    let report: OMEMOSessionResetReport
-
-    private enum CodingKeys: String, CodingKey {
-        case type, jid, devices
-    }
-
-    private enum DeviceKeys: String, CodingKey {
-        case outcome, error
-        case deviceID = "device_id"
-        case needsTrusting = "needs_trusting"
-        case previousFingerprint = "previous_fingerprint"
-        case previousDisplayFingerprint = "previous_display_fingerprint"
-        case newFingerprint = "new_fingerprint"
-        case newDisplayFingerprint = "new_display_fingerprint"
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode("omemo_session_reset", forKey: .type)
-        try container.encode(report.peerJID, forKey: .jid)
-        var devices = container.nestedUnkeyedContainer(forKey: .devices)
-        for device in report.devices {
-            var entry = devices.nestedContainer(keyedBy: DeviceKeys.self)
-            try entry.encode("\(device.deviceID)", forKey: .deviceID)
-            switch device.outcome {
-            case let .rebuilt(needsTrusting):
-                try entry.encode("rebuilt", forKey: .outcome)
-                try entry.encode(needsTrusting ? "true" : "false", forKey: .needsTrusting)
-            case let .rebuiltKeyRefused(needsTrusting, newFingerprint):
-                try entry.encode("rebuilt_key_refused", forKey: .outcome)
-                try entry.encode(needsTrusting ? "true" : "false", forKey: .needsTrusting)
-                try entry.encode(newFingerprint, forKey: .newFingerprint)
-                try entry.encode(OMEMODeviceInfo.formatFingerprint(newFingerprint), forKey: .newDisplayFingerprint)
-            case .discarded:
-                try entry.encode("discarded", forKey: .outcome)
-            case let .keyChanged(previousFingerprint, newFingerprint):
-                try entry.encode("key_changed", forKey: .outcome)
-                if !previousFingerprint.isEmpty {
-                    try entry.encode(previousFingerprint, forKey: .previousFingerprint)
-                    try entry.encode(OMEMODeviceInfo.formatFingerprint(previousFingerprint), forKey: .previousDisplayFingerprint)
-                }
-                try entry.encode(newFingerprint, forKey: .newFingerprint)
-                try entry.encode(OMEMODeviceInfo.formatFingerprint(newFingerprint), forKey: .newDisplayFingerprint)
-            case .noBundle:
-                try entry.encode("no_bundle", forKey: .outcome)
-            case .notListed:
-                try entry.encode("not_listed", forKey: .outcome)
-            case let .failed(reason):
-                try entry.encode("failed", forKey: .outcome)
-                try entry.encode(reason, forKey: .error)
-            }
-        }
     }
 }

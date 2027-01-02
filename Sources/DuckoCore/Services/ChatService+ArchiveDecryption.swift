@@ -97,10 +97,10 @@ extension ChatService {
         var entry = entry
         let sentTime = entry.forwarded.sentTime
         let decrypted: XMPPMessage
-        let isFromUntrustedDevice: Bool
+        let untrustedDevice: OMEMOSenderDevice?
         switch read.decrypted[entry.serverID].map({ checkingTime(of: $0, sentAt: sentTime) }) {
-        case let .decrypted(message, _, isUntrusted):
-            (decrypted, isFromUntrustedDevice) = (message, isUntrusted)
+        case let .decrypted(message, _, device):
+            (decrypted, untrustedDevice) = (message, device)
         case .alreadyRead:
             // It can have come live and still wait to be stored. Without its row, the archive's id would be lost.
             await waitForArrivals(from: conversation.jid, accountID: accountID)
@@ -117,12 +117,12 @@ extension ChatService {
         if MessageAmendment.isCarried(by: decrypted) {
             let amendment = MessageAmendment(
                 decrypted, timestamp: sentTime, delayedTime: sentTime, roomAuthor: entry.roomAuthor, in: conversation, isDecrypted: true,
-                isFromUntrustedDevice: isFromUntrustedDevice
+                untrustedDevice: untrustedDevice
             )
             return amendment.map(ArchivedEntryResult.amendment) ?? .nothing
         }
         let row = await decryptedRow(
-            makeArchivedMessage(entry, in: conversation, accountJID: accountJID), reading: decrypted, isFromUntrustedDevice: isFromUntrustedDevice,
+            makeArchivedMessage(entry, in: conversation, accountJID: accountJID), reading: decrypted, untrustedDevice: untrustedDevice,
             in: conversation, accountID: accountID
         )
         var stored: StoredArrival?
@@ -131,7 +131,7 @@ extension ChatService {
         }
         if read.isCatchUp, !entry.meta.isOutgoing {
             let received = ReceivedDecryptedMessage(
-                message: decrypted, sender: entry.meta.fromJID, sentTime: sentTime, isFromUntrustedDevice: isFromUntrustedDevice
+                message: decrypted, sender: entry.meta.fromJID, sentTime: sentTime, untrustedDevice: untrustedDevice
             )
             let outcome = row == nil ? nil : stored?.outcome ?? .duplicate
             await takeUpDecryptedMessage(received, storedAs: outcome, in: current(conversation), accountID: accountID)

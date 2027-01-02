@@ -56,7 +56,7 @@ extension ChatService {
         let jid = conversation.jid
 
         let attachesChatState = sendsChatStates(to: .contact(jid), accountID: accountID)
-        let trustedDeviceIDs = try await trustedDeviceIDsForSend(jid: jid, accountID: accountID, conversation: conversation)
+        let trustedDeviceIDs = try await trustedDeviceIDsForSend(.change, to: jid, in: conversation, accountID: accountID)?.deviceIDs
         let correction = await ownCorrection(of: original, newBody: newBody, in: conversation, accountID: accountID)
         try await requireCorrectable(original, in: conversation, accountID: accountID)
 
@@ -94,7 +94,7 @@ extension ChatService {
 
         let replaceElement = DuckoXMPP.XMLElement(name: "replace", namespace: XMPPNamespaces.messageCorrect, attributes: ["id": stanzaID])
         let prepared = try await prepareGroupMessage(
-            room: room, body: correction.body, conversation: conversation,
+            .change, room: room, body: correction.body, conversation: conversation,
             additionalElements: [replaceElement] + correction.attachmentElements + correction.replyElements
         )
         // The message may have been retracted, or the room may have put the user out, while the correction was prepared.

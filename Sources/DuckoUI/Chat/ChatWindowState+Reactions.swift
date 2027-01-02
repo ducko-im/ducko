@@ -59,7 +59,7 @@ extension ChatWindowState {
     // MARK: - Encryption
 
     /// Whether a reaction to `message` would have to be encrypted, as in an encrypted chat.
-    private func countsAsEncrypted(_ message: ChatMessage) -> Bool {
+    func countsAsEncrypted(_ message: ChatMessage) -> Bool {
         liveConversation?.encryptionEnabled == true || message.isEncrypted
     }
 
@@ -129,6 +129,8 @@ extension ChatWindowState {
         guard let accountID = resolvedAccountID, let conversation else { return }
         // An earlier error leaves the send error banner first.
         lastSendError = nil
+        let action = beginEncryptedAction()
+        let heldAction = DeviceApproval.Action.reaction(emoji, on: message, acceptsUnencrypted: acceptsUnencrypted)
         let acceptsUnencrypted = acceptsUnencrypted && reactions.encryption.hasBeenRead()
         let heldBackText = ChatService.ChatServiceError.reactionNotEncrypted.localizedDescription
         reactions.changedMessages.insert(message.id)
@@ -150,6 +152,7 @@ extension ChatWindowState {
             // The send goes by the chat as it is stored. `ducko` can have switched its encryption on since it was loaded.
             try? await environment.chatService.loadConversations(for: accountID)
         } catch {
+            guard await !holdForDecisions(heldAction, refusedWith: error, startedAs: action) else { return }
             log.warning("Reaction failed")
             log.debug("The reaction failed with: \(error)")
             lastSendError = error.localizedDescription

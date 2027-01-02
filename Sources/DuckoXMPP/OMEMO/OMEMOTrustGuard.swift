@@ -143,9 +143,10 @@ package final class OMEMOTrustGuard: Sendable {
 
     /// Takes in stored rows read after `stamp`. A device whose entry changed since then keeps it, so an older read
     /// cannot undo a newer change. A stored fingerprint fills an empty one but never replaces one held. An untrusted row
-    /// refuses the device. A granted row whose fingerprint is empty or the held one lifts the refusal, unless a distrust
-    /// is still unsaved. An undecided row never lifts one. Devices without a row keep their entries. Stores return one row
-    /// per device, but rows that repeat a device anyway cannot lift a refusal one of them sets, whatever their order.
+    /// refuses the device. A granted row for the held key lifts the refusal, unless a distrust is still unsaved. An
+    /// undecided row, or a grant that names no key, never lifts one. Devices without a row keep their entries. Stores
+    /// return one row per device, but rows that repeat a device anyway cannot lift a refusal one of them sets, whatever
+    /// their order.
     package func merge(_ rows: [StoredTrust], loadedAfter stamp: UInt64) {
         state.withLock { state in
             // This merge's own change to a device does not make the stamp check skip the device's next row.
@@ -164,7 +165,7 @@ package final class OMEMOTrustGuard: Sendable {
                     merged.isRefused = true
                     refusedNow.insert(key)
                 case .granted:
-                    if !merged.hasPendingDistrust, !refusedNow.contains(key), row.fingerprint.isEmpty || OMEMOFingerprint.matches(row.fingerprint, merged.fingerprint) {
+                    if !merged.hasPendingDistrust, !refusedNow.contains(key), OMEMOFingerprint.matches(row.fingerprint, merged.fingerprint) {
                         merged.isRefused = false
                     }
                 case .undecided:
@@ -197,15 +198,14 @@ package final class OMEMOTrustGuard: Sendable {
         }
     }
 
-    /// Settles the key a Trust or Verify certifies before it is saved: `fingerprint`, the one the user compared, or the
-    /// held one when the user compared none. A compared key is held from now on when none was. Nil when another key is
-    /// held.
+    /// Settles the key a Trust or Verify certifies before it is saved: `fingerprint`, the one the user saw, which is held
+    /// from now on when none was. Nil when another key is held, or when `fingerprint` is empty.
     package func prepareGrant(peer: BareJID, deviceID: UInt32, fingerprint: String) -> Grant? {
         state.withLock { state in
             let key = OMEMODeviceKey(jid: peer, deviceID: deviceID)
             var entry = state.entry(key)
-            if !fingerprint.isEmpty, !OMEMOFingerprint.matches(fingerprint, entry.fingerprint) {
-                guard entry.fingerprint.isEmpty else { return nil }
+            if !OMEMOFingerprint.matches(fingerprint, entry.fingerprint) {
+                guard entry.fingerprint.isEmpty, !fingerprint.isEmpty else { return nil }
                 entry.fingerprint = fingerprint
                 state.record(entry, for: key)
             }
@@ -256,6 +256,11 @@ package final class OMEMOTrustGuard: Sendable {
     /// Whether the device is marked untrusted, including by a distrust whose save has not succeeded yet.
     package func refuses(peer: BareJID, deviceID: UInt32) -> Bool {
         refuses(OMEMODeviceKey(jid: peer, deviceID: deviceID))
+    }
+
+    /// Whether a distrust of the device made in this process is not saved yet, so no stored row stands for it.
+    package func hasUnsavedDistrust(peer: BareJID, deviceID: UInt32) -> Bool {
+        state.withLock { $0.entry(OMEMODeviceKey(jid: peer, deviceID: deviceID)).hasPendingDistrust }
     }
 
     /// The pre-keys of the device `ownDeviceID` that key exchanges used up in this process.

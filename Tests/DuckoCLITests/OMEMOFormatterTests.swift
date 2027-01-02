@@ -81,12 +81,64 @@ struct OMEMOFormatterTests {
         #expect(object["fingerprint"] == "0500abff")
     }
 
-    @Test(arguments: [(OMEMOTrustLevel.trusted, "Trusted"), (.untrusted, "Untrusted")])
-    func `trust change reads in every format`(trustLevel: OMEMOTrustLevel, verb: String) throws {
-        #expect(PlainFormatter().formatOMEMOTrustChange(jid: "bob@example.com", deviceID: 42, trustLevel: trustLevel) == "\(verb) device 42 for bob@example.com.")
-        #expect(ANSIFormatter().formatOMEMOTrustChange(jid: "bob@example.com", deviceID: 42, trustLevel: trustLevel).contains("\(verb) device 42 for bob@example.com."))
-        let object = try jsonObject(JSONFormatter().formatOMEMOTrustChange(jid: "bob@example.com", deviceID: 42, trustLevel: trustLevel))
-        #expect(object == ["type": "omemo_trust", "jid": "bob@example.com", "device_id": "42", "trust": trustLevel.rawValue])
+    /// An approval names the key it holds for, and a refusal none.
+    @Test(arguments: [(OMEMOTrustLevel.trusted, "Trusted", true), (.verified, "Verified", true), (.untrusted, "Untrusted", false)])
+    func `trust change reads in every format`(trustLevel: OMEMOTrustLevel, verb: String, namesKey: Bool) throws {
+        let fingerprint = namesKey ? storedFingerprintA : nil
+        let text = "\(verb) device 42 for bob@example.com" + (namesKey ? ": \(displayFingerprintA)" : ".")
+
+        #expect(PlainFormatter().formatOMEMOTrustChange(jid: "bob@example.com", deviceID: 42, trustLevel: trustLevel, fingerprint: fingerprint) == text)
+        #expect(ANSIFormatter().formatOMEMOTrustChange(jid: "bob@example.com", deviceID: 42, trustLevel: trustLevel, fingerprint: fingerprint).contains(text))
+        let object = try jsonObject(
+            JSONFormatter().formatOMEMOTrustChange(jid: "bob@example.com", deviceID: 42, trustLevel: trustLevel, fingerprint: fingerprint)
+        )
+        let key = namesKey ? ["fingerprint": storedFingerprintA, "display_fingerprint": displayFingerprintA] : [:]
+        #expect(object == ["type": "omemo_trust", "jid": "bob@example.com", "device_id": "42", "trust": trustLevel.rawValue].merging(key) { $1 })
+    }
+
+    @Test(arguments: [true, false])
+    func `a message's left-out devices read in every format`(suggestsTrusting: Bool) throws {
+        let accountID = UUID()
+        let room = try Conversation(
+            id: UUID(), accountID: accountID, jid: #require(BareJID.parse("room@conference.example.com")), type: .groupchat, isMuted: false,
+            unreadCount: 0, createdAt: Date()
+        )
+        let leftOut = LeftOutDevices(people: [
+            .init(jid: "bob@example.com", undecidedDeviceIDs: [8, 9], hasApprovedDevice: true),
+            .init(jid: "carol@example.com", undecidedDeviceIDs: [], hasApprovedDevice: false),
+            .init(jid: "alice@example.com", undecidedDeviceIDs: [101], hasApprovedDevice: true)
+        ])
+        let line = "OMEMO: can't read this message: bob@example.com (devices 8, 9), carol@example.com (no OMEMO devices), alice@example.com (device 101)"
+            + (suggestsTrusting ? ". To see and trust devices, run: ducko omemo devices <jid>, then ducko omemo trust <jid> <device-id> <fingerprint>" : "")
+
+        let text = { (formatter: any CLIFormatter) in
+            formatter.formatDevicesLeftOut(leftOut, in: room, suggestsTrusting: suggestsTrusting, accountID: accountID)
+        }
+        #expect(text(PlainFormatter()) == line)
+        #expect(text(ANSIFormatter()) == "\u{001B}[33m⚠ \(line)\u{001B}[0m")
+        expectSnakeCaseKeys(text(JSONFormatter()))
+        let object = try #require(JSONSerialization.jsonObject(with: Data(text(JSONFormatter()).utf8)) as? NSDictionary)
+        #expect(object == [
+            "type": "omemo_devices_left_out", "conversation": "room@conference.example.com", "account": accountID.uuidString,
+            "dropped": [
+                ["jid": "bob@example.com", "device_id": "8"], ["jid": "bob@example.com", "device_id": "9"], ["jid": "carol@example.com"],
+                ["jid": "alice@example.com", "device_id": "101"]
+            ],
+            "dropped_count": 4
+        ] as NSDictionary)
+    }
+
+    /// Someone without a device has none to trust.
+    @Test func `a left-out member without devices brings no command to trust one`() throws {
+        let room = try Conversation(
+            id: UUID(), accountID: UUID(), jid: #require(BareJID.parse("room@conference.example.com")), type: .groupchat, isMuted: false,
+            unreadCount: 0, createdAt: Date()
+        )
+        let leftOut = LeftOutDevices(people: [.init(jid: "carol@example.com", undecidedDeviceIDs: [], hasApprovedDevice: false)])
+
+        let line = PlainFormatter().formatDevicesLeftOut(leftOut, in: room, suggestsTrusting: true, accountID: UUID())
+
+        #expect(line == "OMEMO: can't read this message: carol@example.com (no OMEMO devices)")
     }
 
     @Test func `a session reset lists each device's outcome with the keys of a changed or refused one in their display form`() {
@@ -141,8 +193,6 @@ struct OMEMOFormatterTests {
 }
 
 struct OMEMOVerifyFingerprintTests {
-    private let device = OMEMODeviceInfo(peerJID: "bob@example.com", deviceID: 42, fingerprint: storedFingerprintA, trustLevel: .trusted, versions: [.omemo2])
-
     @Test(arguments: [
         (displayFingerprintA, true),
         (displayFingerprintA.uppercased(), true),
@@ -153,6 +203,6 @@ struct OMEMOVerifyFingerprintTests {
         (String(displayFingerprintA.dropLast()), false)
     ])
     func `a typed fingerprint matches the device's key in its displayed or stored form`(typed: String, names: Bool) {
-        #expect(device.matchesFingerprint(typed) == names)
+        #expect(OMEMODeviceInfo.isFingerprint(storedFingerprintA, typedAs: typed) == names)
     }
 }

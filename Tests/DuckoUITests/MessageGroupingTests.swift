@@ -1,6 +1,6 @@
-import DuckoCore
 import Foundation
 import Testing
+@testable import DuckoCore
 @testable import DuckoUI
 
 struct MessageGroupingTests {
@@ -228,7 +228,7 @@ struct MessageGroupingTests {
     @Test func `files whose encryption marks differ stay apart`() {
         let untrusted = file(at: noon) { message in
             message.isEncrypted = true
-            message.isFromUntrustedDevice = true
+            message.markUntrusted(by: nil)
         }
         let trusted = file(at: noon.addingTimeInterval(10)) { $0.isEncrypted = true }
 

@@ -20,7 +20,7 @@ func handleSendCommand(_ arguments: String, context: REPLContext) async {
         return
     }
 
-    do {
+    let lines = await context.heldSends.run(in: .bare(recipientJID), context: context) {
         let (isRoom, looksLikeUnjoinedRoom) = await MainActor.run {
             let joined = !environment.chatService.participants(forRoomJIDString: recipientJID.description, accountID: accountID).isEmpty
             let unjoinedRoom = !joined && environment.chatService.knownRoomDomains(accountID: accountID).contains(recipientJID.domainPart)
@@ -34,8 +34,19 @@ func handleSendCommand(_ arguments: String, context: REPLContext) async {
             }
             try await environment.chatService.sendMessage(to: recipientJID, body: messageBody, accountID: accountID)
         }
-    } catch {
-        print(context.formatter.formatError(error))
+        return []
+    } repeated: { conversation, _ in
+        try await environment.chatService.sendMessage(messageBody, in: conversation, accountID: accountID)
+        return [context.formatter.formatMessage(
+            ChatMessage.displayPlaceholder(fromJID: recipientJID.description, body: messageBody), accountJID: context.accountJID, liveSendState: nil
+        )]
+    }
+    printLines(lines)
+}
+
+func printLines(_ lines: [String]) {
+    for line in lines {
+        print(line)
     }
 }
 
@@ -77,24 +88,42 @@ func handleHistoryCommand(_ arguments: String, context: REPLContext) async {
 }
 
 func handleRetractREPLCommand(_ jidString: String, context: REPLContext) async {
+    await printLines(retractREPLLines(jidString, context: context))
+}
+
+/// Retracts the newest recent message the user sent, and returns what `/retract` prints, also when that fails or is
+/// held.
+func retractREPLLines(_ jidString: String, context: REPLContext) async -> [String] {
     do {
         let conversation = try await namedConversation(jidString, context: context)
         guard let original = try await lastOutgoingMessage(in: conversation, context: context), let stanzaID = original.stanzaID else {
-            print(context.formatter.formatEmptyResult(.recentMessage(.retract)))
-            return
+            return [context.formatter.formatEmptyResult(.recentMessage(.retract))]
         }
-        try await context.environment.chatService.retractMessage(original, in: conversation, accountID: context.accountID)
-        print(context.formatter.formatCommandResult(.messageRetracted(id: stanzaID)))
+        let retract: HeldREPLSends.Send = {
+            try await context.environment.chatService.retractMessage(original, in: conversation, accountID: context.accountID)
+            return [context.formatter.formatCommandResult(.messageRetracted(id: stanzaID))]
+        }
+        return await context.heldSends.run(in: conversation.chatAddress, changing: original, context: context, send: retract) { _, stored in
+            guard stored?.isRetracted != true else {
+                return [context.formatter.formatCommandResult(.heldSendDropped(jid: conversation.chatAddress.description, reason: .alreadyDone))]
+            }
+            return try await retract()
+        }
     } catch {
-        print(context.formatter.formatError(error))
+        return [context.formatter.formatError(error)]
     }
 }
 
 func handleEditREPLCommand(_ arguments: String, context: REPLContext) async {
+    await printLines(editREPLLines(arguments, context: context))
+}
+
+/// Replaces the text of the newest recent message that can be edited, and returns what `/edit` prints, also when that
+/// fails or is held.
+func editREPLLines(_ arguments: String, context: REPLContext) async -> [String] {
     let parts = arguments.split(separator: " ", maxSplits: 1)
     guard parts.count == 2 else {
-        print(context.formatter.formatUsageError("Usage: /edit <jid> <new-body>"))
-        return
+        return [context.formatter.formatUsageError("Usage: /edit <jid> <new-body>")]
     }
     let jidString = String(parts[0])
     let newBody = String(parts[1])
@@ -102,21 +131,27 @@ func handleEditREPLCommand(_ arguments: String, context: REPLContext) async {
         let conversation = try await namedConversation(jidString, context: context)
         guard let original = try await recentMessages(in: conversation, context: context).last(where: \.isEditable),
               let stanzaID = original.stanzaID else {
-            print(context.formatter.formatEmptyResult(.recentMessage(.edit)))
-            return
+            return [context.formatter.formatEmptyResult(.recentMessage(.edit))]
         }
-        try await context.environment.chatService.sendCorrection(of: original, newBody: newBody, in: conversation, accountID: context.accountID)
-        print(context.formatter.formatCommandResult(.messageEdited(id: stanzaID)))
+        return await context.heldSends.run(in: conversation.chatAddress, changing: original, context: context, send: {
+            try await context.environment.chatService.sendCorrection(of: original, newBody: newBody, in: conversation, accountID: context.accountID)
+            return [context.formatter.formatCommandResult(.messageEdited(id: stanzaID))]
+        })
     } catch {
-        print(context.formatter.formatError(error))
+        return [context.formatter.formatError(error)]
     }
 }
 
 func handleReplyREPLCommand(_ arguments: String, context: REPLContext) async {
+    await printLines(replyREPLLines(arguments, context: context))
+}
+
+/// Answers the newest recent message from the other side that can be replied to, and returns what `/reply` prints, also
+/// when that fails or is held.
+func replyREPLLines(_ arguments: String, context: REPLContext) async -> [String] {
     let parts = arguments.split(separator: " ", maxSplits: 1)
     guard parts.count == 2 else {
-        print(context.formatter.formatUsageError("Usage: /reply <jid> <message>"))
-        return
+        return [context.formatter.formatUsageError("Usage: /reply <jid> <message>")]
     }
     let jidString = String(parts[0])
     let body = String(parts[1])
@@ -124,29 +159,30 @@ func handleReplyREPLCommand(_ arguments: String, context: REPLContext) async {
         let conversation = try await namedConversation(jidString, context: context)
         let messages = try await recentMessages(in: conversation, context: context)
         guard let lastIncoming = messages.last(where: { !$0.isOutgoing && $0.isReplyable }) else {
-            print(context.formatter.formatEmptyResult(.recentMessage(.reply)))
-            return
+            return [context.formatter.formatEmptyResult(.recentMessage(.reply))]
         }
-        try await context.environment.chatService.sendMessage(body, in: conversation, replyingTo: lastIncoming, accountID: context.accountID)
-        print(context.formatter.formatMessage(ChatMessage.displayPlaceholder(
-            fromJID: jidString, body: body, replyToID: lastIncoming.replyReference
-        ), accountJID: context.accountJID, liveSendState: nil))
+        return await context.heldSends.run(in: conversation.chatAddress, context: context, send: {
+            try await context.environment.chatService.sendMessage(body, in: conversation, replyingTo: lastIncoming, accountID: context.accountID)
+            return [context.formatter.formatMessage(ChatMessage.displayPlaceholder(
+                fromJID: jidString, body: body, replyToID: lastIncoming.replyReference
+            ), accountJID: context.accountJID, liveSendState: nil)]
+        })
     } catch {
-        print(context.formatter.formatError(error))
+        return [context.formatter.formatError(error)]
     }
 }
 
 func handleReactREPLCommand(_ arguments: String, context: REPLContext) async {
-    await print(reactREPLLine(arguments, context: context))
+    await printLines(reactREPLLines(arguments, context: context))
 }
 
-/// What `/react` prints once it has added the emoji to the newest recent message that takes a reaction, from either side,
-/// or removed it there when the user already has it.
+/// Adds the emoji to the newest recent message that takes a reaction, from either side, or removes it there when the
+/// user already has it. Returns what `/react` prints, also when that fails or is held.
 @MainActor
-func reactREPLLine(_ arguments: String, context: REPLContext) async -> String {
+func reactREPLLines(_ arguments: String, context: REPLContext) async -> [String] {
     let parts = arguments.split(separator: " ")
     guard parts.count == 2 else {
-        return context.formatter.formatUsageError("Usage: /react <jid> <emoji>")
+        return [context.formatter.formatUsageError("Usage: /react <jid> <emoji>")]
     }
     let emoji = String(parts[1])
     let chatService = context.environment.chatService
@@ -156,17 +192,31 @@ func reactREPLLine(_ arguments: String, context: REPLContext) async -> String {
         guard let message = messages.last(where: { chatService.canReact(to: $0, in: conversation, accountID: context.accountID) }),
               let replyReference = message.replyReference
         else {
-            return context.formatter.formatEmptyResult(.recentMessage(.react))
+            return [context.formatter.formatEmptyResult(.recentMessage(.react))]
         }
-        // The result says when it went out in the clear.
-        let toggle = try await chatService.toggleReaction(
-            emoji, on: message, in: conversation, acceptsUnencrypted: true, accountID: context.accountID
-        )
-        return context.formatter.formatCommandResult(.reactionToggled(
-            id: replyReference, emoji: emoji, added: toggle.isOn, encryption: toggle.encryption
-        ))
+        let react = { @MainActor (acceptsUnencrypted: Bool) async throws -> [String] in
+            let toggle = try await chatService.toggleReaction(
+                emoji, on: message, in: conversation, acceptsUnencrypted: acceptsUnencrypted, accountID: context.accountID
+            )
+            return [context.formatter.formatCommandResult(.reactionToggled(
+                id: replyReference, emoji: emoji, added: toggle.isOn, encryption: toggle.encryption
+            ))]
+        }
+        let hadEmoji = message.hasOwnReaction(emoji)
+        return await context.heldSends.run(in: conversation.chatAddress, changing: message, context: context, send: {
+            // The result says when it went out in the clear.
+            try await react(true)
+        }, repeated: { conversation, stored in
+            // Toggling again would undo what another device did meanwhile.
+            guard stored?.hasOwnReaction(emoji) == hadEmoji else {
+                return [context.formatter.formatCommandResult(.heldSendDropped(jid: conversation.chatAddress.description, reason: .alreadyDone))]
+            }
+            // The user chose who may read it, so one that could only go out in the clear now fails, and the user has to
+            // enter `/react` again.
+            return try await react(false)
+        })
     } catch {
-        return context.formatter.formatError(error)
+        return [context.formatter.formatError(error)]
     }
 }
 
@@ -217,8 +267,10 @@ func handlePrefREPLCommand(_ arguments: String, context: REPLContext) async {
         result = togglePref(name: "Chat states", key: "chatstates", value: valueArg, get: { ChatPreferences.shared.enableChatStates }, set: { ChatPreferences.shared.enableChatStates = $0 })
     case "markers":
         result = togglePref(name: "Displayed markers", key: "markers", value: valueArg, get: { ChatPreferences.shared.enableDisplayedMarkers }, set: { ChatPreferences.shared.enableDisplayedMarkers = $0 })
+    case "tofu":
+        result = togglePref(name: "Trust On First Use", key: "tofu", value: valueArg, get: { OMEMOPreferences.shared.trustOnFirstUse }, set: { OMEMOPreferences.shared.trustOnFirstUse = $0 })
     default:
-        print(context.formatter.formatUsageError("Unknown preference: \(key). Available: chatstates, markers"))
+        print(context.formatter.formatUsageError("Unknown preference: \(key). Available: chatstates, markers, tofu"))
         return
     }
     if let result {
@@ -247,16 +299,19 @@ private func togglePref(name: String, key: String, value: String?, get: () -> Bo
 }
 
 func handleEncryptREPLCommand(_ arguments: String, context: REPLContext) async {
+    await printLines(encryptREPLLines(arguments, context: context))
+}
+
+/// Switches the chat's encryption and returns what `/encrypt` prints. Switching it off also drops what is held there.
+func encryptREPLLines(_ arguments: String, context: REPLContext) async -> [String] {
     let parts = arguments.split(separator: " ", maxSplits: 1)
     guard parts.count == 2 else {
-        print(context.formatter.formatUsageError("Usage: /encrypt <jid> on|off"))
-        return
+        return [context.formatter.formatUsageError("Usage: /encrypt <jid> on|off")]
     }
     let jidString = String(parts[0])
     let toggle = String(parts[1]).lowercased()
     guard toggle == "on" || toggle == "off" else {
-        print(context.formatter.formatUsageError("Usage: /encrypt <jid> on|off"))
-        return
+        return [context.formatter.formatUsageError("Usage: /encrypt <jid> on|off")]
     }
     let enabled = toggle == "on"
     do {
@@ -266,63 +321,58 @@ func handleEncryptREPLCommand(_ arguments: String, context: REPLContext) async {
         try await context.environment.chatService.setEncryptionEnabled(
             enabled, for: conversation.id, accountID: context.accountID
         )
-        print(context.formatter.formatCommandResult(.encryption(jid: jidString, enabled: enabled)))
+        let line = context.formatter.formatCommandResult(.encryption(jid: jidString, enabled: enabled))
+        return await enabled ? [line] : [line] + context.heldSends.dropForEncryptionOff(in: conversation.chatAddress, context: context)
     } catch {
-        print(context.formatter.formatError(error))
+        return [context.formatter.formatError(error)]
     }
 }
 
 func handleOMEMODevicesREPLCommand(_ arguments: String, context: REPLContext) async {
-    for line in await omemoDevicesREPLLines(arguments, context: context) {
-        print(line)
-    }
+    await printLines(omemoDevicesREPLLines(arguments, context: context))
 }
 
 /// What `/omemo-devices` prints: the lines `omemo devices` prints for the one address it names.
 func omemoDevicesREPLLines(_ arguments: String, context: REPLContext) async -> [String] {
     let parts = arguments.split(separator: " ")
     guard parts.count == 1 else { return [context.formatter.formatUsageError("Usage: /omemo-devices <jid>")] }
-    return await omemoDeviceLines(jid: String(parts[0]), accountID: context.accountID, environment: context.environment, formatter: context.formatter)
+    let listing = await omemoDeviceListing(of: String(parts[0]), accountID: context.accountID, environment: context.environment)
+    await context.heldSends.notePrinted(listing.devices)
+    return omemoDeviceLines(listing, accountID: context.accountID, formatter: context.formatter)
 }
 
 func handleOMEMOTrustREPLCommand(_ arguments: String, context: REPLContext, untrusting: Bool) async {
-    await print(omemoTrustREPLLine(arguments, context: context, untrusting: untrusting))
+    await printLines(omemoTrustREPLLines(arguments, context: context, untrusting: untrusting))
+    await printLines(context.heldSends.sendDecided(context: context))
 }
 
-/// What `/omemo-trust` or `/omemo-untrust` prints: the line `omemo trust` or `omemo untrust` prints.
-func omemoTrustREPLLine(_ arguments: String, context: REPLContext, untrusting: Bool) async -> String {
+/// What `/omemo-trust` or `/omemo-untrust` prints of the decision: the line `omemo trust` or `omemo untrust` prints.
+/// `/omemo-trust` approves the key this session printed for the device last, and no other. Without a device, it trusts those
+/// printed for what is held in the chat.
+func omemoTrustREPLLines(_ arguments: String, context: REPLContext, untrusting: Bool) async -> [String] {
     let parts = arguments.split(separator: " ")
+    if !untrusting, parts.count == 1, let chat = BareJID.parse(String(parts[0])),
+       let lines = await context.heldSends.trustPrintedDevices(in: .bare(chat), context: context) {
+        return lines
+    }
     guard parts.count == 2, let deviceID = UInt32(parts[1]) else {
-        return context.formatter.formatUsageError(untrusting ? "Usage: /omemo-untrust <jid> <device-id>" : "Usage: /omemo-trust <jid> <device-id>")
+        return [context.formatter.formatUsageError(untrusting ? "Usage: /omemo-untrust <jid> <device-id>" : "Usage: /omemo-trust <jid> <device-id>")]
     }
-    let jid = String(parts[0])
-    do {
-        if untrusting {
-            try await context.environment.omemoService.untrustDevice(accountID: context.accountID, peerJID: jid, deviceID: deviceID)
-        } else {
-            try await trustOMEMODevice(jid: jid, deviceID: deviceID, accountID: context.accountID, environment: context.environment)
-        }
-        return context.formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: untrusting ? .untrusted : .trusted)
-    } catch {
-        return context.formatter.formatError(error)
-    }
+    return await context.heldSends.decide(untrusting ? .refuse : .trust, about: deviceID, of: String(parts[0]), context: context)
 }
 
 func handleOMEMOVerifyREPLCommand(_ arguments: String, context: REPLContext) async {
+    await printLines(omemoVerifyREPLLines(arguments, context: context))
+    await printLines(context.heldSends.sendDecided(context: context))
+}
+
+/// What `/omemo-verify` prints of the decision: the line `omemo verify` prints.
+func omemoVerifyREPLLines(_ arguments: String, context: REPLContext) async -> [String] {
     let parts = arguments.split(separator: " ", maxSplits: 2)
     guard parts.count == 3, let deviceID = UInt32(parts[1]) else {
-        print(context.formatter.formatUsageError("Usage: /omemo-verify <jid> <device-id> <fingerprint>"))
-        return
+        return [context.formatter.formatUsageError("Usage: /omemo-verify <jid> <device-id> <fingerprint>")]
     }
-    let jid = String(parts[0])
-    do {
-        try await verifyOMEMODevice(
-            jid: jid, deviceID: deviceID, fingerprint: String(parts[2]), accountID: context.accountID, environment: context.environment
-        )
-        print(context.formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .verified))
-    } catch {
-        print(context.formatter.formatError(error))
-    }
+    return await context.heldSends.decide(.verify(String(parts[2])), about: deviceID, of: String(parts[0]), context: context)
 }
 
 func handleOMEMOResetREPLCommand(_ arguments: String, context: REPLContext) async {
@@ -345,6 +395,7 @@ func handleOMEMOResetREPLCommand(_ arguments: String, context: REPLContext) asyn
         let report = try await context.environment.omemoService.resetSessions(
             peerJID: String(parts[0]), deviceID: deviceID, accountID: context.accountID
         )
+        await context.heldSends.notePrinted(report)
         print(context.formatter.formatOMEMOSessionReset(report))
     } catch {
         print(context.formatter.formatError(error))

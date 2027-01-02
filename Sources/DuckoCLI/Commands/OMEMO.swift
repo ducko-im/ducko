@@ -48,16 +48,15 @@ extension DuckoCLI {
                 let formatter = global.formatter
 
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
-                    for line in await omemoDeviceLines(jid: jid, accountID: selectedAccount.id, environment: env, formatter: formatter) {
-                        print(line)
-                    }
+                    let listing = await omemoDeviceListing(of: jid, accountID: selectedAccount.id, environment: env)
+                    printLines(omemoDeviceLines(listing, accountID: selectedAccount.id, formatter: formatter))
                 }
             }
         }
 
         struct Trust: AsyncParsableCommand {
             static let configuration = CommandConfiguration(
-                abstract: "Trust a contact's OMEMO device"
+                abstract: "Trust a contact's OMEMO device under the key with the given fingerprint"
             )
 
             @OptionGroup var global: GlobalOptions
@@ -70,12 +69,21 @@ extension DuckoCLI {
             @Argument(help: "The device ID to trust")
             var deviceID: UInt32
 
+            @Argument(help: "The fingerprint of the key to trust, as 'omemo devices' shows it")
+            var fingerprint: [String]
+
             func run() async throws {
                 let formatter = global.formatter
 
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
-                    try await trustOMEMODevice(jid: jid, deviceID: deviceID, accountID: selectedAccount.id, environment: env)
-                    print(formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .trusted))
+                    let device = try await omemoDevice(
+                        jid: jid, deviceID: deviceID, withTypedFingerprint: fingerprint.joined(separator: " "),
+                        accountID: selectedAccount.id, environment: env
+                    )
+                    try await env.omemoService.trustDevice(
+                        accountID: selectedAccount.id, peerJID: jid, deviceID: deviceID, fingerprint: device.fingerprint
+                    )
+                    print(formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .trusted, fingerprint: device.fingerprint))
                 }
             }
         }
@@ -102,7 +110,7 @@ extension DuckoCLI {
                     try await env.omemoService.untrustDevice(
                         accountID: selectedAccount.id, peerJID: jid, deviceID: deviceID
                     )
-                    print(formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .untrusted))
+                    print(formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .untrusted, fingerprint: nil))
                 }
             }
         }
@@ -129,11 +137,14 @@ extension DuckoCLI {
                 let formatter = global.formatter
 
                 try await ConnectedOperation.run(formatter: formatter, account: accountOption.account) { env, selectedAccount in
-                    try await verifyOMEMODevice(
-                        jid: jid, deviceID: deviceID, fingerprint: fingerprint.joined(separator: " "),
+                    let device = try await omemoDevice(
+                        jid: jid, deviceID: deviceID, withTypedFingerprint: fingerprint.joined(separator: " "),
                         accountID: selectedAccount.id, environment: env
                     )
-                    print(formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .verified))
+                    try await env.omemoService.verifyDevice(
+                        accountID: selectedAccount.id, peerJID: jid, deviceID: deviceID, fingerprint: device.fingerprint
+                    )
+                    print(formatter.formatOMEMOTrustChange(jid: jid, deviceID: deviceID, trustLevel: .verified, fingerprint: device.fingerprint))
                 }
             }
         }

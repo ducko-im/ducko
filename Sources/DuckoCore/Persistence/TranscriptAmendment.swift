@@ -42,6 +42,8 @@ public struct TranscriptAmendment: Sendable {
     /// Whether a `decrypted` message, or an encrypted `edit` or `retract`, came from a device the user has not trusted for
     /// encryption.
     public var isFromUntrustedDevice: Bool?
+    /// That device. Nil in a record from before devices were stored.
+    public var untrustedDevice: OMEMOSenderDevice?
     public var errorText: String?
     /// The server ID a `serverIDAssigned` amendment records, or a `callChanged` one with `isOutgoing`.
     public var serverID: String?
@@ -66,6 +68,7 @@ public struct TranscriptAmendment: Sendable {
         attachments: [Attachment]? = nil,
         isEncrypted: Bool? = nil,
         isFromUntrustedDevice: Bool? = nil,
+        untrustedDevice: OMEMOSenderDevice? = nil,
         errorText: String? = nil,
         serverID: String? = nil,
         reaction: MessageReaction? = nil,
@@ -84,7 +87,8 @@ public struct TranscriptAmendment: Sendable {
         self.replyToJID = replyToJID
         self.attachments = attachments
         self.isEncrypted = isEncrypted
-        self.isFromUntrustedDevice = isFromUntrustedDevice
+        self.isFromUntrustedDevice = untrustedDevice == nil ? isFromUntrustedDevice : true
+        self.untrustedDevice = untrustedDevice
         self.errorText = errorText
         self.serverID = serverID
         self.reaction = reaction
@@ -99,7 +103,7 @@ package extension TranscriptAmendment {
         TranscriptAmendment(
             action: .decrypted, targetMessageID: placeholder.id, timestamp: Date(), body: copy.body, htmlBody: copy.htmlBody,
             replyFallbackRange: copy.replyFallbackRange, replyToID: copy.replyToID, replyToJID: copy.replyToJID,
-            attachments: copy.attachments, isFromUntrustedDevice: copy.isFromUntrustedDevice
+            attachments: copy.attachments, isFromUntrustedDevice: copy.isFromUntrustedDevice, untrustedDevice: copy.soleUntrustedDevice
         )
     }
 }
@@ -108,6 +112,12 @@ package extension ChatMessage {
     /// Whether the message was edited already and shows the text of `edit`, with the same quote.
     func isEdited(like edit: TranscriptAmendment) -> Bool {
         isEdited && body == edit.body && replyFallbackRange == edit.replyFallbackRange
+    }
+
+    /// Whether `amendment` marks the message in a way it is not marked yet.
+    func isNewlyMarked(by amendment: TranscriptAmendment) -> Bool {
+        guard amendment.isFromUntrustedDevice == true else { return false }
+        return amendment.untrustedDevice.map { !untrustedDevices.contains($0) } ?? !isMarkedWithoutDevice
     }
 
     mutating func apply(_ amendment: TranscriptAmendment) {
@@ -169,7 +179,7 @@ package extension ChatMessage {
     /// the message or its files can still be the other device's.
     private mutating func markDevice(of amendment: TranscriptAmendment) {
         if amendment.isFromUntrustedDevice == true {
-            isFromUntrustedDevice = true
+            markUntrusted(by: amendment.untrustedDevice)
         }
     }
 

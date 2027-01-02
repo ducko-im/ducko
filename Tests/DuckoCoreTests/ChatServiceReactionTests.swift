@@ -147,7 +147,7 @@ struct ChatServiceReactionTests {
 
     /// Receives an encrypted message that holds the reaction `emojis` and nothing else.
     private func receiveEncrypted(
-        _ emojis: [String], in place: Place, origin: EncryptedMessageOrigin = .live, isFromUntrustedDevice: Bool = false,
+        _ emojis: [String], in place: Place, origin: EncryptedMessageOrigin = .live, untrustedDevice: OMEMOSenderDevice? = nil,
         besides: [DuckoXMPP.XMLElement] = []
     ) async throws {
         var stanza = try makeEncryptedStanza(from: #require(JID.parse(place.sender)), id: "x1", type: place.messageType)
@@ -157,7 +157,7 @@ struct ChatServiceReactionTests {
         }
         let decrypted = reactionMessage(emojis, to: "m1", from: place.sender, type: place.messageType)
         await chatService.receiveEncryptedMessage(
-            stanza, content: .decrypted(decrypted, sentTime: nil, isFromUntrustedDevice: isFromUntrustedDevice), origin: origin, roomAuthor: place.author,
+            stanza, content: .decrypted(decrypted, sentTime: nil, untrustedDevice: untrustedDevice), origin: origin, roomAuthor: place.author,
             accountID: accountID
         )
     }
@@ -165,7 +165,7 @@ struct ChatServiceReactionTests {
     /// Files `entry` of the account's archive in the 1:1 chat, where an encrypted one decrypted to `decrypted`.
     private func readArchive(_ entry: ArchivedMessage, decryptedAs decrypted: XMPPMessage? = nil) async throws {
         var read = ArchiveRead(roomSupportsOccupantIDs: nil, isCatchUp: true)
-        read.decrypted[entry.messageID] = decrypted.map { .decrypted($0, sentTime: nil, isFromUntrustedDevice: false) }
+        read.decrypted[entry.messageID] = decrypted.map { .decrypted($0, sentTime: nil, untrustedDevice: nil) }
         let converted = try await chatService.convertAndDedup(archived: [entry], conversation: chat, read: read, accountJID: account, accountID: accountID)
         await chatService.applyArchivedAmendments(converted.amendments, in: chat, accountID: accountID)
     }
@@ -493,7 +493,7 @@ struct ChatServiceReactionTests {
             untrusted.append(isFromUntrustedDevice)
         }
 
-        try await receiveEncrypted(["👍"], in: place, isFromUntrustedDevice: true)
+        try await receiveEncrypted(["👍"], in: place, untrustedDevice: OMEMOSenderDevice(jid: account, deviceID: 300, fingerprint: ""))
 
         #expect(try await reactions(in: place).map(\.reactor) == [place.reactor])
         #expect(try await !storedMessage(in: place).isFromUntrustedDevice)

@@ -610,7 +610,7 @@ struct ChatServiceCatchUpEndTests {
         case .privateMessage: await harness.chatService.handleEvent(.mucPrivateMessageReceived(message), accountID: harness.accountID)
         case .encrypted:
             await harness.chatService.receiveEncryptedMessage(
-                message, content: .decrypted(message, sentTime: nil, isFromUntrustedDevice: false), origin: .live, accountID: harness.accountID
+                message, content: .decrypted(message, sentTime: nil, untrustedDevice: nil), origin: .live, accountID: harness.accountID
             )
         }
     }

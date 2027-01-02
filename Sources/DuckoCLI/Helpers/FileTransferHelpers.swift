@@ -21,8 +21,9 @@ func parseTransferMethod(_ string: String?) throws -> FileTransferService.Transf
     }
 }
 
+/// Sends the file in `conversation`, else in the chat or room with `recipientJID`.
 func sendFileFromCLI(
-    filePath: String, recipientJID: BareJID,
+    filePath: String, recipientJID: BareJID, in conversation: Conversation? = nil,
     body: String?, method: FileTransferService.TransferMethod = .httpUpload,
     peerJID: String? = nil, context: FileTransferCLIContext
 ) async throws {
@@ -34,7 +35,11 @@ func sendFileFromCLI(
     let fileName = fileURL.lastPathComponent
 
     let env = context.environment
-    let conversation = try await env.chatService.openConversation(for: recipientJID, accountID: context.accountID)
+    let conversation = if let conversation {
+        conversation
+    } else {
+        try await env.chatService.openConversation(for: recipientJID, accountID: context.accountID)
+    }
     let downloadURL = try await env.fileTransferService.sendFile(
         url: fileURL, in: conversation, accountID: context.accountID,
         method: method, peerJID: peerJID

@@ -51,11 +51,15 @@ struct ChatView: View {
                 VStack(spacing: 0) {
                     LoadHistoryErrorBanner(windowState: windowState)
 
+                    // Squeezed to nothing, the list would lose its place at the newest message.
                     MessageListView(windowState: windowState)
+                        .frame(minHeight: 24)
 
                     Divider()
 
+                    // The transcript gives way first, so that the bars above the message field shrink only in a low window.
                     MessageInputView(windowState: windowState, reference: messageField)
+                        .layoutPriority(1)
                 }
 
                 if windowState.isGroupchat, windowState.showParticipantSidebar {

@@ -15,7 +15,7 @@ extension ChatService {
         let jid = conversation.jid
 
         let attachesChatState = sendsChatStates(to: .contact(jid), accountID: accountID)
-        if let trustedDeviceIDs = try await trustedDeviceIDsForSend(jid: jid, accountID: accountID, conversation: conversation) {
+        if let trustedDeviceIDs = try await trustedDeviceIDsForSend(.change, to: jid, in: conversation, accountID: accountID)?.deviceIDs {
             let retractElement = DuckoXMPP.XMLElement(name: "retract", namespace: XMPPNamespaces.messageRetract, attributes: ["id": stanzaID])
             try await sendEncrypted(
                 Self.envelopeContent(
@@ -43,11 +43,13 @@ extension ChatService {
 
         let retractElement = DuckoXMPP.XMLElement(name: "retract", namespace: XMPPNamespaces.messageRetract, attributes: ["id": serverID])
         let fallbackElement = FallbackIndication(for: XMPPNamespaces.messageRetract).element
-        try await encryptAndSendGroupMessage(
-            room: conversation.jid, body: retractionFallbackBody, stanzaID: client.generateID(),
-            conversation: conversation, mucModule: mucModule,
-            additionalElements: [retractElement, fallbackElement]
+        let room = conversation.jid
+        let prepared = try await prepareGroupMessage(
+            .change, room: room, body: retractionFallbackBody, conversation: conversation, additionalElements: [retractElement, fallbackElement]
         )
+        // The room may have put the user out while the retraction was prepared.
+        try requireJoined(room, accountID: accountID)
+        try await sendPreparedGroupMessage(prepared, room: room, stanzaID: client.generateID(), mucModule: mucModule)
         try await recordLocalRetraction(of: original, stanzaID: stanzaID, in: conversation.id)
     }
 

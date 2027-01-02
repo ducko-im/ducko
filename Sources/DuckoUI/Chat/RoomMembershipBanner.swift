@@ -35,7 +35,7 @@ struct RoomMembershipBanner: View {
             Button("Rejoin") {
                 Task { await windowState.rejoinRoom() }
             }
-            .disabled(!windowState.canJoinFromBanner)
+            .disabled(!windowState.isBookmarkListSettled)
             .accessibilityIdentifier("room-rejoin-button")
         case .joinDialog:
             joinDialogButton("Rejoin…", roomJID: windowState.jidString, nickname: retryNickname(for: membership))
@@ -53,7 +53,7 @@ struct RoomMembershipBanner: View {
             guard let accountID = windowState.resolvedAccountID else { return }
             requestJoinDialog(FixedRoomJoin(roomJID: roomJID, accountID: accountID, nickname: nickname))
         }
-        .disabled(!windowState.canJoinFromBanner)
+        .disabled(!windowState.isBookmarkListSettled)
     }
 
     /// The nickname the room refused, else the stored one.

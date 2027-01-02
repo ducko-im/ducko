@@ -59,11 +59,19 @@ extension OMEMOService {
         accountService?.omemoModule(for: accountID)?.isNamedAsSender(of: ownMessage) == true
     }
 
-    /// What `outcome` files as, with a decrypted message marked when its device is not trusted for encryption.
+    /// What `outcome` files as, with a decrypted message marked when its device is not trusted for encryption under the
+    /// key it was decrypted with. While Trust On First Use is on, one whose key could not be read goes by its device alone.
     private func encryptedContent(of outcome: OMEMOReceiveOutcome, accountID: UUID) async -> EncryptedContent {
         guard case let .decrypted(decrypted) = outcome else { return EncryptedContent(outcome) }
-        let isTrusted = await isTrustedForEncryption(jid: decrypted.senderJID, deviceID: decrypted.senderDeviceID, accountID: accountID)
-        return EncryptedContent(outcome, isFromUntrustedDevice: !isTrusted)
+        let device = OMEMOSenderDevice(
+            jid: decrypted.senderJID, deviceID: decrypted.senderDeviceID, fingerprint: decrypted.senderFingerprint
+        )
+        let isTrusted = if device.fingerprint.isEmpty, trustOnFirstUse() {
+            await isTrustedForEncryption(jid: device.jid, deviceID: device.deviceID, accountID: accountID)
+        } else {
+            await !trustedSenders(among: [device], accountID: accountID).isEmpty
+        }
+        return EncryptedContent(outcome, untrustedDevice: isTrusted ? nil : device)
     }
 
     /// Saves the sessions of the account's client, connected or not, since stanzas the server replays after a resume

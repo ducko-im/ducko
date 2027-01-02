@@ -117,7 +117,10 @@ struct ChatServiceRoomEncryptionGateTests {
         await harness.accountService.disconnect(accountID: accountID)
     }
 
-    @Test func `a correction whose room puts the user out while it is prepared is refused, and nothing is stored or sent`() async throws {
+    @Test(arguments: [false, true])
+    func `a correction or a retraction whose room puts the user out while it is prepared is refused, and nothing is stored or sent`(
+        isRetraction: Bool
+    ) async throws {
         let harness = try await EncryptedSendHarness.connect()
         let features = HeldRoomFeatureSource()
         harness.chatService.featureSource = features
@@ -126,23 +129,27 @@ struct ChatServiceRoomEncryptionGateTests {
         await chatService.confirmJoin(of: room, accountID: accountID)
         let conversation = try #require(chatService.openConversations.first { $0.jid == room })
         let own = ChatMessage(
-            id: UUID(), conversationID: conversation.id, stanzaID: "own-1", fromJID: room.description, body: "Mine",
+            id: UUID(), conversationID: conversation.id, stanzaID: "own-1", serverID: "s1", fromJID: room.description, body: "Mine",
             timestamp: Date(), isOutgoing: true, isDelivered: false, isEdited: false, type: "groupchat"
         )
         await harness.transcripts.addMessage(own)
 
-        let correction = Task { try await chatService.sendCorrection(of: own, newBody: "Fixed", in: conversation, accountID: accountID) }
+        let change = Task {
+            if isRetraction {
+                try await chatService.retractMessage(own, in: conversation, accountID: accountID)
+            } else {
+                try await chatService.sendCorrection(of: own, newBody: "Fixed", in: conversation, accountID: accountID)
+            }
+        }
         await features.waitUntilAsked()
         let me = RoomOccupant(nickname: "me", affiliation: .none, role: .none)
         await chatService.handleEvent(.roomOccupantLeft(room: room, occupant: me, reason: .kicked(actor: nil, reason: nil), isSelf: true), accountID: accountID)
         features.answer()
 
-        await #expect {
-            try await correction.value
-        } throws: { error in
-            if case ChatService.ChatServiceError.notInRoom(room) = error { true } else { false }
-        }
-        // An encrypted correction carries its reference inside the envelope, so any message stanza counts.
+        let error = await #expect(throws: ChatService.ChatServiceError.self) { try await change.value }
+        let isNotInRoom = if case .notInRoom(room)? = error { true } else { false }
+        #expect(isNotInRoom)
+        // An encrypted change carries its reference inside the envelope, so any message stanza counts.
         let sent = await harness.transport.sentBytes.map { String(decoding: $0, as: UTF8.self) }
         #expect(!sent.contains { $0.hasPrefix("<message") })
         #expect(await harness.transcripts.amendments.isEmpty)
@@ -240,7 +247,7 @@ private struct RoomHarness {
         let chatService = ChatService(store: store, transcripts: transcripts, filterPipeline: MessageFilterPipeline())
         chatService.setAccountService(accountService)
         chatService.featureSource = FixedFeatureSource(roomFeatures: roomFeatures)
-        let omemoService = OMEMOService(omemoStore: MockOMEMOStore())
+        let omemoService = OMEMOService(omemoStore: MockOMEMOStore(), trustOnFirstUse: { true })
         omemoService.setAccountService(accountService)
         chatService.setOMEMOService(omemoService)
         let accountID = try await accountService.createAccount(jidString: testJIDString, requireTLS: false)
